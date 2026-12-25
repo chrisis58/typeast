@@ -1,6 +1,4 @@
-include README.zh-CN.md CLI.zh-CN.md EXTENDING.zh-CN.md
-include CLI.md
-include EXTENDING.md
+include README.zh-CN.md
 include examples/workspace.yml
 include examples/pages/*.md
 graft src/typeast/workspace/templates

@@ -68,6 +68,19 @@ typeast inspect pipeline manuscript/main.md --profile draft --json
 - Pass `--builtins` to inspect built-ins without loading the current workspace's plugins (mutually exclusive with `--config`).
 - `inspect` tables read only `summary` and registration metadata; bundled Markdown (`docs`) is read on demand only when querying a specific item by name.
 
+| Category | Columns | Meaning |
+| --- | --- | --- |
+| `parsers` | `PARSER`, `SUMMARY` | Default `markdown` or `composable-markdown` for link lists |
+| `layouts` | `LAYOUT`, `SUMMARY` | Named queries include `writes`, style dependencies, and help |
+| `renderers` | `RENDERER`, `SUMMARY` | Aliases show their target, e.g. `note -> markdown` |
+| `hooks` | `STAGE`, `HOOK`, `SUMMARY` | Registered callbacks by stage (`requires_word`, `layout`, `read_only` in details) |
+| `styles` | `STYLE SET`, `STYLES`, `RENDERERS` | Style count and associated renderers or `global` (adds `LAYOUTS` when referenced) |
+
+In `--json` mode:
+- `inspect --json` returns compact `parsers`, `renderers`, `aliases`, `layouts`, `styles`, and `hooks` arrays.
+- Named queries return `detail` with `kind`, `docs` (resolved package reference or `null`), and `documentation` (Markdown help, docstring, or `""`).
+- `inspect styles NAME --json` returns the Word style type, display name, and Python default options by style key in `detail.styles`.
+
 ### `inspect pipeline` JSON fields
 
 | Field | Meaning |

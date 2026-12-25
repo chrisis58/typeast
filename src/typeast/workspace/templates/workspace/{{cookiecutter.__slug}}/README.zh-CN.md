@@ -40,4 +40,4 @@ typeast publish manuscript/main.md
 
 在 [renderers.py](src/{{ cookiecutter.__module }}/renderers.py) 中调整样式，新增扩展在 [__init__.py](src/{{ cookiecutter.__module }}/__init__.py) 中通过 `engine.register(...)` 注册。如需为工作区增加自定义命令，可在根目录 [pyproject.toml](pyproject.toml) 的 `[project.scripts]` 中声明。
 
-运行 `python -m unittest discover -s tests -v` 执行 [tests/test_plugin.py](tests/test_plugin.py) 中的隔离插件测试。更多解析器、Hook 与布局说明见 [Typeast 文档站](https://chrisis58.github.io/typeast/zh-CN/) 与[扩展开发指南](https://github.com/chrisis58/typeast/blob/main/EXTENDING.zh-CN.md)。
+运行 `python -m unittest discover -s tests -v` 执行 [tests/test_plugin.py](tests/test_plugin.py) 中的隔离插件测试。更多解析器、Hook 与布局说明见 [Typeast 文档站](https://chrisis58.github.io/typeast/zh-CN/) 与[插件开发实战](https://chrisis58.github.io/typeast/zh-CN/extending/plugin-tutorial)。

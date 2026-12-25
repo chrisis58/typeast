@@ -38,7 +38,7 @@ typeast inspect pipeline examples/pages/report.md --json
 ```
 
 - **文档站独立构建**：`docs/` 仅用于 VitePress 站点（自带 `docs/package.json`），**不得打入 Python wheel**。修改文档或 `src/typeast/docs/` 后运行 `pnpm --dir docs run build` 确认同步成功且无死链；推送到 `main` 由 `.github/workflows/docs.yml` 自动部署到 GitHub Pages。
-- **双语与锚点同步**：更新 `README.md`、`CLI.md`、`EXTENDING.md`、`src/typeast/README.md` 或 `docs/` 页面时，同步更新对应的简体中文版本并保持跨文件标题锚点有效。
+- **双语同步**：更新 `README.md`、`src/typeast/docs/` 或 `docs/` 页面时，同步更新对应的简体中文版本。
 
 ## 4. 内置工作区模板（`src/typeast/workspace/templates/workspace/`）
 

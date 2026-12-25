@@ -68,6 +68,19 @@ typeast inspect pipeline manuscript/main.md --profile draft --json
 - 传 `--builtins` 可跳过当前工作区插件，仅查询内置扩展（与 `--config` 互斥）。
 - 列表查询仅读取 `summary` 与注册元数据；包内 Markdown（`docs`）只在按名查询具体项时按需读取。
 
+| 分类 | 列头 | 含义 |
+| --- | --- | --- |
+| `parsers` | `PARSER`、`SUMMARY` | 默认 `markdown`，或用于链接清单组装的 `composable-markdown` |
+| `layouts` | `LAYOUT`、`SUMMARY` | 按名查询包含 `writes`、样式集依赖与完整帮助 |
+| `renderers` | `RENDERER`、`SUMMARY` | 别名显示目标映射，如 `note -> markdown` |
+| `hooks` | `STAGE`、`HOOK`、`SUMMARY` | 按阶段列出已注册回调（详情含 `requires_word`、`layout`、`read_only`） |
+| `styles` | `STYLE SET`、`STYLES`、`RENDERERS` | 样式数量及关联渲染器或 `global`（被布局引用时附加 `LAYOUTS` 列） |
+
+在 `--json` 模式下：
+- `inspect --json` 返回紧凑的 `parsers`、`renderers`、`aliases`、`layouts`、`styles` 与 `hooks` 数组。
+- 按名查询返回 `detail`，含 `kind`、`docs`（解析后的包内引用或 `null`）和 `documentation`（Markdown 正文、文档字符串或空串）。
+- `inspect styles NAME --json` 在 `detail.styles` 中按样式键给出类型、显示名与 Python 默认属性。
+
 ### `inspect pipeline --json` 核心字段
 
 | 字段 | 含义 |

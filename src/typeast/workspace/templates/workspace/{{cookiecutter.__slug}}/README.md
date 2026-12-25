@@ -40,4 +40,4 @@ Bring **one passage** to share.
 
 Edit [renderers.py](src/{{ cookiecutter.__module }}/renderers.py) to change how the label is styled, and register new extensions in [__init__.py](src/{{ cookiecutter.__module }}/__init__.py) via `engine.register(...)`. You can also declare custom workspace CLI commands under `[project.scripts]` in [pyproject.toml](pyproject.toml).
 
-Run `python -m unittest discover -s tests -v` to run the isolated plugin regression test in [tests/test_plugin.py](tests/test_plugin.py). See the [Typeast documentation](https://chrisis58.github.io/typeast/) and [extension guide](https://github.com/chrisis58/typeast/blob/main/EXTENDING.md) for parsers, hooks, and layouts.
+Run `python -m unittest discover -s tests -v` to run the isolated plugin regression test in [tests/test_plugin.py](tests/test_plugin.py). See the [Typeast documentation](https://chrisis58.github.io/typeast/) and [plugin tutorial](https://chrisis58.github.io/typeast/extending/plugin-tutorial) for parsers, hooks, and layouts.
