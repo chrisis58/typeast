@@ -23,7 +23,7 @@ typeast publish manuscript/main.md
 
 ## 添加章节
 
-在 `manuscript/chapters/` 下新建章节文件（例如 `manuscript/chapters/results.md`，普通 Markdown 无需写 frontmatter），在 [manuscript/main.md](manuscript/main.md) 的清单中另起一行加入 `- [结果](chapters/results.md)`，然后重新发布。也可以用 `typeast publish manuscript/chapters/results.md` 单独构建章节。共享样式在 [defaults.yml](defaults.yml) 中调整。
+在 `manuscript/chapters/` 下新建章节文件（例如 `manuscript/chapters/results.md`，普通 Markdown 无需写 frontmatter），在 [manuscript/main.md](manuscript/main.md) 的清单中另起一行加入 `- [结果](chapters/results.md)`，然后重新发布。也可以用 `typeast publish manuscript/chapters/results.md` 单独构建章节。共享样式在 [manuscript/defaults.yml](manuscript/defaults.yml) 中调整。
 
 ## 自定义插件与命令
 

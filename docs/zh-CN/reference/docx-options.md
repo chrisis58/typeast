@@ -1,6 +1,6 @@
 # DOCX 配置与样式速查
 
-整篇文档的 Word 排版设置在 `defaults.yml`、YAML `include` 或入口 frontmatter 的顶层 `docx` 下维护。
+整篇文档的 Word 排版设置在 `manuscript/defaults.yml`、YAML `include` 或入口 frontmatter 的顶层 `docx` 下维护。
 
 ## 文档级 `docx` 字段
 

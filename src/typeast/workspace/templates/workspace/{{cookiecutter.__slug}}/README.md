@@ -23,7 +23,7 @@ Open `output/main.docx`. The matching `output/main.build.json` records the build
 
 ## Add a chapter
 
-Create a new Markdown file under `manuscript/chapters/` such as `manuscript/chapters/results.md` (ordinary Markdown needs no front matter), then add `- [Results](chapters/results.md)` on its own line in [manuscript/main.md](manuscript/main.md) and publish again. For a standalone draft, run `typeast publish manuscript/chapters/results.md`. Adjust shared styles in [defaults.yml](defaults.yml).
+Create a new Markdown file under `manuscript/chapters/` such as `manuscript/chapters/results.md` (ordinary Markdown needs no front matter), then add `- [Results](chapters/results.md)` on its own line in [manuscript/main.md](manuscript/main.md) and publish again. For a standalone draft, run `typeast publish manuscript/chapters/results.md`. Adjust shared styles in [manuscript/defaults.yml](manuscript/defaults.yml).
 
 ## Customize the plugin & commands
 

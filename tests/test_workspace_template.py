@@ -53,11 +53,14 @@ class WorkspaceTemplateTests(unittest.TestCase):
         self.assertTrue((root / ".gitignore").is_file())
         self.assertFalse((root / "plugin").exists())
         self.assertFalse((root / "templates").exists())
+        self.assertFalse((root / "defaults.yml").exists())
         self.assertEqual(
             sorted(p.name for p in (root / "manuscript").iterdir()),
-            ["AGENTS.md", "chapters", "main.md"],
+            ["AGENTS.md", "chapters", "defaults.yml", "main.md"],
         )
-        self.assertNotIn("plugins", yaml.safe_load((root / "workspace.yml").read_text("utf-8")))
+        workspace_config = yaml.safe_load((root / "workspace.yml").read_text("utf-8"))
+        self.assertEqual(workspace_config["defaults"], "manuscript/defaults.yml")
+        self.assertNotIn("plugins", workspace_config)
         self.assertIn("workspace guidelines", (root / "AGENTS.md").read_text("utf-8"))
         self.assertIn("manuscript/main.md", (root / "manuscript/AGENTS.md").read_text("utf-8"))
         self.assertIn("src/typeast_my_report_plugin/", (root / "src/AGENTS.md").read_text("utf-8"))

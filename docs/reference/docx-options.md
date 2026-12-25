@@ -1,6 +1,6 @@
 # DOCX Configuration & Styles Reference
 
-All document-wide Word formatting lives under the top-level `docx` mapping in `defaults.yml`, YAML includes, or entry front matter.
+All document-wide Word formatting lives under the top-level `docx` mapping in `manuscript/defaults.yml`, YAML includes, or entry front matter.
 
 ## Document-level `docx` fields
 

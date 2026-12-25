@@ -1,7 +1,7 @@
 {% if cookiecutter.language == 'zh-CN' -%}
 # {{ cookiecutter.__slug }} 工作区协作约定
 
-从工作区根目录运行命令，改动前先查看 `workspace.yml`、`defaults.yml` 和 `manuscript/main.md`。
+从工作区根目录运行命令，改动前先查看 `workspace.yml`、`manuscript/defaults.yml` 和 `manuscript/main.md`。
 
 - 编辑 `manuscript/` 下的原稿与资源时，先阅读 `manuscript/AGENTS.md`。
 - 编辑 `src/` 下的插件代码或 `tests/` 下的测试时，先阅读 `src/AGENTS.md`。
@@ -16,7 +16,7 @@
 {% else -%}
 # {{ cookiecutter.__slug }} workspace guidelines
 
-Run commands from the workspace root and review `workspace.yml`, `defaults.yml`, and `manuscript/main.md` before making changes.
+Run commands from the workspace root and review `workspace.yml`, `manuscript/defaults.yml`, and `manuscript/main.md` before making changes.
 
 - Read `manuscript/AGENTS.md` before editing manuscripts or assets in `manuscript/`.
 - Read `src/AGENTS.md` before editing plugin code in `src/` or tests in `tests/`.

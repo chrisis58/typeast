@@ -4,7 +4,7 @@ Typeast separates **document-wide Word styling** (`docx` configuration and `Styl
 
 ## Page geometry & document defaults
 
-Configure paper size, margins, document defaults, East Asian grid, and typography in `defaults.yml` or entry front matter:
+Configure paper size, margins, document defaults, East Asian grid, and typography in `manuscript/defaults.yml` or entry front matter:
 
 ```yaml
 docx:

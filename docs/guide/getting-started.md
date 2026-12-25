@@ -52,7 +52,7 @@ typeast publish manuscript/main.md
 
 Open `output/main.docx` to view the generated Word document, and inspect `output/main.build.json` for timings and diagnostics (review local paths before sharing).
 
-Keep the root of `manuscript/` clean with only `AGENTS.md` and `main.md` (freely renameable); place chapters under `manuscript/chapters/` and link them from `manuscript/main.md`. Shared styles live in `defaults.yml`.
+Keep the root of `manuscript/` clean with only `AGENTS.md`, `main.md` (freely renameable), and shared `defaults.yml`; place chapters under `manuscript/chapters/` and link them from `manuscript/main.md`.
 
 ### Choosing a starter and language
 

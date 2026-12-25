@@ -25,10 +25,10 @@ Typeast 尤其适合**篇幅较长、格式规范严格、需要反复审阅和�
 my-document/
 ├── pyproject.toml           # 依赖管理、可选本地插件包与自定义 CLI 命令
 ├── workspace.yml            # source-root: manuscript、输出目录、共享默认配置与插件列表
-├── defaults.yml             # 共享 docx 页面设置、样式表与构建 profile
 ├── src/<package>/           # [按需] 本地插件扩展、assets/ 固定素材与 docs/ 离线帮助
-├── manuscript/              # [按需] 原稿与章节图片
+├── manuscript/              # [按需] 原稿、共享默认配置与章节图片
 │   ├── AGENTS.md            # 原稿写作约定
+│   ├── defaults.yml         # 共享 docx 页面设置、样式表与构建 profile
 │   ├── main.md              # 推荐主入口清单，声明章节顺序与分节布局
 │   └── chapters/
 │       ├── cover.md

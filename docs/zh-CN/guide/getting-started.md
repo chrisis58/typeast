@@ -52,7 +52,7 @@ typeast publish manuscript/main.md
 
 打开 `output/main.docx` 查看成品，并在 `output/main.build.json` 查看耗时与构建记录（报告包含本地路径，分享前请检查）。
 
-`manuscript/` 顶层仅保留 `AGENTS.md` 与推荐主入口 `main.md`（可自由重命名），新增章节放在 `manuscript/chapters/` 下并在 `manuscript/main.md` 中添加相对链接；共享样式在 `defaults.yml` 中调整。
+`manuscript/` 顶层仅保留 `AGENTS.md`、推荐主入口 `main.md`（可自由重命名）与共享样式配置 `defaults.yml`，新增章节放在 `manuscript/chapters/` 下并在 `manuscript/main.md` 中添加相对链接。
 
 ### 参数选项与非交互模式
 

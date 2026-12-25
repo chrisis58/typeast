@@ -25,10 +25,10 @@ A real-world workspace typically separates shared formatting, chapter files, and
 my-document/
 ├── pyproject.toml           # dependencies, optional local package & custom CLI scripts
 ├── workspace.yml            # source-root: manuscript, output-dir, defaults, plugins
-├── defaults.yml             # shared docx page setup, styles, build profiles
 ├── src/<package>/           # [optional] local plugin extensions, assets/, docs/
-├── manuscript/              # [optional] manuscripts & chapter assets
+├── manuscript/              # [optional] manuscripts, defaults & chapter assets
 │   ├── AGENTS.md            # authoring guidelines
+│   ├── defaults.yml         # shared docx page setup, styles, build profiles
 │   ├── main.md              # recommended main entry combining parts & layout scopes
 │   └── chapters/
 │       ├── cover.md

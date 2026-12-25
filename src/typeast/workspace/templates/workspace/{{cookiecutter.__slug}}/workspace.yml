@@ -1,6 +1,6 @@
 source-root: manuscript
 output-dir: output
-defaults: defaults.yml
+defaults: manuscript/defaults.yml
 {% if cookiecutter.starter == 'renderer' -%}
 plugins:
   - factory: {{ cookiecutter.__module }}::Plugin

@@ -4,7 +4,7 @@ Typeast 将**全篇共享的 Word 样式与页面设置**（`docx` 配置与 `St
 
 ## 页面设置与文档默认值
 
-在 `defaults.yml` 或入口 frontmatter 的 `docx` 下统一配置纸张、页边距、默认字体、东亚网格和排版兼容性：
+在 `manuscript/defaults.yml` 或入口 frontmatter 的 `docx` 下统一配置纸张、页边距、默认字体、东亚网格和排版兼容性：
 
 ```yaml
 docx:
