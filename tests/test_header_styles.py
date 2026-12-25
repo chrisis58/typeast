@@ -1,0 +1,218 @@
+"""Header style scopes inherit content, restore on exit, and retain numbering."""
+from io import BytesIO
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+
+from docx import Document
+import yaml
+from typeast import expanded_markdown, render_docx
+from typeast.workspace.pipeline import migrate_layout_groups
+from typeast.workspace import configure_pandoc
+
+
+class HeaderStyleTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        original = os.environ.get('PATH', '')
+        cls.addClassCleanup(os.environ.__setitem__, 'PATH', original)
+        configure_pandoc()
+
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        Document().save(self.root / 'reference.docx')
+        self.styles = {'Header': {'font-east-asian': '宋体', 'font-latin': '宋体'},
+            'Header EN': {'type': 'paragraph', 'font-east-asian': '宋体', 'font-latin': 'Times New Roman'}}
+        self.groups = {
+            'outer': {'header': {'left': 'Institution', 'right': {'title': True}}},
+            'front': {'page-numbering': {'format': 'upperRoman', 'start': 1}},
+            'english': {'header': {'style': 'Header EN'}},
+            'review': {'header': {'left': 'Anonymous'}}}
+        for name in ('before', 'inside', 'more', 'after'):
+            self.write(name + '.md', {'header-title': name}, 'Text.')
+
+    def write(self, name, meta, body):
+        path = self.root / name
+        path.write_text('---\n' + yaml.safe_dump(meta, allow_unicode=True) + '---\n\n' + body + '\n', encoding='utf-8', newline='\n')
+        return path
+
+    def entry(self, body):
+        return self.write('any-name.md', {'parser': 'composable-markdown', 'docx': {
+            'reference-doc': 'reference.docx', 'styles': self.styles}}, migrate_layout_groups(body, self.groups))
+
+    def snapshot(self, data):
+        result = []
+        for section in Document(BytesIO(data)).sections:
+            p = section.header.paragraphs[0]
+            num = section._sectPr.xpath('./w:pgNumType')
+            result.append((p.text, p.style.name, dict(num[0].attrib) if num else None))
+        return result
+
+    def scoped(self):
+        return self.entry('::::: outer\n:::: front\n- [Before](before.md)\n\n'
+            '::: english\n- [Inside](inside.md)\n- [More](more.md)\n:::\n\n'
+            '- [After](after.md)\n::::\n:::::')
+
+    def test_style_only_scope_inherits_titles_and_restores_without_restart(self):
+        data = render_docx(self.scoped())
+        snapshot = self.snapshot(data)
+        self.assertEqual([row[:2] for row in snapshot], [
+            ('Institution\tbefore', 'Header'), ('Institution\tinside', 'Header EN'),
+            ('Institution\tmore', 'Header EN'), ('Institution\tafter', 'Header')])
+        doc = Document(BytesIO(data))
+        for index, section in enumerate(doc.sections):
+            self.assertEqual(section._sectPr.xpath('w:pgNumType/@w:fmt'), ['upperRoman'])
+            self.assertEqual(section._sectPr.xpath('w:pgNumType/@w:start'), ['1'] if index == 0 else [])
+            self.assertTrue(section.footer._element.xpath('.//w:instrText[contains(., "PAGE")] | .//w:fldSimple[contains(@w:instr, "PAGE")]'))
+        self.assertEqual(doc.styles['Header EN'].font.name, 'Times New Roman')
+        self.assertEqual(doc.styles['Header'].font.name, '宋体')
+
+    def test_duplicate_header_content_is_rejected(self):
+        path = self.entry(':::: outer\n::: review\n- [Before](before.md)\n:::\n::::')
+        with self.assertRaisesRegex(ValueError, 'both write.*header.content'):
+            render_docx(path)
+
+    def test_text_and_heading_modes_inherit_style_and_restore_columns(self):
+        self.groups['outer']['header']['style'] = 'Header EN'
+        self.groups['literal'] = {'header': {'text': 'Literal'}}
+        self.groups['field'] = {'header': {'heading': '1'}}
+        self.write('inside.md', {}, '# Inside')
+        path = self.entry(':::: english\n::: literal\n- [Before](before.md)\n:::\n\n'
+            '::: field\n- [Inside](inside.md)\n:::\n::::\n\n::: outer\n- [After](after.md)\n:::')
+        doc = Document(BytesIO(render_docx(path)))
+        self.assertEqual(doc.sections[0].header.paragraphs[0].text, 'Literal')
+        self.assertTrue(doc.sections[1].header._element.xpath('.//w:fldSimple[contains(@w:instr,"STYLEREF 1")]'))
+        self.assertEqual(doc.sections[-1].header.paragraphs[0].text, 'Institution\tafter')
+        self.assertTrue(all(s.header.paragraphs[0].style.name == 'Header EN' for s in doc.sections))
+
+    def test_expanded_replay_retains_style_scopes(self):
+        entry = self.scoped()
+        expected = self.snapshot(render_docx(entry))
+        replay = self.root / 'replay.md'
+        replay.write_bytes(expanded_markdown(entry, self.root))
+        self.assertEqual(self.snapshot(render_docx(replay)), expected)
+
+    def test_invalid_styles_and_conflicting_modes_fail_clearly(self):
+        self.styles['Character Only'] = {'type': 'character', 'bold': True}
+        for header in ({'style': ''}, {'style': True}, {'style': 'Missing'}, {'style': 'Character Only'},
+                       {'style': 'Header EN', 'unknown': 'x'}, {'text': 'a', 'heading': '1'},
+                       {'text': 'a', 'left': 'b'}, {}):
+            with self.subTest(header=header):
+                self.groups['english']['header'] = header
+                with self.assertRaisesRegex(ValueError, 'header'):
+                    render_docx(self.scoped())
+
+    def local_entry(self, *, static=False):
+        if static:
+            self.groups['outer']['header']['right'] = 'Fixed'
+        self.write('inside.md', {'header-title': 'inside', 'docx': {'header-style': 'Header EN'}}, 'Text.')
+        return self.entry(':::: outer\n::: front\n- [Before](before.md)\n'
+            '- [Inside](inside.md)\n- [More](more.md)\n- [After](after.md)\n:::\n::::')
+
+    def test_frontmatter_style_is_local_and_preserves_numbering(self):
+        rows = self.snapshot(render_docx(self.local_entry()))
+        self.assertEqual([r[:2] for r in rows], [('Institution\tbefore', 'Header'),
+            ('Institution\tinside', 'Header EN'), ('Institution\tmore', 'Header'), ('Institution\tafter', 'Header')])
+        for index, row in enumerate(rows):
+            self.assertEqual(list(row[2].values()), ['upperRoman', '1'] if index == 0 else ['upperRoman'])
+
+    def test_static_header_style_changes_create_boundaries_and_restore(self):
+        rows = self.snapshot(render_docx(self.local_entry(static=True)))
+        self.assertEqual([r[:2] for r in rows], [('Institution\tFixed', 'Header'),
+            ('Institution\tFixed', 'Header EN'), ('Institution\tFixed', 'Header'), ('Institution\tFixed', 'Header')])
+        self.assertTrue(all('upperRoman' in r[2].values() for r in rows))
+
+    def test_frontmatter_style_survives_expanded_replay(self):
+        entry = self.local_entry()
+        expected = self.snapshot(render_docx(entry))
+        replay = self.root / 'expanded.md'
+        replay.write_bytes(expanded_markdown(entry, self.root))
+        self.assertEqual(self.snapshot(render_docx(replay)), expected)
+
+    def native_reference(self):
+        from docx.oxml import OxmlElement
+        from docx.oxml.ns import qn
+        reference = Document(self.root / 'reference.docx')
+        section = reference.sections[0]
+        section.header.paragraphs[0].text = 'Native header'
+        section.footer.paragraphs[0].text = 'Native footer'
+        number = OxmlElement('w:pgNumType')
+        number.set(qn('w:fmt'), 'decimal')
+        number.set(qn('w:start'), '4')
+        section._sectPr.append(number)
+        reference.save(self.root / 'reference.docx')
+
+    def test_standalone_style_preserves_native_header_and_numbering(self):
+        self.native_reference()
+        path = self.write('standalone.md', {'docx': {'reference-doc': 'reference.docx',
+            'header-style': 'Header EN', 'styles': self.styles}}, 'Text.')
+        doc = Document(BytesIO(render_docx(path)))
+        self.assertEqual(len(doc.sections), 1)
+        section = doc.sections[0]
+        self.assertEqual(section.header.paragraphs[0].text, 'Native header')
+        self.assertEqual(section.header.paragraphs[0].style.name, 'Header EN')
+        self.assertEqual(section.footer.paragraphs[0].text, 'Native footer')
+        self.assertEqual(section._sectPr.xpath('w:pgNumType/@w:start'), ['4'])
+
+    def test_document_default_restored_after_local_override_with_native_header(self):
+        self.native_reference()
+        self.write('inside.md', {'docx': {'header-style': 'Header'}}, 'Text.')
+        path = self.write('assembled.md', {'parser': 'composable-markdown', 'docx': {
+            'reference-doc': 'reference.docx', 'header-style': 'Header EN', 'styles': self.styles}},
+            '- [Before](before.md)\n- [Inside](inside.md)\n- [More](more.md)')
+        doc = Document(BytesIO(render_docx(path)))
+        self.assertEqual([s.header.paragraphs[0].style.name for s in doc.sections], ['Header EN', 'Header', 'Header EN'])
+        self.assertTrue(all(s.header.paragraphs[0].text == 'Native header' for s in doc.sections))
+        self.assertTrue(all(s.footer.paragraphs[0].text == 'Native footer' for s in doc.sections))
+        for index, section in enumerate(doc.sections):
+            self.assertEqual(section._sectPr.xpath('w:pgNumType/@w:fmt'), ['decimal'])
+            self.assertEqual(section._sectPr.xpath('w:pgNumType/@w:start'), ['4'] if index == 0 else [])
+
+    def test_native_header_links_survive_independent_style_sections(self):
+        from docx.oxml import OxmlElement
+        from docx.oxml.ns import qn
+        from docx.opc.constants import RELATIONSHIP_TYPE as RT
+        self.native_reference()
+        reference = Document(self.root / 'reference.docx')
+        header = reference.sections[0].header
+        relation = header.part.relate_to('https://example.com/reference', RT.HYPERLINK, is_external=True)
+        link = OxmlElement('w:hyperlink')
+        link.set(qn('r:id'), relation)
+        run = OxmlElement('w:r')
+        text = OxmlElement('w:t')
+        text.text = 'Docs'
+        run.append(text)
+        link.append(run)
+        header.paragraphs[0]._p.append(link)
+        reference.save(self.root / 'reference.docx')
+        self.write('inside.md', {'docx': {'header-style': 'Header EN'}}, 'Text.')
+        entry = self.write('native.md', {'parser': 'composable-markdown', 'docx': {
+            'reference-doc': 'reference.docx', 'styles': self.styles}},
+            '- [Before](before.md)\n- [Inside](inside.md)\n- [More](more.md)')
+        document = Document(BytesIO(render_docx(entry)))
+        self.assertEqual(len(document.sections), 3)
+        for section in document.sections:
+            part = section.header.part
+            ids = section.header._element.xpath('.//w:hyperlink/@r:id')
+            self.assertEqual(len(ids), 1)
+            self.assertEqual(part.rels[ids[0]].target_ref, 'https://example.com/reference')
+            self.assertEqual(section.header.paragraphs[0].text, 'Native headerDocs')
+
+    def test_bad_frontmatter_style_fails_for_entries_and_children(self):
+        self.styles['Character Only'] = {'type': 'character', 'bold': True}
+        for value in ('', True, [], {}, 'Missing', 'Character Only'):
+            for assembled in (False, True):
+                with self.subTest(value=value, assembled=assembled):
+                    path = self.write('inside.md', {'docx': {'header-style': value,
+                        'reference-doc': 'reference.docx', 'styles': self.styles}}, 'Text.')
+                    if assembled:
+                        path = self.entry('::: outer\n- [Inside](inside.md)\n:::')
+                    with self.assertRaisesRegex(ValueError, 'header.style|header-style'):
+                        render_docx(path)
+
+
+if __name__ == '__main__':
+    unittest.main()

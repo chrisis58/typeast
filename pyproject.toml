@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "typeast"
+version = "0.2.0"
+description = "Extensible Markdown rendering and configurable document builds"
+requires-python = ">=3.10"
+dependencies = [
+  "python-docx>=1.1,<2",
+  "PyYAML>=6,<7",
+  "lxml>=5,<7",
+  "pypandoc-binary==1.16.2",
+  "resvg-py>=0.5,<0.6",
+  "pillow>=12,<13",
+]
+
+[project.optional-dependencies]
+word = ["pywin32>=308; sys_platform == 'win32'"]
+
+[project.scripts]
+typeast = "typeast.workspace.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["typeast", "typeast.*"]
+
+[tool.setuptools.package-data]
+typeast = ["README.md", "docs/*.md"]

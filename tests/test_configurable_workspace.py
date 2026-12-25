@@ -1,0 +1,235 @@
+"""Behavior checks for template equality, configuration and citation policy."""
+from io import BytesIO
+import json
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+from zipfile import ZipFile
+
+from docx import Document
+from docx.oxml.ns import qn
+from typeast import RenderEngine, StyleSpec, plain, render_docx, renderer
+from typeast.engine import nodes
+from typeast.workspace import publish, configure_pandoc, WorkspaceEngine
+from typeast.workspace.config import find_root
+
+
+class ConfigurableWorkspaceTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        original = os.environ.get('PATH', '')
+        cls.addClassCleanup(os.environ.__setitem__, 'PATH', original)
+        configure_pandoc()
+
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.write('workspace.yml', 'source-root: manuscripts\noutput-dir: results\n')
+
+    def write(self, name, text):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding='utf-8')
+        return path
+
+    def test_custom_directories_build_without_plugin_or_identity_files(self):
+        entry = self.write('manuscripts/nested/anything.md', '# Portable document\n')
+        with patch('typeast.workspace.config.import_module', side_effect=AssertionError('No plugins configured')):
+            output = publish(entry)
+        self.assertEqual(find_root(entry), self.root)
+        self.assertEqual(output, self.root / 'results/nested/anything.docx')
+        with ZipFile(output) as z:
+            self.assertIn(b'Portable document', z.read('word/document.xml'))
+        report = json.loads(output.with_suffix('.build.json').read_text(encoding='utf-8'))
+        self.assertNotIn('profile', report)
+
+    def test_paper_setup_sizes_images_before_pandoc_and_writes_word_defaults(self):
+        from PIL import Image
+        entry = self.write('manuscripts/page.md', """---
+docx:
+  page-size: A4
+  margin-cm: 3
+  header-distance-cm: 2.2
+  initial-header-style: Header
+  compress-images: false
+  defaults: {reset: true, font-latin: Arial, font-east-asian: 宋体, language: en-US, language-east-asian: zh-CN}
+  grid: {type: lines, line-pitch-pt: 15.6}
+  styles:
+    Normal: {kerning-pt: 1, widow-control: false}
+    Header: {type: paragraph, built-in: true, snap-to-grid: false, border-bottom-pt: 0.5, border-bottom-space-pt: 1}
+    Example: {type: paragraph, inherit: false}
+---
+
+![](wide.png){width=16cm}
+""")
+        Image.new('RGB', (640, 200), 'black').save(entry.with_name('wide.png'))
+        doc = Document(publish(entry, diff_base=None))
+        section = doc.sections[0]
+        self.assertEqual((section.page_width.twips, section.page_height.twips), (11906, 16838))
+        self.assertAlmostEqual(section.header_distance.cm, 2.2, places=2)
+        self.assertEqual(section._sectPr.xpath('w:docGrid/@w:linePitch'), ['312'])
+        self.assertEqual(section.header.paragraphs[0].style.name, 'Header')
+        self.assertTrue(doc.styles['Header'].builtin)
+        self.assertIsNone(doc.styles['Example'].base_style)
+        self.assertFalse(doc.styles['Normal'].paragraph_format.widow_control)
+        self.assertEqual(doc.styles['Normal'].element.xpath('w:rPr/w:kern/@w:val'), ['2'])
+        self.assertEqual(doc.styles['Header'].element.xpath('w:pPr/w:snapToGrid/@w:val'), ['0'])
+        self.assertEqual(doc.styles['Header'].element.xpath('w:pPr/w:pBdr/w:bottom/@w:space'), ['1'])
+        base = doc.styles.element.xpath('w:docDefaults/w:rPrDefault/w:rPr')[0]
+        self.assertEqual(base.xpath('w:rFonts/@w:eastAsia'), ['宋体'])
+        self.assertEqual(base.xpath('w:rFonts/@w:ascii'), ['Arial'])
+        self.assertEqual(base.xpath('w:lang/@w:eastAsia'), ['zh-CN'])
+        self.assertEqual(doc.settings.element.xpath('w:doNotAutoCompressPictures/@w:val'), ['1'])
+        self.assertAlmostEqual(doc.inline_shapes[0].width.pt, 425, places=1)
+
+    def test_page_setup_rejects_invalid_values(self):
+        for option in ('page-size: invalid', 'grid: {line-pitch-pt: 0}', 'grid: {type: wrong}',
+                       'defaults: {reset: "true"}', 'compress-images: 1', 'header-distance-cm: -1',
+                       'styles: {Normal: {built-in: 1}}', 'styles: {Normal: {inherit: 1}}'):
+            with self.subTest(option=option):
+                entry = self.write('manuscripts/doc.md', f'---\ndocx:\n  {option}\n---\nExample')
+                with self.assertRaisesRegex(ValueError, 'docx'):
+                    publish(entry, diff_base=None)
+
+    def test_font_color_overrides_reference_theme_without_plugin(self):
+        reference = Document()
+        theme = {'val': '4472C4', 'themeColor': 'accent1', 'themeShade': 'BF', 'themeTint': '99'}
+        for name in ('Heading 1', 'Heading 2'):
+            color = reference.styles[name].element.get_or_add_rPr().get_or_add_color()
+            for key, value in theme.items():
+                color.set(qn(f'w:{key}'), value)
+        entry = self.write('manuscripts/colors.md',
+            "---\ndocx:\n  reference-doc: reference.docx\n  styles:\n"
+            "    Heading 1: {font-color: '#aBc012'}\n"
+            "    Highlighted: {type: character, font-color: '123456'}\n---\n# Title\n")
+        reference.save(entry.with_name('reference.docx'))
+        doc = Document(publish(entry))
+        heading = doc.styles['Heading 1']
+        self.assertEqual(str(heading.font.color.rgb), 'ABC012')
+        self.assertEqual(dict(heading.element.get_or_add_rPr().color.attrib), {qn('w:val'): 'ABC012'})
+        unchanged = doc.styles['Heading 2'].element.get_or_add_rPr().color
+        self.assertEqual(dict(unchanged.attrib), {qn(f'w:{key}'): value for key, value in theme.items()})
+        self.assertEqual(str(doc.styles['Highlighted'].font.color.rgb), '123456')
+
+    def test_invalid_font_color_reports_config_path(self):
+        entry = self.write('manuscripts/colors.md',
+            "---\ndocx:\n  styles:\n    Normal: {font-color: 'blue'}\n---\nText\n")
+        with self.assertRaisesRegex(ValueError, r'docx\.styles\.Normal\.font-color: expected'):
+            publish(entry)
+
+    def test_explicit_configuration_does_not_require_conventional_workspace_name(self):
+        (self.root / 'workspace.yml').unlink()
+        config = self.write('custom.yml', 'source-root: manuscripts\noutput-dir: exported\n')
+        entry = self.write('manuscripts/source.md', '# Explicit config\n')
+        self.assertEqual(publish(entry, config=config), self.root / 'exported/source.docx')
+
+    def test_word_update_obeys_setting_for_any_filename_and_parser(self):
+        for filename in ('layout.md', 'layout-review.md', 'arbitrary.md'):
+            for parser in ('markdown', 'composable-markdown'):
+                for enabled in (True, False):
+                    with self.subTest(filename=filename, parser=parser, enabled=enabled):
+                        self.write('manuscripts/child.md', '# Child\n')
+                        body = '- [Child](child.md)' if parser == 'composable-markdown' else '# Document'
+                        queue = '[word-update]' if enabled else '[]'
+                        entry = self.write('manuscripts/' + filename,
+                            f'---\nparser: {parser}\nbuild:\n  pre-publish: {queue}\n---\n{body}\n')
+                        def update(data, **kwargs):
+                            return data, {'status': 'passed'}
+                        with patch('typeast.workspace.word.update_with_word', side_effect=update) as word:
+                            publish(entry)
+                            self.assertEqual(word.call_count, int(enabled))
+
+    def test_defaults_includes_and_local_false_are_respected(self):
+        self.write('workspace.yml', 'source-root: manuscripts\ndefaults: config/style.yml\n')
+        self.write('config/base.yml', 'build:\n  pre-publish: [word-update]\ndocx: {styles: {Normal: {bold: true}}}\n')
+        self.write('config/style.yml', 'include: base.yml\n')
+        entry = self.write('manuscripts/entry.md', '---\nbuild:\n  pre-publish: []\n---\n# Entry\n')
+        engine = WorkspaceEngine(self.root, entry)
+        tree = engine.render(entry)
+        self.assertEqual(engine.pre_publish, ())
+        self.assertTrue(tree['meta']['docx']['c']['styles']['c']['Normal']['c']['bold']['c'])
+
+    def test_registered_styles_resolve_before_parts_and_merge_all_override_layers(self):
+        style = StyleSpec('Plugin Body', 'paragraph', display_name='插件正文', options={
+            'line-spacing-pt': 20, 'font-latin': 'Times New Roman', 'font-east-asian': '宋体',
+        })
+
+        @renderer('style-reader')
+        def reader(ctx):
+            definition = ctx.styles[style.key]
+            self.assertEqual(ctx.styles.display_name(style), '测试正文')
+            self.assertNotIn('line-spacing-pt', definition)
+            return ctx.blocks
+
+        @renderer('style-writer')
+        def writer(ctx):
+            return [style.wrap(ctx.blocks)]
+
+        self.write('workspace.yml', 'source-root: manuscripts\noutput-dir: results\ndefaults: defaults.yml\n')
+        self.write('defaults.yml', 'docx: {styles: {Plugin Body: {line-spacing-pt: 22}}}\n')
+        self.write('manuscripts/override.yml', 'docx: {styles: {Plugin Body: {font: Arial}}}\n')
+        read = self.write('manuscripts/reader.md', '---\nrenderer: style-reader\n---\n\nEarlier.\n')
+        self.write('manuscripts/writer.md', '---\nrenderer: style-writer\n---\n\nWritten.\n')
+        source = self.write('manuscripts/entry.md', '---\nparser: composable-markdown\ninclude: override.yml\n'
+                            'docx: {styles: {Plugin Body: {line-spacing: 1.25, display-name: 测试正文}}}\n---\n\n'
+                            '- [Read](reader.md)\n- [Write](writer.md)\n')
+        engine = WorkspaceEngine(self.root, source)
+        engine.register(reader, writer)
+        engine.register_styles(style, renderers={'style-writer'})
+        self.assertNotIn('docx', engine.expand(read)['meta'])
+        doc = Document(BytesIO(render_docx(source, engine=engine)))
+        paragraph = next(p for p in doc.paragraphs if p.text == 'Written.')
+        self.assertEqual(paragraph.style.name, '测试正文')
+        self.assertEqual(paragraph.style.font.name, 'Arial')
+        self.assertEqual(paragraph.style.paragraph_format.line_spacing, 1.25)
+
+    def test_display_name_preserves_style_id_and_applied_paragraph(self):
+        path = self.write('manuscripts/entry.md', '::: {custom-style="My Body"}\nExample.\n:::\n')
+        original = Document(publish(path)).paragraphs[0].style
+        self.write('workspace.yml', 'source-root: manuscripts\noutput-dir: results\ndefaults: format.yml\n')
+        self.write('format.yml', 'docx:\n  styles:\n    My Body:\n      display-name: 报告正文\n')
+        renamed = Document(publish(path)).paragraphs[0].style
+        self.assertEqual(renamed.name, '报告正文')
+        self.assertEqual(renamed.style_id, original.style_id)
+        self.assertFalse(renamed.element.xpath('w:aliases'))
+
+    def test_docx_hook_needs_no_renderer_hooks(self):
+        from io import BytesIO
+        from types import SimpleNamespace
+        from docx import Document
+        entry = self.write('manuscripts/report.md', '---\nbuild: {post-render: [sample]}\n---\n# Custom processing\n')
+        self.write('workspace.yml', 'source-root: manuscripts\nplugins:\n  - factory: custom::processor\n')
+        from typeast import post_render
+
+        @post_render('sample')
+        def finish(ctx):
+            document = Document(BytesIO(ctx.data))
+            document.core_properties.subject = 'processed by application'
+            output = BytesIO()
+            document.save(output)
+            ctx.report['custom_processor'] = 'passed'
+            return output.getvalue()
+        factory = lambda root, options: SimpleNamespace(install=lambda engine: engine.register(finish))
+        with patch('typeast.workspace.pipeline.load_callable', return_value=factory):
+            output = publish(entry)
+        self.assertEqual(Document(output).core_properties.subject, 'processed by application')
+        report = json.loads(output.with_suffix('.build.json').read_text(encoding='utf-8'))
+        self.assertEqual(report['hooks']['post-render'][0]['sample']['report']['custom_processor'], 'passed')
+
+    def test_renderer_only_plugin_needs_no_postprocessing_hooks(self):
+        from types import SimpleNamespace
+        from docx import Document
+        extension = self.write('renderers.py',
+            'from typeast import renderer\n'
+            '@renderer("custom")\n'
+            'def render(ctx):\n'
+            '    return [{"t": "Para", "c": [{"t": "Str", "c": "Custom renderer output"}]}]\n')
+        entry = self.write('manuscripts/report.md', '---\nrenderer: custom\n---\nInput\n')
+        self.write('workspace.yml', 'source-root: manuscripts\nplugins:\n  - factory: custom::renderer\n')
+        factory = lambda root, options: SimpleNamespace(install=lambda engine: engine.load_extensions(extension))
+        with patch('typeast.workspace.pipeline.load_callable', return_value=factory):
+            output = publish(entry)
+        self.assertIn('Custom renderer output', [p.text for p in Document(output).paragraphs])

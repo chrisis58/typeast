@@ -1,0 +1,205 @@
+"""Parser selection, source transformations and composition boundaries."""
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+
+from typeast import RenderEngine, expanded_markdown, parser, plain, pre_parse, renderer, template_alias
+from typeast.builtins import assemble
+from typeast.engine import nodes, parse_markdown
+from typeast.engine.diagnostics import DiagnosticError
+from typeast.workspace import WorkspaceEngine, configure_pandoc, inspect_extensions, inspect_pipeline, publish
+
+
+class ParserTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        configure_pandoc()
+
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        self.config = self.write('workspace.yml', 'source-root: .\noutput-dir: output\n')
+
+    def write(self, name, text):
+        path = self.root / name
+        path.parent.mkdir(exist_ok=True, parents=True)
+        path.write_text(text, encoding='utf-8')
+        return path
+
+    def test_composition_uses_entry_queue_and_reports_source_count(self):
+        self.write('child.md', '---\nbuild: {pre-parse: [absent]}\n---\nBody')
+        entry = self.write('entry.md', '---\nparser: composable-markdown\n---\n- [Child](child.md)')
+        plan = inspect_pipeline(entry, config=self.config)
+        self.assertEqual(plan['parser'], 'composable-markdown')
+        self.assertEqual(plan['requested_parser'], 'composable-markdown')
+        self.assertEqual(plan['templates'][1]['parser'], 'markdown')
+        self.assertEqual(plan['queues']['pre-parse'], [])
+        path = publish(entry, config=self.config, diff_base=None)
+        report = json.loads(path.with_suffix('.build.json').read_bytes())
+        self.assertNotIn('pre-parse', report['hooks'])
+        run, = report['parsers']
+        self.assertEqual(run['composable-markdown']['report'], {'sources': 1})
+
+    def test_composition_alias_requires_explicit_registration(self):
+        self.write('child.md', 'Body')
+        entry = self.write('entry.md', '---\nrenderer: compose\n---\n- [Child](child.md)')
+        with self.assertRaisesRegex(ValueError, 'Unknown renderer'):
+            RenderEngine().render(entry)
+        alias = template_alias('book', parser='composable-markdown', renderer='markdown')
+        entry.write_text('---\nrenderer: book\n---\n- [Child](child.md)', encoding='utf-8')
+        actual = RenderEngine(alias).render(entry)
+        entry.write_text('---\nparser: composable-markdown\n---\n- [Child](child.md)', encoding='utf-8')
+        self.assertEqual(actual, RenderEngine().render(entry))
+
+    def test_choice_errors_include_the_template_path(self):
+        for field, code in [('parser: missing', 'unknown_parser'), ('parser: []', 'invalid_parser'),
+                            ('parser: markdown\nrenderer: book', 'parser_conflict')]:
+            with self.subTest(field=field):
+                entry = self.write('entry.md', f'---\n{field}\n---\nBody')
+                with self.assertRaises(DiagnosticError) as exc:
+                    alias = template_alias('book', parser='composable-markdown', renderer='markdown')
+                    RenderEngine(alias).render(entry)
+                self.assertEqual(exc.exception.code, code)
+                self.assertEqual(Path(exc.exception.path), entry)
+
+    def test_invalid_pandoc_document_fails_during_parse(self):
+        entry = self.write('entry.md', '---\nparser: invalid\n---\nBody')
+
+        @parser('invalid')
+        def invalid(ctx):
+            return doc
+
+        for doc in ({'blocks': []}, {'blocks': [], 'pandoc-api-version': '1.23'},
+                    {'blocks': ['text'], 'pandoc-api-version': [1, 23]}):
+            with self.subTest(doc=doc):
+                engine = RenderEngine(invalid)
+                with self.assertRaises(DiagnosticError) as exc:
+                    engine.render(entry)
+                self.assertEqual(exc.exception.code, 'invalid_parser_result')
+                self.assertEqual(engine.trace.parsers[0]['invalid']['status'], 'failed')
+
+    def test_pre_parse_must_return_template(self):
+        @pre_parse('bad')
+        def bad(ctx):
+            return ctx.template.body
+
+        path = self.write('entry.md', '---\nbuild: {pre-parse: [bad]}\n---\nBody')
+        with self.assertRaisesRegex(DiagnosticError, 'must return a Template'):
+            RenderEngine(bad).render(path)
+
+    def test_custom_renderer_consumes_the_composed_tree(self):
+        @renderer('wrapper')
+        def wrapper(ctx):
+            ctx.blocks.append({'t': 'Para', 'c': [{'t': 'Str', 'c': 'Tail'}]})
+            return ctx.blocks
+
+        self.write('leaf.md', 'Body')
+        entry = self.write('entry.md', '---\nparser: composable-markdown\nrenderer: wrapper\n---\n- [L](leaf.md)')
+        self.assertEqual([plain(b) for b in RenderEngine(wrapper).render(entry)['blocks']], ['Body', 'Tail'])
+
+    def test_repeated_custom_sources_rebind_links_and_replay_as_markdown(self):
+        class Plugin:
+            @parser('custom')
+            def custom(self, ctx):
+                ctx.report['chapter'] = ctx.template.path.stem
+                return parse_markdown(ctx.template.body, ctx.template.path.parent)
+
+        entry = self.write('entry.md', '---\nparser: composable-markdown\n---\n- [A](leaf.md)\n- [B](leaf.md)')
+        self.write('leaf.md', '---\nparser: custom\n---\n# Chapter {#chapter}\n\n[Here](#chapter)')
+        engine = RenderEngine(Plugin().custom)
+        tree = engine.render(entry)
+        ids = [attr[0] for _, attr, _ in nodes(tree['blocks'], 'Header')]
+        links = [target[0] for _, _, target in nodes(tree['blocks'], 'Link')]
+        self.assertEqual(len(set(ids)), 2)
+        self.assertEqual(links, ['#' + key for key in ids])
+        self.assertEqual([list(r) for r in engine.trace.parsers], [['composable-markdown'], ['custom'], ['custom']])
+        self.assertEqual(engine.trace.parsers[1]['custom']['report'], {'chapter': 'leaf'})
+        replay = self.root / 'replay.md'
+        replay.write_bytes(expanded_markdown(entry, self.root, engine=engine))
+        reader = RenderEngine()
+        self.assertEqual(plain(reader.render(replay)['blocks']), plain(tree['blocks']))
+        self.assertEqual(list(reader.trace.parsers[0]), ['markdown'])
+
+    def test_independent_manifests_can_share_an_anchored_leaf(self):
+        @parser('book')
+        def book(ctx):
+            return assemble(ctx, [ctx.template.body.strip()])
+
+        entry = self.write('entry.md', '---\nparser: composable-markdown\n---\n- [A](a/book.md)\n- [B](b/book.md)')
+        for directory in ('a', 'b'):
+            self.write(directory + '/book.md', '---\nparser: book\n---\n../leaf.md')
+        content = '# Chapter {#chapter}\n\n[Here](#chapter)'
+        self.write('leaf.md', content)
+        engine = RenderEngine(book)
+        blocks = engine.render(entry)['blocks']
+        ids = [attr[0] for _, attr, _ in nodes(blocks, 'Header')]
+        self.assertEqual(len(set(ids)), 2)
+        self.assertEqual([target[0] for _, _, target in nodes(blocks, 'Link')], ['#' + key for key in ids])
+        self.write('other.md', content)
+        self.write('b/book.md', '---\nparser: book\n---\n../other.md')
+        with self.assertRaisesRegex(ValueError, 'Duplicate identifier #chapter'):
+            engine.render(entry)
+
+    def test_layout_origin_does_not_rebase_nested_leaf_anchors(self):
+        @parser('book')
+        def book(ctx):
+            return assemble(ctx, ['sub/inner.md'])
+
+        entry = self.write('entry.md', '---\nparser: composable-markdown\n---\n- [A](a/book.md)\n- [B](b/book.md)')
+        for directory in ('a', 'b'):
+            self.write(directory + '/book.md', '---\nparser: book\n---\nIndex')
+            self.write(directory + '/sub/inner.md', '---\nparser: composable-markdown\nlayout: page-layout\n'
+                       'page-numbering: {format: upperRoman}\n---\n- [L](../../leaf.md)')
+        self.write('leaf.md', '# Heading {#anchor}\n\n[Here](#anchor)')
+        blocks = RenderEngine(book).render(entry)['blocks']
+        ids = [attr[0] for _, attr, _ in nodes(blocks, 'Header')]
+        self.assertEqual(len(set(ids)), 2)
+        self.assertEqual([target[0] for _, _, target in nodes(blocks, 'Link')], ['#' + key for key in ids])
+
+    def test_loading_entry_as_child_does_not_change_publish_options(self):
+        @parser('load-only')
+        def load_only(ctx):
+            ctx.load_template(ctx.template.path)
+            return parse_markdown('Body', ctx.template.path.parent)
+
+        path = self.write('entry.md', '---\nparser: load-only\nbuild: {output-filename: desired, '
+                          'read-only: false, pre-publish: [close-output]}\n---\nBody')
+        engine = WorkspaceEngine(self.root, path, {})
+        engine.register(load_only)
+        engine.check_assembly()
+        self.assertEqual(engine.output_filename, 'desired.docx')
+        self.assertFalse(engine.output_read_only)
+        self.assertEqual([step.name for step in engine.pre_publish], ['close-output'])
+
+    def test_inspect_replayed_child_shows_actual_parser(self):
+        entry = self.write('entry.md', '---\nparser: composable-markdown\n---\n- [Child](child.md)')
+        self.write('child.md', '---\nparser: composable-markdown\ntypeast: {expanded: {}}\n---\nBody')
+        plan = inspect_pipeline(entry, config=self.config)
+        child = plan['templates'][1]
+        self.assertEqual(child['requested_parser'], 'composable-markdown')
+        self.assertEqual(child['parser'], 'markdown')
+
+    def test_parser_dispatch_checks_cycles_and_resolves_relative_paths(self):
+        @parser('delegate')
+        def delegate(ctx):
+            return ctx.parse(ctx.load_template(ctx.template.body.strip()))
+
+        entry = self.write('entry.md', '---\nparser: delegate\n---\nsub/child.md')
+        self.write('sub/child.md', '---\nparser: delegate\n---\nleaf.md')
+        self.write('sub/leaf.md', 'Text')
+        engine = RenderEngine(delegate)
+        self.assertEqual(plain(engine.render(entry)['blocks']), 'Text')
+        self.write('sub/leaf.md', '---\nparser: delegate\n---\n../entry.md')
+        with self.assertRaisesRegex(DiagnosticError, 'Circular template reference'):
+            engine.render(entry)
+        self.assertEqual(engine.trace.parsers[0]['delegate']['status'], 'failed')
+
+    def test_inspection_and_duplicate_registration(self):
+        detail = inspect_extensions('parsers', name='composable-markdown', builtins=True)['detail']
+        self.assertEqual(detail['kind'], 'parser')
+        self.assertIn('parser: composable-markdown', detail['documentation'])
+        engine = RenderEngine()
+        with self.assertRaisesRegex(ValueError, 'duplicate parser'):
+            engine.register(engine.parsers['markdown'])

@@ -1,0 +1,118 @@
+"""SVG metadata controls PNG output through the normal build pipeline."""
+from io import BytesIO
+from pathlib import Path
+from struct import unpack
+from tempfile import TemporaryDirectory
+import unittest
+from zipfile import ZipFile
+
+from docx import Document
+from docx.shared import Cm
+from typeast import RenderEngine, expanded_markdown
+from typeast.workspace import publish, check, configure_pandoc, render
+from typeast.engine import nodes
+from typeast.builtins.hooks.svg_rasterize import read_svg
+
+
+SVG = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 40">'
+       '%s<rect width="80" height="40" fill="steelblue" /></svg>')
+QUEUE = 'build:\n  pre-render: [svg-rasterize]\n'
+
+
+class SvgRasterizeTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        configure_pandoc()
+
+    def setUp(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.write('workspace.yml', 'source-root: .\noutput-dir: output\n')
+
+    def write(self, name, text, *, encoding='utf-8'):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding=encoding)
+        return path
+
+    def write_svg(self, name, attributes=None):
+        metadata = '' if attributes is None else (
+            f'<metadata><mr:raster xmlns:mr="urn:typeast:svg" {attributes}/></metadata>')
+        return self.write(name, SVG % metadata)
+
+    def test_composed_build_and_expanded_replay_embed_sized_png(self):
+        entry = self.write('entry.md', f'---\nparser: composable-markdown\n{QUEUE}---\n- [Chapter](nested/body.md)\n')
+        self.write('nested/body.md', '![Flow](<figures/示意 图.SVG>)\n\n'
+                   '<img src="figures/示意%20图.SVG" alt="Flow detail" data-docx-width="8cm" />\n\n'
+                   '![Default](figures/default.svg)\n\n'
+                   '![Exact](figures/exact.svg)\n\n'
+                   '![Physical size](figures/physical.svg)\n')
+        svg = self.write_svg('nested/figures/示意 图.SVG', 'width="480" docx-width="6cm"')
+        original = svg.read_bytes()
+        self.write_svg('nested/figures/default.svg')
+        self.write_svg('nested/figures/exact.svg', 'width="300" height="100"')
+        physical = (SVG % '').replace('viewBox="0 0 80 40"', 'width="1in" height="0.5in"')
+        self.write('nested/figures/physical.svg', '<?xml version="1.0" encoding="UTF-16"?>' + physical,
+                   encoding='utf-16')
+
+        output = publish(entry, diff_base=None)
+        replay = self.root / 'expanded.md'
+        replay.write_bytes(expanded_markdown(entry, self.root))
+        self.assertEqual(svg.read_bytes(), original)
+        svg.unlink()
+        for path in (output, publish(replay, diff_base=None)):
+            data = path.read_bytes()
+            with ZipFile(BytesIO(data)) as archive:
+                media = [archive.read(name) for name in archive.namelist() if name.startswith('word/media/')]
+            self.assertEqual(len(media), 4)
+            self.assertTrue(all(image.startswith(b'\x89PNG\r\n\x1a\n') for image in media))
+            self.assertCountEqual([unpack('>II', image[16:24]) for image in media],
+                                  [(480, 240), (80, 40), (300, 100), (96, 48)])
+            first, second, *_ = Document(BytesIO(data)).inline_shapes
+            self.assertAlmostEqual(first.width, Cm(6), delta=635)
+            self.assertAlmostEqual(first.height, Cm(3), delta=635)
+            self.assertAlmostEqual(second.width, Cm(8), delta=635)
+
+    def test_only_typeast_raster_metadata_applies(self):
+        tag = '<raster xmlns="urn:typeast:svg" width="480" docx-width="6cm"/>'
+        other = tag.replace('urn:typeast:svg', 'urn:example:svg')
+
+        def example(tags):
+            return self.write('figure.svg', SVG % f'<metadata>{tags}</metadata>')
+
+        self.assertEqual(read_svg(example(other))[1:], ({}, []))
+        _, options, dimensions = read_svg(example(other + tag))
+        self.assertEqual(options, {'width': 480})
+        self.assertTrue(dimensions)
+        with self.assertRaisesRegex(ValueError, 'at most one raster'):
+            read_svg(example(tag + tag))
+
+    def test_invalid_metadata_names_the_source_and_dimension(self):
+        entry = self.write('body.md', f'---\n{QUEUE}---\n![Flow](bad.svg)\n')
+        for attrs, error in [('width="0"', 'raster width'), ('docx-height="2%"', 'data-docx-height')]:
+            with self.subTest(attributes=attrs):
+                self.write_svg('bad.svg', attrs)
+                with self.assertRaisesRegex(ValueError, rf'bad\.svg: .*{error}'):
+                    RenderEngine().expand(entry)
+
+    def test_only_enabled_local_svg_references_are_converted(self):
+        body = ('![Remote](https://example.invalid/vector.svg)\n\n'
+                '![Section](image.svg#part)\n\n![Bitmap](image.png)\n\n'
+                '`![Code](missing.svg)`\n')
+        entry = self.write('body.md', f'---\n{QUEUE}---\n' + body)
+        images = list(nodes(RenderEngine().expand(entry), 'Image'))
+        self.assertEqual([target[0] for _, _, target in images],
+                         ['https://example.invalid/vector.svg', 'image.svg#part', 'image.png'])
+        disabled = self.write('disabled.md', '![SVG](missing.svg)\n')
+        image, = nodes(RenderEngine().expand(disabled), 'Image')
+        self.assertEqual(image[2][0], 'missing.svg')
+
+    def test_rasterization_failure_names_the_svg(self):
+        self.write_svg('flow.svg', 'width="4294967296"')
+        entry = self.write('body.md', f'---\n{QUEUE}---\n![Flow](flow.svg)\n')
+        self.assertEqual(check(entry), entry)
+        output = self.root / 'intermediate.docx'
+        with self.assertRaisesRegex(ValueError, r'flow\.svg: cannot rasterize SVG'):
+            render(entry, output=output)
+        self.assertFalse(output.exists())

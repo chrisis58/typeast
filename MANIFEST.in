@@ -1,0 +1,5 @@
+include CLI.md
+include EXTENDING.md
+include examples/workspace.yml
+include examples/pages/*.md
+include tests/test_*.py

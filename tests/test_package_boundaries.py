@@ -1,0 +1,67 @@
+"""The generic engine distribution must work without the application package."""
+from importlib import metadata
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class PackageBoundaryTests(unittest.TestCase):
+    def test_engine_distribution_excludes_application_modules_and_resources(self):
+        distribution = metadata.distribution("typeast")
+        files = {str(path).replace("\\", "/") for path in distribution.files}
+        for module in ("engine/pipeline", "engine/extensions", "workspace/cli", "workspace/pipeline",
+                       "builtins/renderers/markdown", "builtins/hooks/git_review", "builtins/parsers/markdown", "builtins/parsers/composable_markdown"):
+            self.assertIn(f"typeast/{module}.py", files)
+        self.assertNotIn("typeast/build/pipeline.py", files)
+        self.assertNotIn("typeast/engine.py", files)
+        self.assertNotIn("typeast/builtins.py", files)
+        self.assertNotIn("typeast/_compat.py", files)
+        scripts = {ep.name: ep.value for ep in distribution.entry_points if ep.group == 'console_scripts'}
+        self.assertEqual(scripts, {'typeast': 'typeast.workspace.cli:main'})
+        modules = {file for file in files if file.endswith('.py')}
+        self.assertTrue(all(file.startswith('typeast/') for file in modules))
+        self.assertEqual({file.split('/')[1] for file in modules},
+                         {'__init__.py', '__main__.py', 'engine', 'workspace', 'builtins'})
+        self.assertIn('typeast/docs/markdown.md', files)
+
+    def test_public_packages_and_default_registration(self):
+        import typeast
+        from typeast import builtins, engine, workspace
+        from typeast.workspace import pipeline
+
+        self.assertIs(typeast.RenderEngine, engine.RenderEngine)
+        self.assertIs(typeast.PostPublishContext, engine.PostPublishContext)
+        self.assertIs(workspace.WorkspaceEngine, pipeline.WorkspaceEngine)
+        self.assertFalse(hasattr(workspace, "build"))
+        self.assertIs(engine.RenderEngine().renderers["markdown"], builtins.render_markdown)
+        self.assertEqual(engine.RenderPipeline().renderers, {})
+        workspace_engine = workspace.WorkspaceEngine(ROOT, None, config={})
+        self.assertIs(workspace_engine._hooks["git-review"].callback, builtins.git_review)
+
+    def test_core_and_default_renderers_load_without_workspace(self):
+        script = (
+            "import sys, typeast\n"
+            "engine = typeast.RenderEngine()\n"
+            "assert 'markdown' in engine.renderers and 'composable-markdown' in engine.parsers and 'expand' not in engine._hooks\n"
+            "assert 'git-review' not in engine._hooks\n"
+            "assert 'typeast.workspace' not in sys.modules\n"
+        )
+        subprocess.run([sys.executable, '-I', '-c', script], check=True)
+
+    def test_installed_module_entry_points_in_an_isolated_workspace(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'workspace.yml').write_text('source-root: .\n', encoding='utf-8')
+            (root / 'entry.md').write_text('# Example\n', encoding='utf-8')
+            for module in ('typeast', 'typeast.workspace', 'typeast.engine'):
+                with self.subTest(module=module):
+                    args = ['entry.md', '-o', module + '.md'] if module == 'typeast.engine' else [
+                        'publish', 'entry.md', '--no-diff', '-o', module + '.docx']
+                    result = subprocess.run([sys.executable, '-I', '-m', module, *args],
+                                            cwd=root, capture_output=True, text=True, encoding='utf-8')
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertTrue((root / args[-1]).is_file())

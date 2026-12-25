@@ -1,0 +1,164 @@
+import argparse
+from contextlib import redirect_stdout
+import json
+from pathlib import Path
+import sys
+
+from typeast.engine.diagnostics import DiagnosticError
+
+
+def _document_arguments(command, *, config_default=None):
+    command.add_argument('source', type=Path)
+    command.add_argument('-o', '--output', type=Path, help='Override the configured DOCX path')
+    command.add_argument('--config', type=Path, default=config_default, help='Workspace YAML configuration')
+    command.add_argument('--profile', help='Select an entry frontmatter profile')
+
+
+def _query(args):
+    if args.command == 'check':
+        from .pipeline import check
+        path = check(args.source, config=args.config, profile=args.profile)
+        return dict(source=str(path), profile=args.profile)
+    from .inspection import inspect_extensions, inspect_pipeline
+    if args.kind == 'pipeline':
+        return inspect_pipeline(args.source, config=args.config, profile=args.profile,
+                                output=args.output, no_diff=args.no_diff)
+    return inspect_extensions(args.kind, name=getattr(args, 'name', None),
+                              config=args.config, builtins=args.builtins, compact=args.json)
+
+
+def _write_json(payload):
+    text = json.dumps(payload, ensure_ascii=False) + '\n'
+    # Windows pipes may default to a legacy code page. Keep the CLI wire format
+    # UTF-8 without changing the encoding of a caller's redirected text stream.
+    buffer = getattr(sys.stdout, 'buffer', None)
+    if buffer is None:
+        sys.stdout.write(text)
+    else:
+        buffer.write(text.encode('utf-8', errors='backslashreplace'))
+        buffer.flush()
+
+
+def _run_query(args):
+    command = args.command
+    if command == 'inspect' and args.kind:
+        command += ' ' + args.kind
+    envelope = dict(schema_version=1, command=command, ok=True, diagnostics=[])
+    try:
+        # Keep ordinary plugin print() output away from the machine-readable stream.
+        with redirect_stdout(sys.stderr if args.json else sys.stdout):
+            result = _query(args)
+    except Exception as error:
+        if not isinstance(error, DiagnosticError):
+            path = getattr(error, 'filename', None) or getattr(args, 'source', None) or args.config
+            code = 'io_error' if isinstance(error, OSError) else 'validation_error'
+            error = DiagnosticError(code, str(error) or type(error).__name__, path=path,
+                                    hint='Check workspace settings, template metadata and plugin declarations.')
+        if args.json:
+            _write_json({**envelope, 'ok': False, 'diagnostics': [error.as_dict()]})
+        else:
+            print(f'Error: {error}', file=sys.stderr)
+        raise SystemExit(1) from None
+    if args.json:
+        _write_json({**envelope, **result})
+    elif args.command == 'check':
+        print('Template check passed: ' + result['source'])
+    else:
+        from .inspection import format_inspection
+        format_inspection(args.kind, result)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description='Build Markdown using workspace configuration')
+    commands = parser.add_subparsers(dest='command', required=True)
+    b = commands.add_parser('publish', help='Render, publish and run the configured post-publish actions')
+    _document_arguments(b)
+    b.add_argument('--keep-intermediate', action='store_true',
+                   help='Save the DOCX produced by post-render before publishing')
+    b.add_argument('--quiet', action='store_true', help='Hide progress on stderr')
+    b.add_argument('--no-diff', action='store_true',
+                   help='Build current content without running Git comparison')
+    b.add_argument('--diff-base', metavar='COMMIT',
+                   help='Base Git commit (default: HEAD; no repository/commit renders without marks)')
+    b.add_argument('--diff-target', help='Target Git commit (default: working tree)')
+    b.add_argument('--diff-deletions', choices=('comments', 'strike'),
+                   help='Show deleted text as comments (default) or ordinary red strikethrough')
+    render = commands.add_parser('render', help='Render and process an intermediate DOCX without publishing')
+    _document_arguments(render)
+    check = commands.add_parser('check', help='Check template assembly through post-parse')
+    check.add_argument('source', type=Path)
+    check.add_argument('--config', type=Path, help='Workspace YAML configuration')
+    check.add_argument('--profile', help='Select an entry frontmatter profile')
+    check.add_argument('--json', action='store_true', help='Emit structured diagnostics')
+    inspect = commands.add_parser('inspect', help='List extensions or preview a publication pipeline')
+    inspect.add_argument('--config', type=Path, help='Workspace YAML configuration')
+    inspect.add_argument('--builtins', action='store_true', help='Skip workspace plugins')
+    inspect.add_argument('--json', action='store_true', help='Emit a compact overview as JSON')
+    kinds = inspect.add_subparsers(dest='kind')
+    for kind in ('parsers', 'renderers', 'layouts', 'hooks', 'styles'):
+        catalog = kinds.add_parser(kind, help=f'List registered {kind} or show one by name')
+        catalog.add_argument('name', nargs='?', help='Show one extension or style set')
+        catalog.add_argument('--config', type=Path, default=argparse.SUPPRESS, help='Workspace YAML configuration')
+        catalog.add_argument('--builtins', action='store_true', default=argparse.SUPPRESS, help='Skip workspace plugins')
+        catalog.add_argument('--json', action='store_true', default=argparse.SUPPRESS)
+    plan = kinds.add_parser('pipeline', help='Resolve queues and outputs through post-parse')
+    _document_arguments(plan, config_default=argparse.SUPPRESS)
+    plan.add_argument('--no-diff', action='store_true')
+    plan.add_argument('--json', action='store_true', default=argparse.SUPPRESS)
+    c = commands.add_parser('clean', help='Remove build products from the configured output directory')
+    c.add_argument('--config', type=Path, help='Workspace YAML configuration')
+    verify = commands.add_parser('verify', help='Verify an existing DOCX using the configured validator')
+    verify.add_argument('source', type=Path)
+    verify.add_argument('--config', type=Path, help='Workspace YAML configuration')
+    verify.add_argument('--quiet', action='store_true', help='Hide progress on stderr')
+    args = parser.parse_args(argv)
+    if args.command == 'inspect' and args.builtins and (args.config or args.kind == 'pipeline'):
+        inspect.error('--builtins cannot be combined with --config or pipeline')
+    if args.command in ('check', 'inspect'):
+        return _run_query(args)
+    try:
+        if args.command == 'publish':
+            from .api import publish
+            from .progress import ConsoleProgress
+            review = {'diff_target': args.diff_target, 'diff_deletions': args.diff_deletions}
+            if args.no_diff:
+                if any(value is not None for value in (args.diff_base, args.diff_target, args.diff_deletions)):
+                    b.error('--no-diff cannot be combined with --diff-base, --diff-target or --diff-deletions')
+                review['diff_base'] = None
+            elif args.diff_base is not None:
+                review['diff_base'] = args.diff_base
+            with ConsoleProgress(quiet=args.quiet) as progress:
+                result = publish(args.source, output=args.output, config=args.config,
+                                 progress=progress, profile=args.profile,
+                                 keep_intermediate=args.keep_intermediate, **review)
+            print('DOCX: ' + str(result))
+        elif args.command == 'render':
+            from .pipeline import render
+            result = render(args.source, output=args.output, config=args.config, profile=args.profile)
+            print('DOCX: ' + str(result))
+        elif args.command == 'clean':
+            from .clean import clean
+            output, removed = clean(args.config)
+            print(f'Removed {removed} build file(s) from {output}')
+        elif args.command == 'verify':
+            from .config import find_root, load_config, load_callable
+            source = args.source.resolve()
+            root = args.config.resolve().parent if args.config else find_root(source)
+            config = load_config(root, args.config.resolve() if args.config else None)
+            validator = config.get('validator')
+            if not validator:
+                raise ValueError('Configure validator: module::callable to use this command')
+            from .verification import verify_existing
+            from .progress import ConsoleProgress
+            with ConsoleProgress(quiet=args.quiet) as progress:
+                progress('Verifying DOCX: ' + str(source))
+                output, _, _ = verify_existing(source, load_callable(validator))
+                progress('Verification complete')
+            print('Word DOCX: ' + str(output))
+    except (ValueError, OSError, RuntimeError, ImportError) as error:
+        print('Error: ' + str(error), file=sys.stderr)
+        raise SystemExit(1) from None
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

@@ -1,0 +1,536 @@
+"""The published path and report are shared by all post-publish actions."""
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import redirect_stdout
+from io import BytesIO, StringIO
+import json
+import os
+from pathlib import Path
+import stat
+import subprocess
+import sys
+from tempfile import NamedTemporaryFile, TemporaryDirectory
+from threading import Barrier, Event
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+from docx import Document
+
+from typeast import (
+    PostParseContext, PostPublishContext, PostRenderContext, PreParseContext, PrePublishContext, PreRenderContext,
+    PostPublishResult, post_parse, post_publish, post_render, pre_parse, pre_publish, pre_render, renderer,
+)
+from typeast.workspace.cli import main
+from typeast.workspace import WorkspaceEngine, check, publish, render
+from typeast.workspace.pipeline import _make_read_only, atomic_write
+from typeast.workspace.verification import verify_existing, verify_published
+
+
+class PublishLifecycleTests(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        (self.root / 'workspace.yml').write_text('source-root: .\noutput-dir: output\n'
+                                                'plugins: [{factory: sample::plugin}]\n', encoding='utf-8')
+        self.source = self.root / 'entry.md'
+        self.output = self.root / 'output' / 'entry.docx'
+
+    def write_template(self, text):
+        self.source.write_text(f'---\n{text}\n---\n# Chapter\n', encoding='utf-8')
+
+    def install(self, *handlers):
+        return patch('typeast.workspace.pipeline.load_callable', return_value=lambda root, options:
+                     SimpleNamespace(install=lambda engine: engine.register(*handlers)))
+
+    def test_clean_skips_publication_in_another_process(self):
+        self.write_template('build: {post-publish: [pause]}')
+
+        @post_publish('pause')
+        def pause(ctx):
+            other = self.output.with_name('unrelated.docx')
+            other.write_bytes(b'other')
+            verified = self.output.parent / 'entry-verified-test' / 'entry-word.pdf'
+            verified.parent.mkdir()
+            verified.write_bytes(b'pdf')
+            result = subprocess.run([sys.executable, '-I', '-m', 'typeast', 'clean',
+                                     '--config', str(self.root / 'workspace.yml')],
+                                    capture_output=True, timeout=30, check=True)
+            self.assertIn(b'Skipped active publications', result.stderr)
+            self.assertFalse(other.exists())
+            self.assertTrue(verified.exists())
+            self.assertTrue(ctx.docx.exists())
+            self.assertTrue(ctx.build_report.exists())
+
+        with self.install(pause):
+            publish(self.source, diff_base=None)
+
+    def test_invalid_plugin_report_preserves_previous_publication(self):
+        self.write_template('build: {post-render: [bad-report]}')
+
+        @post_render('bad-report')
+        def bad_report(ctx):
+            ctx.report['bad'] = {'nested': self.source}
+            return ctx.data
+
+        self.output.parent.mkdir()
+        self.output.write_bytes(b'previous')
+        report = self.output.with_suffix('.build.json')
+        report.write_bytes(b'{}')
+        with self.install(bad_report), self.assertRaisesRegex(ValueError, 'Invalid build report'):
+            publish(self.source, diff_base=None)
+        self.assertEqual(self.output.read_bytes(), b'previous')
+        self.assertEqual(report.read_bytes(), b'{}')
+
+    def test_initial_report_failure_undoes_document_replacement(self):
+        self.write_template('build: {read-only: true}')
+        report = self.output.with_suffix('.build.json')
+
+        def fail_report(path, data, **options):
+            if path == report:
+                raise PermissionError('report locked')
+            return atomic_write(path, data, **options)
+
+        with self.install(), patch('typeast.workspace.pipeline.atomic_write', side_effect=fail_report):
+            with self.assertRaisesRegex(PermissionError, 'report locked'):
+                publish(self.source, diff_base=None)
+            self.assertFalse(self.output.exists())
+            self.output.write_bytes(b'previous')
+            mode = self.output.stat().st_mode
+            report.write_bytes(b'{}')
+            with self.assertRaisesRegex(PermissionError, 'report locked'):
+                publish(self.source, diff_base=None)
+            self.assertEqual(self.output.read_bytes(), b'previous')
+            self.assertEqual(self.output.stat().st_mode, mode)
+            self.assertEqual(report.read_bytes(), b'{}')
+            self.assertFalse(self.output.with_stem('entry-1').exists())
+
+    def test_profile_queue_uses_actual_paths_after_locked_output_fallback(self):
+        self.write_template('build: {post-publish: [unused]}\n'
+                            'profiles: {review: {build: {pre-publish: [close-output], '
+                            'post-publish: [inspect, open-output]}}}')
+        self.output.parent.mkdir()
+        self.output.write_bytes(b'old')
+        seen = []
+
+        @post_publish('unused')
+        def unused(ctx):
+            self.fail('Profile must replace the default queue')
+
+        @post_publish('inspect')
+        def inspect(ctx):
+            seen.append(ctx)
+            self.assertTrue(ctx.docx.is_file())
+            recorded = json.loads(ctx.build_report.read_text(encoding='utf-8'))
+            self.assertEqual(Path(recorded['output']), ctx.docx)
+            return PostPublishResult('Inspection passed')
+
+        def locked(path, data, **options):
+            if path == self.output:
+                raise PermissionError('simulated file lock')
+            return atomic_write(path, data, **options)
+
+        with self.install(unused, inspect), patch('typeast.workspace.pipeline.atomic_write', side_effect=locked), \
+                patch('typeast.workspace.open_output.close_open') as closer, \
+                patch('typeast.workspace.open_output.open_path') as opener, self.assertWarns(RuntimeWarning):
+            result = publish(self.source, profile='review', diff_base=None)
+        closer.assert_called_once_with(self.output)
+        self.assertEqual(result, self.output.with_name('entry-1.docx'))
+        self.assertEqual(self.output.read_bytes(), b'old')
+        context, = seen
+        self.assertEqual(context.docx, result)
+        self.assertEqual(context.build_report, result.with_suffix('.build.json'))
+        self.assertEqual(context.profile, 'review')
+        self.assertEqual(context.workspace, self.root)
+        opener.assert_called_once_with(result)
+        report = json.loads(context.build_report.read_text(encoding='utf-8'))
+        self.assertEqual([step['name'] for step in report['post_publish']], ['inspect', 'open-output'])
+
+    def test_publish_keeps_post_render_docx_only_when_requested(self):
+        self.write_template('build: {post-render: [layout], pre-publish: [seal]}\n'
+                            'profiles: {draft: {build: {output-subdir: preview, output-filename: Named}}}')
+
+        def append_paragraph(data, text):
+            doc = Document(BytesIO(data))
+            doc.add_paragraph(text)
+            output = BytesIO()
+            doc.save(output)
+            return output.getvalue()
+
+        @post_render('layout')
+        def layout(ctx):
+            return append_paragraph(ctx.data, 'Render stage')
+
+        @pre_publish('seal')
+        def seal(ctx):
+            return append_paragraph(ctx.data, 'Publish stage')
+
+        with self.install(layout, seal):
+            default = publish(self.source, profile='draft', diff_base=None)
+            self.assertFalse((self.output.parent / 'intermediate').exists())
+            default_report = json.loads(default.with_suffix('.build.json').read_text(encoding='utf-8'))
+            self.assertNotIn('intermediate_output', default_report)
+
+            existing = self.output.parent / 'intermediate' / 'Named.docx'
+            existing.parent.mkdir()
+            existing.write_bytes(b'previous intermediate')
+            final = self.root / 'manual.docx'
+            with redirect_stdout(StringIO()) as stdout:
+                main(['publish', str(self.source), '--profile', 'draft', '-o', str(final),
+                      '--keep-intermediate', '--no-diff', '--quiet'])
+            self.assertIn(f'DOCX: {final}', stdout.getvalue())
+
+        report = json.loads(final.with_suffix('.build.json').read_text(encoding='utf-8'))
+        retained = Path(report['intermediate_output'])
+        self.assertEqual(retained, existing.with_stem('Named-1'))
+        self.assertEqual(existing.read_bytes(), b'previous intermediate')
+        self.assertEqual([p.text for p in Document(retained).paragraphs], ['Chapter', 'Render stage'])
+        self.assertEqual([p.text for p in Document(final).paragraphs], ['Chapter', 'Render stage', 'Publish stage'])
+        self.assertFalse(retained.with_suffix('.build.json').exists())
+
+    def test_interactive_profile_appends_close_after_entry_steps(self):
+        profiles = {'interactive': {'build': {
+            'pre-publish-append': ['close-output'], 'post-publish': ['open-output']}}}
+        (self.root / 'defaults.yml').write_text(json.dumps({'profiles': profiles}), encoding='utf-8')
+        workspace = self.root / 'workspace.yml'
+        with workspace.open('a', encoding='utf-8') as stream:
+            stream.write('defaults: defaults.yml\n')
+        self.write_template('build: {post-render: [], pre-publish: [entry-check]}')
+        events = []
+
+        @pre_publish('entry-check')
+        def entry_check(ctx):
+            events.append('entry-check')
+            return ctx.data
+
+        with self.install(entry_check), patch('typeast.workspace.open_output.close_open',
+                side_effect=lambda *args: events.append('close-output')), patch(
+                'typeast.workspace.open_output.open_path', side_effect=lambda path: events.append('open-output')):
+            publish(self.source, profile='interactive', diff_base=None)
+        self.assertEqual(events, ['entry-check', 'close-output', 'open-output'])
+
+    def test_kept_intermediate_survives_failed_pre_publish_and_avoids_final_path(self):
+        self.write_template('build: {pre-publish: [reject]}')
+        final = self.output.parent / 'intermediate' / 'entry.docx'
+
+        @pre_publish('reject')
+        def reject(ctx):
+            raise RuntimeError('pre-publish failed')
+
+        with self.install(reject), self.assertRaisesRegex(RuntimeError, 'pre-publish failed'):
+            publish(self.source, output=final, diff_base=None, keep_intermediate=True)
+
+        self.assertFalse(final.exists())
+        self.assertEqual(Document(final.with_stem('entry-1')).paragraphs[0].text, 'Chapter')
+
+    def test_failed_verification_keeps_previous_artifacts_and_standalone_is_exclusive(self):
+        self.output.parent.mkdir()
+        self.output.write_bytes(b'first')
+        def validate(source, *outputs):
+            for path in outputs:
+                with path.open('xb') as stream:
+                    stream.write(source.read_bytes())
+
+        standalone = verify_existing(self.output, validate)
+        first = verify_published(self.output, validate)
+        self.output.write_bytes(b'second')
+
+        def fail(source, docx, report, pdf):
+            docx.write_bytes(source.read_bytes())
+            raise RuntimeError('Word rejected the document')
+
+        with self.assertRaisesRegex(RuntimeError, 'Word rejected'):
+            verify_published(self.output, fail)
+        self.assertEqual(list(self.output.parent.glob('.typeast-verify-*')), [])
+        self.assertEqual(list(self.output.parent.glob('entry-verified-*')), [first[0].parent])
+        with self.assertRaises(FileExistsError):
+            verify_existing(self.output, validate)
+        self.assertTrue(all(path.read_bytes() == b'first' for path in first + standalone))
+        second = verify_published(self.output, validate)
+        self.assertTrue(all(path.read_bytes() == b'second' for path in second))
+
+    def test_concurrent_publications_keep_each_document_with_its_report(self):
+        self.write_template('build: {post-publish: [pause]}')
+        second = self.root / 'second.md'
+        second.write_text('# Second\n', encoding='utf-8')
+        entered, release = Event(), Event()
+
+        @post_publish('pause')
+        def pause(ctx):
+            entered.set()
+            self.assertTrue(release.wait(20))
+            self.assertEqual(Document(ctx.docx).paragraphs[0].text, 'Chapter')
+            return PostPublishResult('Read the first document')
+
+        with self.install(pause), ThreadPoolExecutor(2) as pool:
+            first = pool.submit(publish, self.source, output=self.output, diff_base=None)
+            try:
+                self.assertTrue(entered.wait(15))
+                with self.assertWarnsRegex(RuntimeWarning, 'publishing'):
+                    other = pool.submit(publish, second, output=self.output, diff_base=None).result(15)
+            finally:
+                release.set()
+            original = first.result(15)
+        self.assertEqual(original, self.output)
+        self.assertEqual(other, self.output.with_stem('entry-1'))
+        for path, source, heading in ((original, 'entry.md', 'Chapter'), (other, 'second.md', 'Second')):
+            report = json.loads(path.with_suffix('.build.json').read_text(encoding='utf-8'))
+            self.assertEqual(report['source'], source)
+            self.assertEqual(report['output'], str(path))
+            self.assertEqual(Document(path).paragraphs[0].text, heading)
+
+    def test_failed_intermediate_write_can_be_retried_at_same_path(self):
+        self.write_template('build: {}')
+        output = self.root / 'unfinished.docx'
+
+        def failing_file(**kwargs):
+            stream = NamedTemporaryFile(**kwargs)
+            write = stream.write
+            def write_partial(data):
+                write(data[:32])
+                raise OSError('simulated partial write')
+            stream.write = write_partial
+            return stream
+
+        with self.install(), patch('typeast.workspace.pipeline.NamedTemporaryFile', side_effect=failing_file):
+            with self.assertRaisesRegex(OSError, 'simulated partial write'):
+                render(self.source, output=output)
+        self.assertFalse(output.exists())
+        self.assertEqual(list(self.root.glob('*.tmp')), [])
+        with self.install():
+            self.assertEqual(render(self.source, output=output), output)
+        self.assertEqual(Document(output).paragraphs[0].text, 'Chapter')
+
+    def test_publish_read_only_failure_preserves_previous_document_and_report(self):
+        self.write_template('build: {}')
+        with self.install():
+            original = publish(self.source, diff_base=None)
+        report = original.with_suffix('.build.json')
+        previous = (original.read_bytes(), report.read_bytes(), original.stat().st_mode)
+        self.source.write_text('# Revised chapter\n', encoding='utf-8')
+
+        def fail_read_only(path):
+            _make_read_only(path)
+            raise PermissionError('simulated file mode failure')
+
+        with self.install(), patch('typeast.workspace.pipeline._make_read_only', side_effect=fail_read_only):
+            with self.assertRaisesRegex(PermissionError, 'simulated file mode failure'):
+                publish(self.source, diff_base=None)
+        self.assertEqual((original.read_bytes(), report.read_bytes(), original.stat().st_mode), previous)
+        self.assertEqual(list(original.parent.glob('*.docx')), [original])
+        self.assertEqual(list(original.parent.glob('*.tmp')), [])
+
+    def test_render_can_retry_same_path_after_read_only_failure(self):
+        self.write_template('build: {}')
+        output = self.root / 'unfinished.docx'
+        with self.install(), patch('typeast.workspace.pipeline._make_read_only',
+                                   side_effect=PermissionError('simulated file mode failure')):
+            with self.assertRaisesRegex(PermissionError, 'simulated file mode failure'):
+                render(self.source, output=output)
+        self.assertFalse(output.exists())
+        self.assertEqual(list(self.root.glob('*.tmp')), [])
+        with self.install():
+            self.assertEqual(render(self.source, output=output), output)
+        self.assertEqual(Document(output).paragraphs[0].text, 'Chapter')
+        self.assertFalse(output.stat().st_mode & stat.S_IWRITE)
+
+    def test_concurrent_render_never_overwrites_the_winning_document(self):
+        self.write_template('build: {}')
+        second = self.root / 'second.md'
+        second.write_text('# Second\n', encoding='utf-8')
+        output = self.root / 'intermediate.docx'
+        ready = Barrier(2)
+        operation = 'rename' if os.name == 'nt' else 'link'
+        install_file = getattr(os, operation)
+
+        def race(temporary, destination):
+            if destination == output:
+                ready.wait(15)
+            return install_file(temporary, destination)
+
+        with self.install(), patch(f'typeast.workspace.pipeline.os.{operation}', side_effect=race), ThreadPoolExecutor(2) as pool:
+            attempts = [(pool.submit(render, entry, output=output), heading)
+                        for entry, heading in ((self.source, 'Chapter'), (second, 'Second'))]
+            winners = [heading for job, heading in attempts if job.exception(20) is None]
+        self.assertEqual(len(winners), 1)
+        self.assertEqual(Document(output).paragraphs[0].text, winners[0])
+        self.assertEqual(list(self.root.glob('*.tmp')), [])
+        loser, = (job.exception() for job, _ in attempts if job.exception() is not None)
+        self.assertIsInstance(loser, FileExistsError)
+
+    def test_verification_failure_stops_queue_and_keeps_published_files(self):
+        self.write_template('build: {post-publish: [reject, open-output]}')
+
+        @post_publish('reject')
+        def reject(ctx):
+            self.assertTrue(ctx.docx.exists())
+            self.assertTrue(ctx.build_report.exists())
+            ctx.report['checked'] = 2
+            raise ValueError('invalid document')
+
+        with self.install(reject), patch('typeast.workspace.open_output.open_path') as opener:
+            with self.assertRaisesRegex(RuntimeError, 'invalid document'):
+                publish(self.source, diff_base=None)
+        opener.assert_not_called()
+        self.assertTrue(self.output.is_file())
+        report = json.loads(self.output.with_suffix('.build.json').read_text(encoding='utf-8'))
+        self.assertEqual(report['post_publish'], [{'name': 'reject', 'status': 'failed', 'error': 'invalid document'}])
+
+        failed, = report['hooks']['post-publish']
+        self.assertEqual(failed['reject']['status'], 'failed')
+        self.assertEqual(failed['reject']['error'], 'invalid document')
+        self.assertEqual(failed['reject']['report'], {'checked': 2})
+
+    def test_invalid_post_publish_stats_do_not_corrupt_report(self):
+        self.write_template('build: {post-publish: [invalid-stats]}')
+
+        @post_publish('invalid-stats')
+        def invalid(ctx):
+            ctx.report['value'] = float('nan')
+
+        with self.install(invalid), self.assertRaisesRegex(RuntimeError, 'invalid-stats'):
+            publish(self.source, diff_base=None)
+        report = json.loads(self.output.with_suffix('.build.json').read_text(encoding='utf-8'))
+        failed, = report['hooks']['post-publish']
+        self.assertEqual(failed['invalid-stats']['status'], 'failed')
+        self.assertEqual(failed['invalid-stats']['report'], {})
+        self.assertEqual(report['post_publish'][0]['status'], 'failed')
+
+    def test_check_rejects_custom_hooks_in_the_wrong_queues(self):
+        @post_render('edit-docx')
+        def edit_docx(ctx):
+            self.fail('Check only validates DOCX hooks')
+
+        @pre_publish('seal-docx')
+        def seal_docx(ctx):
+            self.fail('Check only validates DOCX hooks')
+
+        @post_publish('inspect-docx')
+        def inspect_docx(ctx):
+            self.fail('Check only validates publication hooks')
+
+        for queue, name, expected in (
+            ('post-render', 'seal-docx', 'pre-publish'),
+            ('pre-publish', 'edit-docx', 'post-render'),
+            ('pre-render', 'inspect-docx', 'post-publish'),
+            ('post-publish', 'inspect-docx', None),
+        ):
+            with self.subTest(queue=queue, name=name), self.install(edit_docx, seal_docx, inspect_docx):
+                self.write_template(f'build: {{{queue}: [{name}]}}')
+                if expected is None:
+                    self.assertEqual(check(self.source), self.source)
+                else:
+                    with self.assertRaisesRegex(ValueError, rf"{name!r} belongs in build[.]{expected}"):
+                        check(self.source)
+
+    def test_invalid_mixed_batch_does_not_register_any_handlers(self):
+        @renderer('new-renderer')
+        def new_renderer(ctx):
+            return ctx.blocks
+
+        @post_publish('test-report')
+        def report(ctx):
+            return None
+
+        @pre_render('blank-compact')
+        def duplicate(ctx):
+            self.fail('Must not replace the built-in hook')
+
+        engine = WorkspaceEngine(self.root, self.source, {})
+        with self.assertRaisesRegex(ValueError, "duplicate lifecycle hook 'blank-compact'"):
+            engine.register(new_renderer, report, duplicate)
+        # Both declarations can still be registered after the failed batch.
+        engine.register(new_renderer, report)
+
+    def test_commands_stop_at_their_pipeline_boundaries(self):
+        self.write_template('renderer: trace-render\n'
+                            'build:\n'
+                            '  pre-parse: [trace-source]\n'
+                            '  post-parse: [trace-ast]\n'
+                            '  pre-render: [trace-prepare]\n'
+                            '  post-render: [trace-docx]\n'
+                            '  pre-publish: [trace-publish, git-review, word-update]\n'
+                            '  post-publish: [trace-report]')
+        calls = []
+
+        @pre_parse('trace-source')
+        def source_step(ctx):
+            self.assertIsInstance(ctx, PreParseContext)
+            self.assertFalse(hasattr(ctx, "engine"))
+            calls.append('pre-parse')
+            return ctx.template
+
+        @post_parse('trace-ast')
+        def parse_step(ctx):
+            self.assertIsInstance(ctx, PostParseContext)
+            self.assertFalse(hasattr(ctx, "engine"))
+            self.assertTrue(ctx.ast['blocks'])
+            calls.append('post-parse')
+
+        @pre_render('trace-prepare')
+        def prepare_step(ctx):
+            self.assertIsInstance(ctx, PreRenderContext)
+            self.assertFalse(hasattr(ctx, "engine"))
+            self.assertTrue(ctx.ast['blocks'])
+            calls.append('pre-render')
+
+        @renderer('trace-render')
+        def render_part(ctx):
+            calls.append('render')
+            return ctx.blocks
+
+        @post_render('trace-docx')
+        def docx_step(ctx):
+            self.assertIsInstance(ctx, PostRenderContext)
+            self.assertFalse(hasattr(ctx, "engine"))
+            calls.append('post-render')
+            return ctx.data
+
+        @pre_publish('trace-publish')
+        def publish_step(ctx):
+            self.assertIsInstance(ctx, PrePublishContext)
+            self.assertFalse(hasattr(ctx, "engine"))
+            self.assertFalse(self.output.exists())
+            calls.append('pre-publish')
+            return ctx.data
+
+        @post_publish('trace-report')
+        def report_step(ctx):
+            self.assertIsInstance(ctx, PostPublishContext)
+            self.assertFalse(hasattr(ctx, "engine"))
+            self.assertTrue(ctx.docx.is_file())
+            self.assertTrue(ctx.build_report.is_file())
+            calls.append('post-publish')
+
+        def find_base(*args):
+            calls.append('git-review')
+            return None
+
+        def update_word(data, **kwargs):
+            calls.append('word-update')
+            return data, {'status': 'passed'}
+
+        parsed = ['pre-parse', 'post-parse']
+        rendered = parsed + ['pre-render', 'render', 'post-render']
+        raw = self.root / 'intermediate.docx'
+        with self.install(source_step, parse_step, prepare_step, render_part,
+                          docx_step, publish_step, report_step), \
+                patch('typeast.workspace.review.default_base', side_effect=find_base) as git, \
+                patch('typeast.workspace.word.update_with_word', side_effect=update_word) as word:
+            self.assertEqual(check(self.source), self.source)
+            self.assertEqual(calls, parsed)
+            self.assertFalse(raw.exists())
+            self.assertFalse(self.output.parent.exists())
+            calls.clear()
+            self.assertEqual(render(self.source, output=raw), raw)
+            self.assertEqual(calls, rendered)
+            self.assertTrue(raw.is_file())
+            self.assertFalse(raw.with_suffix('.build.json').exists())
+            self.assertFalse(self.output.parent.exists())
+            git.assert_not_called()
+            word.assert_not_called()
+            calls.clear()
+            self.assertEqual(publish(self.source), self.output)
+            self.assertEqual(calls, rendered + ['pre-publish', 'git-review', 'word-update', 'post-publish'])
+        git.assert_called_once()
+        word.assert_called_once()
