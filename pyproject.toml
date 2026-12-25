@@ -20,6 +20,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+templates = ["cookiecutter>=2.6,<3"]
 word = ["pywin32>=308; sys_platform == 'win32'"]
 
 [project.scripts]
@@ -30,4 +31,4 @@ where = ["src"]
 include = ["typeast", "typeast.*"]
 
 [tool.setuptools.package-data]
-typeast = ["README.md", "README.zh-CN.md", "docs/*.md"]
+typeast = ["README.md", "README.zh-CN.md", "docs/*.md", "docs/*.svg"]

@@ -3,4 +3,5 @@ include CLI.md
 include EXTENDING.md
 include examples/workspace.yml
 include examples/pages/*.md
+graft templates/workspace
 include tests/test_*.py

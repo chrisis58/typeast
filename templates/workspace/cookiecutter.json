@@ -1,0 +1,7 @@
+{
+  "project_slug": "my-report",
+  "language": ["en", "zh-CN"],
+  "starter": ["markdown", "renderer"],
+  "__slug": "{{ (cookiecutter.project_slug | slugify) or 'my-report' }}",
+  "__module": "typeast_{{ cookiecutter.__slug | replace('-', '_') }}_plugin"
+}

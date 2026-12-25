@@ -34,20 +34,9 @@ Choose unused output paths. The spacing hook removes ordinary spaces between Chi
 
 The diagram follows `typeast publish`. With the same workspace settings, `check` stops after parsing and `render` stops after rendering. See the [CLI reference](../../CLI.md).
 
-```mermaid
-flowchart TD
-    Source["workspace.yml, entry Markdown, CLI options"] --> Init["INIT initialize and register"]
-    Init --> Load["LOAD merge settings and resolve aliases"]
-    Load --> PreParse["pre-parse transform the entry template"]
-    PreParse --> Parse["PARSE create the Pandoc AST"]
-    Parse --> PostParse["post-parse transform the Pandoc AST"]
-    PostParse --> PreRender["pre-render prepare the AST and resources"]
-    PreRender --> Render["RENDER dispatch renderers and write DOCX with Pandoc"]
-    Render --> PostRender["post-render process intermediate DOCX"]
-    PostRender --> PrePublish["pre-publish process DOCX or run Word"]
-    PrePublish --> Publish["PUBLISH write DOCX and report"]
-    Publish --> PostPublish["post-publish act on the published output"]
-```
+**Solid borders** mark the five built-in stages of publication. **Dashed borders** mark hook queues. Each queue runs only the steps selected in the entry’s effective `build` settings.
+
+![Typeast stages, hook queues and the stopping points for check, render and publish](docs/pipeline.svg)
 
 | Stage | Processing | Boundary |
 | --- | --- | --- |

@@ -1,0 +1,11 @@
+source-root: pages
+output-dir: output
+defaults: defaults.yml
+{% if cookiecutter.starter == 'renderer' -%}
+plugins:
+  - factory: {{ cookiecutter.__module }}::Plugin
+{% else -%}
+# To enable the sample, run python -m pip install -e ./plugin and uncomment both lines.
+# plugins:
+#   - factory: {{ cookiecutter.__module }}::Plugin
+{% endif -%}

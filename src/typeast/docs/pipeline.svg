@@ -1,0 +1,110 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:ta="urn:typeast:svg" width="1200" height="640" viewBox="0 0 1200 640" font-family="Arial" role="img" aria-labelledby="title description">
+  <title id="title">Typeast build pipeline</title>
+  <desc id="description">Read each row from left to right. Solid borders identify engine stages and dashed borders identify hook queues. The three paths end after post-parse for check, post-render for render and post-publish for publish.</desc>
+  <metadata><ta:raster width="1800" docx-width="14.8cm"/></metadata>
+  <defs>
+    <marker id="flow" markerUnits="userSpaceOnUse" viewBox="0 0 17 12" markerWidth="17" markerHeight="12" refX="14" refY="6" orient="auto">
+      <path d="M12 6L3 3L3 9Z" fill="#747D8C" stroke="#747D8C" stroke-width="2" stroke-miterlimit="10"/>
+    </marker>
+  </defs>
+  <rect width="1200" height="640" fill="white"/>
+  <g id="connections" fill="none" stroke="#747D8C" stroke-width="2" stroke-linejoin="round" marker-end="url(#flow)">
+    <path d="M300 80H348"/>
+    <path d="M630 80H678"/>
+    <path d="M820 130v20q0 10 -10 10H170q-10 0 -10 10v17"/>
+    <path d="M300 240H348"/>
+    <path d="M630 240H678"/>
+    <path d="M820 290v20q0 10 -10 10H170q-10 0 -10 10v17"/>
+    <path d="M300 400H348"/>
+    <path d="M630 400H678"/>
+    <path d="M820 450v20q0 10 -10 10H170q-10 0 -10 10v17"/>
+    <path d="M300 560H348"/>
+    <path d="M630 560H678"/>
+  </g>
+  <g id="inputs" fill="#F2F4F7" stroke="#99A0AA" stroke-width="2" stroke-linejoin="round">
+    <path d="M33 53H77V117H33Z"/>
+    <path d="M43 43H76L91 58V107H43Z"/>
+    <path d="M76 43V58H91M53 70H81M53 81H81M53 92H72" fill="none"/>
+  </g>
+    <text x="109" y="73" font-size="24" font-weight="700" text-anchor="start" fill="#1B1F24">workspace.yml</text>
+    <text x="109" y="104" font-size="21" text-anchor="start" fill="#5A626E">Markdown, CLI</text>
+  <g id="INIT" class="stage">
+    <rect x="350" y="30" width="280" height="100" rx="13" fill="#EEF4FF" stroke="#8399C9" stroke-width="2"/>
+    <text x="490" y="75" font-size="28" font-weight="700" text-anchor="middle" fill="#1B1F24">INIT</text>
+    <text x="490" y="107" font-size="21" text-anchor="middle" fill="#5A626E">Register extensions</text>
+  </g>
+  <g id="LOAD" class="stage">
+    <rect x="680" y="30" width="280" height="100" rx="13" fill="#EEF4FF" stroke="#8399C9" stroke-width="2"/>
+    <text x="820" y="75" font-size="28" font-weight="700" text-anchor="middle" fill="#1B1F24">LOAD</text>
+    <text x="820" y="107" font-size="21" text-anchor="middle" fill="#5A626E">Resolve settings</text>
+  </g>
+  <g id="pre-parse" class="hook">
+    <rect x="20" y="190" width="280" height="100" rx="13" fill="#FFFAF6" stroke="#C59676" stroke-width="1.8" stroke-dasharray="5.4 5.4"/>
+    <text x="160" y="235" font-size="28" font-weight="700" text-anchor="middle" fill="#1B1F24">pre-parse</text>
+    <text x="160" y="267" font-size="21" text-anchor="middle" fill="#5A626E">Edit source text</text>
+  </g>
+  <g id="PARSE" class="stage">
+    <rect x="350" y="190" width="280" height="100" rx="13" fill="#EEF4FF" stroke="#8399C9" stroke-width="2"/>
+    <text x="490" y="235" font-size="28" font-weight="700" text-anchor="middle" fill="#1B1F24">PARSE</text>
+    <text x="490" y="267" font-size="21" text-anchor="middle" fill="#5A626E">Build the Pandoc AST</text>
+  </g>
+  <g id="post-parse" class="hook">
+    <rect x="680" y="190" width="280" height="100" rx="13" fill="#FFFAF6" stroke="#C59676" stroke-width="1.8" stroke-dasharray="5.4 5.4"/>
+    <text x="820" y="235" font-size="28" font-weight="700" text-anchor="middle" fill="#1B1F24">post-parse</text>
+    <text x="820" y="267" font-size="21" text-anchor="middle" fill="#5A626E">Transform the AST</text>
+  </g>
+  <g id="pre-render" class="hook">
+    <rect x="20" y="350" width="280" height="100" rx="13" fill="#FFFAF6" stroke="#C59676" stroke-width="1.8" stroke-dasharray="5.4 5.4"/>
+    <text x="160" y="395" font-size="28" font-weight="700" text-anchor="middle" fill="#1B1F24">pre-render</text>
+    <text x="160" y="427" font-size="21" text-anchor="middle" fill="#5A626E">Prepare resources</text>
+  </g>
+  <g id="RENDER" class="stage">
+    <rect x="350" y="350" width="280" height="100" rx="13" fill="#EEF4FF" stroke="#8399C9" stroke-width="2"/>
+    <text x="490" y="395" font-size="28" font-weight="700" text-anchor="middle" fill="#1B1F24">RENDER</text>
+    <text x="490" y="427" font-size="21" text-anchor="middle" fill="#5A626E">Create the DOCX</text>
+  </g>
+  <g id="post-render" class="hook">
+    <rect x="680" y="350" width="280" height="100" rx="13" fill="#FFFAF6" stroke="#C59676" stroke-width="1.8" stroke-dasharray="5.4 5.4"/>
+    <text x="820" y="395" font-size="28" font-weight="700" text-anchor="middle" fill="#1B1F24">post-render</text>
+    <text x="820" y="427" font-size="21" text-anchor="middle" fill="#5A626E">Process the draft</text>
+  </g>
+  <g id="pre-publish" class="hook">
+    <rect x="20" y="510" width="280" height="100" rx="13" fill="#FFFAF6" stroke="#C59676" stroke-width="1.8" stroke-dasharray="5.4 5.4"/>
+    <text x="160" y="555" font-size="28" font-weight="700" text-anchor="middle" fill="#1B1F24">pre-publish</text>
+    <text x="160" y="587" font-size="21" text-anchor="middle" fill="#5A626E">Review or update</text>
+  </g>
+  <g id="PUBLISH" class="stage">
+    <rect x="350" y="510" width="280" height="100" rx="13" fill="#EEF4FF" stroke="#8399C9" stroke-width="2"/>
+    <text x="490" y="555" font-size="28" font-weight="700" text-anchor="middle" fill="#1B1F24">PUBLISH</text>
+    <text x="490" y="587" font-size="21" text-anchor="middle" fill="#5A626E">Save DOCX &amp; report</text>
+  </g>
+  <g id="post-publish" class="hook">
+    <rect x="680" y="510" width="280" height="100" rx="13" fill="#FFFAF6" stroke="#C59676" stroke-width="1.8" stroke-dasharray="5.4 5.4"/>
+    <text x="820" y="555" font-size="28" font-weight="700" text-anchor="middle" fill="#1B1F24">post-publish</text>
+    <text x="820" y="587" font-size="21" text-anchor="middle" fill="#5A626E">Export or open files</text>
+  </g>
+  <g id="legend" stroke-width="2">
+    <rect x="1004" y="45" width="36" height="22" rx="5" fill="#EEF4FF" stroke="#8399C9"/>
+    <rect x="1004" y="93" width="36" height="22" rx="5" fill="#FFFAF6" stroke="#C59676" stroke-dasharray="5.4 5.4"/>
+    <text x="1054" y="64" font-size="22" text-anchor="start" fill="#1B1F24">Stage</text>
+    <text x="1054" y="112" font-size="22" text-anchor="start" fill="#1B1F24">Hook queue</text>
+  </g>
+  <g id="end-check">
+    <path d="M961 240H1008" stroke="#75A986" stroke-width="2"/>
+    <circle cx="1008" cy="240" r="7" fill="#E7F6EC" stroke="#75A986" stroke-width="2.5"/>
+    <text x="1030" y="237" font-size="26" font-weight="700" text-anchor="start" fill="#1B1F24">check</text>
+    <text x="1030" y="266" font-size="21" text-anchor="start" fill="#5A626E">Diagnostics</text>
+  </g>
+  <g id="end-render">
+    <path d="M961 400H1008" stroke="#75A986" stroke-width="2"/>
+    <circle cx="1008" cy="400" r="7" fill="#E7F6EC" stroke="#75A986" stroke-width="2.5"/>
+    <text x="1030" y="397" font-size="26" font-weight="700" text-anchor="start" fill="#1B1F24">render</text>
+    <text x="1030" y="426" font-size="21" text-anchor="start" fill="#5A626E">Draft DOCX</text>
+  </g>
+  <g id="end-publish">
+    <path d="M961 560H1008" stroke="#75A986" stroke-width="2"/>
+    <circle cx="1008" cy="560" r="7" fill="#E7F6EC" stroke="#75A986" stroke-width="2.5"/>
+    <text x="1030" y="557" font-size="26" font-weight="700" text-anchor="start" fill="#1B1F24">publish</text>
+    <text x="1030" y="586" font-size="21" text-anchor="start" fill="#5A626E">Final files</text>
+  </g>
+</svg>

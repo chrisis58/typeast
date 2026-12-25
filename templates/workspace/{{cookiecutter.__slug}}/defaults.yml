@@ -1,0 +1,12 @@
+build:
+  read-only: false
+docx:
+  page-size: A4
+  margin-cm: 2.5
+  styles:
+    Heading 1:
+      font-color: "174B67"
+      keep-with-next: true
+    Normal:
+      size-pt: 11
+      line-spacing: 1.3

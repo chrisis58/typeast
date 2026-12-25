@@ -34,20 +34,9 @@ python -m typeast.engine source.md -o example-expanded.md
 
 下图是 `typeast publish` 的完整路径。`check` 和 `render` 使用同一套工作区配置，并分别在解析后、渲染后结束。各命令的参数和输出见[构建命令](../../CLI.zh-CN.md)。
 
-```mermaid
-flowchart TD
-    Source["workspace.yml、入口 Markdown、命令参数"] --> Init["INIT 初始化与注册"]
-    Init --> Load["LOAD 合并配置并解析模板别名"]
-    Load --> PreParse["pre-parse 依次变换入口 Template"]
-    PreParse --> Parse["PARSE 由 Parser 生成 Pandoc AST"]
-    Parse --> PostParse["post-parse 处理 Pandoc AST"]
-    PostParse --> PreRender["pre-render 准备 AST 和渲染资源"]
-    PreRender --> Render["RENDER 分派渲染器，经 Pandoc 写出 DOCX"]
-    Render --> PostRender["post-render 整理中间 DOCX"]
-    PostRender --> PrePublish["pre-publish 处理 DOCX 或调用 Word"]
-    PrePublish --> Publish["PUBLISH 写出成品 DOCX 和构建报告"]
-    Publish --> PostPublish["post-publish 处理实际写出的成品"]
-```
+**实线框**表示发布时引擎默认执行的五个阶段，**虚线框**表示六个 Hook 队列。每个队列只运行入口的有效 `build` 配置中选定的步骤。
+
+![Typeast 的五个引擎阶段、六个 Hook 队列及三个命令的结束位置](docs/pipeline.zh-CN.svg)
 
 | 阶段 | 输入与结果 | 阶段边界 |
 | --- | --- | --- |

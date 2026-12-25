@@ -21,6 +21,8 @@
 
 ## 最小插件
 
+如需从现成项目开始，可用 [Cookiecutter 工作区模板](README.zh-CN.md#用-cookiecutter-创建工作区) 选择 `starter=renderer`。以下教程从零构建另一个独立插件。
+
 先按[快速开始](README.zh-CN.md#快速开始)安装当前仓库的 Typeast。保持虚拟环境激活，在仓库外新建一个空目录 `note-demo`。下面所有相对路径和命令都以这个目录为起点。文件使用 UTF-8 编码。
 
 ```text

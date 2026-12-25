@@ -42,6 +42,32 @@ Linux 和 macOS 可用 `source .venv/bin/activate` 激活环境。安装时会�
 
 `python -m typeast` 可运行工作区命令。`python -m typeast.engine` 提供底层展开和导出功能。在 Windows 上使用 Word 自动化时，安装桌面 Microsoft Word 并运行 `python -m pip install ".[word]"`。示例不调用 Word。
 
+## 用 Cookiecutter 创建工作区
+
+激活 Python 3.10+ 虚拟环境后，在 Typeast 仓库根目录运行以下命令。安装 `templates` 可选依赖后，即可用[工作区模板](templates/workspace/)在仓库旁创建独立项目。生成后无需用 Cookiecutter 构建文档。
+
+```sh
+python -m pip install ".[templates]"
+cookiecutter ./templates/workspace --output-dir .. --no-input language=zh-CN
+cd ../my-report
+typeast check pages/report.md
+typeast publish pages/report.md
+```
+
+打开 `output/report.docx` 查看成品。正文放在 `pages/`，新增章节时复制 `templates/chapter.md`，再将新文件链接加入 `pages/report.md`。共享样式在 `defaults.yml` 中调整。
+
+省略 `--no-input` 可交互选择目录名 `project_slug`、示例语言 `language` 和起步模式 `starter`。语言默认 `en`，可选 `zh-CN`。默认的 `markdown` 模式只使用内置功能。选择 `renderer` 可启用本地插件，示例中会使用带样式的提示段。在同一虚拟环境中回到 Typeast 仓库根目录，运行以下命令即可试用。
+
+```sh
+cookiecutter ./templates/workspace --output-dir .. --no-input project_slug=book-club starter=renderer language=zh-CN
+cd ../book-club
+python -m pip install -e ./plugin
+typeast inspect renderers reading-note
+typeast publish pages/report.md
+```
+
+两种模式均提供双语 README，以及按所选语言和模式生成的 `AGENTS.md`。Markdown 模式保留未启用的插件示例，后续可直接开启，无需重新生成工作区。更多扩展方式见[扩展开发指南](EXTENDING.zh-CN.md)。
+
 ## 构建与测试
 
 完成快速安装后，在虚拟环境中运行以下命令。测试从已安装的 wheel 加载引擎。Git 审阅测试需要系统提供 Git。

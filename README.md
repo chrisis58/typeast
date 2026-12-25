@@ -42,6 +42,32 @@ On Linux and macOS, activate with `source .venv/bin/activate`. Installation incl
 
 `python -m typeast` runs workspace commands. `python -m typeast.engine` expands or exports a standalone template. For Word automation on Windows, install desktop Word and run `python -m pip install ".[word]"`. The sample works without Word.
 
+## Start a workspace with Cookiecutter
+
+From the Typeast checkout, use the [workspace template](templates/workspace/) to create a sibling project. Run in an active Python 3.10+ virtual environment. The `templates` extra adds Cookiecutter only for scaffolding.
+
+```sh
+python -m pip install ".[templates]"
+cookiecutter ./templates/workspace --output-dir .. --no-input
+cd ../my-report
+typeast check pages/report.md
+typeast publish pages/report.md
+```
+
+Open `output/report.docx`. Edit the Markdown in `pages/`, copy `templates/chapter.md` for another chapter and link it from `pages/report.md`. Shared document styles live in `defaults.yml`.
+
+Omit `--no-input` to choose a directory name (`project_slug`), a sample language (`en` or `zh-CN`) and a starter. The default `markdown` uses only built-ins. The `renderer` starter enables a local plugin and uses a styled note in the sample. For example, from the Typeast checkout run the following commands in the same environment.
+
+```sh
+cookiecutter ./templates/workspace --output-dir .. --no-input project_slug=book-club starter=renderer language=en
+cd ../book-club
+python -m pip install -e ./plugin
+typeast inspect renderers reading-note
+typeast publish pages/report.md
+```
+
+Both starters include bilingual READMEs and an `AGENTS.md` in the selected language. The Markdown starter includes an inactive plugin example. You can enable it later without regenerating the workspace. See [Extending Typeast](EXTENDING.md) for more extension points.
+
 ## Build and test
 
 After the quick start, run these commands in the same environment. Tests load the installed wheel. Git review tests need Git.
