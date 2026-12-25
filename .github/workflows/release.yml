@@ -104,6 +104,7 @@ jobs:
             extra+=(--prerelease)
           fi
           gh release create "$TAG" dist/* \
+            --repo "${{ github.repository }}" \
             --title "$TAG" \
             --generate-notes \
             "${extra[@]}"
