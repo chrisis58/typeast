@@ -1,6 +1,8 @@
-# Layout 区域排版
+# Layout scopes
 
-`layout` 绑定一个原生 Word 排版回调。写在 frontmatter 时覆盖当前模板，组合模板的绑定覆盖展开后的子树。作为子模板引用时，作用域到该模板末尾结束。
+**English** · [简体中文](layout.zh-CN.md)
+
+Bind a native Word layout callback with `layout`. In front matter it covers the current template, including an assembly's expanded subtree. The scope ends with that template.
 
 ```yaml
 ---
@@ -14,9 +16,9 @@ page-numbering:
 ---
 ```
 
-Renderer 与 Layout 读取同一个节点的局部参数，各自取用所需字段。`renderer`、`layout`、`provide`、`build`、`profiles`、`render-disable-section` 和 `docx` 不进入局部参数。引擎给两者分别传入副本，Renderer 修改参数不会改写 Layout 的输入。
+The renderer and layout receive separate copies of the same local parameters. Each reads the fields it needs. Typeast consumes `renderer`, `layout`, `provide`, `build`, `profiles`, `render-disable-section` and `docx` before passing the parameters on.
 
-文档块级 Div 可以同时声明 `renderer` 和 `layout`。已经指定 `renderer` 的 Div 也可在首个 `.yaml .typeast-params` 块里设置 `layout`，组合引用与展开回放均保留该绑定。独立 Layout Div 可包住普通 Markdown、多个 Renderer Div 或其他 Layout 容器。`composable-markdown` 中用 Layout Div 包住子模板清单。表格单元格和 Renderer Div 内部的嵌套节点不能切换物理节。普通 class 仍保持 Pandoc 语义。
+A document-level Div can declare both `renderer` and `layout`. A renderer-bound Div can also set `layout` in its first `.yaml .typeast-params` block. Composition and replay preserve the binding. A layout-only Div can contain ordinary Markdown, renderer Divs or nested layouts. In `composable-markdown`, wrap the child list. Nested nodes inside table cells or renderer Divs cannot switch physical sections. Ordinary classes retain Pandoc semantics.
 
 ````markdown
 ---
@@ -44,84 +46,86 @@ page-numbering:
 :::
 ````
 
-## 内置 page-layout
+## Built-in page-layout
 
-`header` 接受 `style` 和一种内容模式。`text` 是固定文字，`heading` 用 1–9 级 Word STYLEREF 域，`left` 和 `right` 使用左右制表位，需要页面宽度及左右边距。任一侧可用 `{title: true}`。动态标题读取 `ctx.exports["header-title"]`。自定义 Renderer 通过 `ctx.section.export` 提供该字段。内置 `markdown` 的取值规则见 [Markdown 正文](markdown.md)。一个绑定可同时设置文字和样式，也可以拆成分别负责内容和样式的嵌套绑定。部件的 `docx.header-style` 优先。
+`header` accepts a `style` and one content mode. Use `text` for fixed text, `heading` for a Word STYLEREF field at levels 1–9, or `left` and `right` for tab-aligned content. The last mode needs page width and side margins. Either side accepts `{title: true}` to read `ctx.exports["header-title"]`. Custom renderers supply this key through `ctx.section.export`. See [Markdown content](markdown.md) for the default rules. Set text and style on one binding or nest separate bindings. The part's `docx.header-style` takes precedence.
 
-`page-numbering` 支持 `format` 为 `decimal`、`upperRoman` 或 `lowerRoman`，`start` 是可选的正整数。进入新的绑定时应用起始值，同一绑定内后续物理节连续编号。部件的 `docx.page-numbering` 可覆盖具体字段。文档默认页码由入口声明。将旧布局组的字段移到对应容器开头的参数块中，删除旧配置表。
+For `page-numbering`, choose `decimal`, `upperRoman` or `lowerRoman` as `format`. An optional positive integer `start` applies upon entering a binding. Subsequent physical sections continue the count. Parts can override individual fields through `docx.page-numbering`. The entry defines document defaults. Move older layout group settings into the leading parameter block of each container and remove the old table.
 
-## 写入范围与冲突
+## Write targets and conflicts
 
-从 `typeast` 导入 `LayoutTarget` 声明标准写入范围。只改页眉样式时用 `writes=LayoutTarget.HEADER_STYLE`，同时生成页脚与页码时用 `writes=(LayoutTarget.FOOTER, LayoutTarget.PAGE_NUMBERING)`。
+Import `LayoutTarget` from `typeast`. Use `writes=LayoutTarget.HEADER_STYLE` for style changes alone or `writes=(LayoutTarget.FOOTER, LayoutTarget.PAGE_NUMBERING)` for a numbered footer.
 
-| `LayoutTarget` 成员 | 路径 | 写入范围 |
+| Member | Path | Scope |
 | --- | --- | --- |
-| `HEADER` | `header` | 整个页眉 |
-| `HEADER_CONTENT` | `header.content` | 页眉文字、图片和域等内容 |
-| `HEADER_STYLE` | `header.style` | 页眉样式 |
-| `FOOTER` | `footer` | 整个页脚 |
-| `FOOTER_CONTENT` | `footer.content` | 页脚文字、图片和域等内容 |
-| `FOOTER_STYLE` | `footer.style` | 页脚样式 |
-| `PAGE_NUMBERING` | `page-numbering` | 页码格式和起始值 |
-| `PAGE_SIZE` | `page-size` | 纸张尺寸和方向 |
-| `PAGE_MARGINS` | `page-margins` | 页边距 |
-| `COLUMNS` | `columns` | 分栏 |
+| `HEADER` | `header` | Whole header |
+| `HEADER_CONTENT` | `header.content` | Header text, images and fields |
+| `HEADER_STYLE` | `header.style` | Header formatting |
+| `FOOTER` | `footer` | Whole footer |
+| `FOOTER_CONTENT` | `footer.content` | Footer text, images and fields |
+| `FOOTER_STYLE` | `footer.style` | Footer formatting |
+| `PAGE_NUMBERING` | `page-numbering` | Number format and starting value |
+| `PAGE_SIZE` | `page-size` | Paper size and orientation |
+| `PAGE_MARGINS` | `page-margins` | Margins |
+| `COLUMNS` | `columns` | Text columns |
 
-扩展可混用枚举和自定义字符串，例如 `writes=(LayoutTarget.HEADER_STYLE, "acme.watermark")`。路径区分大小写，用点分隔，每段由字母、数字、下划线或连字符组成。独立功能建议用包名作前缀。如果实际修改的是页眉内容，应声明 `HEADER_CONTENT` 或其子路径，确保能与其他页眉写入者检测冲突。
+Combine enums with custom strings such as `writes=(LayoutTarget.HEADER_STYLE, "acme.watermark")`. Dotted paths are case-sensitive. Each segment accepts letters, digits, underscores and hyphens. Prefix independent features with your package name. For header content use `HEADER_CONTENT` or a subpath so other writers can detect overlap.
 
-`writes` 也接受按局部参数返回目标的纯函数。解析与预检可能重复调用它。枚举与同值字符串等价，重复路径只保留一次。`inspect` 和构建报告均输出字符串路径。
+A pure function can compute `writes` from local parameters. Parsing and preflight may call it repeatedly. Equivalent enum and string values collapse to one path. Inspection and reports use strings.
 
-同一作用域链中，写入相同区域或其父子路径会触发 `layout_conflict`。例如 `header` 与 `header.style` 冲突，`header.content` 与 `header.style` 可以组合。兄弟作用域互不影响。`page-layout` 按配置声明 `header.content`、`header.style`、`footer` 和 `page-numbering`。不声明 `writes` 的回调无法参与静态冲突检查。这个约定不限制原生对象的访问权限。
+On one scope chain, matching paths or parent and child paths trigger `layout_conflict`. For example, `header` conflicts with `header.style`, while `header.content` and `header.style` can coexist. Sibling scopes are independent. Depending on settings, `page-layout` declares `header.content`, `header.style`, `footer` and `page-numbering`. Undeclared writes bypass static checks. Declarations do not restrict native object access.
 
-使用 `typeast inspect layouts 名称` 查看静态声明，动态范围显示为 `dynamic`。用 `typeast inspect pipeline 入口.md --json` 查看每次绑定解析出的 `writes`。
+`typeast inspect layouts NAME` shows declared paths or `dynamic`. Use `typeast inspect pipeline entry.md --json` for resolved `writes` on each binding.
 
-## Renderer 分节与分页
+## Renderer sections and page breaks
 
-先展开 `composable-markdown`，再从入口沿 Renderer 调用树自顶向下确定每个分支的归属。内容回调仍从子节点向父节点执行。Layout 容器本身不占用节。
+After assembly, Typeast assigns ownership from the root down. Content callbacks run from children up. Layout containers do not own sections.
 
-| `section_role` | 条件 | 写入目标 |
+| `section_role` | Condition | Export destination |
 | --- | --- | --- |
-| `explicit` | 当前分支第一个有效的 `section=True` | 当前节点新建的节 |
-| `inherited` | 已有上级节 | 所属祖先的节，任意深度均可写入 |
-| `leaf` | 尚无上级节，且没有可单独分节的子 Renderer | 自动建立的连续节 |
-| `container` | 尚无上级节，且还要向下分组 | 无，`ctx.section is None` |
+| `explicit` | First effective `section=True` on this branch | New section |
+| `inherited` | An ancestor owns a section | That ancestor's section at any depth |
+| `leaf` | No owner or independently sectioned child | Automatic continuous section |
+| `container` | No owner and children need separate groups | None, `ctx.section is None` |
 
 ```text
 markdown
-├── chapter (section=True)        节 1
-│   └── note                      节 1
-│       └── figure                节 1
-└── group                         无
-    ├── label                     节 2，默认连续
-    └── label                     节 3，默认连续
+├── chapter (section=True)        Section 1
+│   └── note                      Section 1
+│       └── figure                Section 1
+└── group                         none
+    ├── label                     Section 2, continuous by default
+    └── label                     Section 3, continuous by default
 ```
 
-`@renderer` 默认 `section=False`。普通叶子各自有节，可以写入相同的键。表格单元格、列表项、脚注等无法插入文档级分节符的位置沿用所属节，不能声明独立节。表格单元格和脚注内也不能请求分页，预检会给出 `invalid_page_boundary`。布局内无绑定的 Markdown 段落按连续内容分组，由隐式 `markdown` 写入各自的节。自定义容器自己生成的前后文字沿用本层 Layout，不能读取子节点的输出。容器在 DOCX 渲染时应保留子节点的分节和分页标记，删除或复制标记都会导致写出失败。需要让整个子树共享数据时在父 Renderer 上声明 `section=True`。
+`@renderer` defaults to `section=False`. Independent leaves can reuse export keys. Table cells, list items and footnotes inherit their enclosing section because they cannot contain document-level section breaks. Page breaks in cells or footnotes raise `invalid_page_boundary` at preflight. Consecutive unbound paragraphs in a layout form implicit Markdown groups with their own sections.
 
-| `page_break` | 内容前 | 内容后 |
+A custom container's leading and trailing content uses its current layout. It cannot read child exports. Preserve child section and page markers exactly once when rendering DOCX. Removing or duplicating them breaks writing. For shared subtree data set `section=True` on the parent.
+
+| `page_break` | Before | After |
 | --- | --- | --- |
-| `"none"` | 不要求换页 | 不要求换页 |
-| `"before"` | 换页 | 不要求换页 |
-| `"after"` | 不要求换页 | 换页 |
-| `"all"` | 换页 | 换页 |
+| `"none"` | No request | No request |
+| `"before"` | Break | No request |
+| `"after"` | No request | Break |
+| `"all"` | Break | Break |
 
-省略时，独立节默认 `"all"`，普通内容默认 `"none"`。独立节不换页的一侧使用连续分节。普通内容可以单独分页。相邻请求合并，任一侧要求分页即换页。文档开头和末尾不插入额外分隔。段落样式及 Word 自动分页仍可能让内容另起一页。
+An isolated section defaults to `"all"`, ordinary content to `"none"`. A section boundary without a requested break is continuous. Ordinary content can request a page break independently. Adjacent requests merge if either side asks for a break. The engine adds no extra separator at the start or end. Paragraph styles and Word pagination may still move content.
 
-同一分支已进入显式节时，后代再次要求独立节会在预检时报错。要在已有节中复用该渲染器，可以在这次绑定上取消声明。
+A second explicit section inside an explicit ancestor fails preflight. To reuse an isolated renderer inside another section, disable isolation for that instance.
 
 ```markdown
 ::: {renderer="chapter" render-disable-section="true"}
-嵌入的内容
+Embedded content
 :::
 ```
 
-`render-disable-section` 默认是 `false`，可写在 Div 属性、`.yaml .typeast-params`、模板 frontmatter 和所选 profile 中。只取消当前实例的显式独立节和隐含分页，显式 `page_break` 不变。该实例重新按树分组，因此没有上级节的叶子仍会建立连续节。它是引擎参数，不传给 Renderer 或 Layout。`inspect renderers 名称` 显示注册时的默认值，`inspect pipeline 入口.md --json` 的 `bindings` 记录各 Div 生效的 `section`、`page_break`、`section_role` 和 `section_id`。
+`render-disable-section` defaults to `false`. Set it in Div attributes, a `.yaml .typeast-params` block, front matter or the selected profile. It cancels only explicit isolation and its implicit breaks. An explicit `page_break` stays in effect. Normal grouping still gives an uncovered leaf a continuous section. Typeast consumes the flag. Use `inspect renderers NAME` for registered defaults and `inspect pipeline entry.md --json` for effective `section`, `page_break`, `section_role` and `section_id` in `bindings`.
 
-Layout 按覆盖的物理节逐节执行。多个连续节可以共用一页，即使页眉页脚不同，引擎也不会据此强制换页或报冲突。需要换页时由 Renderer 声明 `page_break`。同一节的 Layout 写入范围仍须互不冲突。
+Layouts run per physical section. Continuous sections may share a page even with different headers or footers. Request a page change via `page_break`. Layout writes must still be disjoint within a section.
 
-## 从 Renderer 读取输出
+## Read renderer output
 
-Renderer 用 `ctx.section.export(key, value)` 或 `ctx.section.export(mapping)` 提交排版数据，只返回 Pandoc 块列表。`typeast.RendererResult` 对应块列表类型。旧版返回 `(blocks, exports)` 的回调需要迁移。
+Renderers submit data with `ctx.section.export(key, value)` or `ctx.section.export(mapping)` and return only a Pandoc block list (`typeast.RendererResult`). Update callbacks that return a pair of blocks and exports.
 
 ```python
 from typeast import LayoutContext, LayoutTarget, RendererContext, RendererResult, layout, renderer
@@ -138,15 +142,15 @@ def running_title(ctx: LayoutContext):
     story.paragraphs[0].text = ctx.exports.get("header-title", "")
 ```
 
-- 在 `RendererContext` 中，`ctx.section` 是逻辑节的写入接口。在 `LayoutContext` 中，`ctx.section` 是原生 Word 节，`ctx.exports` 提供对应逻辑节的数据。
-- Renderer 只能在自己的回调期间写入。值在提交时复制，支持字符串键映射、列表、字符串、有限数字、布尔值与 `None`。调用失败时丢弃本次数据。
-- 同一节内所有 Renderer 的数据按键合并。重复键将报告两个来源，即使值相同也会拒绝。父节点只能写入，无法读取子节点已提交的数据。
-- 没有所属节的容器调用 `ctx.section.export` 会得到 `missing_section` 诊断。既可作为容器又可单独使用的 Renderer 可以先检查 `if ctx.section is not None`。
-- 每个 Layout 通过 `ctx.exports` 读取当前节的只读快照。映射只读，列表变为元组。`ctx.section` 是可供排版的原生 Word Section。Layout 没有数据写入接口。
-- `ctx.params` 与 `ctx.inject(key, default=...)` 读取局部参数和共享配置。两者均不覆盖节数据。展开稿不含运行时数据，回放时重新计算。
-- `.build.json` 的 `renderers` 调用树保留每次调用的 `exports`。`report` 继续记录诊断和统计。导出数据应避免包含敏感信息，尤其是发布前才脱敏的内容。
+- In `RendererContext`, `ctx.section` writes to a logical section. In `LayoutContext` it is a native Word section, with logical data in `ctx.exports`.
+- Export only during your callback. Values are copied on submission. Use string-keyed mappings, lists, strings, finite numbers, booleans or `None`. Failed calls discard pending contributions.
+- Keys merge per section. Duplicates report both sources even for identical values. Parents cannot read child exports.
+- Guard reusable containers with `if ctx.section is not None` to avoid `missing_section`.
+- Each layout reads an immutable snapshot. Mappings are read-only and lists become tuples. Only renderers export data.
+- Local `ctx.params` and shared `ctx.inject(key, default=...)` do not override exports. Replay recomputes runtime data.
+- The `renderers` tree in `.build.json` retains each call's `exports`. Use `report` for diagnostics and statistics. Keep sensitive data out of both, including data removed later during publication.
 
-## 开发扩展
+## Develop a layout
 
 ```python
 from typeast import LayoutContext, LayoutTarget, layout
@@ -159,15 +163,15 @@ def label(ctx: LayoutContext) -> None:
     ctx.report["section"] = ctx.section_index
 ```
 
-用 `engine.register(label)` 注册，也可通过扩展文件发现。用 `::: {layout="label" text="Notes"}` 绑定。简单属性为字符串，布尔值、列表和嵌套对象可用第一个 `.yaml .typeast-params` 块声明。两种来源不能重复定义同一参数。局部 profile 由入口选择，局部 build 不调度。`ctx.inject("theme.color", default="black")` 按绑定处读取共享值。`provide` 对后代生效。
+Register with `engine.register(label)` or load an extension file. Bind with `::: {layout="label" text="Notes"}`. Attributes are strings. Put booleans, lists and nested objects in the first `.yaml .typeast-params` block. Avoid duplicate keys across the two sources. The entry selects local profiles and controls all queues. `ctx.inject("theme.color", default="black")` reads at the binding. `provide` applies to descendants.
 
-- `@layout` 接受 `summary`、`docs`、`styles`。`validate(params)` 可在预检时检查参数。可用 `style_keys(params)` 返回参数引用的 Word 样式键，以激活相关样式集。Layout 对每个覆盖的物理节执行一次。
-- CONTENT 渲染内容并记录边界。WRITE 经 Pandoc 生成 DOCX，在内存中建立物理节。LAYOUT 按物理节顺序从外向内调用，每个绑定在覆盖的每个物理节上执行一次。重复绑定独立计数。`check`、展开和纯 AST 渲染不调用原生 Layout。`post-render` 收到已经排版的 DOCX。
-- `ctx.document`、`ctx.section` 是原生 python-docx 对象。直接修改当前节，返回 `None`，保持节的数量和顺序。修改页眉页脚前按需断开与上一节的链接。`ctx.is_first` 标记本次绑定的首次调用，`ctx.section_index` 从零开始。`ctx.path`、`ctx.params`、`ctx.styles` 提供来源、局部参数和样式。具体 Word 排版操作由各扩展实现。
-- `ctx.log.info(...)` 与 `ctx.report` 记录本节的调用。`typeast inspect layouts` 查询清单，`typeast inspect layouts page-layout --json` 查看详情。`inspect pipeline` 列出逻辑绑定和写入范围，物理节数在写出后确定。
+- `@layout` accepts `summary`, `docs` and `styles`. Use `validate(params)` for preflight checks and `style_keys(params)` to activate sets referenced by parameter values.
+- CONTENT renders blocks and records boundaries. WRITE runs Pandoc and creates physical sections in memory. LAYOUT visits each section in order, from outer to inner scopes. Each binding runs once per covered section. Repeated bindings count independently. Preflight, expansion and AST-only rendering skip native layouts. `post-render` receives the formatted DOCX.
+- Modify native python-docx objects `ctx.document` and `ctx.section` in place and return `None`. Preserve section count and order. Unlink headers or footers from the previous section when necessary. `ctx.is_first` marks the first call for that binding. `ctx.section_index` is zero-based. Use `ctx.path`, `ctx.params` and `ctx.styles` for the source, parameters and resolved styles.
+- Log with `ctx.log.info(...)` and record per-section data in `ctx.report`. Use `typeast inspect layouts` and `typeast inspect layouts page-layout --json` for discovery. Pipeline inspection lists logical bindings and targets. Physical section counts are available after writing.
 
-## 构建报告
+## Build report
 
-`engine.trace.layouts` 和 `.build.json` 的 `layouts` 按声明顺序汇总实际执行的绑定。重复声明同一个 Layout 会生成多条记录。每条记录包含来源 `source`、从零开始的 Word 物理节数组 `sections`、累计耗时 `elapsed_seconds` 和 `report`。例如上面的 `label` 覆盖节 1、2 时，`report` 为 `{"1": {"section": 1}, "2": {"section": 2}}`。未写入的节不占用报告项，全部为空时保留 `{}`。
+`engine.trace.layouts` and the `layouts` array in `.build.json` summarize executed bindings in declaration order. Each occurrence has its own `source`, zero-based physical `sections`, cumulative `elapsed_seconds` and `report`. For `label` covering sections 1 and 2, the report is `{"1": {"section": 1}, "2": {"section": 2}}`. Empty sections are omitted. An empty report remains `{}`.
 
-按 `record.get("section_ids", {}).get(str(index), index)` 查找对应的逻辑节，可关联 Renderer 的 `section_id`。仅当编号不一致时才写入映射，`null` 表示没有对应的逻辑节。成功时省略状态。失败中止发布时，内存记录保留 `status`、`failed_section`、`error` 和已有报告。
+Map a physical index to a renderer's logical `section_id` with `record.get("section_ids", {}).get(str(index), index)`. Only differing IDs need an entry. A null value means no logical section. Successful records omit status. On failure the in-memory trace retains `status`, `failed_section`, `error` and earlier reports.

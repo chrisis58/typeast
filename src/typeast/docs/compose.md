@@ -1,6 +1,8 @@
-# 组合解析器 composable-markdown
+# Assemble files with composable-markdown
 
-在模板 frontmatter 中选择 `parser: composable-markdown`，按链接顺序组装文档。默认使用 `renderer: markdown` 处理组装后的内容，也可以显式选择其他内容渲染器。
+**English** · [简体中文](compose.zh-CN.md)
+
+Set `parser: composable-markdown` in the entry's front matter to assemble templates in link order. The default `markdown` renderer receives the assembled content. You can select another renderer.
 
 ```markdown
 ---
@@ -11,35 +13,35 @@ parser: composable-markdown
 - [Results](results.md)
 ```
 
-每个列表项只放一个指向 Markdown 模板的相对链接。路径从当前模板所在目录解析。链接文字仅帮助阅读清单，标题写在子模板里。子模板保留自己的渲染器与参数。构建队列只读取入口合并默认配置和 profile 后的 `build`。子模板独立构建时才使用自己的队列。可以嵌套组合模板，避免循环引用。
+Each list item must contain one relative link to a Markdown template. Paths resolve from the containing template's directory. Link labels describe the list. Write headings in the child files. Each child retains its renderer and parameters. Only the entry's effective `build` queues run after defaults and profile overrides. A child uses its own queues when built independently. Assemblies may nest but must not form cycles.
 
-用独立的 `::: {layout="page-layout"}` 容器包围清单，支持嵌套和局部参数。展开后保留绑定，详见 [Layout](layout.md)。
+Wrap a list in a separate `::: {layout="page-layout"}` Div for nested scopes and local options. Expansion retains [layout bindings](layout.md).
 
-在组合模板的 frontmatter 里声明 `provide: {theme: {ink: blue}}` 后，后代可以调用 `ctx.inject("theme.ink", default="black")`。入口选择的 profile 也可覆盖 `provide`。展开时，中间组合模板的声明按从外到内的顺序保存在对应分支的 `typeast.context.providers` 中。此字段由组合解析器生成，手写模板使用 `provide` 即可。若某层以 `null` 替换整个映射，更深层重新提供映射时不会恢复原有字段，重复引用同一叶模板不会串用配置。回放展开稿或把它嵌入另一份组合模板时保留这些作用域。普通局部参数只属于声明它的模板。
+With `provide: {theme: {ink: blue}}` on an assembly, descendants can call `ctx.inject("theme.ink", default="black")`. Profiles can override `provide`. Expansion stores intermediate providers from outer to inner in each branch's generated `typeast.context.providers`. Handwritten templates use `provide`. Replacing a mapping with `null` clears inherited fields even if a deeper scope creates another mapping. Repeated leaves have independent scopes. Replay and embedding retain these scopes. Local parameters belong to their declaring template.
 
-展开后，每个叶模板成为绑定 `renderer` 的 Div。第一个 `{.yaml .typeast-params}` 代码块携带局部参数和 `typeast.context.source`。入口选中某个 profile 时，子模板可以覆盖同名的局部参数。具体示例见[局部 profile 与来源路径](markdown.md#局部-profile-与来源路径)。
+Each expanded leaf becomes a renderer-bound Div. Its leading `{.yaml .typeast-params}` block carries local parameters and `typeast.context.source`. Children can override local values for the selected profile. See [Local profiles and source paths](markdown.md#local-profiles-and-source-paths).
 
-## 分节
+## Sections
 
-嵌套的 `composable-markdown` 只展开清单。引擎在展开后的 Renderer 树中逐分支确定所属节。`section=True` 的 Renderer 与其后代共享一节，未被覆盖的叶子各自建立连续节。模板引用多次时各实例的数据互相独立。详见[分节与分页](layout.md#renderer-分节与分页)。
+Nested assemblies expand in place. Typeast assigns sections along the expanded renderer tree. A renderer with `section=True` shares one section with its descendants. Each uncovered leaf gets a continuous section. Repeated templates have independent data. See [Renderer sections and page breaks](layout.md#renderer-sections-and-page-breaks).
 
-## 解析范围与回放
+## Parsing and replay
 
-`pre-parse` 队列先处理入口清单，每个队列项接收并返回一个 `Template`。随后组合解析器递归加载子模板并检查循环引用。使用默认 Renderer 的嵌套组合清单与普通 Markdown 叶模板一起交给 Pandoc 联合读取，脚注和链接定义可跨文件使用。其他 Parser 生成的子树独立解析，跨文件定义需留在同一次联合读取中。所有子树合并后，`post-parse` 处理完整 AST。
+Each `pre-parse` step takes and returns the entry `Template`. The parser then loads children recursively and detects cycles. Pandoc reads nested default assemblies and ordinary Markdown leaves together so footnotes and link definitions can span files. Other parsers produce independent subtrees. Keep cross-file definitions in a single joint read. `post-parse` sees the merged AST.
 
-展开稿保存解析后的绑定。回放使用 `markdown` 解析器，跳过已经执行过的源码和 AST 队列。用 `typeast inspect pipeline 入口.md` 查看解析器和各模板的来源。构建报告的 `parsers` 数组记录实际调用，组合解析的 `report.sources` 为此次组装的输入数，重复引用分别计数。
+Expanded Markdown retains resolved bindings. Replay uses `markdown` and skips consumed source and AST queues. Run `typeast inspect pipeline entry.md` for parser and template origins. The build report's `parsers` array lists actual calls. The assembly parser counts each input occurrence in `report.sources`.
 
-## 自定义清单
+## Custom lists
 
 ```python
 from typeast import parser, template_alias
 from typeast.builtins import assemble
 
-@parser("chapters", summary="按固定顺序组合两章。")
+@parser("chapters", summary="Assemble two chapters in a fixed order.")
 def chapters(ctx):
     return assemble(ctx, ["intro.md", "results.md"])
 
 book = template_alias("book", parser="chapters")
 ```
 
-在插件的 `install(engine)` 中调用 `engine.register(chapters, book)` 后，可选用 `parser: chapters` 或 `renderer: book`。`assemble(ctx, children)` 接受相对当前模板的路径或动态生成的 `Template`，返回 Pandoc JSON 文档。自定义解析器也可以直接使用 `ctx.load_template("intro.md")` 加载子模板，再调用 `ctx.parse(child)` 得到其 AST。需要保留子模板的 Renderer、参数、来源路径和布局时，使用 `assemble`。
+Call `engine.register(chapters, book)` inside the plugin's `install(engine)`. Select `parser: chapters` or `renderer: book`. `assemble(ctx, children)` takes relative paths or generated `Template` objects and returns Pandoc JSON. For a single subtree you can call `child = ctx.load_template("intro.md")` and `ctx.parse(child)`. Use `assemble` to retain child renderers, parameters, source paths and layouts.

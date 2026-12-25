@@ -1,6 +1,8 @@
-# 关闭旧窗口和打开成品
+# Close previous copies and open the published file
 
-用入口的 profile 配置交互式发布。
+**English** · [简体中文](output.zh-CN.md)
+
+Define an interactive profile on the entry.
 
 ```yaml
 profiles:
@@ -10,9 +12,9 @@ profiles:
       post-publish: [open-output]
 ```
 
-运行 `typeast publish 入口.md --profile interactive`。追加步骤保留原发布前队列，发布后列表会替换原列表。
+Run `typeast publish entry.md --profile interactive`. The append option preserves the existing pre-publication queue. The post-publication list replaces the previous list.
 
-- `close-output` 尝试关闭 Word 中已保存的目标文件及编号副本，保留有未保存修改的窗口。它不修改 DOCX 内容。
-- `open-output` 在发布完成后使用系统默认程序打开实际写出的成品。目标被占用而编号另存时，打开新副本。
+- `close-output` tries to close saved copies of the target and numbered variants in Word. Windows with unsaved changes remain open. The hook leaves DOCX bytes intact.
+- `open-output` launches the system's default application with the actual output, including any numbered fallback used when the target was busy.
 
-只需要其中一个动作时，单独配置对应步骤即可。
+You can enable either step independently.

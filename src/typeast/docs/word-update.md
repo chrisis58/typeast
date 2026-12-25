@@ -1,12 +1,14 @@
-# 使用 Word 更新域
+# Update fields with Word
 
-在入口配置发布前步骤。需要 Windows、桌面 Microsoft Word 和 `typeast[word]` 依赖。
+**English** · [简体中文](word-update.zh-CN.md)
+
+Enable this pre-publication step on the entry. It requires Windows, desktop Microsoft Word and the `typeast[word]` dependencies.
 
 ```yaml
 build:
   pre-publish: [word-update]
 ```
 
-运行 `typeast publish 入口.md` 时更新域并保存结果。若已有其他发布步骤，可用 `pre-publish-append` 在队尾追加。检查现有工作区是否已配置包含域更新的布局 Hook，避免重复执行。
+Run `typeast publish entry.md` to update fields and save the results. To keep existing steps, add the hook with `pre-publish-append`. Check whether a layout hook already updates fields to avoid running the same work twice.
 
-`check` 和 `render` 均不会运行发布前队列。
+Both `check` and `render` skip the pre-publication queue.

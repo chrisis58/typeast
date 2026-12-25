@@ -1,3 +1,3 @@
-# 阅读记录
+# Reading log
 
-本示例用两份 Markdown 文件生成一份可编辑的 **Word 文档**。
+This example combines two Markdown files into one editable **Word document**.

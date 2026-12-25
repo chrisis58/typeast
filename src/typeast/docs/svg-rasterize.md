@@ -1,6 +1,8 @@
-# 将 SVG 插图嵌入 DOCX
+# Embed SVG illustrations in DOCX
 
-在 `pre-render` 阶段将引用的本地 SVG 转成内嵌 PNG，保留 Markdown 显式设置的尺寸。原始 SVG 保持不变。
+**English** · [简体中文](svg-rasterize.zh-CN.md)
+
+During `pre-render`, convert local SVG references to embedded PNG images. Explicit Markdown dimensions take precedence. Source SVG files stay intact.
 
 ```markdown
 ---
@@ -11,6 +13,6 @@ build:
 ![Flow](assets/flow.svg){width=12cm}
 ```
 
-在入口或工作区默认配置里启用即可覆盖全部章节。每个队列项遍历一次完整 AST，同一本地文件只转换一次。报告中的 `references`、`converted` 和 `cache_hits` 分别记录 SVG 引用数、转换文件数和重复引用数。
+Enable this hook on the entry or in workspace defaults to process every chapter. Each queued invocation scans the entire AST once and converts each local file once. The report counts references in `references`, unique conversions in `converted` and repeated uses in `cache_hits`.
 
-`check` 停在解析阶段。要验证图片读取和转换，请执行 `render` 或 `publish`。
+Use `render` or `publish` to test image loading and conversion. `check` stops after parsing.

@@ -14,7 +14,7 @@ from .pipeline import WorkspaceEngine, initialize_workspace
 from .review import disable_review
 
 
-def _read_docs(reference):
+def _read_docs(reference, lang):
     # Extension validates the package name and relative resource path at declaration.
     package, _, path = reference.partition('::')
     try:
@@ -22,9 +22,17 @@ def _read_docs(reference):
         if not hasattr(module, '__path__'):
             raise TypeError(f'{package!r} is not a package')
         resource = resources.files(module)
-        for part in path.split('/'):
+        *directories, filename = path.split('/')
+        for part in directories:
             resource = resource.joinpath(part)
-        return resource.read_text(encoding='utf-8-sig')
+        document = resource.joinpath(filename)
+        if lang in ('zh', 'zh-CN') and filename.endswith('.md') and not filename.endswith('.zh-CN.md'):
+            translated = filename.removesuffix('.md') + '.zh-CN.md'
+            candidate = resource.joinpath(translated)
+            if candidate.is_file():
+                reference = reference.removesuffix(filename) + translated
+                document = candidate
+        return reference, document.read_text(encoding='utf-8-sig')
     except (ImportError, OSError, TypeError, UnicodeError) as error:
         raise DiagnosticError('documentation_error', f'Cannot read {reference}: {error}',
                               field='docs', path=reference,
@@ -39,7 +47,7 @@ def _metadata(declaration, callback=None, *, owner=None, detail=False):
     result = dict(name=declaration.name, docs=declaration.docs,
                   summary=declaration.summary.strip() or text.partition('\n')[0].strip())
     if detail:
-        result['documentation'] = _read_docs(declaration.docs) if declaration.docs else text
+        result['documentation'] = text
     return result
 
 
@@ -136,12 +144,15 @@ def _detail(engine, kind, name):
                           path=engine.config_path, hint=f'List registered names with typeast inspect {kind}.')
 
 
-def inspect_extensions(kind=None, *, name=None, config=None, builtins=False, compact=True):
+def inspect_extensions(kind=None, *, name=None, config=None, builtins=False, compact=True, lang='en'):
     """Load the registry without parsing a document or invoking a lifecycle hook.
 
+    For named extensions, zh-CN (or zh) prefers a sibling .zh-CN.md resource.
     Only the combined overview is compact by default. Text tables need the
     full style records to distinguish counts, users and global scope.
     """
+    if lang not in ('en', 'zh', 'zh-CN'):
+        raise ValueError('Expected documentation language en, zh-CN or zh')
     if kind not in (None, 'parsers', 'renderers', 'layouts', 'hooks', 'styles') or (kind is None and name is not None):
         raise ValueError('Expected parsers, renderers, layouts, hooks or styles for extension details')
     if builtins and config is not None:
@@ -157,7 +168,10 @@ def inspect_extensions(kind=None, *, name=None, config=None, builtins=False, com
     engine = WorkspaceEngine(root, None, load_config(root, path) if path else {}, config_path=path)
     result = {'config': str(path) if path else None}
     if name is not None:
-        result['detail'] = _detail(engine, kind, name)
+        detail = _detail(engine, kind, name)
+        if detail.get('docs'):
+            detail['docs'], detail['documentation'] = _read_docs(detail['docs'], lang)
+        result['detail'] = detail
         return result
     if kind in (None, 'parsers'):
         result['parsers'] = [_parser(engine, name) for name in sorted(engine.parsers)]

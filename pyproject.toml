@@ -30,4 +30,4 @@ where = ["src"]
 include = ["typeast", "typeast.*"]
 
 [tool.setuptools.package-data]
-typeast = ["README.md", "docs/*.md"]
+typeast = ["README.md", "README.zh-CN.md", "docs/*.md"]

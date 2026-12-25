@@ -1,6 +1,8 @@
-# Markdown 正文
+# Markdown content
 
-省略 `renderer` 时默认使用 `markdown`。正文支持标题、段落、列表、表格和行内格式。排版由文档样式配置决定。
+**English** · [简体中文](markdown.zh-CN.md)
+
+The default `markdown` renderer supports headings, paragraphs, lists, tables and inline formatting. Document styles control typography.
 
 ```markdown
 ---
@@ -12,29 +14,29 @@ renderer: markdown
 A paragraph with **emphasis**.
 ```
 
-默认的 `parser: markdown` 通过 Pandoc 将单份模板正文解析成 AST。`renderer: markdown` 是独立的内容渲染器，负责传递已经解析的块。图片路径相对于模板文件。要按指定顺序组装多个模板，使用 `parser: composable-markdown`。用 `typeast inspect parsers composable-markdown` 查看清单写法。
+The `markdown` parser uses Pandoc to turn one template into an AST. The renderer passes the parsed blocks through. Images resolve relative to the template. Use `parser: composable-markdown` to assemble files in order. Run `typeast inspect parsers composable-markdown` for the list syntax.
 
-## 部件输出
+## Section output
 
-内置 `markdown` 在有所属节时用 `ctx.section.export("header-title", title)` 提供页眉标题，供 [page-layout](layout.md) 使用。作为无节容器时跳过写入。依次取非空文本或数值型的 `header-title`、`title`、渲染后的首个一级标题、其他首个标题和源文件名。列表或映射形式的标题仍交给 Pandoc 处理。其他 Renderer 各自约定输出。
+When it owns or inherits a section, `markdown` calls `ctx.section.export("header-title", title)` for [page-layout](layout.md). A container without a section skips this step. Title selection tries nonempty text or numeric `header-title`, then `title`, the first rendered level-one heading, the first other heading and finally the filename stem. Structured titles remain available to Pandoc. Other renderers define their own outputs.
 
-## 在正文里指定渲染器
+## Bind a renderer in the body
 
-例如，已注册 `callout` 时可直接写一个 Pandoc Div。
+After registering `callout`, use a Pandoc Div.
 
 ```markdown
 ::: {#tip .note renderer="callout" kind="warning"}
 
-这里是提示内容。
+Read this first.
 
 :::
 ```
 
-无需额外的部件声明。引擎先处理内层绑定，再把结果交给外层和所在部件的渲染器。`ctx.blocks` 是 Div 内的块，`ctx.params` 以字符串接收 `kind` 等普通属性。引擎消费 `renderer`，保留 ID、类名及其他属性。只有 `renderer` 的容器会被渲染结果替换。普通正文里的类名不会触发分派。
+Inner bindings run first. Each parent receives the rendered children in `ctx.blocks` and string attributes such as `kind` in `ctx.params`. The engine consumes `renderer` and keeps IDs, classes and other attributes. A Div with only `renderer` is replaced by its result. A class alone does not trigger dispatch.
 
-### 列表、布尔值和嵌套参数
+### Lists, booleans and nested parameters
 
-简单文本直接写在 Div 属性中。复杂参数优先使用 `{.yaml .typeast-params}` 代码块，放在显式绑定了 `renderer` 的 Div 内，作为第一个直接子块。下面的 `callout` 是示例扩展，使用前需注册。
+Put simple text in Div attributes. For richer values, make a `{.yaml .typeast-params}` code block the first direct child of a renderer-bound Div. The example requires the `callout` extension.
 
 ````markdown
 ::: {renderer="callout" level="warning"}
@@ -47,23 +49,23 @@ icon:
 collapsible: true
 ```
 
-这里是提示内容。
+Read this first.
 
 :::
 ````
 
-渲染器通过 `ctx.params` 读取 `level`、`tags`、`icon` 和 `collapsible`。`ctx.blocks` 只收到提示内容。嵌套 Div 各自读取自己的参数，不会修改文档元数据。
+The renderer reads `level`, `tags`, `icon` and `collapsible` from `ctx.params`. Only the body reaches `ctx.blocks`. Each nested Div has its own parameters and leaves document metadata untouched.
 
-> **只有入口的有效 `build` 配置参与构建。** 在 Div 属性或 `typeast-params` 参数块中设置 `build` 下的任何选项，都不会改变 hook 队列、输出路径或文件只读状态。例如，要启用 `svg-rasterize`，请在入口 Markdown 的 YAML frontmatter 中设置 `build: {pre-render: [svg-rasterize]}`。
+> **Only the entry's effective `build` settings control the build.** Div settings cannot change queues, output paths or read-only status. For example, set `build: {pre-render: [svg-rasterize]}` in entry front matter to enable SVG conversion.
 
-- `.yaml` 供编辑器识别语言，`.typeast-params` 供引擎识别参数块。简写 `typeast-params` 也可作为代码围栏的语言标记。
-- 普通 YAML 代码块、位置靠后的代码块，以及未显式绑定渲染器的 Div 内的代码块都保留为正文。
-- YAML 顶层须为映射，各层键名使用字符串。键名不能重复，顶层键也不能与 Div 属性重名。参数块不支持 YAML 别名。
-- Div 属性值始终是文本。需要布尔值时写在参数块中，例如 `collapsible: true`。编号等需要保留原始写法的值请加引号。
+- Editors use `.yaml` for syntax highlighting. The engine recognizes `.typeast-params` or a bare `typeast-params` fence label.
+- Ordinary YAML examples, later code blocks and code in unbound Divs stay in the content.
+- The top level must be a mapping. Use unique string keys at every level. Top-level keys cannot duplicate attributes. YAML aliases are unsupported here.
+- Div attributes are strings. Put booleans such as `collapsible: true` in the parameter block. Quote identifiers to retain their spelling.
 
-用 `typeast inspect renderers` 查看已注册的名称。`typeast check 入口.md` 会检查绑定和参数块格式。
+Use `typeast inspect renderers` to list names and `typeast check entry.md` to validate bindings and parameters.
 
-### 子树共享参数
+### Shared subtree settings
 
 ````markdown
 :::: {renderer="panel"}
@@ -74,17 +76,17 @@ provide:
 ```
 
 ::: {renderer="note"}
-提示文字
+Note text
 :::
 
 ::::
 ````
 
-示例假设已注册 `panel` 和 `note`。两个渲染器调用 `ctx.inject("theme.ink", default="black")` 都会得到 `"blue"`。外部的兄弟节点不受影响。子级可以在自己的参数块中声明 `provide`，只覆盖需要更改的字段。`provide` 不进入 `ctx.params`。路径缺失才使用必填的 `default`，空值和 `false` 会保留。共享映射只读，列表按元组返回。
+With `panel` and `note` registered, both can call `ctx.inject("theme.ink", default="black")` to get `"blue"`. Siblings outside the panel are unaffected. Descendants can override selected fields with their own `provide`. This mapping stays outside `ctx.params`. Only missing paths use the required default. Null and false values survive. Shared mappings are read-only and lists become tuples.
 
-### 局部 profile 与来源路径
+### Local profiles and source paths
 
-入口声明 `profiles: {draft: {}}` 后，使用 `--profile draft` 选择草稿。下面的绑定会把 `level` 改为 `info`，保留 `icon.name` 并将 `icon.size` 改为整数 12。列表整体替换。其他绑定可以省略 `draft`。
+Declare `profiles: {draft: {}}` on the entry and select `--profile draft`. The following binding switches `level` to `info` and `icon.size` to integer 12 while retaining `icon.name`. Lists replace earlier lists. Other bindings can omit `draft`.
 
 ````markdown
 ::: {renderer="callout" level="warning"}
@@ -100,11 +102,11 @@ typeast:
     source: chapters/note.md
 ```
 
-提示正文
+Note body
 
 :::
 ````
 
-子模板 frontmatter 也可提供同名 `profiles.draft`。每个实例只合并自己的参数，局部 `build` 始终忽略。局部 profile 不能选择解析器或渲染器、加载 include 或嵌套 profile。参数文本按字面保留，包括 Markdown 标记。引擎保留 YAML 数字、布尔、列表、映射和空值的类型。
+Child front matter can also define `profiles.draft`. Each instance merges only its own parameters. Local `build` is ignored. Local profiles cannot switch parsers or renderers, load includes or nest profiles. Text stays literal, including Markdown. YAML numbers, booleans, lists, mappings and nulls retain their types.
 
-`typeast.context.source` 可省略，用于给 `ctx.path` 和相对图片、链接指定来源。上例资源相对 `chapters/` 解析，不会读取 `note.md`。嵌套绑定默认继承父级来源，另行指定时相对于父级来源所在目录。这个字段由引擎消费，渲染器通过 `ctx.path` 读取结果。
+Optional `typeast.context.source` sets `ctx.path` and the base for images and links. Here paths resolve under `chapters/` without reading `note.md`. Nested bindings inherit the parent's source or resolve an override relative to its directory. The engine consumes this field and exposes the result through `ctx.path`.

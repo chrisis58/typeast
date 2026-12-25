@@ -24,7 +24,7 @@ def _query(args):
         return inspect_pipeline(args.source, config=args.config, profile=args.profile,
                                 output=args.output, no_diff=args.no_diff)
     return inspect_extensions(args.kind, name=getattr(args, 'name', None),
-                              config=args.config, builtins=args.builtins, compact=args.json)
+                              config=args.config, builtins=args.builtins, compact=args.json, lang=args.lang)
 
 
 def _write_json(payload):
@@ -94,12 +94,16 @@ def main(argv=None):
     inspect.add_argument('--config', type=Path, help='Workspace YAML configuration')
     inspect.add_argument('--builtins', action='store_true', help='Skip workspace plugins')
     inspect.add_argument('--json', action='store_true', help='Emit a compact overview as JSON')
+    languages = ('en', 'zh-CN', 'zh')
+    language_help = 'Documentation language for extension details (default: en)'
+    inspect.add_argument('--lang', choices=languages, default='en', help=language_help)
     kinds = inspect.add_subparsers(dest='kind')
     for kind in ('parsers', 'renderers', 'layouts', 'hooks', 'styles'):
         catalog = kinds.add_parser(kind, help=f'List registered {kind} or show one by name')
         catalog.add_argument('name', nargs='?', help='Show one extension or style set')
         catalog.add_argument('--config', type=Path, default=argparse.SUPPRESS, help='Workspace YAML configuration')
         catalog.add_argument('--builtins', action='store_true', default=argparse.SUPPRESS, help='Skip workspace plugins')
+        catalog.add_argument('--lang', choices=languages, default=argparse.SUPPRESS, help=language_help)
         catalog.add_argument('--json', action='store_true', default=argparse.SUPPRESS)
     plan = kinds.add_parser('pipeline', help='Resolve queues and outputs through post-parse')
     _document_arguments(plan, config_default=argparse.SUPPRESS)

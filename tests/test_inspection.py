@@ -63,7 +63,7 @@ class InspectionTests(unittest.TestCase):
         source = self.root / '章节.md'
         source.write_text('Example', encoding='utf-8')
         for module, args, literal, status in [
-            ('typeast', ['inspect', 'renderers', 'markdown', '--builtins'], '正文', 0),
+            ('typeast', ['inspect', 'renderers', 'markdown', '--builtins', '--lang', 'zh-CN'], '正文', 0),
             ('typeast', ['check', str(source)], '章节', 0),
             ('typeast', ['inspect', 'hooks', '未知步骤', '--builtins'], '未知步骤', 1),
             ('typeast', ['check', str(source), '--profile', '未定义'], '未定义', 1),
@@ -75,6 +75,37 @@ class InspectionTests(unittest.TestCase):
                 text = result.stdout.decode('utf-8')
                 self.assertIn(literal, text)
                 self.assertEqual(json.loads(text)['ok'], status == 0)
+
+    def test_documentation_language_is_per_query_and_defaults_to_english(self):
+        for args, suffix, title in [
+            (['renderers', 'markdown'], '.md', '# Markdown content'),
+            (['--lang', 'zh-CN', 'renderers', 'markdown'], '.zh-CN.md', '# Markdown 正文'),
+            (['renderers', 'markdown', '--lang', 'zh'], '.zh-CN.md', '# Markdown 正文'),
+            (['renderers', 'markdown', '--lang', 'en'], '.md', '# Markdown content'),
+        ]:
+            with self.subTest(args=args):
+                detail = self.query('inspect', '--builtins', *args)['detail']
+                self.assertEqual(detail['docs'], 'typeast::docs/markdown' + suffix)
+                self.assertTrue(detail['documentation'].startswith(title + '\n'))
+        with self.assertRaisesRegex(ValueError, 'language'):
+            inspect_extensions('renderers', name='markdown', builtins=True, lang='unknown')
+
+    def test_all_builtin_help_topics_have_chinese_translations(self):
+        for kind in ('parsers', 'renderers', 'hooks', 'layouts'):
+            for item in inspect_extensions(kind, builtins=True)[kind]:
+                with self.subTest(kind=kind, name=item['name']):
+                    detail = inspect_extensions(kind, name=item['name'], builtins=True, lang='zh-CN')['detail']
+                    self.assertEqual(detail['docs'], item['docs'][:-3] + '.zh-CN.md')
+                    self.assertIn('[English](', detail['documentation'])
+
+    def test_untranslated_extension_uses_its_declared_resource(self):
+        guide = self.root / 'docs' / 'markdown.md'
+        guide.parent.mkdir()
+        guide.write_text('# Custom help', encoding='utf-8')
+        with patch('typeast.workspace.inspection.resources.files', return_value=self.root):
+            detail = self.query('inspect', 'renderers', 'markdown', '--builtins', '--lang', 'zh-CN')['detail']
+        self.assertEqual(detail['docs'], 'typeast::docs/markdown.md')
+        self.assertEqual(detail['documentation'], '# Custom help')
 
     def test_builtin_catalog_and_installed_cli(self):
         result = self.query('inspect', 'renderers', '--builtins')

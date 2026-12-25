@@ -1,6 +1,6 @@
-# 本周书目
+# This week’s reading list
 
-| 书名 | 进度 |
+| Title | Progress |
 | --- | --- |
-| 林间手记 | 已读 |
-| 海岸散步 | 在读 |
+| Forest Notes | Finished |
+| Coastal Walks | In progress |

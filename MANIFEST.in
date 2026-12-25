@@ -1,3 +1,4 @@
+include README.zh-CN.md CLI.zh-CN.md EXTENDING.zh-CN.md
 include CLI.md
 include EXTENDING.md
 include examples/workspace.yml

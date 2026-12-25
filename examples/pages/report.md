@@ -4,5 +4,5 @@ build:
   read-only: false
 ---
 
-- [概览](overview.md)
-- [记录](notes.md)
+- [Overview](overview.md)
+- [Notes](notes.md)
