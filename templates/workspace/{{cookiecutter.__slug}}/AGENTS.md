@@ -1,53 +1,31 @@
 {% if cookiecutter.language == 'zh-CN' -%}
 # {{ cookiecutter.__slug }} 工作区协作约定
 
-## 修改前
+从工作区根目录运行命令，改动前先查看 `workspace.yml`、`defaults.yml` 和 `manuscript/main.md`。
 
-- 从工作区根目录运行命令。先读 `README.zh-CN.md`、`workspace.yml`、`defaults.yml` 和 `pages/report.md`，确认入口、样式和章节顺序。
-- `pages/` 下的 Markdown 和引用资源是文稿来源。编辑前检查现有改动，保留作者的内容、事实、引用和未提交修改。
-- `output/` 和 `.typeast/` 由构建器管理。直接修改源文件，避免手改 DOCX 或将报告里的本地路径提交到仓库。
-
-## 写作和扩展
-
-- 新建章节时将 `templates/chapter.md` 复制到 `pages/`，填写标题和正文，在 `pages/report.md` 按顺序增加一条相对链接。图片路径相对于所在章节。
-- 通用样式放在 `defaults.yml`，整篇文档的构建队列由入口决定。普通排版优先用 Markdown 和样式配置。
-{% if cookiecutter.starter == 'renderer' -%}
-- 当前工作区启用了插件。首次运行前在已安装 Typeast 的环境中执行 `python -m pip install -e ./plugin`。参考 `pages/next-steps.md` 中的 `reading-note` 绑定。
-{% else -%}
-- 当前工作区只依赖内置渲染器。需要自定义渲染器时，运行 `python -m pip install -e ./plugin`，再取消 `workspace.yml` 中两行插件配置的注释。
-{% endif -%}
-- 在 `plugin/src/{{ cookiecutter.__module }}/renderers.py` 中新增 `@renderer` 函数，返回 Pandoc 块列表。在同目录的 `__init__.py` 中导入函数，用 `Plugin.install` 注册。保持 Typeast 引擎与本地扩展分离。
+- 编辑 `manuscript/` 下的原稿与资源时，先阅读 `manuscript/AGENTS.md`。
+- 编辑 `src/` 下的插件代码或 `tests/` 下的测试时，先阅读 `src/AGENTS.md`。
+- `output/` 和 `.typeast/` 由构建器管理，不要手改成品 DOCX，也不要把构建报告中的本地路径提交到仓库。
 
 ## 验证与交接
 
-1. 运行 `typeast check pages/report.md`，检查组合清单、配置和绑定。
-2. 插件启用后用 `typeast inspect renderers reading-note` 检查注册。新增渲染器时换成对应名称。
-3. 运行 `typeast publish pages/report.md`，核对 `output/report.docx` 和 `output/report.build.json`。只做预检无法验证渲染结果。改动排版后检查受影响的段落、表格和分页。
-4. 说明改了哪些源文件、运行了哪些检查及未验证项。未实际查看 Word 版式时明确说明。
+1. 首次运行或在插件结构变更后执行 `python -m pip install -e .`（或 `uv sync` / `poetry install`）。
+2. 运行 `typeast check manuscript/main.md` 检查配置、清单和绑定；运行 `typeast publish manuscript/main.md` 核对 `output/main.docx` 与 `output/main.build.json`。
+3. 改动插件后运行 `python -m unittest discover -s tests -v`。
+4. 交接时说明修改了哪些源文件、执行了哪些检查及未在 Word 中实机查看的项目。
 {% else -%}
 # {{ cookiecutter.__slug }} workspace guidelines
 
-## Before editing
+Run commands from the workspace root and review `workspace.yml`, `defaults.yml`, and `manuscript/main.md` before making changes.
 
-- Run commands from the workspace root. Read `README.md`, `workspace.yml`, `defaults.yml` and `pages/report.md` to identify the entry, shared styles and chapter order.
-- Edit the Markdown and referenced assets in `pages/`. Review existing changes first. Preserve the author's facts, citations and unrelated work.
-- Typeast manages `output/` and `.typeast/`. Make corrections in source files. Keep generated DOCX files and local paths from reports out of version control.
-
-## Writing and extensions
-
-- Copy `templates/chapter.md` into `pages/`, replace the heading and body, then add one relative link in `pages/report.md` at the intended position. Resolve images relative to their chapter.
-- Put shared styles in `defaults.yml`. The entry controls build queues. Prefer ordinary Markdown and style settings for routine formatting.
-{% if cookiecutter.starter == 'renderer' -%}
-- The workspace plugin is enabled. Run `python -m pip install -e ./plugin` once in an environment with Typeast installed. See the `reading-note` binding in `pages/next-steps.md`.
-{% else -%}
-- This workspace uses built-ins only. To activate custom rendering, run `python -m pip install -e ./plugin` and uncomment both plugin configuration lines in `workspace.yml`.
-{% endif -%}
-- Add `@renderer` functions in `plugin/src/{{ cookiecutter.__module }}/renderers.py` and return Pandoc blocks. Import the functions in the sibling `__init__.py` and register them in `Plugin.install`. Keep project-specific behavior in the local plugin.
+- Read `manuscript/AGENTS.md` before editing manuscripts or assets in `manuscript/`.
+- Read `src/AGENTS.md` before editing plugin code in `src/` or tests in `tests/`.
+- Typeast manages `output/` and `.typeast/`. Edit source files instead of generated DOCX files, and keep build reports with local paths out of version control.
 
 ## Verification and handoff
 
-1. Run `typeast check pages/report.md` to check composition, settings and bindings.
-2. When the plugin is active, inspect registration with `typeast inspect renderers reading-note`. Substitute the new renderer name when adding one.
-3. Run `typeast publish pages/report.md` and check `output/report.docx` and `output/report.build.json`. Preflight alone cannot verify renderer output. Review affected paragraphs, tables and pagination after layout edits.
-4. Report changed sources, checks run and anything unverified. Say whether you inspected the layout in Word.
+1. Run `python -m pip install -e .` (or `uv sync` / `poetry install`) on first setup or after changing `pyproject.toml`.
+2. Run `typeast check manuscript/main.md` to validate configuration and bindings, then `typeast publish manuscript/main.md` to verify `output/main.docx` and `output/main.build.json`.
+3. Run `python -m unittest discover -s tests -v` after editing plugin code.
+4. Report changed files, commands run, and whether the rendered layout was inspected in Word.
 {% endif -%}

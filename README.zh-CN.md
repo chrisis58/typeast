@@ -68,23 +68,24 @@ typeast publish examples/pages/report.zh-CN.md
 python -m pip install ".[templates]"
 cookiecutter ./templates/workspace --output-dir .. --no-input language=zh-CN
 cd ../my-report
-typeast check pages/report.md
-typeast publish pages/report.md
+typeast check manuscript/main.md
+typeast publish manuscript/main.md
 ```
 
-打开 `output/report.docx` 查看成品。正文放在 `pages/`，新增章节复制 `templates/chapter.md` 并在 `pages/report.md` 添加相对链接；共享样式在 `defaults.yml` 维护。
+打开 `output/main.docx` 查看成品。`manuscript/` 顶层仅保留 `AGENTS.md` 与推荐主入口 `main.md`（可自由重命名），各章放在 `manuscript/chapters/` 下并在 `manuscript/main.md` 中添加相对链接；共享样式在 `defaults.yml` 维护。
 
 省略 `--no-input` 可交互选择目录名 `project_slug`、示例语言 `language`（`en` / `zh-CN`）和起步模式 `starter`（`markdown` 仅使用内置功能，`renderer` 启用本地插件）：
 
 ```sh
 cookiecutter ./templates/workspace --output-dir .. --no-input project_slug=book-club starter=renderer language=zh-CN
 cd ../book-club
-python -m pip install -e ./plugin
+python -m pip install -e .
 typeast inspect renderers reading-note
-typeast publish pages/report.md
+typeast publish manuscript/main.md
+python -m unittest discover -s tests -v
 ```
 
-两种模式均提供双语 README，以及按所选语言和模式生成的 `AGENTS.md`。
+生成的工作区采用根目录 `pyproject.toml` 统一结构（适配 `pip install -e .`、`uv sync`、`poetry install` 及自定义 `[project.scripts]` 命令），分离原稿（`manuscript/`）、插件代码（`src/`）与测试（`tests/`），并附带双语 README 及分域协作约定（`AGENTS.md`、`manuscript/AGENTS.md`、`src/AGENTS.md`）。
 
 ## 构建与测试
 

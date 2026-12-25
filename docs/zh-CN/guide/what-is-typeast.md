@@ -23,14 +23,19 @@ Typeast 尤其适合**篇幅较长、格式规范严格、需要反复审阅和�
 
 ```text
 my-document/
-├── workspace.yml            # 工作区根目录、输出目录、共享默认配置与插件列表
+├── pyproject.toml           # 依赖管理、可选本地插件包与自定义 CLI 命令
+├── workspace.yml            # source-root: manuscript、输出目录、共享默认配置与插件列表
 ├── defaults.yml             # 共享 docx 页面设置、样式表与构建 profile
-├── pages/
-│   ├── report.md            # 组合入口清单，声明章节顺序与分节布局
-│   ├── cover.md
-│   ├── abstract.md
-│   ├── chapter-1.md
-│   └── appendix.md
+├── src/<package>/           # [按需] 本地插件扩展、assets/ 固定素材与 docs/ 离线帮助
+├── manuscript/              # [按需] 原稿与章节图片
+│   ├── AGENTS.md            # 原稿写作约定
+│   ├── main.md              # 推荐主入口清单，声明章节顺序与分节布局
+│   └── chapters/
+│       ├── cover.md
+│       ├── abstract.md
+│       ├── chapter-1.md
+│       └── appendix.md
+├── tests/                   # [按需] 基于虚构数据的插件回归测试
 └── output/                  # 生成的 DOCX、.build.json 及可选 PDF
 ```
 
@@ -45,7 +50,7 @@ build:
   output-filename: "年度技术报告"
 ---
 
-- [封面](cover.md)
+- [封面](chapters/cover.md)
 
 ::: {layout="page-layout"}
 
@@ -58,7 +63,7 @@ page-numbering:
   start: 1
 ```
 
-- [摘要](abstract.md)
+- [摘要](chapters/abstract.md)
 
 :::
 
@@ -73,8 +78,8 @@ page-numbering:
   start: 1
 ```
 
-- [第一章 引言](chapter-1.md)
-- [附录](appendix.md)
+- [第一章 引言](chapters/chapter-1.md)
+- [附录](chapters/appendix.md)
 
 :::
 ````
@@ -82,10 +87,10 @@ page-numbering:
 在同一个工作区里，日常写作可跳过 Word 秒出草稿，定稿时一键完整发布：
 
 ```sh
-typeast check pages/report.md                     # 预检组合清单、循环引用与队列
-typeast publish pages/report.md --profile draft   # 快速草稿（不调用 Word 或差异比对）
-typeast publish pages/report.md                   # 完整发布并输出构建报告
-typeast publish pages/report.md --no-diff         # 生成不带 Git 审阅标记的干净终稿
+typeast check manuscript/main.md                     # 预检组合清单、循环引用与队列
+typeast publish manuscript/main.md --profile draft   # 快速草稿（不调用 Word 或差异比对）
+typeast publish manuscript/main.md                   # 完整发布并输出构建报告
+typeast publish manuscript/main.md --no-diff         # 生成不带 Git 审阅标记的干净终稿
 ```
 
 ## 子包结构

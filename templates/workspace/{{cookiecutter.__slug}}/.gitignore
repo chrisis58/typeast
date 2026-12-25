@@ -1,10 +1,10 @@
 /.venv/
 /.typeast/
+/build/
+/dist/
 /output/
 __pycache__/
 *.py[cod]
 *.egg-info/
-/plugin/build/
-/plugin/dist/
 .env
 ~$*.docx

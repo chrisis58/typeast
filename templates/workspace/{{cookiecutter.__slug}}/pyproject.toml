@@ -3,10 +3,14 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "typeast-{{ cookiecutter.__slug }}-plugin"
+name = "typeast-{{ cookiecutter.__slug }}"
 version = "0.1.0"
 requires-python = ">=3.10"
 dependencies = ["typeast>=0.2.0a0,<0.3"]
+
+# Optional: register workspace-specific CLI commands here.
+# [project.scripts]
+# {{ cookiecutter.__slug }}-check = "{{ cookiecutter.__module }}.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

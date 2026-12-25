@@ -1,0 +1,38 @@
+"""Regression tests for local workspace extensions using isolated temporary inputs."""
+
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+
+from docx import Document
+from typeast.workspace import publish
+
+
+class LocalPluginTests(unittest.TestCase):
+    def test_reading_note_renders_label_and_registers_style_set(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "workspace.yml").write_text(
+                "source-root: .\n"
+                "plugins:\n"
+                "  - factory: {{ cookiecutter.__module }}::Plugin\n",
+                encoding="utf-8",
+            )
+            entry = root / "main.md"
+            entry.write_text(
+                '::: {renderer="reading-note" label="Check"}\n'
+                "Keep **formatted** body text.\n"
+                ":::\n",
+                encoding="utf-8",
+            )
+            output = publish(entry, output=root / "output" / "main.docx")
+            doc = Document(output)
+            labels = [p.text for p in doc.paragraphs if p.style.name == "Reading Note Label"]
+            self.assertEqual(labels, ["Check"])
+            report = json.loads(output.with_suffix(".build.json").read_bytes())
+            self.assertIn("reading.notes", report["style_sets"])
+
+
+if __name__ == "__main__":
+    unittest.main()

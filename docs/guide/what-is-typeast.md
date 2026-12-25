@@ -23,14 +23,19 @@ A real-world workspace typically separates shared formatting, chapter files, and
 
 ```text
 my-document/
-├── workspace.yml            # source-root, output-dir, defaults, plugins
+├── pyproject.toml           # dependencies, optional local package & custom CLI scripts
+├── workspace.yml            # source-root: manuscript, output-dir, defaults, plugins
 ├── defaults.yml             # shared docx page setup, styles, build profiles
-├── pages/
-│   ├── report.md            # entry manifest combining parts & layout scopes
-│   ├── cover.md
-│   ├── abstract.md
-│   ├── chapter-1.md
-│   └── appendix.md
+├── src/<package>/           # [optional] local plugin extensions, assets/, docs/
+├── manuscript/              # [optional] manuscripts & chapter assets
+│   ├── AGENTS.md            # authoring guidelines
+│   ├── main.md              # recommended main entry combining parts & layout scopes
+│   └── chapters/
+│       ├── cover.md
+│       ├── abstract.md
+│       ├── chapter-1.md
+│       └── appendix.md
+├── tests/                   # [optional] isolated plugin regression tests
 └── output/                  # generated DOCX, .build.json, and optional PDF
 ```
 
@@ -45,7 +50,7 @@ build:
   output-filename: "Annual Report"
 ---
 
-- [Cover](cover.md)
+- [Cover](chapters/cover.md)
 
 ::: {layout="page-layout"}
 
@@ -58,7 +63,7 @@ page-numbering:
   start: 1
 ```
 
-- [Executive Summary](abstract.md)
+- [Executive Summary](chapters/abstract.md)
 
 :::
 
@@ -73,8 +78,8 @@ page-numbering:
   start: 1
 ```
 
-- [Chapter 1](chapter-1.md)
-- [Appendix](appendix.md)
+- [Chapter 1](chapters/chapter-1.md)
+- [Appendix](chapters/appendix.md)
 
 :::
 ````
@@ -82,10 +87,10 @@ page-numbering:
 From the same workspace, authors run fast drafts without Word and full publications when ready:
 
 ```sh
-typeast check pages/report.md                     # Preflight bindings, cycles & queues
-typeast publish pages/report.md --profile draft   # Fast preview without Word/diff
-typeast publish pages/report.md                   # Full publication + build report
-typeast publish pages/report.md --no-diff         # Clean final copy without Git markup
+typeast check manuscript/main.md                     # Preflight bindings, cycles & queues
+typeast publish manuscript/main.md --profile draft   # Fast preview without Word/diff
+typeast publish manuscript/main.md                   # Full publication + build report
+typeast publish manuscript/main.md --no-diff         # Clean final copy without Git markup
 ```
 
 ## Package overview

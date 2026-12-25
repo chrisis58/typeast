@@ -2,6 +2,29 @@
 
 Typeast resolves workspace settings, shared defaults, YAML includes, front matter, and build profiles in a deterministic order so you can separate formatting from content and reuse templates across projects.
 
+## Recommended project layout
+
+Typeast uses one unified repository layout where `pyproject.toml` lives at the root and manuscript (`manuscript/`) and plugin (`src/`) directories exist as needed:
+
+```text
+my-project/
+├── pyproject.toml         # dependencies, packaging (where = ["src"]), optional [project.scripts]
+├── workspace.yml          # [optional] source-root, output-dir, defaults, plugins, validator
+├── defaults.yml           # [optional] shared docx styles & build profiles
+├── src/<package>/         # [optional] plugin extensions, assets/ fixed templates, docs/ help
+├── manuscript/            # [optional] manuscripts & assets (root: AGENTS.md + main.md; content in subdirs)
+│   ├── AGENTS.md
+│   ├── main.md
+│   └── chapters/
+└── tests/                 # [optional] isolated plugin regression tests using synthetic fixtures
+```
+
+- **Manuscript-only workspace** (built-ins or externally installed plugins): keep `pyproject.toml` + `workspace.yml` + `defaults.yml` + `manuscript/` (no `src/` or `tests/` needed).
+- **Reusable plugin / kit repository**: keep `pyproject.toml` + `src/<package>/` + `tests/` (with synthetic test fixtures, no real manuscripts under `manuscript/`).
+- **Combined workspace** (manuscripts + local plugin & custom CLI commands): keep both `manuscript/` and `src/<package>/`. Point `[tool.setuptools.packages.find]` at `where = ["src"]` so `manuscript/` is never packaged into a wheel, and register workspace helper commands in `[project.scripts]`.
+- **Entry & chapter layout**: Typeast recommends keeping `manuscript/` root clean with only `AGENTS.md` and `main.md`, while placing chapters and assets in subdirectories (such as `manuscript/chapters/`, `figures/`, `appendices/`). Naming is a recommendation only—pass any entry path to `typeast check` / `typeast publish`.
+- **AI agent guides**: For workspaces combining authoring and plugin code, place a concise hub `AGENTS.md` at the root pointing to `manuscript/AGENTS.md` (authoring rules) and `src/AGENTS.md` (plugin & test rules).
+
 ## `workspace.yml`
 
 Place `workspace.yml` at the root of your document workspace. All configured paths are resolved relative to `workspace.yml`.

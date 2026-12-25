@@ -74,23 +74,24 @@ From a Typeast checkout in an active Python 3.10+ environment, scaffold a standa
 python -m pip install ".[templates]"
 cookiecutter ./templates/workspace --output-dir .. --no-input
 cd ../my-report
-typeast check pages/report.md
-typeast publish pages/report.md
+typeast check manuscript/main.md
+typeast publish manuscript/main.md
 ```
 
-Open `output/report.docx`. Edit chapters in `pages/`, copy `templates/chapter.md` for new chapters, link them from `pages/report.md`, and adjust shared styles in `defaults.yml`.
+Open `output/main.docx`. Add chapters as `.md` files under `manuscript/chapters/`, link them from `manuscript/main.md` (the recommended main entry, keeping `manuscript/` root clean with only `AGENTS.md` and `main.md`), and adjust shared styles in `defaults.yml`.
 
 Omit `--no-input` to pick a directory name (`project_slug`), sample language (`en` or `zh-CN`), and starter (`markdown` for built-ins only, or `renderer` for an active local plugin):
 
 ```sh
 cookiecutter ./templates/workspace --output-dir .. --no-input project_slug=book-club starter=renderer language=en
 cd ../book-club
-python -m pip install -e ./plugin
+python -m pip install -e .
 typeast inspect renderers reading-note
-typeast publish pages/report.md
+typeast publish manuscript/main.md
+python -m unittest discover -s tests -v
 ```
 
-Both starters include bilingual READMEs and an `AGENTS.md` tailored to the chosen language and starter.
+The generated workspace places `pyproject.toml` at the root (ready for `pip install -e .`, `uv sync`, `poetry install`, and custom `[project.scripts]` commands), separates manuscripts (`manuscript/`) from plugin code (`src/`) and tests (`tests/`), and includes bilingual READMEs plus scoped `AGENTS.md` guides (`AGENTS.md`, `manuscript/AGENTS.md`, `src/AGENTS.md`).
 
 ## Build and test
 

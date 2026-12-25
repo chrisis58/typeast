@@ -4,34 +4,47 @@ Typeast requires **Python 3.10 or later**. Installation automatically bundles Pa
 
 ## 1. Install Typeast
 
-Create a virtual environment and install Typeast from a local checkout (or directly from Git):
+Install Typeast from PyPI (use `--pre` while `0.2.0a0` is a pre-release) using your preferred Python environment manager:
 
 ::: code-group
 
-```powershell [Windows (PowerShell)]
+```powershell [pip (Windows PowerShell)]
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-python -m pip install .
+python -m pip install --pre typeast
 ```
 
-```bash [Linux / macOS]
+```bash [pip (Linux / macOS)]
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install .
+python -m pip install --pre typeast
+```
+
+```bash [uv]
+uv add --prerelease=allow typeast
+# Or install globally as a CLI tool:
+uv tool install --prerelease=allow typeast
+```
+
+```bash [Poetry]
+poetry add --allow-prereleases typeast
 ```
 
 :::
 
-::: tip Optional extras
-- **Workspace scaffolding**: `python -m pip install ".[templates]"` installs Cookiecutter for generating starter workspaces.
-- **Windows desktop Word automation**: `python -m pip install ".[word]"` installs `pywin32` (requires desktop Microsoft Word on Windows) for `word-update`, `close-output`, `export-pdf`, and Word pagination hooks. Basic DOCX generation works on all platforms without Word.
+::: tip Choosing an environment tool & optional extras
+- **Standalone authoring**: Standard `venv` + `pip` or `uv tool install` gets you running with minimal setup.
+- **Team / plugin workspaces**: For projects with custom plugins or strict layout reproducibility, use **`uv`** or **`Poetry`** with a lockfile (`uv.lock` / `poetry.lock`).
+- **Workspace scaffolding**: `pip install --pre "typeast[templates]"` (or `pip install ".[templates]"` in a local checkout) adds Cookiecutter.
+- **Windows desktop Word automation**: `pip install --pre "typeast[word]"` adds `pywin32` (requires desktop Microsoft Word on Windows) for `word-update`, `close-output`, `export-pdf`, and Word pagination hooks. Basic DOCX generation works cross-platform without Word.
 :::
 
 ## 2. Build the sample workspace
 
-From the repository root, preflight and publish the included sample manuscript:
+From a local Typeast checkout, preflight and publish the included sample manuscript:
 
 ```sh
+python -m pip install .
 typeast check examples/pages/report.md
 typeast publish examples/pages/report.md
 ```
@@ -56,11 +69,11 @@ From a Typeast checkout in an active Python 3.10+ environment, scaffold a standa
 python -m pip install ".[templates]"
 cookiecutter ./templates/workspace --output-dir .. --no-input
 cd ../my-report
-typeast check pages/report.md
-typeast publish pages/report.md
+typeast check manuscript/main.md
+typeast publish manuscript/main.md
 ```
 
-Open `output/report.docx`. Add chapters by copying `templates/chapter.md` into `pages/` and adding a link in `pages/report.md`. Shared styles live in `defaults.yml`.
+Open `output/main.docx`. Keep `manuscript/` root clean with only `AGENTS.md` and `main.md` (freely renameable); place chapters under `manuscript/chapters/` and link them from `manuscript/main.md`. Shared styles live in `defaults.yml`.
 
 ### Choosing a starter and language
 
@@ -68,27 +81,28 @@ Omit `--no-input` to interactively choose:
 
 - `project_slug` — target directory name (default: `my-report`)
 - `language` — `en` or `zh-CN`
-- `starter` — `markdown` (built-ins only, with an inactive plugin example ready to enable later) or `renderer` (enables a local plugin with a styled `reading-note` block)
+- `starter` — `markdown` (built-ins only, with an inactive local plugin ready to enable later) or `renderer` (enables a local plugin with a styled `reading-note` block)
 
 To create a workspace with the plugin starter non-interactively:
 
 ```sh
 cookiecutter ./templates/workspace --output-dir .. --no-input project_slug=book-club starter=renderer language=en
 cd ../book-club
-python -m pip install -e ./plugin
+python -m pip install -e .
 typeast inspect renderers reading-note
-typeast publish pages/report.md
+typeast publish manuscript/main.md
+python -m unittest discover -s tests -v
 ```
 
-Both starters include bilingual READMEs and an `AGENTS.md` tailored to the chosen language and starter so AI coding assistants can collaborate safely in the workspace.
+The scaffold places `pyproject.toml` at the root (ready for `pip install -e .`, `uv sync`, `poetry install`, and custom `[project.scripts]` commands), includes an isolated plugin test in `tests/test_plugin.py`, and generates bilingual READMEs plus scoped `AGENTS.md` files (`AGENTS.md`, `manuscript/AGENTS.md`, `src/AGENTS.md`).
 
 ## 4. Explore built-in extensions offline
 
 Typeast bundles its own help topics inside the wheel:
 
 ```sh
-typeast inspect                              # List all parsers, renderers, layouts, hooks & styles
-typeast inspect renderers markdown           # Full English help for markdown
+typeast inspect                                # List all parsers, renderers, layouts, hooks & styles
+typeast inspect renderers markdown             # Full English help for markdown
 typeast inspect renderers markdown --lang zh-CN  # Simplified Chinese help
 typeast inspect pipeline examples/pages/report.md --json
 ```

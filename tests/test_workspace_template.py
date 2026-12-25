@@ -28,38 +28,50 @@ class WorkspaceTemplateTests(unittest.TestCase):
             default_config={"replay_dir": str(Path(temp.name) / "replay")}, accept_hooks=False,
         ))
 
-    def run_cli(self, root, *args):
-        env = dict(os.environ, PYTHONUTF8="1", PYTHONPATH=str(root / "plugin" / "src"))
-        result = subprocess.run([sys.executable, "-m", "typeast", *args], cwd=root, env=env,
+    def run_python(self, root, *args):
+        env = dict(os.environ, PYTHONUTF8="1", PYTHONPATH=str(root / "src"))
+        result = subprocess.run([sys.executable, *args], cwd=root, env=env,
                                 capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(result.returncode, 0, result.stderr)
         return result.stdout
 
+    def run_cli(self, root, *args):
+        return self.run_python(root, "-m", "typeast", *args)
+
     def test_default_workspace_uses_builtins_and_accepts_a_new_chapter(self):
         root = self.generate()
         self.assertEqual(root.name, "my-report")
+        self.assertTrue((root / "pyproject.toml").is_file())
+        self.assertFalse((root / "plugin").exists())
+        self.assertFalse((root / "templates").exists())
+        self.assertEqual(
+            sorted(p.name for p in (root / "manuscript").iterdir()),
+            ["AGENTS.md", "chapters", "main.md"],
+        )
         self.assertNotIn("plugins", yaml.safe_load((root / "workspace.yml").read_text("utf-8")))
         self.assertIn("workspace guidelines", (root / "AGENTS.md").read_text("utf-8"))
-        chapter = (root / "templates/chapter.md").read_text("utf-8")
-        (root / "pages/results.md").write_text(chapter.replace("Chapter title", "Results"), encoding="utf-8")
-        with (root / "pages/report.md").open("a", encoding="utf-8") as entry:
-            entry.write("- [Results](results.md)\n")
-        self.run_cli(root, "check", "pages/report.md")
-        self.run_cli(root, "publish", "pages/report.md")
-        paragraphs = [p.text for p in Document(root / "output/report.docx").paragraphs]
+        self.assertIn("manuscript/main.md", (root / "manuscript/AGENTS.md").read_text("utf-8"))
+        self.assertIn("src/typeast_my_report_plugin/", (root / "src/AGENTS.md").read_text("utf-8"))
+        (root / "manuscript/chapters/results.md").write_text("# Results\n\nSummary paragraph.\n", encoding="utf-8")
+        with (root / "manuscript/main.md").open("a", encoding="utf-8") as entry:
+            entry.write("- [Results](chapters/results.md)\n")
+        self.run_cli(root, "check", "manuscript/main.md")
+        self.run_cli(root, "publish", "manuscript/main.md")
+        paragraphs = [p.text for p in Document(root / "output/main.docx").paragraphs]
         self.assertLess(paragraphs.index("Project overview"), paragraphs.index("Results"))
 
     def test_renderer_workspace_loads_plugin_and_publishes_styled_note(self):
         root = self.generate(project_slug="Book Club", starter="renderer", language="zh-CN")
         self.assertEqual(root.name, "book-club")
-        instructions = (root / "AGENTS.md").read_text("utf-8")
-        self.assertIn("工作区协作约定", instructions)
-        self.assertIn("plugin/src/typeast_book_club_plugin/renderers.py", instructions)
+        self.assertIn("工作区协作约定", (root / "AGENTS.md").read_text("utf-8"))
+        self.assertIn("原稿写作约定", (root / "manuscript/AGENTS.md").read_text("utf-8"))
+        self.assertIn("src/typeast_book_club_plugin/renderers.py", (root / "src/AGENTS.md").read_text("utf-8"))
         item = json.loads(self.run_cli(root, "inspect", "renderers", "reading-note", "--json"))
         self.assertEqual(item["detail"]["styles"], ["reading.notes"])
-        self.run_cli(root, "check", "pages/report.md")
-        self.run_cli(root, "publish", "pages/report.md")
-        doc = Document(root / "output/report.docx")
+        self.run_cli(root, "check", "manuscript/main.md")
+        self.run_cli(root, "publish", "manuscript/main.md")
+        doc = Document(root / "output/main.docx")
         self.assertEqual([p.text for p in doc.paragraphs if p.style.name == "Reading Note Label"], ["会前准备"])
-        report = json.loads((root / "output/report.build.json").read_bytes())
+        report = json.loads((root / "output/main.build.json").read_bytes())
         self.assertIn("reading.notes", report["style_sets"])
+        self.run_python(root, "-m", "unittest", "discover", "-s", "tests", "-v")
