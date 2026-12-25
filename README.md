@@ -14,6 +14,14 @@ Typeast 将 Markdown 文件组合为可编辑的 Word 文档。一个 wheel 包�
 
 用 `typeast check 入口.md --json` 定位组装错误。先用 `typeast inspect` 浏览扩展，再通过 `typeast inspect renderers markdown` 或 `typeast inspect parsers composable-markdown` 查询详情。用 `typeast inspect pipeline 入口.md --json` 确认配置中的调用顺序和范围。解析器、渲染器、别名和 Hook 用 `summary` 和 `docs` 提供简介与包内 Markdown，详见[扩展元数据与包内文档](src/typeast/README.md#扩展元数据与包内文档)和[查询命令](CLI.md#扩展发现与管线查询)。
 
+## 许可证
+
+Typeast 采用 [Apache License 2.0](LICENSE)（`Apache-2.0`）。
+
+[Copyright 2026 Typeast Contributors](NOTICE)
+
+第三方依赖遵循各自的许可证。`pypandoc-binary` 随附的 [Pandoc](https://pandoc.org/) 采用 GPL，分发包含该程序的安装包时需单独遵守其许可条款。
+
 ## 快速开始
 
 使用 Python 3.10 或更高版本，在仓库根目录创建并激活虚拟环境。以下命令适用于 PowerShell。
@@ -35,7 +43,7 @@ Linux 和 macOS 可用 `source .venv/bin/activate` 激活环境。安装时会�
 完成快速安装后，在虚拟环境中运行以下命令。测试从已安装的 wheel 加载引擎。Git 审阅测试需要系统提供 Git。
 
 ```text
-python -m pip install "setuptools>=68" wheel
+python -m pip install "setuptools>=77.0.3" wheel
 python -m pip wheel --no-build-isolation --no-deps --no-index . -w dist
 python -m pip install --no-index --no-deps --force-reinstall --find-links dist typeast==0.2.0
 python -m unittest discover -s tests -v

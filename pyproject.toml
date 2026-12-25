@@ -1,11 +1,14 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "typeast"
 version = "0.2.0"
 description = "Extensible Markdown rendering and configurable document builds"
+authors = [{name = "Typeast Contributors"}]
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.10"
 dependencies = [
   "python-docx>=1.1,<2",
