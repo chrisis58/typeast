@@ -1,0 +1,104 @@
+# CLI 命令行参考
+
+`typeast`、`python -m typeast` 与 `python -m typeast.workspace` 提供完全相同的工作区命令行。生成 DOCX 依赖 Pandoc（随 `pypandoc-binary` 内置）；Windows 桌面 Word 自动化还需 Microsoft Word 与 `typeast[word]`。
+
+## 命令总览
+
+| 命令 | 管线覆盖范围 | 结果 |
+| --- | --- | --- |
+| `typeast inspect` | 已注册扩展 | 解析器、渲染器、别名、布局、Hook 与样式集总览表 |
+| `typeast inspect parsers\|renderers\|layouts\|hooks [NAME]` | 单个分类或扩展 | 简介列表或完整实现与包内帮助正文 |
+| `typeast inspect styles [NAME]` | 命名样式集 | 数量与使用方，或样式键与 Python 默认定义 |
+| `typeast inspect pipeline entry.md` | 至 `post-parse` + 工作区 AST 准备 | 有效队列、部件来源、绑定信息与计划输出路径 |
+| `typeast check entry.md` | 至 `post-parse` + 工作区 AST 准备 | 校验组合清单、绑定、循环引用、渲染器与有效队列 |
+| `typeast render entry.md` | 至 `post-render` | 中间稿 DOCX（要求目标路径尚不存在） |
+| `typeast publish entry.md` | 全流程（含 `pre-publish` 与 `post-publish`） | 成品 DOCX、配套 `.build.json` 与发布后动作 |
+| `typeast verify file.docx` | 已配置的 `validator` | 对已有 DOCX 执行独立验收回调 |
+| `typeast clean` | 工作区 `output-dir` | 清理构建产物与空子目录，保留根目录 |
+
+### 退出码
+
+- `0` — 执行成功
+- `1` — 预检、构建、查询未命中或验收失败
+- `2` — 命令行参数或用法错误
+
+## 通用选项
+
+| 选项 | 适用命令 | 行为 |
+| --- | --- | --- |
+| `--config file.yml` | 全部 | 显式指定 `workspace.yml`（默认从输入文件向上查找；`clean` 和 `inspect` 从当前目录向上查找） |
+| `--profile NAME` | `inspect pipeline`、`check`、`render`、`publish` | 应用命名 profile 覆盖 frontmatter、队列、输出路径与局部参数 |
+| `-o, --output file.docx` | `inspect pipeline`、`render`、`publish` | 覆盖最终输出路径 |
+| `--json` | `inspect`、`check` | 向 stdout 输出单个 UTF-8 JSON 对象（`schema_version: 1`） |
+| `--quiet` | `publish`、`verify` | 关闭 stderr 进度与等待提示（结果与错误仍保留） |
+
+## 扩展发现与管线查询（`inspect`）
+
+```sh
+typeast inspect
+typeast inspect --builtins --json
+typeast inspect parsers composable-markdown
+typeast inspect renderers markdown --lang zh-CN
+typeast inspect layouts page-layout --json
+typeast inspect hooks word-update
+typeast inspect styles
+typeast inspect pipeline pages/report.md --profile draft --json
+```
+
+- 按名查询帮助默认输出英文，传 `--lang zh-CN`（或简写 `--lang zh`）查看简体中文，`--lang en` 切回英文。
+- 传 `--builtins` 可跳过当前工作区插件，仅查询内置扩展（与 `--config` 互斥）。
+- 列表查询仅读取 `summary` 与注册元数据；包内 Markdown（`docs`）只在按名查询具体项时按需读取。
+
+### `inspect pipeline --json` 核心字段
+
+| 字段 | 含义 |
+| --- | --- |
+| `config`、`source`、`profile`、`plugins`、`pandoc` | 配置文件、入口路径、选中 profile、插件工厂与 Pandoc 版本 |
+| `requested_parser`、`parser`、`requested_renderer`、`renderer` | 请求与实际解析后的处理器（未指定解析器时 `requested_parser` 为 `null`） |
+| `queues` | 入口合并后的六个阶段有效队列 |
+| `templates`、`parts`、`bindings` | 加载/回放来源、有序部件与显式 Div 绑定（含 `section`、`page_break`、`section_role`、`section_id`、`scope_index`、`writes`） |
+| `ast_schedule` | 按执行顺序排列的整篇 AST 步骤（每项含 `paths`） |
+| `output`、`output_read_only`、`requires_word` | 计划输出路径、只读标记及发布队列声明的 Word 依赖 |
+
+## 发布选项（`publish`）
+
+```sh
+typeast publish pages/report.md --profile draft
+typeast publish pages/report.md --keep-intermediate --no-diff
+typeast publish pages/report.md --diff-base HEAD~1 --diff-target HEAD --diff-deletions strike
+```
+
+| 选项 | 行为 |
+| --- | --- |
+| `--keep-intermediate` | 在 `pre-publish` 之前额外保留中间稿到 `<output-dir>/intermediate/`（路径记入 `intermediate_output`） |
+| `--no-diff` | 本次构建跳过 `git-review`（`inspect pipeline` 也支持；与其他 diff 参数互斥） |
+| `--diff-base COMMIT` | 指定 Git 对比基准提交（自动 `git-review` 默认 `HEAD`） |
+| `--diff-target COMMIT` | 指定 Git 对比目标提交（默认当前工作树） |
+| `--diff-deletions {comments,strike}` | 删除内容默认以 Word 批注展示，或选 `strike` 改为红色删除线 |
+
+显式传入 diff 选项时，入口的 `build.pre-publish` 必须包含 `git-review`。
+
+## 产物清理（`clean`）
+
+```sh
+typeast clean
+typeast clean --config workspace.yml
+```
+
+- 清理 `output-dir` 下的 `.docx`、`.build.json`、`*-word.pdf` 与 `*-word-check.json`（含预览稿和中间稿）。
+- 普通 `.pdf` 仅在对应 `.build.json` 记录了指向该文件的成功 `export-pdf` 时才会被删除。
+- 按从深到浅顺序删除空子目录，保留 `output-dir` 根目录、非空目录（含 `.gitkeep`）、目录链接和 `.typeast-verify-*` 暂存目录。
+- 通过 `.typeast/locks/outputs.lock` 协调并发，遇到正在使用的输出组会发出警告并跳过。
+
+## 底层独立命令（`typeast.engine`）
+
+不依赖工作区，直接导出或展开单份模板：
+
+```sh
+python -m typeast.engine entry.md -o output.docx
+python -m typeast.engine entry.md -o expanded.md
+python -m typeast.engine entry.md --extension extensions/notes.py -o output.docx
+```
+
+- `--extension` 可重复传入，接受单个 `.py` 文件或目录（按文件名顺序加载顶层公开 `.py` 文件，跳过 `_` 或 `.` 开头的文件）。
+- `typeast` 与 `python -m typeast.engine` 均通过 `pypandoc` 自动定位内置 Pandoc，无需改动 `PATH`。

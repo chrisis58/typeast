@@ -1,6 +1,6 @@
 # 扩展 Typeast
 
-[English](EXTENDING.md) · **简体中文**
+[English](EXTENDING.md) · **简体中文** · [在线文档站](https://chrisis58.github.io/typeast/zh-CN/extending/plugin-tutorial)
 
 本文面向使用 Typeast 0.2.0 的插件开发者。示例插件把 Markdown 中的提示段排成带蓝色粗体标题的 Word 段落，并在正式发布前检查正文中是否至少有两条提示。整个示例只用 Python 和 Typeast 自带的 Pandoc，无需启动 Word。
 

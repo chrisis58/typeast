@@ -1,0 +1,102 @@
+# Python API 参考
+
+Typeast 提供清晰的分层 Python API，用于工作区自动化发布、内存渲染、独立引擎复用、扩展开发和元数据转换。
+
+## 工作区 API（`typeast.workspace`）
+
+```python
+from typeast.workspace import (
+    check,
+    inspect_extensions,
+    inspect_pipeline,
+    publish,
+    render,
+    render_bytes,
+)
+
+# 预检配置、绑定与队列
+check("pages/report.md", profile="draft")
+
+# 获取管线执行计划（不生成 DOCX）
+plan = inspect_pipeline("pages/report.md", profile="draft")
+
+# 查询扩展元数据与包内双语帮助
+detail = inspect_extensions("renderers", name="markdown", lang="zh-CN")
+
+# 在内存中渲染到 post-render（不写文件与报告）
+docx_bytes = render_bytes("pages/report.md", profile="draft")
+
+# 完整发布并接收同步进度消息
+output_path = publish(
+    "pages/report.md",
+    profile="interactive",
+    progress=lambda message: print(message),
+)
+```
+
+### 核心函数
+
+- **`publish(source, *, config=None, profile=None, output=None, progress=None, ...)`** — 执行完整发布管线，写出 DOCX 与 `.build.json`，运行 `post-publish` 动作，并返回实际输出的 `Path`。
+- **`render(source, *, config=None, profile=None, output=None, progress=None)`** — 执行到 `post-render`，写出中间稿 DOCX 到尚不存在的路径。
+- **`render_bytes(source, *, config=None, profile=None, progress=None, historical=False)`** — 在内存中返回 `post-render` 后的 DOCX `bytes`，不落盘也不写报告；`historical=True` 用于 Git 历史基准渲染（允许缺失 profile 回退默认并跳过输出队列校验）。
+- **`check(source, *, config=None, profile=None)`** — 执行工作区预检（至 `post-parse` 及工作区 AST 准备）。
+- **`inspect_pipeline(source, *, config=None, profile=None, ...)`** — 返回结构化管线计划字典。
+- **`inspect_extensions(kind=None, *, name=None, config=None, builtins=False, lang="en")`** — 查询扩展目录和包内帮助。
+
+## 独立引擎 API（`typeast` 与 `typeast.engine`）
+
+```python
+from pathlib import Path
+from typeast import RenderEngine, render_docx
+
+engine = RenderEngine(progress=print)
+engine.load_extensions("extensions")
+
+output = Path("example.docx")
+output.write_bytes(
+    render_docx("note.md", engine=engine, output_dir=output.parent)
+)
+```
+
+- **`RenderEngine(progress=None)`** — 预注册 `RENDER_EXTENSIONS`（`markdown`、`composable-markdown`、`page-layout`、`blank-compact`、`svg-rasterize`）。
+- **`RenderPipeline(...)`**（`from typeast.engine.pipeline import RenderPipeline`）— 零预注册的极简核心管线。
+- **`render_docx(source, *, engine=None, output_dir=None)`** — 返回 DOCX 字节，并将本地附件链接重算为相对 `output_dir`（默认入口所在目录）。
+- **`engine.trace`** — 渲染后的内存追踪对象，包含 `.parsers`、`.hooks`、`.renderers` 和 `.layouts`（抛出异常时保留失败位置与已收集的部分统计）。
+- **`engine.active_style_sets`** — 样式解析后实际激活的样式集名称集合。
+- **`engine.source_parameters(template, tree)`** — 在不调用 Hook 与渲染器的前提下，按顺序提取入口及各绑定的 `(source_path, parameters)` 对。
+
+## 扩展装饰器与类型（`typeast`）
+
+常用扩展构建块均可直接从顶层 `typeast` 导入：
+
+- **装饰器**：`parser`、`renderer`、`layout`、`pre_parse`、`post_parse`、`pre_render`、`post_render`、`pre_publish`、`post_publish`
+- **别名与样式**：`template_alias`、`StyleSpec`、`StyleSet`、`LayoutTarget`
+- **上下文与结果**：`Template`、`ParserContext`、`RendererContext`、`RendererResult`、`LayoutContext`、`PreParseContext`、`PostParseContext`、`PreRenderContext`、`PostRenderContext`、`PrePublishContext`、`PostPublishContext`、`PostPublishResult`
+- **辅助工具**：`edit_bindings`、`resource_path`、`image_target`
+- **组合辅助**（`typeast.builtins`）：`assemble(ctx, children)`
+- **Word 排版辅助**（`typeast.workspace.word`）：`AppliedWordLayout(data)`
+- **DOCX XML 差异对比**（`typeast.builtins.hooks.docx_diff`）：`compare_docx(baseline_bytes, target_bytes, base_label="baseline", deletions="comments")`
+
+## 元数据工具（`typeast.engine.metadata`）
+
+```python
+from typeast.engine.metadata import (
+    LegacyConfigurationError,
+    from_meta,
+    merge_metadata,
+    metadata_bool,
+    metadata_list,
+    metadata_mapping,
+    metadata_text,
+    to_meta,
+)
+```
+
+- `merge_metadata` 按 Typeast 规则（映射递归合并，列表与标量替换）合并参数。
+- `to_meta` 与 `from_meta` 在 Python 原生值与 Pandoc JSON 元数据之间转换（注意：在 `RenderEngine.render()` 和 `expand()` 的 Pandoc JSON 边界上数值会转为文本）。
+- `metadata_mapping`、`metadata_list`、`metadata_bool` 与 `metadata_text` 校验并读取指定类型，报错时附带传入的字段名。
+- `LegacyConfigurationError` 供插件在自动 Git 历史审阅快照中优雅标记已移除配置字段。
+
+## 进度回调与日志
+
+`publish(..., progress=callback)` 与 `RenderEngine(progress=callback)` 接受同步消息回调 `callback(message: str)`。每个扩展上下文均提供标准库 `logging.Logger` 实例 `ctx.log`（如 `ctx.log.info("Processed %d items", count)`），日志会自动转发到进度回调且不污染 Python 根 Logger。

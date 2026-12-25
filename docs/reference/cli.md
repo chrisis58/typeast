@@ -1,0 +1,104 @@
+# CLI Reference
+
+`typeast`, `python -m typeast`, and `python -m typeast.workspace` expose the exact same workspace CLI. DOCX generation requires Pandoc (bundled via `pypandoc-binary`). Windows Word automation requires desktop Microsoft Word and `typeast[word]`.
+
+## Command overview
+
+| Command | Pipeline scope | Result |
+| --- | --- | --- |
+| `typeast inspect` | Registered extensions | Overview tables of parsers, renderers, aliases, layouts, hooks, and style sets |
+| `typeast inspect parsers\|renderers\|layouts\|hooks [NAME]` | One category or item | Summary table or full implementation & Markdown help |
+| `typeast inspect styles [NAME]` | Named style sets | Counts & users, or style keys & Python default definitions |
+| `typeast inspect pipeline entry.md` | Through `post-parse` + AST prep | Effective queues, part sources, bindings, and planned output |
+| `typeast check entry.md` | Through `post-parse` + AST prep | Validates assembly, bindings, cycles, renderers, and effective queues |
+| `typeast render entry.md` | Through `post-render` | Intermediate DOCX (requires an unused path) |
+| `typeast publish entry.md` | Full pipeline (`pre-publish` + `post-publish`) | Final DOCX, matching `.build.json`, and post-publish actions |
+| `typeast verify file.docx` | Configured `validator` | Runs standalone validation callback on an existing DOCX |
+| `typeast clean` | Workspace `output-dir` | Removes build artifacts and empty subdirectories, preserving the root |
+
+### Exit codes
+
+- `0` — success
+- `1` — check, build, inspection lookup, or verification failure
+- `2` — CLI argument / usage error
+
+## Common options
+
+| Option | Commands | Behavior |
+| --- | --- | --- |
+| `--config file.yml` | All | Explicit `workspace.yml` path (default: search upward from entry file, or CWD for `clean`/`inspect`) |
+| `--profile NAME` | `inspect pipeline`, `check`, `render`, `publish` | Apply named overrides to front matter, queues, output path, and local parameters |
+| `-o, --output file.docx` | `inspect pipeline`, `render`, `publish` | Override final output path |
+| `--json` | `inspect`, `check` | Emit a single UTF-8 JSON object (`schema_version: 1`) to stdout |
+| `--quiet` | `publish`, `verify` | Suppress stderr progress and waiting messages (results and errors remain visible) |
+
+## Extension discovery (`inspect`)
+
+```sh
+typeast inspect
+typeast inspect --builtins --json
+typeast inspect parsers composable-markdown
+typeast inspect renderers markdown --lang zh-CN
+typeast inspect layouts page-layout --json
+typeast inspect hooks word-update
+typeast inspect styles
+typeast inspect pipeline pages/report.md --profile draft --json
+```
+
+- Named help defaults to English; pass `--lang zh-CN` (or `--lang zh`) for Simplified Chinese, or `--lang en` to switch back.
+- Pass `--builtins` to inspect built-ins without loading the current workspace's plugins (mutually exclusive with `--config`).
+- `inspect` tables read only `summary` and registration metadata; bundled Markdown (`docs`) is read on demand only when querying a specific item by name.
+
+### `inspect pipeline` JSON fields
+
+| Field | Meaning |
+| --- | --- |
+| `config`, `source`, `profile`, `plugins`, `pandoc` | Configuration path, entry path, active profile, plugin factories, Pandoc version |
+| `requested_parser`, `parser`, `requested_renderer`, `renderer` | Requested vs. resolved handlers (`requested_parser` is `null` if omitted) |
+| `queues` | Effective entry queues for all six hook stages |
+| `templates`, `parts`, `bindings` | Loaded/replayed templates, ordered parts, and explicitly bound Divs (with `section`, `page_break`, `section_role`, `section_id`, `scope_index`, `writes`) |
+| `ast_schedule` | Whole-AST steps in execution order (`paths` per invocation) |
+| `output`, `output_read_only`, `requires_word` | Planned path, read-only flag, and declared Word requirements in publication queues |
+
+## Publication options (`publish`)
+
+```sh
+typeast publish pages/report.md --profile draft
+typeast publish pages/report.md --keep-intermediate --no-diff
+typeast publish pages/report.md --diff-base HEAD~1 --diff-target HEAD --diff-deletions strike
+```
+
+| Option | Behavior |
+| --- | --- |
+| `--keep-intermediate` | Also save the post-render DOCX under `<output-dir>/intermediate/` before `pre-publish` (recorded in `intermediate_output`) |
+| `--no-diff` | Skip `git-review` for this run (also accepted by `inspect pipeline`; mutually exclusive with other diff flags) |
+| `--diff-base COMMIT` | Git baseline commit (automatic `git-review` defaults to `HEAD`) |
+| `--diff-target COMMIT` | Git target commit (defaults to working tree) |
+| `--diff-deletions {comments,strike}` | Render deletions as Word comments (default) or red strikethroughs |
+
+Explicit diff options require `git-review` in `build.pre-publish`.
+
+## Cleanup (`clean`)
+
+```sh
+typeast clean
+typeast clean --config workspace.yml
+```
+
+- Removes `.docx`, `.build.json`, `*-word.pdf`, and `*-word-check.json` under `output-dir` (including previews and intermediates).
+- Ordinary `.pdf` files are deleted **only** when their matching `.build.json` records a successful `export-pdf` targeting that file.
+- Removes empty subdirectories deepest-first while preserving `output-dir` itself, non-empty directories (including `.gitkeep`), symlinks/junctions, and `.typeast-verify-*` staging folders.
+- Coordinates via `.typeast/locks/outputs.lock` and skips busy output groups with a warning.
+
+## Low-level standalone CLI (`typeast.engine`)
+
+Export or expand a single template without a workspace:
+
+```sh
+python -m typeast.engine entry.md -o output.docx
+python -m typeast.engine entry.md -o expanded.md
+python -m typeast.engine entry.md --extension extensions/notes.py -o output.docx
+```
+
+- `--extension` can be repeated and accepts either a `.py` file or a directory (loads public top-level `.py` files in filename order, skipping names starting with `_` or `.`).
+- Both `typeast` and `python -m typeast.engine` locate the bundled Pandoc automatically without mutating `PATH`.

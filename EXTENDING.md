@@ -1,6 +1,6 @@
 # Extending Typeast
 
-**English** · [简体中文](EXTENDING.zh-CN.md)
+**English** · [简体中文](EXTENDING.zh-CN.md) · [Documentation Site](https://chrisis58.github.io/typeast/extending/plugin-tutorial)
 
 Build a plugin for Typeast 0.2.0 that turns Markdown notes into Word paragraphs with bold blue titles. Before publishing, the plugin checks for at least two notes in the body. You only need Python and the Pandoc distribution installed with Typeast. The example runs without Word.
 

@@ -1,0 +1,246 @@
+import { defineConfig } from 'vitepress'
+
+const repoUrl = 'https://github.com/chrisis58/typeast'
+
+function editLinkPattern({ filePath }: { filePath: string }): string {
+  const base = 'https://github.com/chrisis58/typeast'
+  const zhBuiltin = /^zh-CN\/builtins\/(?!index\.md$)([^/]+)\.md$/.exec(filePath)
+  if (zhBuiltin) {
+    return `${base}/edit/main/src/typeast/docs/${zhBuiltin[1]}.zh-CN.md`
+  }
+  const enBuiltin = /^builtins\/(?!index\.md$)([^/]+)\.md$/.exec(filePath)
+  if (enBuiltin) {
+    return `${base}/edit/main/src/typeast/docs/${enBuiltin[1]}.md`
+  }
+  return `${base}/edit/main/docs/${filePath}`
+}
+
+export default defineConfig({
+  title: 'Typeast',
+  base: process.env.VITEPRESS_BASE || '/typeast/',
+  cleanUrls: true,
+  lastUpdated: true,
+
+  head: [['link', { rel: 'icon', type: 'image/svg+xml', href: '/typeast/logo.svg' }]],
+
+  themeConfig: {
+    logo: '/logo.svg',
+    socialLinks: [{ icon: 'github', link: repoUrl }],
+    search: {
+      provider: 'local',
+      options: {
+        locales: {
+          'zh-CN': {
+            translations: {
+              button: {
+                buttonText: '搜索文档',
+                buttonAriaLabel: '搜索文档',
+              },
+              modal: {
+                noResultsText: '无法找到相关结果',
+                resetButtonTitle: '清除查询条件',
+                footer: {
+                  selectText: '选择',
+                  navigateText: '切换',
+                  closeText: '关闭',
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  },
+
+  locales: {
+    root: {
+      label: 'English',
+      lang: 'en-US',
+      description: 'Extensible Markdown rendering and configurable Word document builds',
+      themeConfig: {
+        nav: [
+          { text: 'Guide', link: '/guide/what-is-typeast', activeMatch: '/guide/' },
+          { text: 'Built-ins', link: '/builtins/', activeMatch: '/builtins/' },
+          { text: 'Extending', link: '/extending/architecture', activeMatch: '/extending/' },
+          { text: 'Reference', link: '/reference/cli', activeMatch: '/reference/' },
+        ],
+        sidebar: {
+          '/guide/': [
+            {
+              text: 'Getting Started',
+              items: [
+                { text: 'What is Typeast?', link: '/guide/what-is-typeast' },
+                { text: 'Quick Start', link: '/guide/getting-started' },
+                { text: 'Workspace & Configuration', link: '/guide/workspace-and-config' },
+              ],
+            },
+            {
+              text: 'Authoring & Formatting',
+              items: [
+                { text: 'Writing & Composition', link: '/guide/writing-and-composition' },
+                { text: 'Styling & Page Layout', link: '/guide/styling-and-layout' },
+              ],
+            },
+          ],
+          '/builtins/': [
+            {
+              text: 'Built-in Extensions',
+              items: [{ text: 'Overview & Discovery', link: '/builtins/' }],
+            },
+            {
+              text: 'Parsers, Renderers & Layouts',
+              items: [
+                { text: 'markdown', link: '/builtins/markdown' },
+                { text: 'composable-markdown', link: '/builtins/compose' },
+                { text: 'page-layout', link: '/builtins/layout' },
+              ],
+            },
+            {
+              text: 'Lifecycle Hooks',
+              items: [
+                { text: 'blank-compact', link: '/builtins/blank-compact' },
+                { text: 'svg-rasterize', link: '/builtins/svg-rasterize' },
+                { text: 'git-review', link: '/builtins/git-review' },
+                { text: 'word-update', link: '/builtins/word-update' },
+                { text: 'export-pdf', link: '/builtins/export-pdf' },
+                { text: 'close-output & open-output', link: '/builtins/output' },
+              ],
+            },
+          ],
+          '/extending/': [
+            {
+              text: 'Extension Development',
+              items: [
+                { text: 'Rendering Pipeline & Architecture', link: '/extending/architecture' },
+                { text: 'Build a Plugin (Tutorial)', link: '/extending/plugin-tutorial' },
+                { text: 'Lifecycle Hooks, Styles & Packaging', link: '/extending/lifecycle-and-hooks' },
+                { text: 'Postprocessing & Word Automation', link: '/extending/word-and-postprocess' },
+              ],
+            },
+          ],
+          '/reference/': [
+            {
+              text: 'Reference',
+              items: [
+                { text: 'CLI Commands', link: '/reference/cli' },
+                { text: 'Build Report & Diagnostics', link: '/reference/build-report' },
+                { text: 'DOCX Configuration & Styles', link: '/reference/docx-options' },
+                { text: 'Python API', link: '/reference/python-api' },
+              ],
+            },
+          ],
+        },
+        editLink: {
+          pattern: editLinkPattern,
+          text: 'Edit this page on GitHub',
+        },
+        footer: {
+          message: 'Released under the Apache 2.0 License.',
+          copyright: 'Copyright © 2026 Typeast Contributors',
+        },
+      },
+    },
+
+    'zh-CN': {
+      label: '简体中文',
+      lang: 'zh-CN',
+      link: '/zh-CN/',
+      description: '可扩展的 Markdown 文档渲染与可配置 Word 构建引擎',
+      themeConfig: {
+        nav: [
+          { text: '使用指南', link: '/zh-CN/guide/what-is-typeast', activeMatch: '/zh-CN/guide/' },
+          { text: '内置扩展', link: '/zh-CN/builtins/', activeMatch: '/zh-CN/builtins/' },
+          { text: '扩展开发', link: '/zh-CN/extending/architecture', activeMatch: '/zh-CN/extending/' },
+          { text: '参考手册', link: '/zh-CN/reference/cli', activeMatch: '/zh-CN/reference/' },
+        ],
+        sidebar: {
+          '/zh-CN/guide/': [
+            {
+              text: '开始使用',
+              items: [
+                { text: '什么是 Typeast', link: '/zh-CN/guide/what-is-typeast' },
+                { text: '快速开始', link: '/zh-CN/guide/getting-started' },
+                { text: '工作区与配置体系', link: '/zh-CN/guide/workspace-and-config' },
+              ],
+            },
+            {
+              text: '写作与排版',
+              items: [
+                { text: '正文写作与多文件组合', link: '/zh-CN/guide/writing-and-composition' },
+                { text: '样式定义与页面布局', link: '/zh-CN/guide/styling-and-layout' },
+              ],
+            },
+          ],
+          '/zh-CN/builtins/': [
+            {
+              text: '内置扩展',
+              items: [{ text: '总览与离线查询', link: '/zh-CN/builtins/' }],
+            },
+            {
+              text: '解析器、渲染器与布局',
+              items: [
+                { text: 'markdown', link: '/zh-CN/builtins/markdown' },
+                { text: 'composable-markdown', link: '/zh-CN/builtins/compose' },
+                { text: 'page-layout', link: '/zh-CN/builtins/layout' },
+              ],
+            },
+            {
+              text: '生命周期 Hook',
+              items: [
+                { text: 'blank-compact（中文空格整理）', link: '/zh-CN/builtins/blank-compact' },
+                { text: 'svg-rasterize（SVG 栅格化）', link: '/zh-CN/builtins/svg-rasterize' },
+                { text: 'git-review（Git 差异审阅）', link: '/zh-CN/builtins/git-review' },
+                { text: 'word-update（Word 域更新）', link: '/zh-CN/builtins/word-update' },
+                { text: 'export-pdf（导出 PDF）', link: '/zh-CN/builtins/export-pdf' },
+                { text: 'close-output & open-output', link: '/zh-CN/builtins/output' },
+              ],
+            },
+          ],
+          '/zh-CN/extending/': [
+            {
+              text: '扩展开发',
+              items: [
+                { text: '渲染管线与核心架构', link: '/zh-CN/extending/architecture' },
+                { text: '从零开发插件（实战）', link: '/zh-CN/extending/plugin-tutorial' },
+                { text: '生命周期 Hook、样式集与打包', link: '/zh-CN/extending/lifecycle-and-hooks' },
+                { text: '后处理与 Word 自动化', link: '/zh-CN/extending/word-and-postprocess' },
+              ],
+            },
+          ],
+          '/zh-CN/reference/': [
+            {
+              text: '参考手册',
+              items: [
+                { text: 'CLI 命令行参考', link: '/zh-CN/reference/cli' },
+                { text: '构建报告与诊断码', link: '/zh-CN/reference/build-report' },
+                { text: 'DOCX 配置与样式速查', link: '/zh-CN/reference/docx-options' },
+                { text: 'Python API 参考', link: '/zh-CN/reference/python-api' },
+              ],
+            },
+          ],
+        },
+        editLink: {
+          pattern: editLinkPattern,
+          text: '在 GitHub 上编辑此页',
+        },
+        outline: {
+          label: '页面导航',
+        },
+        docFooter: {
+          prev: '上一页',
+          next: '下一页',
+        },
+        lastUpdated: {
+          text: '最后更新于',
+        },
+        returnToTopLabel: '回到顶部',
+        sidebarMenuLabel: '菜单',
+        darkModeSwitchLabel: '主题',
+        footer: {
+          message: '基于 Apache 2.0 许可证发布',
+          copyright: 'Copyright © 2026 Typeast Contributors',
+        },
+      },
+    },
+  },
+})

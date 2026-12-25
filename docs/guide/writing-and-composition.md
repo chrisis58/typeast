@@ -1,0 +1,125 @@
+# Writing & Composition
+
+Typeast builds on Pandoc Markdown so authors can write ordinary Markdown for prose while using structured conventions for multi-file assembly, reusable blocks, tables, and pagination hints.
+
+## Single-file templates
+
+Without extra declarations, every Markdown file uses the built-in `markdown` parser and `markdown` renderer:
+
+```markdown
+---
+title: Architecture Overview
+---
+
+# Architecture Overview
+
+A paragraph with **emphasis**, equations like $E = mc^2$, and relative images `![Diagram](assets/diagram.png)`.
+```
+
+- Image and attachment paths resolve relative to the declaring Markdown file.
+- Local attachment links are automatically rebased relative to each DOCX destination (including `-o` and `--keep-intermediate`), while the attachment files stay in place.
+- Images are embedded directly into the DOCX. Enable [`svg-rasterize`](/builtins/svg-rasterize) in `build.pre-render` to embed local `.svg` illustrations as crisp PNGs.
+
+## Multi-file assembly (`composable-markdown`)
+
+Set `parser: composable-markdown` in an entry manifest and list child templates as Markdown links:
+
+```markdown
+---
+parser: composable-markdown
+---
+
+- [Introduction](chapters/intro.md)
+- [Methodology](chapters/methods.md)
+- [Results](chapters/results.md)
+```
+
+Key behaviors:
+
+- **Ordered assembly**: Each list item links to a relative Markdown template; nested assemblies are supported and checked for cycles.
+- **Cross-file references & footnotes**: Nested default assemblies and ordinary Markdown leaves are read together by Pandoc so footnotes and reference link definitions (e.g. `[fig]: plot.png` in one file referenced from another) work seamlessly across files.
+- **Repeated templates & anchors**: If a template is included multiple times, the first instance keeps explicit anchors like `#intro`; later instances automatically prefix conflicting anchors (e.g. `#part-chapter-2--intro`) and update internal links. Duplicate global IDs across distinct templates raise a clear error listing both files.
+- **Standalone child previews**: Every child chapter remains a valid Markdown template that can be rendered or published on its own for quick previews.
+
+See the full built-in help for [`composable-markdown`](/builtins/compose).
+
+## Binding custom renderers in the body
+
+Invoke any registered renderer inside Markdown using a Pandoc fenced Div with `renderer="..."`:
+
+````markdown
+::: {#tip .note renderer="callout" level="warning"}
+
+```{.yaml .typeast-params}
+tags: [important, review]
+collapsible: true
+```
+
+Check cross-references before publishing.
+
+:::
+````
+
+- Simple string parameters can be written as Div attributes; booleans, numbers, lists, and nested mappings go into a leading `{.yaml .typeast-params}` code block.
+- Inner bindings render before outer bindings.
+- Only the `renderer` attribute triggers dispatch; ordinary classes and later YAML blocks stay regular Markdown content.
+
+See [`markdown`](/builtins/markdown) for local profiles, subtree `provide`, and `typeast.context.source`.
+
+## Keeping short blocks together (`keep-together`)
+
+Wrap short paragraphs, lists, images, equations, or small tables in a `::: keep-together` fence to ask Word to keep the block on a single page:
+
+```markdown
+::: keep-together
+**Local notes**
+
+Keep this heading and explanation together on the same page.
+:::
+```
+
+- Supported across all templates with no extra front matter or plugin setup.
+- Use more colons on the outer fence (e.g. `::::`) when nesting fenced blocks.
+- Preserves existing fonts, indents, numbering, and heading styles while applying Word's `keepLines` and `keepNext` constraints up to the outer boundary.
+- Best suited for short callouts or figure+caption groups—content taller than one page, explicit page breaks, section breaks, and heading page-break rules may still split it. Markdown previews do not simulate Word pagination.
+
+## HTML tables (`<table>`)
+
+Complex tables with merged cells or explicit column widths can be written as raw HTML `<table>` blocks directly inside Markdown:
+
+```html
+<table>
+  <colgroup>
+    <col style="width: 25%" />
+    <col style="width: 75%" />
+  </colgroup>
+  <thead>
+    <tr>
+      <th>Field</th>
+      <th>Description</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td rowspan="2">Header</td>
+      <td>Supports <strong>Markdown</strong>, math $x + y$, and citations inside cells.</td>
+    </tr>
+    <tr>
+      <td>Handles <code>rowspan</code>, <code>colspan</code>, and percentage column widths.</td>
+    </tr>
+  </tbody>
+</table>
+```
+
+Typeast converts HTML `<table>` elements into native Pandoc `Table` blocks before renderer dispatch while preserving Markdown syntax, citations, math, footnotes, links, and relative images inside cells. Code block examples containing HTML remain untouched.
+
+## Chinese/English spacing (`blank-compact`)
+
+For mixed Chinese and English manuscripts, enable [`blank-compact`](/builtins/blank-compact) in `build.post-parse`:
+
+```yaml
+build:
+  post-parse: [blank-compact]
+```
+
+It strips ordinary spaces adjacent to Han characters and Chinese punctuation in visible text and standard `keywords` metadata while preserving English word spacing, inline math, code, link targets, and your original source files.

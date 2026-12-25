@@ -1,6 +1,6 @@
 # typeast 构建命令
 
-[English](CLI.md) · **简体中文**
+[English](CLI.md) · **简体中文** · [在线文档站](https://chrisis58.github.io/typeast/zh-CN/reference/cli)
 
 `typeast`、`python -m typeast` 和 `python -m typeast.workspace` 使用同一套工作区命令。生成 Word 文档需要 Pandoc。选用 Word 域更新、分页等步骤时，还需要 Windows 桌面 Word 和 `typeast[word]` 所提供的 Python 依赖。
 

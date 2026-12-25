@@ -1,0 +1,105 @@
+# What is Typeast?
+
+**Typeast** is an extensible Markdown rendering and configurable document build engine that turns plain-text Markdown manuscripts into editable Microsoft Word (`.docx`) documents—together with structured build reports (`.build.json`).
+
+Instead of treating Word export as a one-shot file conversion, Typeast models document production like a software build:
+
+- **Source files stay clean**: Write chapters, notes, tables, equations, and citations in Markdown, organized by folder and tracked in Git.
+- **Formatting is declarative and centralized**: Maintain paper size, margins, typography, paragraph/character/table styles, headers, footers, and page numbering in shared YAML configs and reusable Python `StyleSet` definitions.
+- **Assembly and build stages are explicit**: Compose multiple Markdown files into one manuscript, validate bindings before rendering, switch workflows with named profiles (`draft`, `preview`, `interactive`, `pdf`), and inspect every step in a JSON build report.
+- **Domain rules live in plugins**: Keep the core engine generic while packaging organization-specific cover pages, numbering conventions, anonymization checks, or Word pagination rules as regular Python plugins.
+
+## When Typeast shines
+
+Typeast is designed for **long-form, strictly formatted Word deliverables** where hand-editing DOCX files breaks down:
+
+- **Academic theses and dissertations**: Front matter with Roman page numbers, main chapters with Arabic page numbers, running headers derived from each section title, strict citation/cross-reference validation, blind-review variants, and Word-driven table-of-contents and split-table continuation passes.
+- **Technical specifications and engineering reports**: Multi-chapter assemblies with embedded SVG diagrams rasterized to PNG at build time, consistent three-line tables, reusable callout blocks, and automated PDF export.
+- **Collaborative and AI-assisted authoring**: Because chapters, styles, and build rules are plain text, multiple authors—and AI coding agents—can edit chapters, run `typeast check --json` to pinpoint configuration issues, and review diffs against Git history using `git-review` directly in Word.
+
+## Example workflow at a glance
+
+A real-world workspace typically separates shared formatting, chapter files, and entry manifests:
+
+```text
+my-document/
+├── workspace.yml            # source-root, output-dir, defaults, plugins
+├── defaults.yml             # shared docx page setup, styles, build profiles
+├── pages/
+│   ├── report.md            # entry manifest combining parts & layout scopes
+│   ├── cover.md
+│   ├── abstract.md
+│   ├── chapter-1.md
+│   └── appendix.md
+└── output/                  # generated DOCX, .build.json, and optional PDF
+```
+
+An entry manifest can combine chapters and switch headers and page numbering per section:
+
+````markdown
+---
+parser: composable-markdown
+build:
+  pre-render: [svg-rasterize]
+  pre-publish: [git-review, word-update]
+  output-filename: "Annual Report"
+---
+
+- [Cover](cover.md)
+
+::: {layout="page-layout"}
+
+```{.yaml .typeast-params}
+header:
+  left: Annual Report
+  right: {title: true}
+page-numbering:
+  format: upperRoman
+  start: 1
+```
+
+- [Executive Summary](abstract.md)
+
+:::
+
+::: {layout="page-layout"}
+
+```{.yaml .typeast-params}
+header:
+  left: Annual Report
+  right: {title: true}
+page-numbering:
+  format: decimal
+  start: 1
+```
+
+- [Chapter 1](chapter-1.md)
+- [Appendix](appendix.md)
+
+:::
+````
+
+From the same workspace, authors run fast drafts without Word and full publications when ready:
+
+```sh
+typeast check pages/report.md                     # Preflight bindings, cycles & queues
+typeast publish pages/report.md --profile draft   # Fast preview without Word/diff
+typeast publish pages/report.md                   # Full publication + build report
+typeast publish pages/report.md --no-diff         # Clean final copy without Git markup
+```
+
+## Package overview
+
+One wheel (`typeast`) ships three cleanly separated subpackages:
+
+| Package | Responsibilities | Common entry points |
+| --- | --- | --- |
+| `typeast.engine` | Markdown & Pandoc AST processing, DOCX writing, extension contracts, execution traces | `RenderEngine`, `renderer`, `post_parse`, `layout` |
+| `typeast.workspace` | Workspace config, plugin loading, preflight checks, publishing, build reports, Word automation, CLI | `inspect_pipeline`, `check`, `render`, `publish` |
+| `typeast.builtins` | Built-in parsers, renderers, layouts, lifecycle hooks, and default registration bundles | `RENDER_EXTENSIONS`, `WORKSPACE_EXTENSIONS`, `assemble` |
+
+## Next steps
+
+- Follow the [Quick Start](./getting-started) to install Typeast and build your first document.
+- Read [Workspace & Configuration](./workspace-and-config) to learn `workspace.yml`, YAML `include`, `profiles`, and `provide`/`inject`.
+- Explore [Built-in Extensions](/builtins/) or jump straight into [Build a Plugin](/extending/plugin-tutorial).

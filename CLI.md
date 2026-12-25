@@ -1,6 +1,6 @@
 # Typeast CLI
 
-**English** · [简体中文](CLI.zh-CN.md)
+**English** · [简体中文](CLI.zh-CN.md) · [Documentation Site](https://chrisis58.github.io/typeast/reference/cli)
 
 `typeast`, `python -m typeast` and `python -m typeast.workspace` expose the same workspace commands. DOCX generation requires Pandoc. Word field updates and pagination also need desktop Word on Windows and the Python dependencies in `typeast[word]`.
 

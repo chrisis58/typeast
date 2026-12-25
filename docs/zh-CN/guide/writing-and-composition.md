@@ -1,0 +1,125 @@
+# 正文写作与多文件组合
+
+Typeast 基于 Pandoc Markdown，让作者在日常写作时使用标准 Markdown，同时通过简洁的约定支持多文件装配、自定义块绑定、复杂 HTML 表格以及 Word 分页控制。
+
+## 单文件写作
+
+不额外指定时，任意 Markdown 文件默认使用内置的 `markdown` 解析器与 `markdown` 渲染器：
+
+```markdown
+---
+title: 系统架构说明
+---
+
+# 系统架构说明
+
+正文支持 **加粗**、行内公式 $E = mc^2$ 以及相对路径图片 `![架构图](assets/diagram.png)`。
+```
+
+- 图片和附件路径相对于声明它的 Markdown 文件解析。
+- 导出时，本地附件链接会自动重算为相对于目标 DOCX 的路径（包括 `-o` 和 `--keep-intermediate`），附件源文件原地不动。
+- 图片直接嵌入 DOCX。在 `build.pre-render` 启用 [`svg-rasterize`](/zh-CN/builtins/svg-rasterize) 后，本地 `.svg` 插图会在构建时自动转为高清 PNG 嵌入。
+
+## 多文件组合（`composable-markdown`）
+
+在组合入口的 frontmatter 中声明 `parser: composable-markdown`，用 Markdown 无序列表按顺序链接各个子模板：
+
+```markdown
+---
+parser: composable-markdown
+---
+
+- [引言](chapters/intro.md)
+- [系统设计](chapters/design.md)
+- [实验结果](chapters/results.md)
+```
+
+核心特性：
+
+- **按清单顺序装配**：每个列表项放一条指向子模板的相对链接，支持多层嵌套组合并自动检测循环引用。
+- **跨文件脚注与引用定义**：使用默认渲染器的嵌套组合清单和普通 Markdown 叶模板会交给 Pandoc 联合读取，在一个文件中定义的引用链接或脚注（如 `[fig]: plot.png`）可在另一文件中直接引用。
+- **重复引用与锚点去重**：同一子模板被多次引用时，首次出现保留显式锚点（如 `#intro`），后续实例自动为冲突锚点加部件前缀（如 `#part-chapter-2--intro`）并更新内部链接；不同模板间若存在重复全局 ID 则报错并指出两处来源。
+- **子章节可独立预览**：每个章节本身仍是合法模板，可直接 `typeast publish chapters/design.md --profile draft` 快速预览单章。
+
+完整规则见内置文档 [`composable-markdown`](/zh-CN/builtins/compose)。
+
+## 在正文中绑定自定义渲染器
+
+通过 Pandoc 围栏 Div 的 `renderer="..."` 属性在正文任意位置调用已注册渲染器：
+
+````markdown
+::: {#tip .note renderer="callout" level="warning"}
+
+```{.yaml .typeast-params}
+tags: [important, review]
+collapsible: true
+```
+
+发布前请核对交叉引用与附件链接。
+
+:::
+````
+
+- 简单文本参数可直接写成 Div 属性；布尔值、数字、列表和嵌套映射写在首个 `{.yaml .typeast-params}` 代码块中。
+- 嵌套绑定遵循由内向外的执行顺序。
+- 只有 `renderer` 属性触发分派；普通类名与靠后的 YAML 代码块保持为普通正文。
+
+关于局部 profile、子树 `provide` 和 `typeast.context.source`，参见 [`markdown`](/zh-CN/builtins/markdown)。
+
+## 短内容块尽量同页（`keep-together`）
+
+用 `::: keep-together` 围栏包围短段落、列表、图片、公式或小表格，请求 Word 尽量将整块留在同一页：
+
+```markdown
+::: keep-together
+**局部说明**
+
+这段标题与说明文字会尽量保持在同一页中。
+:::
+```
+
+- 所有模板默认支持，无需额外 frontmatter 或插件配置。
+- 嵌套围栏时，外层使用更多冒号（如 `::::`）。
+- 完整保留原有字体、缩进、编号与标题样式，仅施加 Word 的段内不分页与与下段同页约束，并在块尾断开与后文的绑定。
+- 适用于短提示块或“图 + 说明”组合；内容超过一整页，或遇到显式分页符、分节和章标题另起一页规则时仍可能分页。普通 Markdown 预览不会模拟 Word 分页效果。
+
+## HTML 表格输入（`<table>`）
+
+遇到合并单元格或需要精确列宽百分比的复杂表格时，可直接在 Markdown 中书写 HTML `<table>`：
+
+```html
+<table>
+  <colgroup>
+    <col style="width: 25%" />
+    <col style="width: 75%" />
+  </colgroup>
+  <thead>
+    <tr>
+      <th>字段</th>
+      <th>说明</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td rowspan="2">表头</td>
+      <td>单元格内继续支持 <strong>Markdown</strong>、公式 $x + y$ 与文献引用。</td>
+    </tr>
+    <tr>
+      <td>完整支持 <code>rowspan</code>、<code>colspan</code> 与百分比列宽。</td>
+    </tr>
+  </tbody>
+</table>
+```
+
+Typeast 会在渲染器分派前将 HTML `<table>` 转为原生 Pandoc `Table` 块，保留单元格内的 Markdown、引用、公式、脚注、链接与相对图片；代码块中的 HTML 示例保持原样。
+
+## 中英文混排空格整理（`blank-compact`）
+
+中英文混排文稿可在 `build.post-parse` 中启用 [`blank-compact`](/zh-CN/builtins/blank-compact)：
+
+```yaml
+build:
+  post-parse: [blank-compact]
+```
+
+它会在统一解析后的 Pandoc AST 中删除紧邻汉字与中文专用标点的普通空格（覆盖正文与标准 `keywords` 元数据），同时保留英文词间空格、行内公式、代码、链接目标以及原始 Markdown 源文件。

@@ -1,0 +1,102 @@
+# DOCX 配置与样式速查
+
+整篇文档的 Word 排版设置在 `defaults.yml`、YAML `include` 或入口 frontmatter 的顶层 `docx` 下维护。
+
+## 文档级 `docx` 字段
+
+| 字段 | 类型 / 取值 | 说明 |
+| --- | --- | --- |
+| `reference-doc` | 相对路径（`.docx`） | 基准 Word 模板（相对入口 Markdown 解析）；Typeast 会在之后继续应用样式与布局 |
+| `page-size` | `A4`、`A3`、`Letter` | 纸张尺寸（未配 `reference-doc` 时同步作用于临时空白参考文档） |
+| `margin-cm` | 正数 | 统一页边距（厘米） |
+| `header-distance-cm` | 非负数 | 页眉距纸张顶边距离（厘米） |
+| `footer-distance-cm` | 非负数 | 页脚距纸张底边距离（厘米） |
+| `compress-images` | 布尔值 | 设为 `false` 请求 Word 保存时关闭自动图片压缩 |
+| `initial-header-style` | 样式键字符串 | 为首个默认页眉应用已有段落样式（必要时创建空白页眉） |
+| `header-style` | 样式键字符串 | 为页眉选择段落样式（部件 > 布局 `header.style` > 文档默认） |
+| `page-numbering` | `{format, start}` | 文档或部件页码设置（`upperRoman`、`lowerRoman`、`decimal`，可选正整数 `start`） |
+| `page-number-position` | `{relative-to: bottom-margin, offset-pt: N}` | 以原生 DrawingML 无边框文本框锚定 PAGE 域相对下边距的位置（正数向下、负数向上） |
+| `defaults` | 映射 | 写入 `w:docDefaults`：`reset`、`font-east-asian`、`font-latin`、`language`、`language-east-asian` |
+| `grid` | 映射 | 东亚文档网格：`type`（`default`、`lines`、`linesAndChars`、`snapToChars`）、`line-pitch-pt` |
+| `typography` | 映射 | `punctuation-compression`（标点压缩）、`balance-fullwidth-halfwidth`（全半角间距平衡）、`compatibility-mode`（`11`/`12`/`14`/`15`） |
+| `styles` | 按 Word 样式键映射 | 覆盖或新建段落、字符与表格样式 |
+
+## 样式定义（`docx.styles.<key>`）
+
+按 Word 样式名配置已有样式（如 `Normal`、`Body Text`、`Heading 1`、`Header`）；新建参考文档中不存在的样式时必须显式声明 `type: paragraph`、`type: character` 或 `type: table`。
+
+### 元数据与继承
+
+| 字段 | 取值 | 说明 |
+| --- | --- | --- |
+| `type` | `paragraph`、`character`、`table` | 新建缺失样式时必填 |
+| `built-in` | 布尔值 | 标记 Word 内置样式（如 `Header`、`Footer`），防止重复创建 |
+| `inherit` | `false` | 清除父样式继承 |
+| `display-name` | 字符串 | 重命名自定义样式在 Word 中的显示名，同时保持 YAML 与 Python 中的稳定样式键 |
+| `retain-name-alias` | 布尔值 | 重命名时保留按旧名称查找的别名 |
+
+### 字体与文字属性（段落与字符样式共用）
+
+| 字段 | 取值 | 说明 |
+| --- | --- | --- |
+| `font` | 字符串 | 同时设置西文与东亚字体 |
+| `font-latin`、`font-east-asian` | 字符串 | 单独覆盖西文或东亚字体 |
+| `size-pt` | 正数 | 字号（磅） |
+| `bold` | 布尔值 | 是否加粗 |
+| `font-color` | 带引号的 6 位十六进制 RGB（可选 `#`） | 固定字体颜色，覆盖参考文档颜色与主题明暗（如 `'000000'`） |
+| `kerning-pt` | 数值 | 开启字距调整的最小字号（磅） |
+
+### 段落属性（仅 `paragraph` 样式）
+
+| 字段 | 取值 | 说明 |
+| --- | --- | --- |
+| `alignment` | `left`、`center`、`right`、`justify` | 段落水平对齐 |
+| `line-spacing` / `line-spacing-pt` | 数值 | 倍数行距或固定磅值行距（二选一） |
+| `space-before-pt` / `space-before-lines` | 非负数 | 段前间距（磅或行，单侧二选一） |
+| `space-after-pt` / `space-after-lines` | 非负数 | 段后间距（磅或行，单侧二选一） |
+| `first-line-chars` | 非负数 | 首行缩进字符数（`0` 取消；已知字号时自动写入磅值回退） |
+| `left-indent-pt` / `left-indent-chars` | 数值 | 左缩进（磅或字符） |
+| `hanging-indent-pt` / `hanging-indent-chars` | 数值 | 悬挂缩进（与首行缩进互斥） |
+| `outline-level` | `1`–`9` 或 `body` | 大纲级别，使自定义标题样式可进入 Word 自动目录 |
+| `numbering` | `false` | 清除继承的编号/项目符号，避免 Pandoc 重建编号后出现失效引用 |
+| `page-break-before` | 布尔值 | 段前分页 |
+| `keep-with-next` | 布尔值 | 与下段同页 |
+| `keep-together` | 布尔值 | 段中不分页 |
+| `widow-control` | 布尔值 | 孤行控制 |
+| `snap-to-grid` | 布尔值 | 对齐到文档网格 |
+| `border-bottom-pt` | 非负数 | 下边框宽度（磅，`0` 表示移除） |
+| `border-bottom-space-pt` | `0`–`31` 整数 | 文字与下边框间距（与 `border-bottom-pt` 配合使用） |
+
+### 表格样式（`type: table`）
+
+在 `table` 下声明原生 Word 表格样式：
+
+```yaml
+docx:
+  styles:
+    Three Line Table:
+      type: table
+      table:
+        alignment: center
+        vertical-alignment: center
+        cell-padding-pt: 4
+        body-row-min-height-cm: 0.6
+        header-border-bottom-pt: 0.75
+        allow-row-split: false
+        borders:
+          top: 1.5
+          bottom: 1.5
+          left: 0
+          right: 0
+          insideH: 0
+          insideV: 0
+```
+
+- 在 Pandoc Table 上通过 `custom-style` 引用表格样式。
+- `borders` 支持 `top`、`bottom`、`left`、`right`、`insideH`、`insideV`（磅，`0` 表示无边框）。
+- `header-border-bottom-pt` 将表头底线画在最后一行重复表头下方；多行表头中子列拆分位置会自动补齐同宽分组线，并跳过纵向合并延续单元格。
+- `allow-row-split: false` 禁止单行跨页断行。
+
+::: tip 原始 OpenXML 样式名解析
+在原始 OpenXML 块的 `w:pStyle` 或 `w:rStyle` 中可以直接写样式名；写出后 Typeast 会将尚不是有效 ID 的名称自动解析为参考文档中的真实样式 ID。
+:::

@@ -1,0 +1,45 @@
+# 内置扩展
+
+Typeast 在同一个 wheel 中内置了开箱即用的解析器、渲染器、布局和生命周期 Hook，每个内置扩展都自带中英双语帮助，可直接通过 CLI 离线查询。
+
+::: tip 单一事实来源（Single Source of Truth）
+本栏目下的每一篇内置扩展详情页，均直接同步自 Python 包内的 `src/typeast/docs/`——与 `typeast inspect` 在本地离线展示的 Markdown 完全一致。
+:::
+
+## 命令行离线查询
+
+```sh
+typeast inspect                                     # 浏览全部已注册扩展
+typeast inspect --builtins                          # 仅查看内置扩展（忽略当前工作区插件）
+typeast inspect renderers markdown                  # 查看英文帮助
+typeast inspect renderers markdown --lang zh-CN     # 查看简体中文帮助
+typeast inspect hooks word-update --json            # 获取 JSON 结构化详情
+```
+
+## 解析器、渲染器与布局
+
+| 扩展 | 分类 | 默认加载位置 | 简介 |
+| --- | --- | --- | --- |
+| [`markdown`](./markdown) | 解析器 & 渲染器 | `RenderEngine` | 默认 Pandoc Markdown 解析器与正文渲染器，支持 `header-title` 输出与 Div 绑定 |
+| [`composable-markdown`](./compose) | 解析器 | `RenderEngine` | 按 Markdown 列表顺序装配多份模板，支持跨文件引用与嵌套组合 |
+| [`page-layout`](./layout) | 布局 | `RenderEngine` | 按节配置页眉（固定文字、STYLEREF 标题域、左右制表对齐）与页码格式 |
+
+## 生命周期 Hook
+
+| Hook | 所属阶段 | 运行前提 | 简介 |
+| --- | --- | --- | --- |
+| [`blank-compact`](./blank-compact) | `post-parse` | 跨平台 | 删除紧邻汉字和中文专用标点的普通空格 |
+| [`svg-rasterize`](./svg-rasterize) | `pre-render` | 跨平台（`resvg-py`、`Pillow`） | 将本地 SVG 图片按文件去重转为高清 PNG 嵌入 DOCX |
+| [`git-review`](./git-review) | `pre-publish` | Git | 将当前渲染结果与 Git 历史提交对比，在 Word 中以批注或删除线标注差异 |
+| [`word-update`](./word-update) | `pre-publish` | Windows + Word（`typeast[word]`） | 刷新全篇所有文档区域的 Word 域与目录 |
+| [`close-output`](./output) | `pre-publish` | Windows + Word（`typeast[word]`） | 发布前尝试关闭已保存的目标 Word 窗口（含编号副本） |
+| [`export-pdf`](./export-pdf) | `post-publish` | Windows + Word（`typeast[word]`） | 使用桌面 Word 为已发布 DOCX 导出同名 PDF |
+| [`open-output`](./output) | `post-publish` | 系统默认程序 | 使用系统默认应用打开本次实际发布的成品 |
+
+## 默认注册范围
+
+- **`RenderPipeline`**：极简核心管线，不预注册任何扩展，完全按调用方传入注册。
+- **`RenderEngine`**：默认加载 `RENDER_EXTENSIONS`（`markdown`、`composable-markdown`、`page-layout`、`blank-compact`、`svg-rasterize`），适合独立渲染。
+- **`WorkspaceEngine`**：额外加载 `WORKSPACE_EXTENSIONS`（`git-review`、`word-update`、`close-output`、`export-pdf`、`open-output`）以及 `workspace.yml` 中声明的插件。
+
+所有 Hook 注册后仅用于发现与校验，只有在入口有效 `build` 队列中显式选中时才会执行。

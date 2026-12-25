@@ -1,0 +1,159 @@
+# 生命周期 Hook、样式集与打包
+
+本页汇总扩展注册规则、六阶段 Hook 契约、`StyleSet` 自动依赖收集、参数校验、资源路径工具以及随 wheel 分发双语帮助的最佳实践。
+
+## 统一注册原则
+
+从顶层 `typeast` 导入装饰器与上下文类型，并在 `Plugin.install(engine)` 中通过 `engine.register(...)` 一次性批量注册：
+
+```python
+engine.register(
+    my_parser,
+    my_alias,
+    my_renderer,
+    my_layout,
+    my_hook,
+)
+```
+
+- 处理器可以是普通函数、插件实例的绑定方法（便于访问插件构造参数），或实现 `render(ctx)` 的无参渲染器类。
+- 批次注册具备原子性：若同一批中任意一项重名或样式键冲突，整批均不登记。
+- 建议为扩展名、`ctx.state` 键名和 `StyleSet` 名称统一加上插件前缀（如 `acme.body`、`acme-check`）。
+- 保持模块导入、插件构造以及 `pre-parse`/`post-parse` 轻量无副作用——`typeast inspect` 和 `typeast check` 会执行它们。
+
+## 解析器与模板别名
+
+```python
+from typeast import parser, template_alias
+from typeast.builtins import assemble
+
+
+@parser("chapter-list", summary="Read one chapter path per line.")
+def chapter_list(ctx):
+    paths = [line.strip() for line in ctx.template.body.splitlines() if line.strip()]
+    return assemble(ctx, paths)
+
+
+chapters = template_alias("chapters", parser="chapter-list", renderer="markdown")
+```
+
+- `ParserContext` 提供 `ctx.template`、`ctx.profile`、`ctx.log`、`ctx.report`、`ctx.load_template(source, relative_to=...)` 和 `ctx.parse(child)`。
+- 返回完整的 Pandoc JSON 字典（含 `pandoc-api-version`、`meta`、`blocks`）；解析普通 Markdown 可调用 `typeast.engine.parse_markdown(text, base_dir)`。
+- `template_alias(name, parser=..., renderer=...)` 让模板只需写 `renderer: chapters` 即可同时选中解析器与渲染器；若同时显式指定了冲突的 `parser:`，预检会报错。
+
+## 六阶段生命周期 Hook
+
+Python 装饰器使用下划线（`@pre_parse`），YAML 队列名使用连字符（`build.pre-parse`）。所有 Hook 均按位置接收单个参数 `ctx`：
+
+| 装饰器 | YAML 队列 | 上下文与返回值契约 | 触发命令 |
+| --- | --- | --- | --- |
+| `@pre_parse(name)` | `build.pre-parse` | `PreParseContext`（`template`、`log`、`report`）→ 返回当前或新 `Template` | `check`、`render`、`publish` |
+| `@post_parse(name)` | `build.post-parse` | `PostParseContext`（`ast`、`resource_base`、`log`、`report`）→ 就地修改完整 AST | `check`、`render`、`publish` |
+| `@pre_render(name)` | `build.pre-render` | `PreRenderContext`（`ast`、`resource_base`、`log`、`report`）→ 渲染前准备 AST 与资源 | `render`、`publish` |
+| `@post_render(name)` | `build.post-render` | `PostRenderContext`（`data`、`log`、`report`）→ 返回 DOCX `bytes` | `render`、`publish` |
+| `@pre_publish(name, requires_word=False, layout=False, read_only=False)` | `build.pre-publish` | `PrePublishContext` → 返回 DOCX `bytes`、就地编辑 `ctx.document` 或返回 Word 分页回调 | `publish` |
+| `@post_publish(name, requires_word=False)` | `build.post-publish` | `PostPublishContext`（`workspace`、`profile`、`docx`、`build_report`、`log`、`report`）→ 返回 `None` 或 `PostPublishResult` | `publish` |
+
+### 在 AST Hook 中编辑顶层绑定
+
+`ctx.ast["blocks"]` 包含带绑定的 Div 和 `.typeast-params` 参数块。在 `post-parse` 或 `pre-render` 中编辑顶层绑定时，推荐使用 `edit_bindings`：
+
+```python
+from typeast import edit_bindings, post_parse
+
+
+@post_parse("inspect-bindings")
+def inspect_bindings(ctx):
+    with edit_bindings(ctx) as bindings:
+        for renderer_name, params, blocks in bindings:
+            ...
+```
+
+正常退出上下文时自动写回修改。更深层嵌套的 Div 请直接通过 `ctx.ast["blocks"]` 编辑，避免同一步骤里同时通过两种视图改同一字段。
+
+## 样式集（`StyleSet`）与自动注册
+
+用 `StyleSpec` 声明单个样式，再组合成带唯一名称的 `StyleSet`：
+
+```python
+from typeast import StyleSet, StyleSpec, renderer
+
+BODY = StyleSpec(
+    "Example Body",
+    kind="paragraph",
+    display_name="Sample body",
+    options={"size-pt": 12, "line-spacing-pt": 20},
+)
+BODY_STYLES = StyleSet("example.body", styles=(BODY,))
+
+
+@renderer("example", styles=(BODY_STYLES,))
+def render_example(ctx):
+    return [BODY.wrap(ctx.blocks)]
+```
+
+核心规则：
+
+- **自动收集依赖**：注册 `render_example` 时会自动登记 `BODY_STYLES`，并在展开后实际留存该渲染器（或其别名）时激活。
+- **全局作用域**：直接执行 `engine.register(BODY_STYLES)` 可让样式集对整篇文档生效。
+- **跨模块共享同一对象**：多模块复用时务必导入同一个 `StyleSet`/`StyleSpec` 实例；不同对象若出现同名样式集或重复样式键，会拒绝整批注册。
+- **YAML 显式覆盖自动激活**：入口在 `docx.styles.<key>` 覆盖某样式或选择页眉样式时，会自动激活包含该键的全部样式集，即使对应渲染器本次未执行。
+- **运行时读取**：在渲染器和布局中用 `ctx.styles[key]` 读取合并后的样式，用 `ctx.styles.display_name(key)` 读取显示名（支持传入字符串或 `StyleSpec`）。
+- **合并优先级**：Python `StyleSpec` 默认值 < 工作区 `defaults` < 入口 `include` < 入口 `docx.styles`。
+
+## 参数校验与资源路径工具
+
+### 自定义参数校验器
+
+在 `install(engine)` 中注册跨入口参数校验器：
+
+```python
+def validate_params(name, params, path, *, renderers):
+    if params.get("strict") and "my-bibliography" not in renderers:
+        raise ValueError(f"{path}: strict mode requires my-bibliography")
+
+
+engine.register_parameter_check(validate_params)
+```
+
+- 校验整篇入口时，`renderers` 包含入口留存的全部渲染器名称（校验单个绑定或已被展开移除的中间模板时为空集合）。
+- 发现冲突时抛出 `ValueError`。若需在自动 Git 历史审阅快照中优雅标记已移除的旧字段，可抛出 `typeast.engine.metadata.LegacyConfigurationError`。
+
+### 包内素材与 Pandoc 图片目标
+
+```python
+from typeast import image_target, resource_path
+
+LOGO = resource_path(__file__, "assets/logo.png")
+user_file = resource_path(ctx.path, value)
+pandoc_image = {"t": "Image", "c": [["", [], []], [], [image_target(LOGO), ""]]}
+```
+
+- 随插件分发的素材基于 `__file__` 解析；作者在文稿中传入的相对文件基于 `ctx.path` 解析。
+- 扩展自行构造 Pandoc `Image` 节点时，必须使用 `image_target(path)` 编码绝对本地路径。
+
+## 扩展元数据与双语包内文档
+
+所有装饰器（`@parser`、`@renderer`、`@layout`、`template_alias` 和六阶段 Hook 装饰器）都支持可选的 `summary` 和 `docs` 参数：
+
+```python
+@renderer(
+    "callout",
+    summary="Format a note as a styled callout.",
+    docs="my_plugin::docs/callout.md",
+)
+def render_callout(ctx):
+    ...
+```
+
+- `summary`：单行简介，显示在 `typeast inspect` 总览表中（缺省取回调文档字符串首行）。
+- `docs`：包内资源引用（`可导入包名::相对路径.md`），仅在按名查询 `typeast inspect <分类> <名称>` 时通过 `importlib.resources` 按需读取。
+- **双语支持**：英文写入 `docs/callout.md`，简体中文放同目录 `docs/callout.zh-CN.md`。用户通过 `--lang zh-CN` 读取中文（无译文时自动回退到原文件）。
+- **声明 package-data**：在 `pyproject.toml` 中把文档和素材打进发行包：
+
+```toml
+[tool.setuptools.package-data]
+my_plugin = ["docs/*.md", "assets/*"]
+```
+
+发布前务必打包成 wheel（`python -m pip wheel --no-deps . -w dist`），在独立虚拟环境中安装并用 `typeast inspect renderers <名称> --json` 检查 `detail.documentation`，防止 editable 安装掩盖遗漏的包内文件。

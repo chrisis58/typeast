@@ -1,0 +1,45 @@
+# Built-in Extensions
+
+Typeast ships a complete set of built-in parsers, renderers, layouts, and lifecycle hooks inside the wheel. Every built-in extension also includes packaged bilingual help that you can inspect offline from the CLI.
+
+::: tip Single Source of Truth
+Every individual built-in page in this section is synced directly from `src/typeast/docs/` inside the Python package—the exact same Markdown served by `typeast inspect`.
+:::
+
+## Offline discovery via CLI
+
+```sh
+typeast inspect                                    # Overview of all extensions
+typeast inspect --builtins                         # Built-ins only (ignore workspace plugins)
+typeast inspect renderers markdown                 # Full English help
+typeast inspect renderers markdown --lang zh-CN    # Full Simplified Chinese help
+typeast inspect hooks word-update --json           # Machine-readable detail
+```
+
+## Parsers, Renderers & Layouts
+
+| Extension | Category | Loaded by | Summary |
+| --- | --- | --- | --- |
+| [`markdown`](./markdown) | Parser & Renderer | `RenderEngine` | Default Pandoc Markdown parser and body renderer with `header-title` export and Div bindings |
+| [`composable-markdown`](./compose) | Parser | `RenderEngine` | Assembles multiple Markdown templates in Markdown list order with cross-file references |
+| [`page-layout`](./layout) | Layout | `RenderEngine` | Section-scoped running headers (`text`, `heading`, `left`/`right`) and page numbering |
+
+## Lifecycle Hooks
+
+| Hook | Stage | Requirements | Summary |
+| --- | --- | --- | --- |
+| [`blank-compact`](./blank-compact) | `post-parse` | Cross-platform | Removes ordinary spaces adjacent to Han characters and Chinese punctuation |
+| [`svg-rasterize`](./svg-rasterize) | `pre-render` | Cross-platform (`resvg-py`, `Pillow`) | Converts local SVG references into embedded PNGs once per file |
+| [`git-review`](./git-review) | `pre-publish` | Git | Compares the rendered DOCX against a Git commit baseline as Word comments or strikethroughs |
+| [`word-update`](./word-update) | `pre-publish` | Windows + Word (`typeast[word]`) | Refreshes Word fields, directories, and indexes in all document stories |
+| [`close-output`](./output) | `pre-publish` | Windows + Word (`typeast[word]`) | Closes saved Word windows locking the planned output or numbered copies |
+| [`export-pdf`](./export-pdf) | `post-publish` | Windows + Word (`typeast[word]`) | Exports a matching PDF beside the published DOCX |
+| [`open-output`](./output) | `post-publish` | OS default app | Opens the published DOCX in the default application |
+
+## Registration scopes
+
+- **`RenderPipeline`**: Empty core pipeline—registers only the extensions you pass explicitly.
+- **`RenderEngine`**: Loads `RENDER_EXTENSIONS` (`markdown`, `composable-markdown`, `page-layout`, `blank-compact`, `svg-rasterize`) for standalone rendering.
+- **`WorkspaceEngine`**: Adds `WORKSPACE_EXTENSIONS` (`git-review`, `word-update`, `close-output`, `export-pdf`, `open-output`) plus any plugins declared in `workspace.yml`.
+
+Hooks are registered for discovery, but only run when explicitly scheduled in the entry's effective `build` queues.

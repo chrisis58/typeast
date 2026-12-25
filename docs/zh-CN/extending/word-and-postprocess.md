@@ -1,0 +1,124 @@
+# 后处理与 Word 自动化
+
+Typeast 将跨平台的 DOCX 字节后处理（`post-render`、`pre-publish`）与 Windows 桌面 Microsoft Word 自动化（`requires_word=True`、`layout=True`）及发布后动作（`post-publish`）清晰解耦。
+
+## 字节后处理器（`post-render` 与 `pre-publish`）
+
+希望在 `typeast render` 中间预览与正式发布中同时生效的 DOCX 样式/XML 处理请使用 `@post_render`；仅在 `typeast publish` 执行的校验、Git 比对或 Word 步骤请使用 `@pre_publish`。
+
+```python
+from typeast import PostRenderContext, post_render
+
+
+@post_render("inspect-size", summary="Record intermediate DOCX byte size.")
+def inspect_size(ctx: PostRenderContext) -> bytes:
+    ctx.report["bytes"] = len(ctx.data)
+    return ctx.data
+```
+
+| 阶段 | 可用上下文字段 |
+| --- | --- |
+| `post-render` | `ctx.data`（DOCX `bytes`）、`ctx.log`、`ctx.report` |
+| `pre-publish` | `ctx.data`、`ctx.entry`（入口 `Path`）、`ctx.entry_metadata`（入口合并元数据只读副本）、`ctx.profile`、`ctx.destination`（计划输出 `Path`）、`ctx.config_path`、`ctx.writers`（按顺序记录非只读写入者名称的元组）、`ctx.document`（常规 Word 步骤为已打开 COM 文档，其余为 `None`）、`ctx.log`、`ctx.report` |
+| `post-publish` | `ctx.workspace`、`ctx.profile`、`ctx.docx`（实际发布的 `Path`）、`ctx.build_report`（实际 `.build.json` 路径）、`ctx.log`、`ctx.report` |
+
+- 只读校验或外部动作（如 `close-output`）可声明 `@pre_publish("name", read_only=True)`；若返回了修改后的字节流会导致发布失败（不可与 `requires_word=True` 共用）。
+- 执行顺序完全由入口 `build.pre-publish` 列表决定，与插件注册顺序无关。
+
+## Windows 桌面 Word 自动化（`requires_word=True`）
+
+桌面 Word Hook 需要 Windows、Microsoft Word 以及 `typeast[word]`（`pywin32`）。
+
+### 常规 Word 动作
+
+```python
+from typeast import pre_publish
+
+
+@pre_publish("adjust-fields", requires_word=True)
+def adjust_fields(ctx):
+    # ctx.document 是打开的 Word COM 文档，ctx.data 为当前保存的字节。
+    # 可就地修改 ctx.document 并返回 None，或返回替换后的 DOCX bytes。
+    return None
+```
+
+队列中连续的常规 Word 动作复用同一个 Word 会话，并在相邻步骤之间保存。
+
+### 迭代式 Word 排版与域更新（`layout=True`）
+
+对于依赖真实分页结果的复杂排版（例如跨页续表补题注并同步保证目录页码准确），声明 `requires_word=True, layout=True`：
+
+```python
+from typeast import pre_publish
+from typeast.workspace.word import AppliedWordLayout
+
+
+@pre_publish("my-word-layout", requires_word=True, layout=True)
+def my_word_layout(ctx):
+    def paginate(saved_bytes, document):
+        # 检查 `document` 中当前的实际页码位置。
+        # 返回值：
+        # - None：排版已稳定，不再改动；
+        # - AppliedWordLayout(mirrored_bytes)：已直接修改打开文档并同步镜像字节，Word 原地重新分页；
+        # - new_docx_bytes：要求构建器写出并重新打开修改后的 DOCX。
+        return None
+
+    return paginate
+```
+
+Word 排版收敛流程：
+
+1. **首次完整刷新**：Word 先刷新所有文档区域中的域并更新目录与索引，再调用分页回调。
+2. **排版迭代轮次**：
+   - 返回 `AppliedWordLayout(data)` 时，`data` 必须反映该次就地修改，Word 直接重新分页而无需重开文档。
+   - 返回普通 `bytes` 时，构建器写出并重新打开文档。
+   - 排版稳定前，域缓存可能仍停留在上次完整刷新结果，回调应以当前实际页码为准；启用 `accepts_loaded_docx` 的回调可收到上次修改的字节镜像。
+3. **最终刷新与复核**：
+   - 排版稳定后，Word 再次执行完整域/目录刷新并复查回调。
+   - 支持 `page_number_verification` 的回调可直接核查目录页码，跳过未变化条目；若复查产生改动则再次触发完整刷新。
+   - 最终验收会核对总页数、目录结果以及重新打开文档后保存的域缓存，一切以 Word 最终保存的文件为准。
+4. **上限与统计**：
+   - 默认最多执行 30 次排版改动，可在回调上设置 `max_layout_changes` 覆盖。
+   - 构建报告中，`word_export.passes` 统计全部轮次（含纯排版轮次），`word_export.field_update_passes` 仅统计完整刷新轮次，终端进度信息也会区分二者。
+
+## 发布后动作（`@post_publish`）
+
+发布后动作在 DOCX 与初始 `.build.json` 写出后运行：
+
+```python
+from typeast import PostPublishResult, post_publish
+
+
+@post_publish("export-archive", requires_word=False)
+def export_archive(ctx):
+    # 使用 ctx.docx 与 ctx.build_report（包含因占用产生的编号文件名）
+    target = ctx.docx.with_suffix(".zip")
+    ...
+    return PostPublishResult("已生成归档", outputs=(target,))
+```
+
+- 需要启动 Word 的发布后动作应声明 `requires_word=True` 供 `inspect` 发现，并自行管理 Word 会话。
+- 返回 `PostPublishResult(message, outputs=())` 或 `None`。
+- 某个动作失败时会中止后续动作并返回非零退出码，但已发布的 DOCX 与构建报告完整保留，`post_publish` 字段记录已完成项和失败原因。
+
+## 输出锁与原子发布
+
+发布与 `typeast clean` 通过工作区根目录下的共享锁文件 `.typeast/locks/outputs.lock` 协调并发：
+
+- 规范化后的绝对输出路径映射到 31 位字节偏移，使用非阻塞单字节系统锁。
+- 发布器在整个替换与初始 `.build.json` 写入期间持锁，并在替换 DOCX 前校验报告数据的 JSON 可序列化性（字符串路径、有限数值）。
+- 目标被其他发布进程或 Word 占用时，`publish` 自动改用编号文件名（如 `report-1.docx`）并报告实际路径。
+- 若初始报告写入失败，构建器会在锁保护下尝试恢复旧 DOCX 或清理新文件。
+
+## 独立验收（`validator`）
+
+在 `workspace.yml` 中配置 `validator: 模块::可调用对象` 即可启用 `typeast verify path/to/file.docx`：
+
+```python
+def verify_docx(source, output, report, pdf):
+    # source 为现有 DOCX 路径；
+    # output、report、pdf 分别为建议产物路径（*-word.docx、*-word-check.json、*-word.pdf）。
+    ...
+```
+
+由回调函数自主决定执行哪些检查和写出哪些产物。如需每次发布后自动验收，建议改用 `@post_publish` 队列。

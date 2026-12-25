@@ -1,0 +1,120 @@
+# 构建报告与诊断码
+
+Typeast 提供两套面向脚本、CI 流水线和 AI Coding Agent 的结构化 JSON 输出：
+
+1. **`.build.json`**：由 `typeast publish` 写出在与实际成品 DOCX 同目录的同名报告。
+2. **`--json` 标准输出**：由 `typeast check --json` 与所有 `typeast inspect ... --json` 输出到 stdout。
+
+## 构建报告（`.build.json`）
+
+只有 `publish` 会写出配套 `.build.json`（目标被占用而改用编号文件名时，报告也会使用对应编号名）。
+
+::: warning 分享前请检查
+构建报告可能包含本地文件系统路径，请勿直接对外分发或提交到公开仓库。也请勿向 `ctx.report` 或 `ctx.section.export` 写入敏感数据。
+:::
+
+### 主要顶层字段
+
+- `build_profile`、`timings_seconds`、`elapsed_seconds` — 选中的 profile 与各阶段耗时统计。
+- `style_sets` — 实际激活的样式集排序列表（比预检更准确，因为 `pre-render` 可能改动绑定）。
+- `parsers` — 按启动顺序记录解析器调用（`source`、`status`、`elapsed_seconds`、`report`）；联合读取记为一次 `composable-markdown`，输入数记在 `report.sources`。
+- `hooks` — 按阶段分组记录实际执行的 Hook（重复步骤各自单独计时）。
+- `renderers` — 按文档顺序组织的渲染器调用树，以入口渲染器为根。
+- `layouts` — 按声明顺序记录执行的布局绑定，按绑定汇总覆盖的物理 Word 节与累计耗时。
+- `post_publish` — 已完成和失败的发布后动作及派生产物 `outputs`。
+- `intermediate_output` — 启用 `--keep-intermediate` 时保留的中间稿路径。
+
+### 报告片段示例
+
+```json
+{
+  "parsers": [
+    {"markdown": {"source": "intro.md", "elapsed_seconds": 0.02, "status": "completed", "report": {}}}
+  ],
+  "hooks": {
+    "post-parse": [
+      {"normalize": {"elapsed_seconds": 0.12, "status": "completed", "report": {}}},
+      {"expand-macros": {"elapsed_seconds": 0.35, "status": "completed", "report": {"expanded": 3}}}
+    ]
+  },
+  "renderers": [
+    {
+      "markdown": {
+        "source": "intro.md",
+        "elapsed_seconds": 0.03,
+        "status": "completed",
+        "section_role": "container",
+        "section_id": null,
+        "exports": {},
+        "report": {},
+        "children": [
+          {"callout": {"source": "intro.md", "div_id": "tip", "section_role": "leaf", "section_id": 0, "elapsed_seconds": 0.01, "status": "completed", "exports": {}, "report": {"kind": "tip"}}},
+          {"callout": {"source": "intro.md", "div_id": "", "section_role": "leaf", "section_id": 1, "elapsed_seconds": 0.02, "status": "completed", "exports": {}, "report": {"kind": "note"}}}
+        ]
+      }
+    }
+  ],
+  "layouts": [
+    {"label": {"source": "parts/notes.md", "sections": [2, 3], "section_ids": {"3": 2}, "elapsed_seconds": 0.002, "report": {"2": {"labels": 3}}}}
+  ]
+}
+```
+
+### 按执行顺序遍历 `renderers` 树
+
+子节点先于父节点执行；父节点的 `elapsed_seconds` 不包含子节点和 `ctx.defer()` 延迟回调耗时：
+
+```python
+def renderer_calls(nodes):
+    for node in nodes:
+        name, record = next(iter(node.items()))
+        yield from renderer_calls(record.get("children", ()))
+        yield name, record
+
+
+for name, record in renderer_calls(data["renderers"]):
+    print(name, record["source"], record["report"])
+```
+
+### 读取 `layouts` 记录
+
+- `sections` 按调用顺序列出从 0 开始的物理 Word 节序号（首项对应 `ctx.is_first`）。
+- `section_ids` 将十进制物理节序号字符串映射到不同的逻辑 `section_id`（无归属时为 `null`）。可用 `record.get("section_ids", {}).get(str(index), index)` 换算。
+- `report` 按物理节序号字符串存放非空的逐节 `ctx.report`。
+- 未命中的布局绑定不会出现在最终报告中；失败时内存中的 `engine.trace.layouts` 保留 `status: "failed"`、`failed_section`、`error` 及失败前已收集的统计。
+
+---
+
+## 结构化诊断（`--json`）
+
+`typeast check --json` 和所有 `typeast inspect ... --json` 均向 stdout 输出单个 UTF-8 JSON 对象（插件自身的 `print()` 会重定向到 stderr）：
+
+```json
+{
+  "schema_version": 1,
+  "command": "check",
+  "ok": false,
+  "diagnostics": [
+    {
+      "code": "wrong_hook_stage",
+      "message": "...",
+      "path": "pages/report.md",
+      "field": "build.post-parse",
+      "hint": "..."
+    }
+  ]
+}
+```
+
+### 常见诊断码速查
+
+| 错误码 | 排查方向 |
+| --- | --- |
+| `workspace_not_found`、`invalid_workspace`、`invalid_yaml` | `workspace.yml` 路径、YAML 语法与字段类型 |
+| `invalid_renderer_params` | `.typeast-params` 顶层映射结构、键名类型或与 Div 属性重名 |
+| `plugin_load_error`、`plugin_init_error` | 插件安装、`module::callable` 工厂写法及 `options` |
+| `documentation_error` | 包名、`docs` 资源路径及 UTF-8 编码 |
+| `unknown_renderer`、`unknown_hook`、`wrong_hook_stage`、`unknown_style_set` | 同配置下的扩展目录及 Hook 所属阶段 |
+| `unknown_profile`、`unknown_build_option`、`invalid_queue` | Profile 名称、`build` 键名与队列列表类型 |
+| `template_cycle`、`replay_queue_conflict` | 模板/include 循环引用或过期的展开稿 |
+| `layout_conflict`、`invalid_page_boundary`、`missing_section` | 布局写入目标冲突、单元格/脚注内分页，或在无节容器中调用 `ctx.section.export` |

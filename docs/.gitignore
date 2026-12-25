@@ -1,0 +1,25 @@
+node_modules/
+.vitepress/cache/
+.vitepress/dist/
+
+# Synced from src/typeast/docs/ (Single Source of Truth)
+public/images/pipeline.svg
+public/images/pipeline.zh-CN.svg
+builtins/blank-compact.md
+builtins/compose.md
+builtins/export-pdf.md
+builtins/git-review.md
+builtins/layout.md
+builtins/markdown.md
+builtins/output.md
+builtins/svg-rasterize.md
+builtins/word-update.md
+zh-CN/builtins/blank-compact.md
+zh-CN/builtins/compose.md
+zh-CN/builtins/export-pdf.md
+zh-CN/builtins/git-review.md
+zh-CN/builtins/layout.md
+zh-CN/builtins/markdown.md
+zh-CN/builtins/output.md
+zh-CN/builtins/svg-rasterize.md
+zh-CN/builtins/word-update.md

@@ -1,0 +1,120 @@
+# Build Report & Diagnostics
+
+Typeast emits two structured JSON formats designed for CI pipelines, scripts, and AI coding agents:
+
+1. **`.build.json`** written beside every published DOCX by `typeast publish`.
+2. **`--json` stdout payloads** emitted by `typeast check --json` and `typeast inspect ... --json`.
+
+## Build report (`.build.json`)
+
+Only `publish` writes a matching `.build.json` alongside the actual output path (including numbered fallbacks).
+
+::: warning Review before sharing
+Build reports may contain local filesystem paths. Review or exclude `.build.json` files before publishing or committing them. Keep sensitive data out of `ctx.report` and `ctx.section.export`.
+:::
+
+### Key top-level sections
+
+- `build_profile`, `timings_seconds`, `elapsed_seconds` — selected profile and timing breakdown.
+- `style_sets` — sorted, unique names of actually active style sets (more authoritative than preflight because `pre-render` hooks can alter bindings).
+- `parsers` — parser calls in start order (`source`, `status`, `elapsed_seconds`, `report`). Joint reads record one `composable-markdown` call with input count in `report.sources`.
+- `hooks` — executed hooks grouped by stage in execution order (repeated steps are timed separately).
+- `renderers` — invocation tree in document order rooted at the entry renderer.
+- `layouts` — executed layout bindings in declaration order, aggregating calls per binding across covered physical Word sections.
+- `post_publish` — completed and failed post-publication actions and derived `outputs`.
+- `intermediate_output` — retained intermediate path when `--keep-intermediate` is passed.
+
+### Example excerpt
+
+```json
+{
+  "parsers": [
+    {"markdown": {"source": "intro.md", "elapsed_seconds": 0.02, "status": "completed", "report": {}}}
+  ],
+  "hooks": {
+    "post-parse": [
+      {"normalize": {"elapsed_seconds": 0.12, "status": "completed", "report": {}}},
+      {"expand-macros": {"elapsed_seconds": 0.35, "status": "completed", "report": {"expanded": 3}}}
+    ]
+  },
+  "renderers": [
+    {
+      "markdown": {
+        "source": "intro.md",
+        "elapsed_seconds": 0.03,
+        "status": "completed",
+        "section_role": "container",
+        "section_id": null,
+        "exports": {},
+        "report": {},
+        "children": [
+          {"callout": {"source": "intro.md", "div_id": "tip", "section_role": "leaf", "section_id": 0, "elapsed_seconds": 0.01, "status": "completed", "exports": {}, "report": {"kind": "tip"}}},
+          {"callout": {"source": "intro.md", "div_id": "", "section_role": "leaf", "section_id": 1, "elapsed_seconds": 0.02, "status": "completed", "exports": {}, "report": {"kind": "note"}}}
+        ]
+      }
+    }
+  ],
+  "layouts": [
+    {"label": {"source": "parts/notes.md", "sections": [2, 3], "section_ids": {"3": 2}, "elapsed_seconds": 0.002, "report": {"2": {"labels": 3}}}}
+  ]
+}
+```
+
+### Traversing the `renderers` tree in execution order
+
+Children run before parents; `elapsed_seconds` on a parent excludes children and deferred `ctx.defer()` work:
+
+```python
+def renderer_calls(nodes):
+    for node in nodes:
+        name, record = next(iter(node.items()))
+        yield from renderer_calls(record.get("children", ()))
+        yield name, record
+
+
+for name, record in renderer_calls(data["renderers"]):
+    print(name, record["source"], record["report"])
+```
+
+### Reading `layouts` records
+
+- `sections` lists zero-based physical Word section indices in call order (the first element corresponds to `ctx.is_first`).
+- `section_ids` maps decimal physical section strings to differing logical `section_id`s (or `null` if unowned). Map any physical index with `record.get("section_ids", {}).get(str(index), index)`.
+- `report` stores non-empty per-section `ctx.report` mappings keyed by physical index string.
+- Unused layout bindings are omitted. On failure, `engine.trace.layouts` retains `status: "failed"`, `failed_section`, `error`, and reports collected up to failure.
+
+---
+
+## Structured diagnostics (`--json`)
+
+`typeast check --json` and all `typeast inspect ... --json` queries print a single UTF-8 JSON object to stdout (plugin `print()` calls are redirected to stderr):
+
+```json
+{
+  "schema_version": 1,
+  "command": "check",
+  "ok": false,
+  "diagnostics": [
+    {
+      "code": "wrong_hook_stage",
+      "message": "...",
+      "path": "pages/report.md",
+      "field": "build.post-parse",
+      "hint": "..."
+    }
+  ]
+}
+```
+
+### Diagnostic codes
+
+| Code | What to check |
+| --- | --- |
+| `workspace_not_found`, `invalid_workspace`, `invalid_yaml` | `workspace.yml` path, YAML syntax, and field types |
+| `invalid_renderer_params` | `.typeast-params` mapping structure, key types, and Div attribute conflicts |
+| `plugin_load_error`, `plugin_init_error` | Plugin installation, `module::callable` factory syntax, and `options` |
+| `documentation_error` | Package name, `docs` resource path, and UTF-8 encoding |
+| `unknown_renderer`, `unknown_hook`, `wrong_hook_stage`, `unknown_style_set` | Extension catalog under the same `--config` and correct hook stage |
+| `unknown_profile`, `unknown_build_option`, `invalid_queue` | Profile name, `build` keys, and list types |
+| `template_cycle`, `replay_queue_conflict` | Recursive include/assembly cycle or outdated expanded file |
+| `layout_conflict`, `invalid_page_boundary`, `missing_section` | Overlapping layout `writes`, page breaks inside cells/footnotes, or `ctx.section.export` inside an unowned container |
