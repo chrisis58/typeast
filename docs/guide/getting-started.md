@@ -33,9 +33,8 @@ poetry add --allow-prereleases typeast
 :::
 
 ::: tip Choosing an environment tool & optional extras
-- **Standalone authoring**: Standard `venv` + `pip` or `uv tool install` gets you running with minimal setup.
+- **Standalone authoring**: Standard `venv` + `pip` or `uv tool install` gets you running with minimal setup—`typeast init` works out of the box with no extra install.
 - **Team / plugin workspaces**: For projects with custom plugins or strict layout reproducibility, use **`uv`** or **`Poetry`** with a lockfile (`uv.lock` / `poetry.lock`).
-- **Workspace scaffolding**: `pip install --pre "typeast[templates]"` (or `pip install ".[templates]"` in a local checkout) adds Cookiecutter.
 - **Windows desktop Word automation**: `pip install --pre "typeast[word]"` adds `pywin32` (requires desktop Microsoft Word on Windows) for `word-update`, `close-output`, `export-pdf`, and Word pagination hooks. Basic DOCX generation works cross-platform without Word.
 :::
 
@@ -61,14 +60,14 @@ The sample workspace reads `examples/workspace.yml`, assembles the chapters list
 - `examples/output/report.docx` — the editable Word document
 - `examples/output/report.build.json` — the structured build report (review local paths before sharing)
 
-## 3. Start your own workspace with Cookiecutter
+## 3. Start your own workspace (`typeast init`)
 
-From a Typeast checkout in an active Python 3.10+ environment, scaffold a standalone workspace next to the repository:
+Typeast bundles its Cookiecutter workspace template inside the wheel—no repository checkout needed. Run `typeast init` interactively, or pass explicit options for scripts and AI agents:
 
 ```sh
-python -m pip install ".[templates]"
-cookiecutter ./templates/workspace --output-dir .. --no-input
-cd ../my-report
+typeast init                                                  # Interactive prompts
+typeast init my-report                                        # Non-interactive defaults (en, markdown)
+cd my-report
 typeast check manuscript/main.md
 typeast publish manuscript/main.md
 ```
@@ -77,17 +76,20 @@ Open `output/main.docx`. Keep `manuscript/` root clean with only `AGENTS.md` and
 
 ### Choosing a starter and language
 
-Omit `--no-input` to interactively choose:
+Passing any template argument (`project_slug`, `--starter`, `--lang`), `--no-input`, or `--json` skips interactive prompts automatically:
 
 - `project_slug` — target directory name (default: `my-report`)
-- `language` — `en` or `zh-CN`
-- `starter` — `markdown` (built-ins only, with an inactive local plugin ready to enable later) or `renderer` (enables a local plugin with a styled `reading-note` block)
+- `--lang` — `en` or `zh-CN` (shorthand `zh`)
+- `--starter` — `markdown` (built-ins only, with an inactive local plugin ready to enable later) or `renderer` (enables a local plugin with a styled `reading-note` block)
+- `-o` / `--output-dir` — parent directory (default: `.`)
+- `--overwrite` — overwrite an existing target directory
+- `--json` — emit structured JSON (`schema_version: 1`)
 
 To create a workspace with the plugin starter non-interactively:
 
 ```sh
-cookiecutter ./templates/workspace --output-dir .. --no-input project_slug=book-club starter=renderer language=en
-cd ../book-club
+typeast init book-club --starter renderer --lang en
+cd book-club
 python -m pip install -e .
 typeast inspect renderers reading-note
 typeast publish manuscript/main.md

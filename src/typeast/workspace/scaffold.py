@@ -1,0 +1,99 @@
+"""Scaffold a new Typeast workspace from the packaged Cookiecutter template."""
+from importlib import resources
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from typeast.engine.diagnostics import DiagnosticError
+
+STARTERS = ('markdown', 'renderer')
+LANGUAGES = {'en': 'en', 'zh-CN': 'zh-CN', 'zh': 'zh-CN'}
+
+
+def normalize_language(value):
+    if value is None:
+        return None
+    normalized = LANGUAGES.get(value)
+    if normalized is None:
+        raise DiagnosticError(
+            'invalid_option',
+            f'Unsupported workspace language: {value!r}',
+            field='lang',
+            hint='Choose en or zh-CN (or zh).',
+        )
+    return normalized
+
+
+def normalize_starter(value):
+    if value is None:
+        return None
+    if value not in STARTERS:
+        raise DiagnosticError(
+            'invalid_option',
+            f'Unsupported workspace starter: {value!r}',
+            field='starter',
+            hint='Choose markdown or renderer.',
+        )
+    return value
+
+
+def init_workspace(
+    project_slug=None,
+    *,
+    output_dir='.',
+    starter=None,
+    lang=None,
+    no_input=None,
+    overwrite=False,
+):
+    """Create a standalone workspace directory from the bundled Cookiecutter starter."""
+    from cookiecutter.exceptions import CookiecutterException, OutputDirExistsException
+    from cookiecutter.main import cookiecutter
+
+    normalized_lang = normalize_language(lang)
+    normalized_starter = normalize_starter(starter)
+    extra_context = {}
+    if project_slug is not None:
+        if not isinstance(project_slug, str) or not project_slug.strip():
+            raise DiagnosticError(
+                'invalid_option',
+                'project_slug must be a nonempty string',
+                field='project_slug',
+                hint='Pass a directory name such as my-report.',
+            )
+        extra_context['project_slug'] = project_slug.strip()
+    if normalized_lang is not None:
+        extra_context['language'] = normalized_lang
+    if normalized_starter is not None:
+        extra_context['starter'] = normalized_starter
+
+    effective_no_input = bool(extra_context) if no_input is None else bool(no_input)
+    target_root = Path(output_dir).resolve()
+    target_root.mkdir(parents=True, exist_ok=True)
+
+    template_ref = resources.files('typeast.workspace').joinpath('templates', 'workspace')
+    with resources.as_file(template_ref) as template_path, TemporaryDirectory(prefix='typeast-init-') as replay_dir:
+        try:
+            created = cookiecutter(
+                str(template_path),
+                no_input=effective_no_input,
+                extra_context=extra_context or None,
+                output_dir=str(target_root),
+                overwrite_if_exists=overwrite,
+                default_config={'replay_dir': replay_dir},
+                accept_hooks=False,
+            )
+        except OutputDirExistsException as error:
+            raise DiagnosticError(
+                'output_exists',
+                str(error),
+                path=target_root,
+                hint='Choose another project name or pass --overwrite.',
+            ) from None
+        except CookiecutterException as error:
+            raise DiagnosticError(
+                'scaffold_error',
+                str(error),
+                path=target_root,
+                hint='Check target directory permissions and options.',
+            ) from None
+    return Path(created).resolve()

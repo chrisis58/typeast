@@ -8,6 +8,7 @@
 
 | Command | Scope | Result |
 | --- | --- | --- |
+| `typeast init [PROJECT_SLUG]` | Bundled workspace starter | Creates a standalone workspace interactively or non-interactively (`--starter`, `--lang`, `--output-dir`, `--no-input`, `--overwrite`, `--json`) |
 | `typeast inspect` | Registered extensions | Tables of parsers, renderers, aliases, layouts, hooks and style sets |
 | `typeast inspect parsers [NAME]`, `renderers [NAME]`, `layouts [NAME]` or `hooks [NAME]` | One category or item | Summaries or full details |
 | `typeast inspect styles [NAME]` | Named style sets | Counts and users, or style keys and definitions |

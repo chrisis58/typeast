@@ -7,12 +7,16 @@ Typeast exposes clean programmatic APIs for workspace automation, in-memory rend
 ```python
 from typeast.workspace import (
     check,
+    init_workspace,
     inspect_extensions,
     inspect_pipeline,
     publish,
     render,
     render_bytes,
 )
+
+# Scaffold a new workspace programmatically
+workspace_dir = init_workspace("book-club", output_dir=".", starter="renderer", lang="zh-CN")
 
 # Preflight validation
 check("pages/report.md", profile="draft")
@@ -36,6 +40,7 @@ output_path = publish(
 
 ### Key functions
 
+- **`init_workspace(project_slug=None, *, output_dir=".", starter=None, lang=None, no_input=None, overwrite=False)`** — creates a new standalone workspace from the bundled Cookiecutter starter and returns its resolved `Path`.
 - **`publish(source, *, config=None, profile=None, output=None, progress=None, ...)`** — runs the complete publication pipeline, writes the DOCX and `.build.json`, runs `post-publish` hooks, and returns the actual output `Path`.
 - **`render(source, *, config=None, profile=None, output=None, progress=None)`** — runs through `post-render` and writes an intermediate DOCX to an unused path.
 - **`render_bytes(source, *, config=None, profile=None, progress=None, historical=False)`** — returns post-render DOCX `bytes` in memory without writing files or reports. `historical=True` enables fallback to historical defaults for Git baseline comparison.

@@ -1,6 +1,5 @@
-"""Exercise the Cookiecutter starter with an installed Typeast."""
+"""Exercise `typeast init` and the packaged Cookiecutter workspace starter."""
 
-from importlib.util import find_spec
 import json
 import os
 from pathlib import Path
@@ -8,40 +7,50 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from docx import Document
 import yaml
 
+from typeast.workspace import init_workspace
 
-TEMPLATE = Path(__file__).resolve().parents[1] / "templates" / "workspace"
 
-
-@unittest.skipUnless(find_spec("cookiecutter"), "Install the templates extra to test the workspace starter")
 class WorkspaceTemplateTests(unittest.TestCase):
-    def generate(self, **options):
-        from cookiecutter.main import cookiecutter
-
+    def temp_dir(self):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        return Path(cookiecutter(
-            str(TEMPLATE), no_input=True, extra_context=options, output_dir=temp.name,
-            default_config={"replay_dir": str(Path(temp.name) / "replay")}, accept_hooks=False,
-        ))
+        return Path(temp.name).resolve()
 
-    def run_python(self, root, *args):
-        env = dict(os.environ, PYTHONUTF8="1", PYTHONPATH=str(root / "src"))
-        result = subprocess.run([sys.executable, *args], cwd=root, env=env,
+    def run_python(self, cwd, *args, pythonpath=None, ok=True):
+        env = dict(os.environ, PYTHONUTF8="1")
+        if pythonpath is not None:
+            env["PYTHONPATH"] = str(pythonpath)
+        result = subprocess.run([sys.executable, *args], cwd=cwd, env=env,
                                 capture_output=True, text=True, encoding="utf-8", timeout=60)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        return result.stdout
+        if ok:
+            self.assertEqual(result.returncode, 0, result.stderr)
+        else:
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+        return result
 
-    def run_cli(self, root, *args):
-        return self.run_python(root, "-m", "typeast", *args)
+    def run_cli(self, cwd, *args, pythonpath=None, ok=True):
+        return self.run_python(cwd, "-m", "typeast", *args, pythonpath=pythonpath, ok=ok)
 
-    def test_default_workspace_uses_builtins_and_accepts_a_new_chapter(self):
-        root = self.generate()
-        self.assertEqual(root.name, "my-report")
+    def test_default_init_uses_builtins_and_accepts_a_new_chapter(self):
+        parent = self.temp_dir()
+        result = self.run_python(parent, "-I", "-m", "typeast", "init", "--no-input", "--json")
+        payload = json.loads(result.stdout)
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["command"], "init")
+        self.assertEqual(payload["project_slug"], "my-report")
+        self.assertEqual(payload["starter"], "markdown")
+        self.assertEqual(payload["lang"], "en")
+
+        root = Path(payload["path"])
+        self.assertEqual(root.parent, parent)
+        self.assertEqual(payload["entry"], str(root / "manuscript" / "main.md"))
         self.assertTrue((root / "pyproject.toml").is_file())
+        self.assertTrue((root / ".gitignore").is_file())
         self.assertFalse((root / "plugin").exists())
         self.assertFalse((root / "templates").exists())
         self.assertEqual(
@@ -52,26 +61,68 @@ class WorkspaceTemplateTests(unittest.TestCase):
         self.assertIn("workspace guidelines", (root / "AGENTS.md").read_text("utf-8"))
         self.assertIn("manuscript/main.md", (root / "manuscript/AGENTS.md").read_text("utf-8"))
         self.assertIn("src/typeast_my_report_plugin/", (root / "src/AGENTS.md").read_text("utf-8"))
+
         (root / "manuscript/chapters/results.md").write_text("# Results\n\nSummary paragraph.\n", encoding="utf-8")
         with (root / "manuscript/main.md").open("a", encoding="utf-8") as entry:
             entry.write("- [Results](chapters/results.md)\n")
-        self.run_cli(root, "check", "manuscript/main.md")
-        self.run_cli(root, "publish", "manuscript/main.md")
+        self.run_cli(root, "check", "manuscript/main.md", pythonpath=root / "src")
+        self.run_cli(root, "publish", "manuscript/main.md", pythonpath=root / "src")
         paragraphs = [p.text for p in Document(root / "output/main.docx").paragraphs]
         self.assertLess(paragraphs.index("Project overview"), paragraphs.index("Results"))
 
-    def test_renderer_workspace_loads_plugin_and_publishes_styled_note(self):
-        root = self.generate(project_slug="Book Club", starter="renderer", language="zh-CN")
-        self.assertEqual(root.name, "book-club")
+    def test_renderer_init_loads_plugin_and_publishes_styled_note(self):
+        parent = self.temp_dir()
+        result = self.run_cli(
+            parent,
+            "init",
+            "Book Club",
+            "--starter",
+            "renderer",
+            "--lang",
+            "zh",
+            "--json",
+        )
+        payload = json.loads(result.stdout)
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["project_slug"], "book-club")
+        self.assertEqual(payload["starter"], "renderer")
+        self.assertEqual(payload["lang"], "zh-CN")
+
+        root = Path(payload["path"])
         self.assertIn("工作区协作约定", (root / "AGENTS.md").read_text("utf-8"))
         self.assertIn("原稿写作约定", (root / "manuscript/AGENTS.md").read_text("utf-8"))
         self.assertIn("src/typeast_book_club_plugin/renderers.py", (root / "src/AGENTS.md").read_text("utf-8"))
-        item = json.loads(self.run_cli(root, "inspect", "renderers", "reading-note", "--json"))
+
+        item = json.loads(
+            self.run_cli(root, "inspect", "renderers", "reading-note", "--json", pythonpath=root / "src").stdout
+        )
         self.assertEqual(item["detail"]["styles"], ["reading.notes"])
-        self.run_cli(root, "check", "manuscript/main.md")
-        self.run_cli(root, "publish", "manuscript/main.md")
+        self.run_cli(root, "check", "manuscript/main.md", pythonpath=root / "src")
+        self.run_cli(root, "publish", "manuscript/main.md", pythonpath=root / "src")
         doc = Document(root / "output/main.docx")
         self.assertEqual([p.text for p in doc.paragraphs if p.style.name == "Reading Note Label"], ["会前准备"])
         report = json.loads((root / "output/main.build.json").read_bytes())
         self.assertIn("reading.notes", report["style_sets"])
-        self.run_python(root, "-m", "unittest", "discover", "-s", "tests", "-v")
+        self.run_python(root, "-m", "unittest", "discover", "-s", "tests", "-v", pythonpath=root / "src")
+
+    def test_init_rejects_existing_directory_until_overwrite_is_passed(self):
+        parent = self.temp_dir()
+        first = init_workspace("demo", output_dir=parent)
+        self.assertEqual(first, parent / "demo")
+
+        error = json.loads(self.run_cli(parent, "init", "demo", "--json", ok=False).stdout)
+        self.assertFalse(error["ok"])
+        self.assertEqual(error["diagnostics"][0]["code"], "output_exists")
+
+        rerun = json.loads(self.run_cli(parent, "init", "demo", "--overwrite", "--json").stdout)
+        self.assertTrue(rerun["ok"])
+        self.assertEqual(Path(rerun["path"]), first)
+
+    def test_init_defaults_to_interactive_when_no_template_options_are_given(self):
+        parent = self.temp_dir()
+        with patch("cookiecutter.main.cookiecutter", return_value=str(parent / "my-report")) as mock_cc:
+            created = init_workspace(output_dir=parent)
+        self.assertEqual(created, parent / "my-report")
+        self.assertFalse(mock_cc.call_args.kwargs["no_input"])
+        self.assertIsNone(mock_cc.call_args.kwargs["extra_context"])
+        self.assertFalse(mock_cc.call_args.kwargs["accept_hooks"])

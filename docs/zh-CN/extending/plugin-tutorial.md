@@ -5,7 +5,7 @@
 全程只需 Python 3.10+ 和已安装的 Typeast，无需 Microsoft Word。
 
 ::: tip 想从现成脚手架开始？
-在 Typeast 仓库根目录运行 `cookiecutter ./templates/workspace --output-dir .. --no-input project_slug=book-club starter=renderer language=zh-CN`，即可直接生成预置本地插件的完整工作区。
+直接运行 `typeast init book-club --starter renderer --lang zh-CN`，即可生成包含根目录 `pyproject.toml`、本地插件与隔离测试的完整工作区。
 :::
 
 ## 第一部分：最小可用插件

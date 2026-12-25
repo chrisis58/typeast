@@ -6,6 +6,7 @@
 
 | Command | Pipeline scope | Result |
 | --- | --- | --- |
+| `typeast init [PROJECT_SLUG]` | Bundled workspace starter | Creates a new workspace interactively or with explicit flags |
 | `typeast inspect` | Registered extensions | Overview tables of parsers, renderers, aliases, layouts, hooks, and style sets |
 | `typeast inspect parsers\|renderers\|layouts\|hooks [NAME]` | One category or item | Summary table or full implementation & Markdown help |
 | `typeast inspect styles [NAME]` | Named style sets | Counts & users, or style keys & Python default definitions |
@@ -29,8 +30,26 @@
 | `--config file.yml` | All | Explicit `workspace.yml` path (default: search upward from entry file, or CWD for `clean`/`inspect`) |
 | `--profile NAME` | `inspect pipeline`, `check`, `render`, `publish` | Apply named overrides to front matter, queues, output path, and local parameters |
 | `-o, --output file.docx` | `inspect pipeline`, `render`, `publish` | Override final output path |
-| `--json` | `inspect`, `check` | Emit a single UTF-8 JSON object (`schema_version: 1`) to stdout |
+| `--json` | `init`, `inspect`, `check` | Emit a single UTF-8 JSON object (`schema_version: 1`) to stdout |
 | `--quiet` | `publish`, `verify` | Suppress stderr progress and waiting messages (results and errors remain visible) |
+
+## Workspace scaffolding (`init`)
+
+```sh
+typeast init                                                  # Interactive prompts
+typeast init my-report                                        # Non-interactive defaults
+typeast init book-club -o .. --starter renderer --lang zh-CN --json
+```
+
+| Option | Behavior |
+| --- | --- |
+| `project_slug` | Optional positional directory name (implies non-interactive) |
+| `-o, --output-dir DIR` | Parent directory for the new workspace (default `.`) |
+| `--starter {markdown,renderer}` | Built-ins only or active local plugin (implies non-interactive) |
+| `--lang {en,zh-CN,zh}` | Sample language (`zh` normalizes to `zh-CN`; implies non-interactive) |
+| `--no-input` | Skip interactive prompts and use defaults for omitted options |
+| `--overwrite` | Overwrite an existing target directory (otherwise fails with `output_exists`) |
+| `--json` | Emit `{path, entry, project_slug, starter, lang}` in the standard JSON envelope (implies `--no-input`) |
 
 ## Extension discovery (`inspect`)
 

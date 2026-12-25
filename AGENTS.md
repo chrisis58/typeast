@@ -22,7 +22,7 @@ python -m pip install --no-index --no-deps --force-reinstall dist/typeast-*.whl
 python -m unittest discover -s tests -v
 ```
 
-- `test_workspace_template.py` 依赖可选包 `.[templates]`（未安装时自动跳过）。
+- `test_workspace_template.py` 直接测试随包分发的 `typeast init` 脚手架（`cookiecutter` 已包含在默认依赖中）。
 - 涉及真实桌面 Microsoft Word 的导出测试默认跳过；仅在已安装桌面 Word 与 `.[word]` 的 Windows 环境中设置 `TYPEAST_TEST_WORD=1` 启用。
 - 新增随包资源时同步检查 `pyproject.toml` 的 `[tool.setuptools.package-data]` 与 `MANIFEST.in`。
 
@@ -40,9 +40,9 @@ typeast inspect pipeline examples/pages/report.md --json
 - **文档站独立构建**：`docs/` 仅用于 VitePress 站点（自带 `docs/package.json`），**不得打入 Python wheel**。修改文档或 `src/typeast/docs/` 后运行 `pnpm --dir docs run build` 确认同步成功且无死链；推送到 `main` 由 `.github/workflows/docs.yml` 自动部署到 GitHub Pages。
 - **双语与锚点同步**：更新 `README.md`、`CLI.md`、`EXTENDING.md`、`src/typeast/README.md` 或 `docs/` 页面时，同步更新对应的简体中文版本并保持跨文件标题锚点有效。
 
-## 4. Cookiecutter 模板（`templates/workspace/`）
+## 4. 内置工作区模板（`src/typeast/workspace/templates/workspace/`）
 
-修改工作区脚手架模板后，需确保 `starter=markdown` / `starter=renderer` 与 `language=en` / `language=zh-CN` 均可正常生成并通过 `check` 和 `publish`（运行 `python -m unittest tests.test_workspace_template -v` 验证）。
+修改随包分发的工作区脚手架模板或 `typeast init` 后，需确保 `starter=markdown` / `starter=renderer` 与 `language=en` / `language=zh-CN` 均可正常生成并通过 `check`、`publish` 与工作区内 `tests/test_plugin.py`（重建 wheel 后运行 `python -m unittest tests.test_workspace_template -v` 验证）。
 
 ## 5. 发版流程（PyPI）
 

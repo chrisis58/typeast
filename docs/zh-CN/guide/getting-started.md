@@ -33,9 +33,8 @@ poetry add --allow-prereleases typeast
 :::
 
 ::: tip 工具选择与可选依赖
-- **轻量写作**：标准 `venv` + `pip` 或 `uv tool install` 最简单，零额外配置。
+- **轻量写作**：标准 `venv` + `pip` 或 `uv tool install` 最简单，零额外配置——`typeast init` 开箱即用，无需另装依赖。
 - **团队 / 插件工作区**：包含自定义插件或需要长期复现排版结果时，推荐使用 **`uv`** 或 **`Poetry`** 通过锁文件（`uv.lock` / `poetry.lock`）固定依赖版本。
-- **工作区脚手架**：`pip install --pre "typeast[templates]"`（或本地源码仓库执行 `pip install ".[templates]"`）安装 Cookiecutter。
 - **Windows 桌面 Word 自动化**：`pip install --pre "typeast[word]"` 安装 `pywin32`（需 Windows 与桌面 Microsoft Word），用于 `word-update`、`close-output`、`export-pdf` 及 Word 分页 Hook。基础 DOCX 生成跨平台运行，无需 Word。
 :::
 
@@ -54,33 +53,36 @@ typeast publish examples/pages/report.zh-CN.md
 - `examples/output/report.zh-CN.docx` — 可编辑的 Word 文档
 - `examples/output/report.zh-CN.build.json` — 结构化构建报告（包含本地路径，分享前请检查）
 
-## 3. 用 Cookiecutter 创建独立工作区
+## 3. 初始化独立工作区（`typeast init`）
 
-在已激活的 Python 3.10+ 虚拟环境中，从 Typeast 仓库根目录生成独立工作区（生成后不再需要 Cookiecutter）：
+Typeast 已将 Cookiecutter 工作区模板随 wheel 一同分发，无需克隆仓库。可直接交互式运行 `typeast init`，或显式传参供脚本与 AI Agent 调用：
 
 ```sh
-python -m pip install ".[templates]"
-cookiecutter ./templates/workspace --output-dir .. --no-input language=zh-CN
-cd ../my-report
+typeast init                                                  # 交互式选择目录名、语言与起步模式
+typeast init my-report --lang zh-CN                           # 非交互生成（默认 markdown 模式）
+cd my-report
 typeast check manuscript/main.md
 typeast publish manuscript/main.md
 ```
 
 打开 `output/main.docx` 即可查看成品。`manuscript/` 顶层仅保留 `AGENTS.md` 与推荐主入口 `main.md`（可自由重命名），新增章节放在 `manuscript/chapters/` 下并在 `manuscript/main.md` 中添加相对链接；共享样式在 `defaults.yml` 中调整。
 
-### 选择起步模式与语言
+### 参数选项与非交互模式
 
-省略 `--no-input` 可交互式选择：
+传入任意模板参数（`project_slug`、`--starter`、`--lang`）、`--no-input` 或 `--json` 时，会自动跳过交互提问：
 
 - `project_slug` — 目标目录名（默认 `my-report`）
-- `language` — 示例语言（`en` 或 `zh-CN`）
-- `starter` — `markdown`（仅启用内置功能，保留随时可开启的本地插件示例）或 `renderer`（默认启用本地插件与带样式的 `reading-note` 提示块）
+- `--lang` — 示例语言（`en` 或 `zh-CN`，简写 `zh`）
+- `--starter` — `markdown`（仅启用内置功能，保留随时可开启的本地插件示例）或 `renderer`（默认启用本地插件与带样式的 `reading-note` 提示块）
+- `-o` / `--output-dir` — 生成目标的父目录（默认当前目录 `.`）
+- `--overwrite` — 覆盖已存在的目标目录
+- `--json` — 输出结构化 JSON（`schema_version: 1`）
 
 直接体验带本地插件的起步模式：
 
 ```sh
-cookiecutter ./templates/workspace --output-dir .. --no-input project_slug=book-club starter=renderer language=zh-CN
-cd ../book-club
+typeast init book-club --starter renderer --lang zh-CN
+cd book-club
 python -m pip install -e .
 typeast inspect renderers reading-note
 typeast publish manuscript/main.md

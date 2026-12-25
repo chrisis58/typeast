@@ -7,12 +7,16 @@ Typeast 提供清晰的分层 Python API，用于工作区自动化发布、内�
 ```python
 from typeast.workspace import (
     check,
+    init_workspace,
     inspect_extensions,
     inspect_pipeline,
     publish,
     render,
     render_bytes,
 )
+
+# 以编程方式初始化新工作区
+workspace_dir = init_workspace("book-club", output_dir=".", starter="renderer", lang="zh-CN")
 
 # 预检配置、绑定与队列
 check("pages/report.md", profile="draft")
@@ -36,6 +40,7 @@ output_path = publish(
 
 ### 核心函数
 
+- **`init_workspace(project_slug=None, *, output_dir=".", starter=None, lang=None, no_input=None, overwrite=False)`** — 使用随包分发的 Cookiecutter 模板创建独立工作区，并返回绝对 `Path`。
 - **`publish(source, *, config=None, profile=None, output=None, progress=None, ...)`** — 执行完整发布管线，写出 DOCX 与 `.build.json`，运行 `post-publish` 动作，并返回实际输出的 `Path`。
 - **`render(source, *, config=None, profile=None, output=None, progress=None)`** — 执行到 `post-render`，写出中间稿 DOCX 到尚不存在的路径。
 - **`render_bytes(source, *, config=None, profile=None, progress=None, historical=False)`** — 在内存中返回 `post-render` 后的 DOCX `bytes`，不落盘也不写报告；`historical=True` 用于 Git 历史基准渲染（允许缺失 profile 回退默认并跳过输出队列校验）。

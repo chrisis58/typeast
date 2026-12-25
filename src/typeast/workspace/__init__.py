@@ -2,8 +2,9 @@
 from .api import publish
 from .pipeline import WorkspaceEngine, check, configure_pandoc, render, render_bytes
 from .inspection import inspect_extensions, inspect_pipeline
+from .scaffold import init_workspace
 
 __all__ = [
-    "WorkspaceEngine", "check", "configure_pandoc", "inspect_extensions", "inspect_pipeline",
+    "WorkspaceEngine", "check", "configure_pandoc", "init_workspace", "inspect_extensions", "inspect_pipeline",
     "publish", "render", "render_bytes",
 ]

@@ -40,6 +40,7 @@ dependencies = [
   "pypandoc-binary==1.16.2",
   "resvg-py>=0.5,<0.6",
   "pillow>=12,<13",
+  "cookiecutter>=2.6,<3",
 ]
 
 [project.urls]
@@ -58,9 +59,23 @@ typeast = "typeast.workspace.cli:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 include = ["typeast", "typeast.*"]
+exclude = ["typeast.workspace.templates*"]
 
 [tool.setuptools.package-data]
-typeast = ["README.md", "README.zh-CN.md", "docs/*.md", "docs/*.svg"]
+typeast = [
+  "README.md",
+  "README.zh-CN.md",
+  "docs/*.md",
+  "docs/*.svg",
+  "workspace/templates/workspace/cookiecutter.json",
+  "workspace/templates/workspace/{{cookiecutter.__slug}}/*",
+  "workspace/templates/workspace/{{cookiecutter.__slug}}/.gitignore",
+  "workspace/templates/workspace/{{cookiecutter.__slug}}/manuscript/*",
+  "workspace/templates/workspace/{{cookiecutter.__slug}}/manuscript/chapters/*",
+  "workspace/templates/workspace/{{cookiecutter.__slug}}/src/*",
+  "workspace/templates/workspace/{{cookiecutter.__slug}}/src/{{cookiecutter.__module}}/*",
+  "workspace/templates/workspace/{{cookiecutter.__slug}}/tests/*",
+]
 
 [tool.setuptools_scm]
 fallback_version = "0.0.0.dev0"

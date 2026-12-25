@@ -66,32 +66,29 @@ Installation bundles Pandoc via `pypandoc-binary`. The [sample workspace](https:
 - `python -m typeast.engine` expands or exports a standalone template without a workspace.
 - For Windows desktop Word automation (`word-update`, `close-output`, `export-pdf`), install Microsoft Word and run `python -m pip install "typeast[word]"` (or `python -m pip install ".[word]"` in a local checkout). Basic DOCX builds work cross-platform without Word.
 
-## Start a workspace with Cookiecutter
+## Start a new workspace
 
-From a Typeast checkout in an active Python 3.10+ environment, scaffold a standalone workspace next to the repository:
+Typeast bundles its Cookiecutter workspace template inside the wheel. Run `typeast init` interactively, or pass explicit arguments for non-interactive / agent workflows:
 
 ```sh
-python -m pip install ".[templates]"
-cookiecutter ./templates/workspace --output-dir .. --no-input
-cd ../my-report
-typeast check manuscript/main.md
-typeast publish manuscript/main.md
+typeast init                                                      # Interactive prompts
+typeast init my-report                                            # Non-interactive defaults (en, markdown)
+typeast init book-club --starter renderer --lang en               # With active local plugin
+typeast init book-club --starter renderer --lang zh-CN --json     # Machine-readable JSON output
 ```
 
-Open `output/main.docx`. Add chapters as `.md` files under `manuscript/chapters/`, link them from `manuscript/main.md` (the recommended main entry, keeping `manuscript/` root clean with only `AGENTS.md` and `main.md`), and adjust shared styles in `defaults.yml`.
-
-Omit `--no-input` to pick a directory name (`project_slug`), sample language (`en` or `zh-CN`), and starter (`markdown` for built-ins only, or `renderer` for an active local plugin):
+Then preflight and publish your new workspace:
 
 ```sh
-cookiecutter ./templates/workspace --output-dir .. --no-input project_slug=book-club starter=renderer language=en
-cd ../book-club
+cd book-club
 python -m pip install -e .
 typeast inspect renderers reading-note
+typeast check manuscript/main.md
 typeast publish manuscript/main.md
 python -m unittest discover -s tests -v
 ```
 
-The generated workspace places `pyproject.toml` at the root (ready for `pip install -e .`, `uv sync`, `poetry install`, and custom `[project.scripts]` commands), separates manuscripts (`manuscript/`) from plugin code (`src/`) and tests (`tests/`), and includes bilingual READMEs plus scoped `AGENTS.md` guides (`AGENTS.md`, `manuscript/AGENTS.md`, `src/AGENTS.md`).
+Open `output/main.docx`. The generated workspace places `pyproject.toml` at the root (ready for `pip install -e .`, `uv sync`, `poetry install`, and custom `[project.scripts]` commands), keeps `manuscript/` root clean with `AGENTS.md` and `main.md`, places chapters in `manuscript/chapters/`, separates plugin code (`src/`) and isolated tests (`tests/`), and includes bilingual READMEs plus scoped `AGENTS.md` guides (`AGENTS.md`, `manuscript/AGENTS.md`, `src/AGENTS.md`).
 
 ## Build and test
 

@@ -8,6 +8,7 @@
 
 | 命令 | 执行范围 | 结果 |
 | --- | --- | --- |
+| `typeast init [目录名]` | 包内工作区脚手架 | 交互或非交互创建新工作区（支持 `--starter`、`--lang`、`--output-dir`、`--no-input`、`--overwrite`、`--json`） |
 | `typeast inspect` | 加载已注册的扩展。 | 按解析器、渲染器及别名、Layout、Hook 和样式集分表展示。 |
 | `typeast inspect parsers [名称]`、`typeast inspect renderers [名称]`、`typeast inspect layouts [名称]` 或 `typeast inspect hooks [名称]` | 列出指定类别或查询单项。 | 省略名称时展示摘要，提供名称时展示详情。 |
 | `typeast inspect styles [名称]` | 查询具名样式集。 | 清单显示样式数量和使用者，详情列出样式键和定义。 |

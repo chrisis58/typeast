@@ -60,32 +60,29 @@ typeast publish examples/pages/report.zh-CN.md
 - `python -m typeast.engine` 提供不依赖工作区的底层展开与导出。
 - 在 Windows 上使用桌面 Word 自动化（`word-update`、`close-output`、`export-pdf`）时，安装 Microsoft Word 并运行 `python -m pip install ".[word]"`。基础 DOCX 生成跨平台运行，无需 Word。
 
-## 用 Cookiecutter 创建工作区
+## 初始化新工作区
 
-激活 Python 3.10+ 虚拟环境后，在 Typeast 仓库根目录使用[工作区模板](templates/workspace/)在仓库旁创建独立项目（生成后无需 Cookiecutter）：
+Typeast 已将 Cookiecutter 工作区模板随 wheel 一同分发，无需克隆仓库。可直接交互式运行 `typeast init`，或显式传参以适配脚本与 AI Agent：
 
 ```sh
-python -m pip install ".[templates]"
-cookiecutter ./templates/workspace --output-dir .. --no-input language=zh-CN
-cd ../my-report
-typeast check manuscript/main.md
-typeast publish manuscript/main.md
+typeast init                                                      # 交互式选择目录名、语言与起步模式
+typeast init my-report                                            # 非交互默认模式（en、markdown）
+typeast init book-club --starter renderer --lang zh-CN            # 启用本地插件（简体中文示例）
+typeast init book-club --starter renderer --lang zh-CN --json     # 输出结构化 JSON
 ```
 
-打开 `output/main.docx` 查看成品。`manuscript/` 顶层仅保留 `AGENTS.md` 与推荐主入口 `main.md`（可自由重命名），各章放在 `manuscript/chapters/` 下并在 `manuscript/main.md` 中添加相对链接；共享样式在 `defaults.yml` 维护。
-
-省略 `--no-input` 可交互选择目录名 `project_slug`、示例语言 `language`（`en` / `zh-CN`）和起步模式 `starter`（`markdown` 仅使用内置功能，`renderer` 启用本地插件）：
+随后进入目录预检并发布：
 
 ```sh
-cookiecutter ./templates/workspace --output-dir .. --no-input project_slug=book-club starter=renderer language=zh-CN
-cd ../book-club
+cd book-club
 python -m pip install -e .
 typeast inspect renderers reading-note
+typeast check manuscript/main.md
 typeast publish manuscript/main.md
 python -m unittest discover -s tests -v
 ```
 
-生成的工作区采用根目录 `pyproject.toml` 统一结构（适配 `pip install -e .`、`uv sync`、`poetry install` 及自定义 `[project.scripts]` 命令），分离原稿（`manuscript/`）、插件代码（`src/`）与测试（`tests/`），并附带双语 README 及分域协作约定（`AGENTS.md`、`manuscript/AGENTS.md`、`src/AGENTS.md`）。
+打开 `output/main.docx` 查看成品。生成的工作区采用根目录 `pyproject.toml` 统一结构（适配 `pip install -e .`、`uv sync`、`poetry install` 及自定义 `[project.scripts]` 命令），`manuscript/` 顶层仅保留 `AGENTS.md` 与推荐主入口 `main.md`（章节放在 `manuscript/chapters/`），分离插件代码（`src/`）与隔离测试（`tests/`），并附带双语 README 及分域协作约定（`AGENTS.md`、`manuscript/AGENTS.md`、`src/AGENTS.md`）。
 
 ## 构建与测试
 

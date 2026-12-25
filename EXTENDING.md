@@ -21,7 +21,7 @@ Decorators declare handlers. `engine.register(...)` adds them to the current eng
 
 ## Minimal plugin
 
-To start with working files, use the [Cookiecutter workspace](README.md#start-a-workspace-with-cookiecutter) with `starter=renderer`. The following tutorial builds a separate plugin from scratch.
+To start with working files, run `typeast init book-club --starter renderer` (see [Start a new workspace](README.md#start-a-new-workspace)). The following tutorial builds a separate plugin from scratch.
 
 Follow the [quick start](README.md#quick-start) to install Typeast. Keep the virtual environment active and create an empty `note-demo` directory outside the repository. All paths and commands below start in that directory. Save files as UTF-8.
 

@@ -27,6 +27,7 @@ class PackageBoundaryTests(unittest.TestCase):
         self.assertEqual({file.split('/')[1] for file in modules},
                          {'__init__.py', '__main__.py', 'engine', 'workspace', 'builtins'})
         self.assertIn('typeast/docs/markdown.md', files)
+        self.assertIn('typeast/workspace/templates/workspace/cookiecutter.json', files)
 
     def test_public_packages_and_default_registration(self):
         import typeast

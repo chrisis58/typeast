@@ -15,6 +15,24 @@ def _document_arguments(command, *, config_default=None):
 
 
 def _query(args):
+    if args.command == 'init':
+        from .scaffold import init_workspace, normalize_language
+        no_input = True if (args.json or args.no_input) else None
+        created = init_workspace(
+            args.project_slug,
+            output_dir=args.output_dir,
+            starter=args.starter,
+            lang=args.lang,
+            no_input=no_input,
+            overwrite=args.overwrite,
+        )
+        return dict(
+            path=str(created),
+            entry=str(created / 'manuscript' / 'main.md'),
+            project_slug=created.name,
+            starter=args.starter or 'markdown',
+            lang=normalize_language(args.lang) or 'en',
+        )
     if args.command == 'check':
         from .pipeline import check
         path = check(args.source, config=args.config, profile=args.profile)
@@ -50,7 +68,12 @@ def _run_query(args):
             result = _query(args)
     except Exception as error:
         if not isinstance(error, DiagnosticError):
-            path = getattr(error, 'filename', None) or getattr(args, 'source', None) or args.config
+            path = (
+                getattr(error, 'filename', None)
+                or getattr(args, 'source', None)
+                or getattr(args, 'output_dir', None)
+                or getattr(args, 'config', None)
+            )
             code = 'io_error' if isinstance(error, OSError) else 'validation_error'
             error = DiagnosticError(code, str(error) or type(error).__name__, path=path,
                                     hint='Check workspace settings, template metadata and plugin declarations.')
@@ -61,6 +84,8 @@ def _run_query(args):
         raise SystemExit(1) from None
     if args.json:
         _write_json({**envelope, **result})
+    elif args.command == 'init':
+        print('Workspace created: ' + result['path'])
     elif args.command == 'check':
         print('Template check passed: ' + result['source'])
     else:
@@ -71,6 +96,20 @@ def _run_query(args):
 def main(argv=None):
     parser = argparse.ArgumentParser(description='Build Markdown using workspace configuration')
     commands = parser.add_subparsers(dest='command', required=True)
+    init = commands.add_parser('init', help='Create a new workspace from the bundled starter template')
+    init.add_argument('project_slug', nargs='?', help='Target workspace directory name (implies non-interactive)')
+    init.add_argument('-o', '--output-dir', type=Path, default=Path('.'),
+                      help='Parent directory in which to create the workspace (default: current directory)')
+    init.add_argument('--starter', choices=('markdown', 'renderer'),
+                      help='Starter mode: markdown (built-ins) or renderer (local plugin enabled)')
+    init.add_argument('--lang', choices=('en', 'zh-CN', 'zh'),
+                      help='Sample language: en or zh-CN (shorthand: zh)')
+    init.add_argument('--no-input', action='store_true',
+                      help='Skip interactive prompts and use defaults for unspecified options')
+    init.add_argument('--overwrite', action='store_true',
+                      help='Overwrite an existing target directory')
+    init.add_argument('--json', action='store_true',
+                      help='Emit structured JSON output (implies --no-input)')
     b = commands.add_parser('publish', help='Render, publish and run the configured post-publish actions')
     _document_arguments(b)
     b.add_argument('--keep-intermediate', action='store_true',
@@ -118,7 +157,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.command == 'inspect' and args.builtins and (args.config or args.kind == 'pipeline'):
         inspect.error('--builtins cannot be combined with --config or pipeline')
-    if args.command in ('check', 'inspect'):
+    if args.command in ('init', 'check', 'inspect'):
         return _run_query(args)
     try:
         if args.command == 'publish':

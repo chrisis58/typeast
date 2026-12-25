@@ -6,6 +6,7 @@
 
 | 命令 | 管线覆盖范围 | 结果 |
 | --- | --- | --- |
+| `typeast init [目录名]` | 包内工作区脚手架 | 交互式或通过参数直接创建新工作区 |
 | `typeast inspect` | 已注册扩展 | 解析器、渲染器、别名、布局、Hook 与样式集总览表 |
 | `typeast inspect parsers\|renderers\|layouts\|hooks [NAME]` | 单个分类或扩展 | 简介列表或完整实现与包内帮助正文 |
 | `typeast inspect styles [NAME]` | 命名样式集 | 数量与使用方，或样式键与 Python 默认定义 |
@@ -29,8 +30,26 @@
 | `--config file.yml` | 全部 | 显式指定 `workspace.yml`（默认从输入文件向上查找；`clean` 和 `inspect` 从当前目录向上查找） |
 | `--profile NAME` | `inspect pipeline`、`check`、`render`、`publish` | 应用命名 profile 覆盖 frontmatter、队列、输出路径与局部参数 |
 | `-o, --output file.docx` | `inspect pipeline`、`render`、`publish` | 覆盖最终输出路径 |
-| `--json` | `inspect`、`check` | 向 stdout 输出单个 UTF-8 JSON 对象（`schema_version: 1`） |
+| `--json` | `init`、`inspect`、`check` | 向 stdout 输出单个 UTF-8 JSON 对象（`schema_version: 1`） |
 | `--quiet` | `publish`、`verify` | 关闭 stderr 进度与等待提示（结果与错误仍保留） |
+
+## 初始化工作区（`init`）
+
+```sh
+typeast init                                                  # 交互式引导创建
+typeast init my-report                                        # 非交互默认生成
+typeast init book-club -o .. --starter renderer --lang zh-CN --json
+```
+
+| 选项 | 行为 |
+| --- | --- |
+| `project_slug` | 可选位置参数，目标目录名（传入后自动进入非交互模式） |
+| `-o, --output-dir DIR` | 创建工作区的父目录（默认 `.`） |
+| `--starter {markdown,renderer}` | 仅内置功能或启用本地插件（传入后自动进入非交互模式） |
+| `--lang {en,zh-CN,zh}` | 示例语言（`zh` 自动规范化为 `zh-CN`；传入后自动进入非交互模式） |
+| `--no-input` | 跳过交互提问，未指定项采用默认值 |
+| `--overwrite` | 覆盖已存在的目标目录（否则返回 `output_exists` 错误） |
+| `--json` | 以标准 JSON 信封输出 `{path, entry, project_slug, starter, lang}`（自动启用 `--no-input`） |
 
 ## 扩展发现与管线查询（`inspect`）
 

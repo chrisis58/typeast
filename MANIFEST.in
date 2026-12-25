@@ -3,7 +3,7 @@ include CLI.md
 include EXTENDING.md
 include examples/workspace.yml
 include examples/pages/*.md
-graft templates/workspace
+graft src/typeast/workspace/templates
 include tests/test_*.py
 prune docs
 prune .github

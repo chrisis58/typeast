@@ -5,7 +5,7 @@ Build a complete Typeast 0.2.0 plugin from scratch that turns Markdown notes int
 You only need Python 3.10+ and Typeast installed—every step below runs without Microsoft Word.
 
 ::: tip Prefer a pre-generated starter?
-Run `cookiecutter ./templates/workspace --output-dir .. --no-input project_slug=book-club starter=renderer` from the Typeast repository to generate a working workspace with a local plugin pre-wired.
+Run `typeast init book-club --starter renderer` to generate a working workspace with a root `pyproject.toml`, local plugin, and isolated plugin test pre-wired.
 :::
 
 ## Part 1: Minimal plugin
