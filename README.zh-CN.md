@@ -91,9 +91,9 @@ typeast publish pages/report.md
 测试从已安装的 wheel 加载引擎（Git 审阅测试需要系统提供 Git）：
 
 ```sh
-python -m pip install "setuptools>=77.0.3" wheel
+python -m pip install "setuptools>=77.0.3" "setuptools-scm>=8" wheel
 python -m pip wheel --no-build-isolation --no-deps --no-index . -w dist
-python -m pip install --no-index --no-deps --force-reinstall --find-links dist typeast==0.2.0
+python -m pip install --no-index --no-deps --force-reinstall dist/typeast-*.whl
 python -m unittest discover -s tests -v
 ```
 

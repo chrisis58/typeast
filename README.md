@@ -1,6 +1,6 @@
 # Typeast
 
-**English** · [简体中文](README.zh-CN.md) · [Documentation Site](https://chrisis58.github.io/typeast/)
+**English** · [简体中文](https://github.com/chrisis58/typeast/blob/main/README.zh-CN.md) · [Documentation Site](https://chrisis58.github.io/typeast/)
 
 Typeast is an extensible Markdown rendering and configurable document build engine. It turns multi-chapter Markdown manuscripts into editable Microsoft Word (`.docx`) documents with reusable styles, section-scoped headers and page numbering, Git diff review, and structured build reports (`.build.json`).
 
@@ -13,24 +13,24 @@ One Python wheel provides the core renderer, workspace CLI, built-in extensions,
 - **Built for Git and AI collaboration** — Plain-text manuscripts work cleanly with version control and AI coding agents. Use `typeast check --json` for structured diagnostics and `git-review` to compare changes against any Git commit directly inside Word.
 - **Extensible 5-stage pipeline** — Extend parsing (`@parser`), AST rendering (`@renderer`), native Word section layouts (`@layout`), six lifecycle hook stages (`@pre_parse` … `@post_publish`), and Windows desktop Word automation.
 
-![Typeast rendering pipeline](src/typeast/docs/pipeline.svg)
+![Typeast rendering pipeline](https://raw.githubusercontent.com/chrisis58/typeast/main/src/typeast/docs/pipeline.svg)
 
 ## Architecture
 
 | Package | Responsibilities | Common entry points |
 | --- | --- | --- |
-| [`typeast.engine`](src/typeast/engine/) | Markdown, Pandoc AST, DOCX writing, extension contracts, execution traces | `RenderEngine`, `renderer`, `post_parse`, `layout` |
-| [`typeast.workspace`](src/typeast/workspace/) | Workspace config, plugins, publishing, build reports, Word automation, CLI | `inspect_pipeline`, `check`, `render`, `publish` |
-| [`typeast.builtins`](src/typeast/builtins/) | Built-in parsers, renderers, layouts, hooks, and default registration bundles | `RENDER_EXTENSIONS`, `WORKSPACE_EXTENSIONS`, `assemble` |
+| [`typeast.engine`](https://github.com/chrisis58/typeast/tree/main/src/typeast/engine) | Markdown, Pandoc AST, DOCX writing, extension contracts, execution traces | `RenderEngine`, `renderer`, `post_parse`, `layout` |
+| [`typeast.workspace`](https://github.com/chrisis58/typeast/tree/main/src/typeast/workspace) | Workspace config, plugins, publishing, build reports, Word automation, CLI | `inspect_pipeline`, `check`, `render`, `publish` |
+| [`typeast.builtins`](https://github.com/chrisis58/typeast/tree/main/src/typeast/builtins) | Built-in parsers, renderers, layouts, hooks, and default registration bundles | `RENDER_EXTENSIONS`, `WORKSPACE_EXTENSIONS`, `assemble` |
 
 ## Documentation
 
 Browse the full searchable bilingual documentation at **[chrisis58.github.io/typeast](https://chrisis58.github.io/typeast/)** (or run `pnpm --dir docs dev` locally), or read the repository guides directly:
 
-- **[Documentation Site (`docs/`)](docs/)** — Guides, configuration reference, DOCX style cheat sheet, Python API, and synced built-in docs.
-- **[CLI Reference](CLI.md)** — `inspect`, `check`, `render`, `publish`, `verify`, `clean`, and `.build.json` reports.
-- **[Extension Guide](EXTENDING.md)** — Step-by-step plugin tutorial covering renderers, publication checks, composition, and running headers.
-- **[Rendering Engine Overview](src/typeast/README.md)** — Pipeline stages, package entry points, and links to packaged built-in help in [`src/typeast/docs/`](src/typeast/docs/).
+- **[Documentation Site (`docs/`)](https://github.com/chrisis58/typeast/tree/main/docs)** — Guides, configuration reference, DOCX style cheat sheet, Python API, and synced built-in docs.
+- **[CLI Reference](https://github.com/chrisis58/typeast/blob/main/CLI.md)** — `inspect`, `check`, `render`, `publish`, `verify`, `clean`, and `.build.json` reports.
+- **[Extension Guide](https://github.com/chrisis58/typeast/blob/main/EXTENDING.md)** — Step-by-step plugin tutorial covering renderers, publication checks, composition, and running headers.
+- **[Rendering Engine Overview](https://github.com/chrisis58/typeast/blob/main/src/typeast/README.md)** — Pipeline stages, package entry points, and links to packaged built-in help in [`src/typeast/docs/`](https://github.com/chrisis58/typeast/tree/main/src/typeast/docs).
 
 You can also read packaged built-in help offline from the CLI:
 
@@ -44,21 +44,27 @@ typeast check examples/pages/report.md --json
 
 ## Quick start
 
-Use Python 3.10 or later. From the repository root, create a virtual environment and run the sample workspace (PowerShell shown below; on Linux/macOS activate with `source .venv/bin/activate`):
+Use Python 3.10 or later. Install from PyPI (use `--pre` for pre-releases) or from a local checkout:
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
+python -m pip install --pre typeast
+```
+
+On Linux and macOS, activate with `source .venv/bin/activate`. To try the repository sample workspace from a local checkout:
+
+```sh
 python -m pip install .
 typeast check examples/pages/report.md
 typeast publish examples/pages/report.md
 ```
 
-Installation bundles Pandoc via `pypandoc-binary`. The [sample workspace](examples/workspace.yml) reads the chapters listed in [report.md](examples/pages/report.md) and writes `examples/output/report.docx` and `examples/output/report.build.json` (review local paths in the report before sharing).
+Installation bundles Pandoc via `pypandoc-binary`. The [sample workspace](https://github.com/chrisis58/typeast/blob/main/examples/workspace.yml) reads the chapters listed in [report.md](https://github.com/chrisis58/typeast/blob/main/examples/pages/report.md) and writes `examples/output/report.docx` and `examples/output/report.build.json` (review local paths in the report before sharing).
 
 - `typeast` / `python -m typeast` runs workspace commands.
 - `python -m typeast.engine` expands or exports a standalone template without a workspace.
-- For Windows desktop Word automation (`word-update`, `close-output`, `export-pdf`), install Microsoft Word and run `python -m pip install ".[word]"`. Basic DOCX builds work cross-platform without Word.
+- For Windows desktop Word automation (`word-update`, `close-output`, `export-pdf`), install Microsoft Word and run `python -m pip install "typeast[word]"` (or `python -m pip install ".[word]"` in a local checkout). Basic DOCX builds work cross-platform without Word.
 
 ## Start a workspace with Cookiecutter
 
@@ -91,9 +97,9 @@ Both starters include bilingual READMEs and an `AGENTS.md` tailored to the chose
 Tests run against the installed wheel (Git review tests require Git):
 
 ```sh
-python -m pip install "setuptools>=77.0.3" wheel
+python -m pip install "setuptools>=77.0.3" "setuptools-scm>=8" wheel
 python -m pip wheel --no-build-isolation --no-deps --no-index . -w dist
-python -m pip install --no-index --no-deps --force-reinstall --find-links dist typeast==0.2.0
+python -m pip install --no-index --no-deps --force-reinstall dist/typeast-*.whl
 python -m unittest discover -s tests -v
 ```
 
@@ -109,8 +115,8 @@ pnpm --dir docs build  # Sync src/typeast/docs/ and build static site
 
 ## License
 
-Typeast is licensed under the [Apache License 2.0](LICENSE) (`Apache-2.0`).
+Typeast is licensed under the [Apache License 2.0](https://github.com/chrisis58/typeast/blob/main/LICENSE) (`Apache-2.0`).
 
-[Copyright 2026 Typeast Contributors](NOTICE)
+[Copyright 2026 Typeast Contributors](https://github.com/chrisis58/typeast/blob/main/NOTICE)
 
 Dependencies retain their own licenses. When redistributing [Pandoc](https://pandoc.org/) bundled with `pypandoc-binary`, follow its GPL terms.

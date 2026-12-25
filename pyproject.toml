@@ -1,15 +1,38 @@
 [build-system]
-requires = ["setuptools>=77.0.3"]
+requires = ["setuptools>=77.0.3", "setuptools-scm>=8"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "typeast"
-version = "0.2.0"
-description = "Extensible Markdown rendering and configurable document builds"
+dynamic = ["version"]
+description = "Extensible Markdown rendering and configurable Word document builds"
+readme = "README.md"
 authors = [{name = "Typeast Contributors"}]
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.10"
+keywords = [
+  "markdown",
+  "docx",
+  "word",
+  "pandoc",
+  "document",
+  "publishing",
+  "ast",
+]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Developers",
+  "Intended Audience :: Science/Research",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Documentation",
+  "Topic :: Text Processing :: Markup :: Markdown",
+]
 dependencies = [
   "python-docx>=1.1,<2",
   "PyYAML>=6,<7",
@@ -18,6 +41,12 @@ dependencies = [
   "resvg-py>=0.5,<0.6",
   "pillow>=12,<13",
 ]
+
+[project.urls]
+Homepage = "https://chrisis58.github.io/typeast/"
+Documentation = "https://chrisis58.github.io/typeast/"
+Repository = "https://github.com/chrisis58/typeast"
+Issues = "https://github.com/chrisis58/typeast/issues"
 
 [project.optional-dependencies]
 templates = ["cookiecutter>=2.6,<3"]
@@ -32,3 +61,6 @@ include = ["typeast", "typeast.*"]
 
 [tool.setuptools.package-data]
 typeast = ["README.md", "README.zh-CN.md", "docs/*.md", "docs/*.svg"]
+
+[tool.setuptools_scm]
+fallback_version = "0.0.0.dev0"
