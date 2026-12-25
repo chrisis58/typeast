@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/public/logo.svg" width="96" height="96" alt="Typeast logo" />
+  <img src="docs/public/logo.svg" width="96" alt="Typeast logo" />
 </p>
 
 <h1 align="center">Type·ast</h1>
