@@ -1,7 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <rect x="6" y="6" width="52" height="52" rx="14" fill="#1d4ed8"/>
-  <path d="M18 22h28M32 22v22" stroke="#ffffff" stroke-width="5" stroke-linecap="round"/>
-  <circle cx="20" cy="42" r="4" fill="#93c5fd"/>
-  <circle cx="44" cy="42" r="4" fill="#93c5fd"/>
-  <path d="M24 42h4.5c2 0 3.5-1.5 3.5-3.5M40 42h-4.5c-2 0-3.5-1.5-3.5-3.5" stroke="#93c5fd" stroke-width="2.5" stroke-linecap="round"/>
+  <defs>
+    <linearGradient id="typeast-bg" x1="4" y1="4" x2="60" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2563eb"/>
+      <stop offset="100%" stop-color="#1e3a8a"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="56" height="56" rx="14" fill="url(#typeast-bg)"/>
+  <path d="M15.5 16.9C15.5 16.1 16.1 15.5 16.9 15.5H47.1C47.9 15.5 48.5 16.1 48.5 16.9V21.7C48.5 22.4 47.9 23 47.2 23H46.3C45.6 23 45.1 22.5 44.8 21.8C44.1 20.2 42.9 19.6 40.8 19.6H34.9V43.1C34.9 44.4 35.6 45.2 36.9 45.4L37.5 45.5C38.1 45.6 38.6 46.1 38.6 46.8V47.3C38.6 48 38.1 48.5 37.4 48.5H26.6C25.9 48.5 25.4 48 25.4 47.3V46.8C25.4 46.1 25.9 45.6 26.5 45.5L27.1 45.4C28.4 45.2 29.1 44.4 29.1 43.1V19.6H23.2C21.1 19.6 19.9 20.2 19.2 21.8C18.9 22.5 18.4 23 17.7 23H16.8C16.1 23 15.5 22.4 15.5 21.7V16.9Z" fill="#ffffff"/>
+  <path d="M23.3 36.5H23.5C28.09 36.5 32 33.23 32 29.4V26.7M40.7 36.5H40.5C35.91 36.5 32 33.23 32 29.4V26.7" stroke="#7bb6fc" stroke-width="2.8" stroke-linecap="round"/>
+  <circle cx="19.6" cy="36.5" r="3.6" fill="#1e3d9c" stroke="#7bb6fc" stroke-width="2.8"/>
+  <circle cx="44.4" cy="36.5" r="3.6" fill="#1e3d9c" stroke="#7bb6fc" stroke-width="2.8"/>
 </svg>
