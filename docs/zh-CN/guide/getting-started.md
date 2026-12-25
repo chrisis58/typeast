@@ -1,10 +1,10 @@
 # 快速开始
 
-Typeast 需要 **Python 3.10 或更高版本**。安装时会自动随 `pypandoc-binary` 引入 Pandoc，无需单独安装或配置 `PATH`。
+Typeast 需要 **Python 3.10 或更高版本**。安装时会自动随包引入 Pandoc（`pypandoc-binary`）与 `typeast init` 工作区脚手架（`cookiecutter`），无需克隆源码仓库即可直接创建并构建你的第一份 Word 文档。
 
 ## 1. 安装 Typeast
 
-可直接从 PyPI 安装（`0.2.0a0` 预发布阶段需加预发布参数），任选熟悉的工具：
+可直接从 PyPI 安装（`0.2.x` 预发布阶段需加预发布参数），任选熟悉的工具：
 
 ::: code-group
 
@@ -38,24 +38,9 @@ poetry add --allow-prereleases typeast
 - **Windows 桌面 Word 自动化**：`pip install --pre "typeast[word]"` 安装 `pywin32`（需 Windows 与桌面 Microsoft Word），用于 `word-update`、`close-output`、`export-pdf` 及 Word 分页 Hook。基础 DOCX 生成跨平台运行，无需 Word。
 :::
 
-## 2. 构建内置示例
+## 2. 创建并发布第一个工作区（`typeast init`）
 
-在本地 Typeast 仓库根目录安装并运行预检与发布：
-
-```sh
-python -m pip install .
-typeast check examples/pages/report.zh-CN.md
-typeast publish examples/pages/report.zh-CN.md
-```
-
-英文示例运行 `examples/pages/report.md`。示例工作区读取 `examples/workspace.yml`，按清单顺序装配正文，并写出：
-
-- `examples/output/report.zh-CN.docx` — 可编辑的 Word 文档
-- `examples/output/report.zh-CN.build.json` — 结构化构建报告（包含本地路径，分享前请检查）
-
-## 3. 初始化独立工作区（`typeast init`）
-
-Typeast 已将 Cookiecutter 工作区模板随 wheel 一同分发，无需克隆仓库。可直接交互式运行 `typeast init`，或显式传参供脚本与 AI Agent 调用：
+直接交互式运行 `typeast init`，或显式传参供脚本与 AI Agent 调用：
 
 ```sh
 typeast init                                                  # 交互式选择目录名、语言与起步模式
@@ -65,7 +50,9 @@ typeast check manuscript/main.md
 typeast publish manuscript/main.md
 ```
 
-打开 `output/main.docx` 即可查看成品。`manuscript/` 顶层仅保留 `AGENTS.md` 与推荐主入口 `main.md`（可自由重命名），新增章节放在 `manuscript/chapters/` 下并在 `manuscript/main.md` 中添加相对链接；共享样式在 `defaults.yml` 中调整。
+打开 `output/main.docx` 查看成品，并在 `output/main.build.json` 查看耗时与构建记录（报告包含本地路径，分享前请检查）。
+
+`manuscript/` 顶层仅保留 `AGENTS.md` 与推荐主入口 `main.md`（可自由重命名），新增章节放在 `manuscript/chapters/` 下并在 `manuscript/main.md` 中添加相对链接；共享样式在 `defaults.yml` 中调整。
 
 ### 参数选项与非交互模式
 
@@ -91,7 +78,11 @@ python -m unittest discover -s tests -v
 
 脚手架将 `pyproject.toml` 放在根目录（直接适配 `pip install -e .`、`uv sync`、`poetry install` 及自定义 `[project.scripts]` 命令），自带隔离插件测试 `tests/test_plugin.py`，并生成双语 README 及分域协作约定（`AGENTS.md`、`manuscript/AGENTS.md`、`src/AGENTS.md`）。
 
-## 4. 离线查询内置扩展帮助
+::: tip 在本地 Typeast 源码仓库中试用内置示例
+若已克隆 Typeast 仓库，也可在仓库根目录直接运行 `typeast check examples/pages/report.zh-CN.md` 和 `typeast publish examples/pages/report.zh-CN.md`。
+:::
+
+## 3. 离线查询内置扩展帮助
 
 Typeast 将双语帮助文档直接打进 wheel，无需联网即可查询：
 
@@ -99,10 +90,10 @@ Typeast 将双语帮助文档直接打进 wheel，无需联网即可查询：
 typeast inspect                                     # 浏览全部解析器、渲染器、布局、Hook 与样式集
 typeast inspect renderers markdown                  # 查看英文详细说明
 typeast inspect renderers markdown --lang zh-CN     # 查看简体中文详细说明
-typeast inspect pipeline examples/pages/report.zh-CN.md --json
+typeast inspect pipeline manuscript/main.md --json
 ```
 
 ## 常用入口速览
 
-- `typeast` / `python -m typeast` / `python -m typeast.workspace` — 运行工作区命令（`inspect`、`check`、`render`、`publish`、`verify`、`clean`）。
+- `typeast` / `python -m typeast` / `python -m typeast.workspace` — 运行工作区命令（`init`、`inspect`、`check`、`render`、`publish`、`verify`、`clean`）。
 - `python -m typeast.engine` — 底层独立入口，无需工作区即可展开 Markdown 或导出 DOCX。

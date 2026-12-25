@@ -4,7 +4,7 @@
 
 Typeast is an extensible Markdown rendering and configurable document build engine. It turns multi-chapter Markdown manuscripts into editable Microsoft Word (`.docx`) documents with reusable styles, section-scoped headers and page numbering, Git diff review, and structured build reports (`.build.json`).
 
-One Python wheel provides the core renderer, workspace CLI, built-in extensions, and packaged offline help. Domain-specific templates, styles, and validation rules live in plugins.
+One Python wheel provides the core renderer, workspace CLI, built-in extensions, packaged offline help, and the `typeast init` workspace scaffold. Domain-specific templates, styles, and validation rules live in plugins.
 
 ## Why Typeast
 
@@ -20,7 +20,7 @@ One Python wheel provides the core renderer, workspace CLI, built-in extensions,
 | Package | Responsibilities | Common entry points |
 | --- | --- | --- |
 | [`typeast.engine`](https://github.com/chrisis58/typeast/tree/main/src/typeast/engine) | Markdown, Pandoc AST, DOCX writing, extension contracts, execution traces | `RenderEngine`, `renderer`, `post_parse`, `layout` |
-| [`typeast.workspace`](https://github.com/chrisis58/typeast/tree/main/src/typeast/workspace) | Workspace config, plugins, publishing, build reports, Word automation, CLI | `inspect_pipeline`, `check`, `render`, `publish` |
+| [`typeast.workspace`](https://github.com/chrisis58/typeast/tree/main/src/typeast/workspace) | Workspace config, scaffolding (`init`), plugins, publishing, build reports, Word automation, CLI | `init_workspace`, `inspect_pipeline`, `check`, `render`, `publish` |
 | [`typeast.builtins`](https://github.com/chrisis58/typeast/tree/main/src/typeast/builtins) | Built-in parsers, renderers, layouts, hooks, and default registration bundles | `RENDER_EXTENSIONS`, `WORKSPACE_EXTENSIONS`, `assemble` |
 
 ## Documentation
@@ -28,7 +28,7 @@ One Python wheel provides the core renderer, workspace CLI, built-in extensions,
 Browse the full searchable bilingual documentation at **[chrisis58.github.io/typeast](https://chrisis58.github.io/typeast/)** (or run `pnpm --dir docs dev` locally), or read the repository guides directly:
 
 - **[Documentation Site (`docs/`)](https://github.com/chrisis58/typeast/tree/main/docs)** — Guides, configuration reference, DOCX style cheat sheet, Python API, and synced built-in docs.
-- **[CLI Reference](https://github.com/chrisis58/typeast/blob/main/CLI.md)** — `inspect`, `check`, `render`, `publish`, `verify`, `clean`, and `.build.json` reports.
+- **[CLI Reference](https://github.com/chrisis58/typeast/blob/main/CLI.md)** — `init`, `inspect`, `check`, `render`, `publish`, `verify`, `clean`, and `.build.json` reports.
 - **[Extension Guide](https://github.com/chrisis58/typeast/blob/main/EXTENDING.md)** — Step-by-step plugin tutorial covering renderers, publication checks, composition, and running headers.
 - **[Rendering Engine Overview](https://github.com/chrisis58/typeast/blob/main/src/typeast/README.md)** — Pipeline stages, package entry points, and links to packaged built-in help in [`src/typeast/docs/`](https://github.com/chrisis58/typeast/tree/main/src/typeast/docs).
 
@@ -38,46 +38,43 @@ You can also read packaged built-in help offline from the CLI:
 typeast inspect                                  # List all registered extensions
 typeast inspect renderers markdown               # English help
 typeast inspect renderers markdown --lang zh-CN  # Simplified Chinese help
-typeast inspect pipeline examples/pages/report.md --json
-typeast check examples/pages/report.md --json
+typeast inspect pipeline manuscript/main.md --json
+typeast check manuscript/main.md --json
 ```
 
 ## Quick start
 
-Use Python 3.10 or later. Install from PyPI (use `--pre` for pre-releases) or from a local checkout:
+Use Python 3.10 or later. Install Typeast from PyPI (Pandoc and the `typeast init` scaffold are bundled automatically), then initialize and publish a workspace (PowerShell shown below; on Linux/macOS activate with `source .venv/bin/activate`):
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --pre typeast
+typeast init my-report
+cd my-report
+typeast check manuscript/main.md
+typeast publish manuscript/main.md
 ```
 
-On Linux and macOS, activate with `source .venv/bin/activate`. To try the repository sample workspace from a local checkout:
-
-```sh
-python -m pip install .
-typeast check examples/pages/report.md
-typeast publish examples/pages/report.md
-```
-
-Installation bundles Pandoc via `pypandoc-binary`. The [sample workspace](https://github.com/chrisis58/typeast/blob/main/examples/workspace.yml) reads the chapters listed in [report.md](https://github.com/chrisis58/typeast/blob/main/examples/pages/report.md) and writes `examples/output/report.docx` and `examples/output/report.build.json` (review local paths in the report before sharing).
+Open `output/main.docx` (and review local paths in `output/main.build.json` before sharing).
 
 - `typeast` / `python -m typeast` runs workspace commands.
 - `python -m typeast.engine` expands or exports a standalone template without a workspace.
-- For Windows desktop Word automation (`word-update`, `close-output`, `export-pdf`), install Microsoft Word and run `python -m pip install "typeast[word]"` (or `python -m pip install ".[word]"` in a local checkout). Basic DOCX builds work cross-platform without Word.
+- For Windows desktop Word automation (`word-update`, `close-output`, `export-pdf`), install Microsoft Word and run `python -m pip install --pre "typeast[word]"`. Basic DOCX builds work cross-platform without Word.
+- From a local repository checkout, you can also run `typeast check examples/pages/report.md` and `typeast publish examples/pages/report.md`.
 
 ## Start a new workspace
 
-Typeast bundles its Cookiecutter workspace template inside the wheel. Run `typeast init` interactively, or pass explicit arguments for non-interactive / agent workflows:
+`typeast init` supports interactive prompts as well as non-interactive flags for scripts and AI agents:
 
 ```sh
 typeast init                                                      # Interactive prompts
 typeast init my-report                                            # Non-interactive defaults (en, markdown)
-typeast init book-club --starter renderer --lang en               # With active local plugin
+typeast init book-club --starter renderer --lang en               # Active local plugin
 typeast init book-club --starter renderer --lang zh-CN --json     # Machine-readable JSON output
 ```
 
-Then preflight and publish your new workspace:
+When using `--starter renderer`, install the root workspace package in editable mode so local extensions and tests load cleanly:
 
 ```sh
 cd book-club
@@ -88,7 +85,25 @@ typeast publish manuscript/main.md
 python -m unittest discover -s tests -v
 ```
 
-Open `output/main.docx`. The generated workspace places `pyproject.toml` at the root (ready for `pip install -e .`, `uv sync`, `poetry install`, and custom `[project.scripts]` commands), keeps `manuscript/` root clean with `AGENTS.md` and `main.md`, places chapters in `manuscript/chapters/`, separates plugin code (`src/`) and isolated tests (`tests/`), and includes bilingual READMEs plus scoped `AGENTS.md` guides (`AGENTS.md`, `manuscript/AGENTS.md`, `src/AGENTS.md`).
+### Recommended project layout
+
+Typeast uses one unified layout where `pyproject.toml` lives at the root and manuscript (`manuscript/`) and plugin (`src/`) directories exist as needed:
+
+```text
+my-project/
+├── pyproject.toml         # Dependencies, packaging (where = ["src"]), optional [project.scripts]
+├── workspace.yml          # source-root: manuscript, output-dir: output, defaults, plugins
+├── defaults.yml           # Shared docx page setup, styles, and build profiles
+├── AGENTS.md              # Workspace hub pointing to manuscript/AGENTS.md and src/AGENTS.md
+├── manuscript/            # [optional] Root keeps only AGENTS.md and main.md; content in subdirs
+│   ├── AGENTS.md          # Authoring guidelines
+│   ├── main.md            # Recommended main entry (freely renameable)
+│   └── chapters/          # Chapter Markdown files and local assets
+├── src/                   # [optional] Local plugin package, assets/, docs/
+│   ├── AGENTS.md          # Plugin development & testing guidelines
+│   └── <package>/
+└── tests/                 # [optional] Isolated plugin regression tests
+```
 
 ## Build and test
 

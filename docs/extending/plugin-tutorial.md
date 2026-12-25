@@ -1,6 +1,6 @@
 # Build a Plugin (Tutorial)
 
-Build a complete Typeast 0.2.0 plugin from scratch that turns Markdown notes into Word paragraphs with bold blue titles, checks that at least two notes exist before publishing, and then adds custom multi-file assembly with a running header.
+Build a complete Typeast 0.2 plugin from scratch that turns Markdown notes into Word paragraphs with bold blue titles, checks that at least two notes exist before publishing, and then adds custom multi-file assembly with a running header.
 
 You only need Python 3.10+ and Typeast installed—every step below runs without Microsoft Word.
 
@@ -20,8 +20,10 @@ note-demo/
 │       ├── __init__.py
 │       └── handlers.py
 ├── workspace.yml
-└── pages/
-    └── report.md
+└── manuscript/
+    ├── main.md
+    └── chapters/
+        └── checklist.md
 ```
 
 ### 1. Declare the package
@@ -37,7 +39,7 @@ build-backend = "setuptools.build_meta"
 name = "typeast-demo-notes"
 version = "0.1.0"
 requires-python = ">=3.10"
-dependencies = ["typeast==0.2.0", "python-docx>=1.1,<2"]
+dependencies = ["typeast>=0.2.0a0,<0.3", "python-docx>=1.1,<2"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -115,7 +117,7 @@ A `read_only=True` hook must return identical bytes—return `ctx.data` directly
 Save as `workspace.yml`:
 
 ```yaml
-source-root: pages
+source-root: manuscript
 output-dir: output
 plugins:
   - factory: demo_notes::Plugin
@@ -123,7 +125,7 @@ plugins:
       minimum: 2
 ```
 
-Save as `pages/report.md`:
+Save as `manuscript/chapters/checklist.md`:
 
 ```markdown
 ---
@@ -159,19 +161,19 @@ python -m pip install -e .
 typeast inspect renderers guide-note
 typeast inspect styles guide.notes
 typeast inspect hooks guide-check
-typeast inspect pipeline pages/report.md --json
-typeast check pages/report.md
-typeast publish pages/report.md
+typeast inspect pipeline manuscript/chapters/checklist.md --json
+typeast check manuscript/chapters/checklist.md
+typeast publish manuscript/chapters/checklist.md
 ```
 
-- `output/report.docx` contains the bold blue titles “Reading tip” and “Before delivery”.
-- `output/report.build.json` records `guide-check` under `hooks.pre-publish` with `{"count": 2, "minimum": 2}`.
-- `typeast publish pages/report.md --profile draft` skips `guide-check` and writes `output/preview/report.docx`.
+- `output/chapters/checklist.docx` contains the bold blue titles “Reading tip” and “Before delivery”.
+- `output/chapters/checklist.build.json` records `guide-check` under `hooks.pre-publish` with `{"count": 2, "minimum": 2}`.
+- `typeast publish manuscript/chapters/checklist.md --profile draft` skips `guide-check` and writes `output/preview/chapters/checklist.docx`.
 
 To test a single renderer file standalone without a workspace:
 
 ```sh
-python -m typeast.engine pages/report.md --extension src/demo_notes/handlers.py -o trial.docx
+python -m typeast.engine manuscript/chapters/checklist.md --extension src/demo_notes/handlers.py -o trial.docx
 ```
 
 ### 6. Automated regression check
@@ -188,7 +190,7 @@ from typeast.workspace import publish
 
 with TemporaryDirectory() as folder:
     root = Path(folder)
-    entry = Path("pages/report.md")
+    entry = Path("manuscript/chapters/checklist.md")
     output = publish(entry, output=root / "report.docx")
     doc = Document(output)
     titles = [p.text for p in doc.paragraphs if p.style.name == "Guide Note Title"]
@@ -235,7 +237,7 @@ from typeast.builtins import assemble
 
 @parser("guide-digest", summary="Assemble the introduction and checklist in order.")
 def parse_digest(ctx):
-    return assemble(ctx, ["intro.md", "report.md"])
+    return assemble(ctx, ["chapters/intro.md", "chapters/checklist.md"])
 
 
 @renderer("guide-intro", summary="Display the introduction as a block quote.")
@@ -269,7 +271,7 @@ Update `install` in `src/demo_notes/__init__.py`:
         )
 ```
 
-Create `pages/intro.md`:
+Create `manuscript/chapters/intro.md`:
 
 ```markdown
 ---
@@ -280,10 +282,10 @@ This issue covers checks to run before publication.
 ```
 
 ::: warning One write per export key per section
-The built-in `markdown` renderer exports `header-title`. Because `guide-page` owns one shared section covering both `intro.md` and `report.md`, `intro.md` uses `guide-intro` so only `report.md` exports `header-title`. Give parts separate logical sections if each needs its own header title.
+The built-in `markdown` renderer exports `header-title`. Because `guide-page` owns one shared section covering both `intro.md` and `checklist.md`, `intro.md` uses `guide-intro` so only `checklist.md` exports `header-title`. Give parts separate logical sections if each needs its own header title.
 :::
 
-Create `pages/digest.md`:
+Create `manuscript/main.md`:
 
 ```markdown
 ---
@@ -301,8 +303,8 @@ Inspect and publish:
 ```sh
 typeast inspect parsers guide-digest
 typeast inspect layouts guide-header
-typeast inspect pipeline pages/digest.md --json
-typeast publish pages/digest.md
+typeast inspect pipeline manuscript/main.md --json
+typeast publish manuscript/main.md
 ```
 
 ## Where to store data in extensions

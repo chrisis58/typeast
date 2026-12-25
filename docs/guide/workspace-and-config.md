@@ -30,7 +30,7 @@ my-project/
 Place `workspace.yml` at the root of your document workspace. All configured paths are resolved relative to `workspace.yml`.
 
 ```yaml
-source-root: pages
+source-root: manuscript
 output-dir: output
 defaults: defaults.yml
 plugins:
@@ -158,9 +158,9 @@ profiles:
 Run a profile with:
 
 ```sh
-typeast publish pages/report.md --profile draft
-typeast publish pages/report.md --profile interactive
-typeast publish pages/report.md --profile pdf
+typeast publish manuscript/main.md --profile draft
+typeast publish manuscript/main.md --profile interactive
+typeast publish manuscript/main.md --profile pdf
 ```
 
 - Every requested profile name must exist on the entry (or inherited defaults/includes).

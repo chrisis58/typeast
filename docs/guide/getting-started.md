@@ -1,10 +1,10 @@
 # Quick Start
 
-Typeast requires **Python 3.10 or later**. Installation automatically bundles Pandoc via `pypandoc-binary`, so you do not need to install Pandoc separately.
+Typeast requires **Python 3.10 or later**. Installation automatically bundles Pandoc (`pypandoc-binary`) and the `typeast init` workspace starter (`cookiecutter`), so you can create and build your first Word document without cloning the repository.
 
 ## 1. Install Typeast
 
-Install Typeast from PyPI (use `--pre` while `0.2.0a0` is a pre-release) using your preferred Python environment manager:
+Install Typeast from PyPI (use `--pre` while `0.2.x` is in pre-release) using your preferred Python environment manager:
 
 ::: code-group
 
@@ -38,31 +38,9 @@ poetry add --allow-prereleases typeast
 - **Windows desktop Word automation**: `pip install --pre "typeast[word]"` adds `pywin32` (requires desktop Microsoft Word on Windows) for `word-update`, `close-output`, `export-pdf`, and Word pagination hooks. Basic DOCX generation works cross-platform without Word.
 :::
 
-## 2. Build the sample workspace
+## 2. Create and publish your first workspace (`typeast init`)
 
-From a local Typeast checkout, preflight and publish the included sample manuscript:
-
-```sh
-python -m pip install .
-typeast check examples/pages/report.md
-typeast publish examples/pages/report.md
-```
-
-For the Simplified Chinese sample:
-
-```sh
-typeast check examples/pages/report.zh-CN.md
-typeast publish examples/pages/report.zh-CN.md
-```
-
-The sample workspace reads `examples/workspace.yml`, assembles the chapters listed in `examples/pages/report.md`, and writes:
-
-- `examples/output/report.docx` — the editable Word document
-- `examples/output/report.build.json` — the structured build report (review local paths before sharing)
-
-## 3. Start your own workspace (`typeast init`)
-
-Typeast bundles its Cookiecutter workspace template inside the wheel—no repository checkout needed. Run `typeast init` interactively, or pass explicit options for scripts and AI agents:
+Run `typeast init` interactively, or pass explicit arguments for scripts and AI agents:
 
 ```sh
 typeast init                                                  # Interactive prompts
@@ -72,7 +50,9 @@ typeast check manuscript/main.md
 typeast publish manuscript/main.md
 ```
 
-Open `output/main.docx`. Keep `manuscript/` root clean with only `AGENTS.md` and `main.md` (freely renameable); place chapters under `manuscript/chapters/` and link them from `manuscript/main.md`. Shared styles live in `defaults.yml`.
+Open `output/main.docx` to view the generated Word document, and inspect `output/main.build.json` for timings and diagnostics (review local paths before sharing).
+
+Keep the root of `manuscript/` clean with only `AGENTS.md` and `main.md` (freely renameable); place chapters under `manuscript/chapters/` and link them from `manuscript/main.md`. Shared styles live in `defaults.yml`.
 
 ### Choosing a starter and language
 
@@ -98,7 +78,11 @@ python -m unittest discover -s tests -v
 
 The scaffold places `pyproject.toml` at the root (ready for `pip install -e .`, `uv sync`, `poetry install`, and custom `[project.scripts]` commands), includes an isolated plugin test in `tests/test_plugin.py`, and generates bilingual READMEs plus scoped `AGENTS.md` files (`AGENTS.md`, `manuscript/AGENTS.md`, `src/AGENTS.md`).
 
-## 4. Explore built-in extensions offline
+::: tip Trying the repository sample directly
+If you are working inside a local Typeast Git checkout, you can also run `typeast check examples/pages/report.md` and `typeast publish examples/pages/report.md`.
+:::
+
+## 3. Explore built-in extensions offline
 
 Typeast bundles its own help topics inside the wheel:
 
@@ -106,10 +90,10 @@ Typeast bundles its own help topics inside the wheel:
 typeast inspect                                # List all parsers, renderers, layouts, hooks & styles
 typeast inspect renderers markdown             # Full English help for markdown
 typeast inspect renderers markdown --lang zh-CN  # Simplified Chinese help
-typeast inspect pipeline examples/pages/report.md --json
+typeast inspect pipeline manuscript/main.md --json
 ```
 
 ## Entry points at a glance
 
-- `typeast` / `python -m typeast` / `python -m typeast.workspace` — run workspace commands (`inspect`, `check`, `render`, `publish`, `verify`, `clean`).
+- `typeast` / `python -m typeast` / `python -m typeast.workspace` — run workspace commands (`init`, `inspect`, `check`, `render`, `publish`, `verify`, `clean`).
 - `python -m typeast.engine` — standalone low-level expansion and DOCX export without a workspace.

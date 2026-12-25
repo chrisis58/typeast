@@ -61,7 +61,7 @@ typeast inspect renderers markdown --lang zh-CN
 typeast inspect layouts page-layout --json
 typeast inspect hooks word-update
 typeast inspect styles
-typeast inspect pipeline pages/report.md --profile draft --json
+typeast inspect pipeline manuscript/main.md --profile draft --json
 ```
 
 - 按名查询帮助默认输出英文，传 `--lang zh-CN`（或简写 `--lang zh`）查看简体中文，`--lang en` 切回英文。
@@ -82,9 +82,9 @@ typeast inspect pipeline pages/report.md --profile draft --json
 ## 发布选项（`publish`）
 
 ```sh
-typeast publish pages/report.md --profile draft
-typeast publish pages/report.md --keep-intermediate --no-diff
-typeast publish pages/report.md --diff-base HEAD~1 --diff-target HEAD --diff-deletions strike
+typeast publish manuscript/main.md --profile draft
+typeast publish manuscript/main.md --keep-intermediate --no-diff
+typeast publish manuscript/main.md --diff-base HEAD~1 --diff-target HEAD --diff-deletions strike
 ```
 
 | 选项 | 行为 |

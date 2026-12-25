@@ -4,7 +4,7 @@
 
 Typeast 是一个可扩展的 Markdown 文档渲染与可配置构建引擎，可将多章节 Markdown 文稿组合为可编辑的 Microsoft Word（`.docx`）文档，内置样式管理、分节页眉页码、Git 差异审阅与结构化构建报告（`.build.json`）。
 
-一个 Python wheel 即可提供核心渲染引擎、工作区 CLI、内置扩展与双语离线帮助；应用专属模板、样式与业务规则由工作区插件提供。
+一个 Python wheel 即可提供核心渲染引擎、工作区 CLI、内置扩展、双语离线帮助以及开箱即用的 `typeast init` 工作区脚手架；应用专属模板、样式与业务规则由工作区插件提供。
 
 ## 核心特性
 
@@ -20,7 +20,7 @@ Typeast 是一个可扩展的 Markdown 文档渲染与可配置构建引擎，�
 | 子包 | 职责 | 常用入口 |
 | --- | --- | --- |
 | [`typeast.engine`](src/typeast/engine/) | Markdown、Pandoc AST、DOCX 写出、扩展协议与执行记录 | `RenderEngine`、`renderer`、`post_parse`、`layout` |
-| [`typeast.workspace`](src/typeast/workspace/) | 配置和插件加载、检查、渲染、发布、构建报告、Word 自动化与 CLI | `inspect_pipeline`、`check`、`render`、`publish` |
+| [`typeast.workspace`](src/typeast/workspace/) | 配置、脚手架（`init`）、插件加载、检查、渲染、发布、构建报告、Word 自动化与 CLI | `init_workspace`、`inspect_pipeline`、`check`、`render`、`publish` |
 | [`typeast.builtins`](src/typeast/builtins/) | 内置解析器、渲染器、布局、Hook 与默认注册清单 | `RENDER_EXTENSIONS`、`WORKSPACE_EXTENSIONS`、`assemble` |
 
 ## 文档导航
@@ -28,7 +28,7 @@ Typeast 是一个可扩展的 Markdown 文档渲染与可配置构建引擎，�
 推荐浏览支持全文搜索与中英切换的完整文档站：**[chrisis58.github.io/typeast/zh-CN/](https://chrisis58.github.io/typeast/zh-CN/)**（或本地运行 `pnpm --dir docs dev`），也可直接阅读仓库内的 Markdown 文档：
 
 - **[文档站源码（`docs/`）](docs/)** — 使用指南、工作区配置、DOCX 样式速查、Python API 与自动同步的内置扩展说明。
-- **[构建命令（CLI）](CLI.zh-CN.md)** — `inspect`、`check`、`render`、`publish`、`verify`、`clean` 与 `.build.json` 构建报告。
+- **[构建命令（CLI）](CLI.zh-CN.md)** — `init`、`inspect`、`check`、`render`、`publish`、`verify`、`clean` 与 `.build.json` 构建报告。
 - **[扩展开发指南](EXTENDING.zh-CN.md)** — 从零实现提示段插件，演示工作区注册、发布校验、文档组合与动态页眉。
 - **[核心渲染引擎概览](src/typeast/README.zh-CN.md)** — 渲染管线、包入口以及 [`src/typeast/docs/`](src/typeast/docs/) 中的包内帮助索引。
 
@@ -38,31 +38,34 @@ Typeast 是一个可扩展的 Markdown 文档渲染与可配置构建引擎，�
 typeast inspect                                        # 浏览全部已注册扩展
 typeast inspect renderers markdown                     # 查看英文帮助
 typeast inspect renderers markdown --lang zh-CN        # 查看简体中文帮助
-typeast inspect pipeline examples/pages/report.zh-CN.md --json
-typeast check examples/pages/report.zh-CN.md --json
+typeast inspect pipeline manuscript/main.md --json
+typeast check manuscript/main.md --json
 ```
 
 ## 快速开始
 
-使用 Python 3.10 或更高版本，在仓库根目录创建并激活虚拟环境后运行示例（以下为 PowerShell；Linux/macOS 请用 `source .venv/bin/activate` 激活）：
+使用 Python 3.10 或更高版本。直接从 PyPI 安装（自动附带 Pandoc 与 `typeast init` 脚手架），随后初始化并发布工作区（以下为 PowerShell；Linux/macOS 请用 `source .venv/bin/activate` 激活）：
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-python -m pip install .
-typeast check examples/pages/report.zh-CN.md
-typeast publish examples/pages/report.zh-CN.md
+python -m pip install --pre typeast
+typeast init my-report --lang zh-CN
+cd my-report
+typeast check manuscript/main.md
+typeast publish manuscript/main.md
 ```
 
-安装时会随 `pypandoc-binary` 一并安装 Pandoc。[示例工作区](examples/workspace.yml)按[组合清单](examples/pages/report.zh-CN.md)读取章节，生成 `examples/output/report.zh-CN.docx` 与 `examples/output/report.zh-CN.build.json`（报告包含本地路径，分享前请检查）。
+打开 `output/main.docx` 查看成品（`output/main.build.json` 包含本地路径，分享前请检查）。
 
 - `typeast` / `python -m typeast` 运行工作区命令。
 - `python -m typeast.engine` 提供不依赖工作区的底层展开与导出。
-- 在 Windows 上使用桌面 Word 自动化（`word-update`、`close-output`、`export-pdf`）时，安装 Microsoft Word 并运行 `python -m pip install ".[word]"`。基础 DOCX 生成跨平台运行，无需 Word。
+- 在 Windows 上使用桌面 Word 自动化（`word-update`、`close-output`、`export-pdf`）时，安装 Microsoft Word 并运行 `python -m pip install --pre "typeast[word]"`。基础 DOCX 生成跨平台运行，无需 Word。
+- 在本地克隆的 Typeast 仓库中，也可以直接运行 `typeast check examples/pages/report.zh-CN.md` 与 `typeast publish examples/pages/report.zh-CN.md`。
 
 ## 初始化新工作区
 
-Typeast 已将 Cookiecutter 工作区模板随 wheel 一同分发，无需克隆仓库。可直接交互式运行 `typeast init`，或显式传参以适配脚本与 AI Agent：
+`typeast init` 同时支持交互式引导与显式传参（便于脚本和 AI Agent 调用）：
 
 ```sh
 typeast init                                                      # 交互式选择目录名、语言与起步模式
@@ -71,7 +74,7 @@ typeast init book-club --starter renderer --lang zh-CN            # 启用本地
 typeast init book-club --starter renderer --lang zh-CN --json     # 输出结构化 JSON
 ```
 
-随后进入目录预检并发布：
+启用 `--starter renderer` 时，在工作区根目录以可编辑模式安装以加载本地插件与测试：
 
 ```sh
 cd book-club
@@ -82,7 +85,25 @@ typeast publish manuscript/main.md
 python -m unittest discover -s tests -v
 ```
 
-打开 `output/main.docx` 查看成品。生成的工作区采用根目录 `pyproject.toml` 统一结构（适配 `pip install -e .`、`uv sync`、`poetry install` 及自定义 `[project.scripts]` 命令），`manuscript/` 顶层仅保留 `AGENTS.md` 与推荐主入口 `main.md`（章节放在 `manuscript/chapters/`），分离插件代码（`src/`）与隔离测试（`tests/`），并附带双语 README 及分域协作约定（`AGENTS.md`、`manuscript/AGENTS.md`、`src/AGENTS.md`）。
+### 推荐项目目录结构
+
+Typeast 推荐一套统一目录结构：将 `pyproject.toml` 放在根目录，**原稿目录（`manuscript/`）**与**插件代码目录（`src/`）**按需存在：
+
+```text
+my-project/
+├── pyproject.toml         # 依赖管理、打包（where = ["src"]）与可选 [project.scripts] 自定义命令
+├── workspace.yml          # source-root: manuscript、output-dir: output、defaults 与 plugins
+├── defaults.yml           # 共享 docx 页面设置、样式与构建 profiles
+├── AGENTS.md              # 工作区总览，指引阅读 manuscript/AGENTS.md 和 src/AGENTS.md
+├── manuscript/            # [按需] 顶层仅保留 AGENTS.md 与 main.md，其余归类放子目录
+│   ├── AGENTS.md          # 原稿写作约定
+│   ├── main.md            # 推荐主入口（可自由重命名）
+│   └── chapters/          # 各章 Markdown 与局部图表
+├── src/                   # [按需] 本地插件包、assets/ 固定素材、docs/ 离线帮助
+│   ├── AGENTS.md          # 插件开发与测试约定
+│   └── <package>/
+└── tests/                 # [按需] 基于虚构数据的隔离插件回归测试
+```
 
 ## 构建与测试
 

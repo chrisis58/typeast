@@ -19,20 +19,20 @@ from typeast.workspace import (
 workspace_dir = init_workspace("book-club", output_dir=".", starter="renderer", lang="zh-CN")
 
 # 预检配置、绑定与队列
-check("pages/report.md", profile="draft")
+check("manuscript/main.md", profile="draft")
 
 # 获取管线执行计划（不生成 DOCX）
-plan = inspect_pipeline("pages/report.md", profile="draft")
+plan = inspect_pipeline("manuscript/main.md", profile="draft")
 
 # 查询扩展元数据与包内双语帮助
 detail = inspect_extensions("renderers", name="markdown", lang="zh-CN")
 
 # 在内存中渲染到 post-render（不写文件与报告）
-docx_bytes = render_bytes("pages/report.md", profile="draft")
+docx_bytes = render_bytes("manuscript/main.md", profile="draft")
 
 # 完整发布并接收同步进度消息
 output_path = publish(
-    "pages/report.md",
+    "manuscript/main.md",
     profile="interactive",
     progress=lambda message: print(message),
 )

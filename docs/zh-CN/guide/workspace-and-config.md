@@ -30,7 +30,7 @@ my-project/
 在工作区根目录创建 `workspace.yml`。所有配置路径均相对于该文件解析：
 
 ```yaml
-source-root: pages
+source-root: manuscript
 output-dir: output
 defaults: defaults.yml
 plugins:
@@ -158,9 +158,9 @@ profiles:
 通过命令行切换：
 
 ```sh
-typeast publish pages/report.md --profile draft
-typeast publish pages/report.md --profile interactive
-typeast publish pages/report.md --profile pdf
+typeast publish manuscript/main.md --profile draft
+typeast publish manuscript/main.md --profile interactive
+typeast publish manuscript/main.md --profile pdf
 ```
 
 - 请求的 profile 名称必须在入口（或其继承配置）中定义，否则预检报错。

@@ -2,7 +2,7 @@
 
 [English](EXTENDING.md) · **简体中文** · [在线文档站](https://chrisis58.github.io/typeast/zh-CN/extending/plugin-tutorial)
 
-本文面向使用 Typeast 0.2.0 的插件开发者。示例插件把 Markdown 中的提示段排成带蓝色粗体标题的 Word 段落，并在正式发布前检查正文中是否至少有两条提示。整个示例只用 Python 和 Typeast 自带的 Pandoc，无需启动 Word。
+本文面向使用 Typeast 0.2 的插件开发者。示例插件把 Markdown 中的提示段排成带蓝色粗体标题的 Word 段落，并在正式发布前检查正文中是否至少有两条提示。整个示例只用 Python 和 Typeast 自带的 Pandoc，无需启动 Word。
 
 完成[最小插件](#最小插件)后，可以继续阅读[组合文档与页眉](#组合文档与页眉)，或直接查阅[生命周期与返回值](#生命周期与返回值)和[排错](#排错)。
 
@@ -33,8 +33,10 @@ note-demo/
 │       ├── __init__.py
 │       └── handlers.py
 ├── workspace.yml
-└── pages/
-    └── report.md
+└── manuscript/
+    ├── main.md
+    └── chapters/
+        └── checklist.md
 ```
 
 ### 1. 声明插件包
@@ -50,7 +52,7 @@ build-backend = "setuptools.build_meta"
 name = "typeast-demo-notes"
 version = "0.1.0"
 requires-python = ">=3.10"
-dependencies = ["typeast==0.2.0", "python-docx>=1.1,<2"]
+dependencies = ["typeast>=0.2.0a0,<0.3", "python-docx>=1.1,<2"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -127,7 +129,7 @@ class Plugin:
 将以下内容保存为 `workspace.yml`。`demo_notes::Plugin` 左边是可导入模块，右边是模块中的可调用对象。配置文件随工作区移动，模块由当前 Python 环境提供。加载插件会执行 Python 代码，只安装和加载可信插件。
 
 ```yaml
-source-root: pages
+source-root: manuscript
 output-dir: output
 plugins:
   - factory: demo_notes::Plugin
@@ -135,7 +137,7 @@ plugins:
       minimum: 2
 ```
 
-将以下内容保存为 `pages/report.md`。第一个提示段读取共享标题，第二个通过局部属性覆盖标题。`draft` 在这个示例里清空发布前队列，并把草稿写入独立目录。
+将以下内容保存为 `manuscript/chapters/checklist.md`。第一个提示段读取共享标题，第二个通过局部属性覆盖标题。`draft` 在这个示例里清空发布前队列，并把草稿写入独立目录。
 
 ```markdown
 ---
@@ -171,14 +173,14 @@ python -m pip install -e .
 typeast inspect renderers guide-note
 typeast inspect styles guide.notes
 typeast inspect hooks guide-check
-typeast inspect pipeline pages/report.md --json
-typeast check pages/report.md
-typeast publish pages/report.md
+typeast inspect pipeline manuscript/chapters/checklist.md --json
+typeast check manuscript/chapters/checklist.md
+typeast publish manuscript/chapters/checklist.md
 ```
 
-在 `inspect pipeline` 的结果里检查 `queues.pre-publish` 是否包含 `guide-check`。`check` 会验证绑定和队列，尚未调用 `render_note` 和 `check_notes`。发布成功后，`output/report.docx` 应包含两个蓝色粗体标题“阅读提示”和“交付前”。在 `output/report.build.json` 中查看 `hooks.pre-publish`，其中 `guide-check` 的 `report` 应包含 `count: 2` 和 `minimum: 2`。
+在 `inspect pipeline` 的结果里检查 `queues.pre-publish` 是否包含 `guide-check`。`check` 会验证绑定和队列，尚未调用 `render_note` 和 `check_notes`。发布成功后，`output/chapters/checklist.docx` 应包含两个蓝色粗体标题“阅读提示”和“交付前”。在 `output/chapters/checklist.build.json` 中查看 `hooks.pre-publish`，其中 `guide-check` 的 `report` 应包含 `count: 2` 和 `minimum: 2`。
 
-运行 `typeast publish pages/report.md --profile draft` 会写出 `output/preview/report.docx`。对比两份构建报告，可以看到草稿跳过了 `guide-check`。
+运行 `typeast publish manuscript/chapters/checklist.md --profile draft` 会写出 `output/preview/chapters/checklist.docx`。对比两份构建报告，可以看到草稿跳过了 `guide-check`。
 
 可以把下面的检查保存为 `verify_demo.py`，然后运行 `python verify_demo.py`。它使用临时输出目录验证成功和失败两条路径，保留原来的成品。
 
@@ -192,7 +194,7 @@ from typeast.workspace import publish
 
 with TemporaryDirectory() as folder:
     root = Path(folder)
-    entry = Path("pages/report.md")
+    entry = Path("manuscript/chapters/checklist.md")
     output = publish(entry, output=root / "report.docx")
     doc = Document(output)
     titles = [p.text for p in doc.paragraphs if p.style.name == "Guide Note Title"]
@@ -220,10 +222,10 @@ with TemporaryDirectory() as folder:
     assert output.read_bytes() == previous
 ```
 
-如果只想试写 Renderer，可以只准备第 2 步的 `handlers.py` 和第 4 步的 `pages/report.md`，在已安装 Typeast 的环境中运行下面的命令。底层命令直接加载文件中带装饰器的声明，不读取工作区插件，也不执行 DOCX 发布队列。输出路径必须尚不存在。
+如果只想试写 Renderer，可以只准备第 2 步的 `handlers.py` 和第 4 步的 `manuscript/chapters/checklist.md`，在已安装 Typeast 的环境中运行下面的命令。底层命令直接加载文件中带装饰器的声明，不读取工作区插件，也不执行 DOCX 发布队列。输出路径必须尚不存在。
 
 ```powershell
-python -m typeast.engine pages/report.md --extension src/demo_notes/handlers.py -o trial.docx
+python -m typeast.engine manuscript/chapters/checklist.md --extension src/demo_notes/handlers.py -o trial.docx
 ```
 
 
@@ -244,7 +246,7 @@ from typeast.builtins import assemble
 
 @parser("guide-digest", summary="按导读、检查清单的顺序组装简报。")
 def parse_digest(ctx):
-    return assemble(ctx, ["intro.md", "report.md"])
+    return assemble(ctx, ["chapters/intro.md", "chapters/checklist.md"])
 
 
 @renderer("guide-intro", summary="以引用块显示导读。")
@@ -278,7 +280,7 @@ def apply_header(ctx):
         )
 ```
 
-新建 `pages/intro.md`。导读使用专门的 Renderer，负责添加引用格式。
+新建 `manuscript/chapters/intro.md`。导读使用专门的 Renderer，负责添加引用格式。
 
 ```markdown
 ---
@@ -288,9 +290,9 @@ renderer: guide-intro
 本期介绍出版前的检查步骤。
 ```
 
-**同一节的导出键只能写一次。** 内置 `markdown` 渲染器会导出 `header-title`，没有标题时也会用文件名补上。这里两个子模板共享 `guide-page` 建立的节，只有 `report.md` 使用内置渲染器。若省略导读的 `renderer`，两份文件都会写入 `header-title`，即使页眉只读取 `guide-title` 也会报错。需要各自的页眉时，可以让各部件分别拥有逻辑节。
+**同一节的导出键只能写一次。** 内置 `markdown` 渲染器会导出 `header-title`，没有标题时也会用文件名补上。这里两个子模板共享 `guide-page` 建立的节，只有 `checklist.md` 使用内置渲染器。若省略导读的 `renderer`，两份文件都会写入 `header-title`，即使页眉只读取 `guide-title` 也会报错。需要各自的页眉时，可以让各部件分别拥有逻辑节。
 
-再新建 `pages/digest.md`，内容如下。
+再新建 `manuscript/main.md`，内容如下。
 
 ```markdown
 ---
@@ -306,11 +308,11 @@ build:
 ```powershell
 typeast inspect parsers guide-digest
 typeast inspect layouts guide-header
-typeast inspect pipeline pages/digest.md --json
-typeast publish pages/digest.md
+typeast inspect pipeline manuscript/main.md --json
+typeast publish manuscript/main.md
 ```
 
-在 `output/digest.docx` 中，导读应出现在“出版检查”之前，页眉应显示“编辑简报”。在 `output/digest.build.json` 中，查看 `renderers` 树中 `guide-page` 的 `exports` 以及 `layouts` 中的 `guide-header`。组合构建只运行入口的有效队列。即使 `report.md` 已经声明 `guide-check`，也要在 `digest.md` 或它继承的工作区默认配置里启用这一步。
+在 `output/main.docx` 中，导读应出现在“出版检查”之前，页眉应显示“编辑简报”。在 `output/main.build.json` 中，查看 `renderers` 树中 `guide-page` 的 `exports` 以及 `layouts` 中的 `guide-header`。组合构建只运行入口的有效队列。即使 `checklist.md` 已经声明 `guide-check`，也要在 `main.md` 或它继承的工作区默认配置里启用这一步。
 
 ### 数据应该放在哪里
 
@@ -371,7 +373,7 @@ demo_notes = ["docs/*.md"]
 | --- | --- |
 | `plugin_load_error` | 用 `python -c "from demo_notes import Plugin; print(Plugin)"` 检查当前环境。确认 `factory` 用双冒号，并在工作区下运行命令或显式传入 `--config workspace.yml` |
 | `inspect` 找得到 Hook，构建时没执行 | 用相同的 `--profile` 查看 `inspect pipeline` 的 `queues`。检查是否只在子模板启用了步骤，或被入口的空列表清除 |
-| `check` 成功，`publish` 失败 | 用 `typeast render pages/report.md` 隔离渲染阶段，再看发布前步骤。`render` 要求中间稿路径尚不存在 |
+| `check` 成功，`publish` 失败 | 用 `typeast render manuscript/chapters/checklist.md` 隔离渲染阶段，再看发布前步骤。`render` 要求中间稿路径尚不存在 |
 | `guide-check` 计数偏低 | 检查 `Guide Note Title` 的显示名、段落层级和检查之前是否另有步骤修改样式 |
 | `layout_conflict` 或 `missing_section` | 核对 Layout 的 `writes`、父子绑定的分节声明，以及发出 `export` 的 Renderer 是否拥有逻辑节 |
 | 本地可用，安装 wheel 后查不到帮助 | 核对包数据、`docs` 路径和 `documentation_error` 诊断。可用 `python -m zipfile -l 文件名.whl` 查看归档 |

@@ -2,7 +2,7 @@
 
 **English** · [简体中文](EXTENDING.zh-CN.md) · [Documentation Site](https://chrisis58.github.io/typeast/extending/plugin-tutorial)
 
-Build a plugin for Typeast 0.2.0 that turns Markdown notes into Word paragraphs with bold blue titles. Before publishing, the plugin checks for at least two notes in the body. You only need Python and the Pandoc distribution installed with Typeast. The example runs without Word.
+Build a plugin for Typeast 0.2 that turns Markdown notes into Word paragraphs with bold blue titles. Before publishing, the plugin checks for at least two notes in the body. You only need Python and the Pandoc distribution installed with Typeast. The example runs without Word.
 
 Start with the [minimal plugin](#minimal-plugin), then try [composition and running headers](#composition-and-running-headers). For reference, see [Lifecycle and return values](#lifecycle-and-return-values) and [Troubleshooting](#troubleshooting).
 
@@ -33,8 +33,10 @@ note-demo/
 │       ├── __init__.py
 │       └── handlers.py
 ├── workspace.yml
-└── pages/
-    └── report.md
+└── manuscript/
+    ├── main.md
+    └── chapters/
+        └── checklist.md
 ```
 
 ### 1. Declare the package
@@ -50,7 +52,7 @@ build-backend = "setuptools.build_meta"
 name = "typeast-demo-notes"
 version = "0.1.0"
 requires-python = ">=3.10"
-dependencies = ["typeast==0.2.0", "python-docx>=1.1,<2"]
+dependencies = ["typeast>=0.2.0a0,<0.3", "python-docx>=1.1,<2"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -127,7 +129,7 @@ A `read_only=True` hook must return identical bytes. Return `ctx.data` directly 
 Save this as `workspace.yml`. In `demo_notes::Plugin` the left side names an importable module and the right side names a callable. The configuration travels with the workspace. The active Python environment supplies the module. Loading plugins executes Python code, so use trusted plugins only.
 
 ```yaml
-source-root: pages
+source-root: manuscript
 output-dir: output
 plugins:
   - factory: demo_notes::Plugin
@@ -135,7 +137,7 @@ plugins:
       minimum: 2
 ```
 
-Save this as `pages/report.md`. The first note uses the shared label and the second overrides it locally. The `draft` profile clears the pre-publication queue and selects a separate output directory.
+Save this as `manuscript/chapters/checklist.md`. The first note uses the shared label and the second overrides it locally. The `draft` profile clears the pre-publication queue and selects a separate output directory.
 
 ```markdown
 ---
@@ -171,14 +173,14 @@ python -m pip install -e .
 typeast inspect renderers guide-note
 typeast inspect styles guide.notes
 typeast inspect hooks guide-check
-typeast inspect pipeline pages/report.md --json
-typeast check pages/report.md
-typeast publish pages/report.md
+typeast inspect pipeline manuscript/chapters/checklist.md --json
+typeast check manuscript/chapters/checklist.md
+typeast publish manuscript/chapters/checklist.md
 ```
 
-Look for `guide-check` in `queues.pre-publish` in the pipeline output. `check` verifies bindings and queues before either `render_note` or `check_notes` runs. Once published, `output/report.docx` should contain the bold blue titles “Reading tip” and “Before delivery”. In `output/report.build.json`, find `guide-check` under `hooks.pre-publish`. Its `report` should include `count: 2` and `minimum: 2`.
+Look for `guide-check` in `queues.pre-publish` in the pipeline output. `check` verifies bindings and queues before either `render_note` or `check_notes` runs. Once published, `output/chapters/checklist.docx` should contain the bold blue titles “Reading tip” and “Before delivery”. In `output/chapters/checklist.build.json`, find `guide-check` under `hooks.pre-publish`. Its `report` should include `count: 2` and `minimum: 2`.
 
-Run `typeast publish pages/report.md --profile draft` to create `output/preview/report.docx`. Compare the reports to confirm that the draft skipped `guide-check`.
+Run `typeast publish manuscript/chapters/checklist.md --profile draft` to create `output/preview/chapters/checklist.docx`. Compare the reports to confirm that the draft skipped `guide-check`.
 
 Save this as `verify_demo.py` and run `python verify_demo.py` to check success and failure in temporary directories while preserving the published document.
 
@@ -192,7 +194,7 @@ from typeast.workspace import publish
 
 with TemporaryDirectory() as folder:
     root = Path(folder)
-    entry = Path("pages/report.md")
+    entry = Path("manuscript/chapters/checklist.md")
     output = publish(entry, output=root / "report.docx")
     doc = Document(output)
     titles = [p.text for p in doc.paragraphs if p.style.name == "Guide Note Title"]
@@ -220,10 +222,10 @@ with TemporaryDirectory() as folder:
     assert output.read_bytes() == previous
 ```
 
-To test the renderer alone, create only `handlers.py` and `pages/report.md` from steps 2 and 4. Run the following command with Typeast installed. The low-level exporter loads decorated declarations from the file directly, bypassing workspace plugins and publication queues. Choose a new output path.
+To test the renderer alone, create only `handlers.py` and `manuscript/chapters/checklist.md` from steps 2 and 4. Run the following command with Typeast installed. The low-level exporter loads decorated declarations from the file directly, bypassing workspace plugins and publication queues. Choose a new output path.
 
 ```powershell
-python -m typeast.engine pages/report.md --extension src/demo_notes/handlers.py -o trial.docx
+python -m typeast.engine manuscript/chapters/checklist.md --extension src/demo_notes/handlers.py -o trial.docx
 ```
 
 ## Composition and running headers
@@ -243,7 +245,7 @@ from typeast.builtins import assemble
 
 @parser("guide-digest", summary="Assemble the introduction and checklist in order.")
 def parse_digest(ctx):
-    return assemble(ctx, ["intro.md", "report.md"])
+    return assemble(ctx, ["chapters/intro.md", "chapters/checklist.md"])
 
 
 @renderer("guide-intro", summary="Display the introduction as a block quote.")
@@ -277,7 +279,7 @@ Replace only the `install` method in `src/demo_notes/__init__.py`. Register the 
         )
 ```
 
-Create `pages/intro.md`. Its renderer formats the introduction as a quotation.
+Create `manuscript/chapters/intro.md`. Its renderer formats the introduction as a quotation.
 
 ```markdown
 ---
@@ -287,9 +289,9 @@ renderer: guide-intro
 This issue covers checks to run before publication.
 ```
 
-**Each export key can be written only once per section.** The built-in `markdown` renderer exports `header-title`, falling back to the filename if there is no heading. Here both templates share the section created by `guide-page`. Only `report.md` uses the built-in renderer. Omitting the introduction's `renderer` would cause both templates to export `header-title`, even though the header only reads `guide-title`. Give parts separate logical sections if each needs its own header.
+**Each export key can be written only once per section.** The built-in `markdown` renderer exports `header-title`, falling back to the filename if there is no heading. Here both templates share the section created by `guide-page`. Only `checklist.md` uses the built-in renderer. Omitting the introduction's `renderer` would cause both templates to export `header-title`, even though the header only reads `guide-title`. Give parts separate logical sections if each needs its own header.
 
-Create `pages/digest.md`.
+Create `manuscript/main.md`.
 
 ```markdown
 ---
@@ -305,11 +307,11 @@ build:
 ```powershell
 typeast inspect parsers guide-digest
 typeast inspect layouts guide-header
-typeast inspect pipeline pages/digest.md --json
-typeast publish pages/digest.md
+typeast inspect pipeline manuscript/main.md --json
+typeast publish manuscript/main.md
 ```
 
-In `output/digest.docx` the introduction should precede “Publication checklist” and the header should read “Editorial digest”. In `output/digest.build.json` check `guide-page` exports in the `renderers` tree and `guide-header` in `layouts`. Only the entry queues run. Enable `guide-check` in `digest.md` or its inherited workspace defaults, even if `report.md` selects it.
+In `output/main.docx` the introduction should precede “Publication checklist” and the header should read “Editorial digest”. In `output/main.build.json` check `guide-page` exports in the `renderers` tree and `guide-header` in `layouts`. Only the entry queues run. Enable `guide-check` in `main.md` or its inherited workspace defaults, even if `checklist.md` selects it.
 
 ### Where to store data
 
@@ -370,7 +372,7 @@ Run `python -m pip wheel --no-deps . -w dist` at the plugin root. Install the wh
 | --- | --- |
 | `plugin_load_error` | Run `python -c "from demo_notes import Plugin; print(Plugin)"`. Check the double colon in `factory`. Run in the workspace or pass `--config workspace.yml` |
 | Listed hook never runs | Inspect `queues` with the same `--profile`. Check for a child-only declaration or an empty entry override |
-| `check` succeeds but `publish` fails | Try `typeast render pages/report.md` with an unused intermediate path, then check pre-publication steps |
+| `check` succeeds but `publish` fails | Try `typeast render manuscript/chapters/checklist.md` with an unused intermediate path, then check pre-publication steps |
 | Low `guide-check` count | Verify the `Guide Note Title` display name, paragraph nesting and earlier style edits |
 | `layout_conflict` or `missing_section` | Check layout `writes`, parent and child section declarations and the exporting renderer's section ownership |
 | Missing help after wheel installation | Check package data, the `docs` reference and diagnostics. Inspect the archive with `python -m zipfile -l file.whl` |

@@ -61,7 +61,7 @@ typeast inspect renderers markdown --lang zh-CN
 typeast inspect layouts page-layout --json
 typeast inspect hooks word-update
 typeast inspect styles
-typeast inspect pipeline pages/report.md --profile draft --json
+typeast inspect pipeline manuscript/main.md --profile draft --json
 ```
 
 - Named help defaults to English; pass `--lang zh-CN` (or `--lang zh`) for Simplified Chinese, or `--lang en` to switch back.
@@ -82,9 +82,9 @@ typeast inspect pipeline pages/report.md --profile draft --json
 ## Publication options (`publish`)
 
 ```sh
-typeast publish pages/report.md --profile draft
-typeast publish pages/report.md --keep-intermediate --no-diff
-typeast publish pages/report.md --diff-base HEAD~1 --diff-target HEAD --diff-deletions strike
+typeast publish manuscript/main.md --profile draft
+typeast publish manuscript/main.md --keep-intermediate --no-diff
+typeast publish manuscript/main.md --diff-base HEAD~1 --diff-target HEAD --diff-deletions strike
 ```
 
 | Option | Behavior |

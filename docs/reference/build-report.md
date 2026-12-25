@@ -98,7 +98,7 @@ for name, record in renderer_calls(data["renderers"]):
     {
       "code": "wrong_hook_stage",
       "message": "...",
-      "path": "pages/report.md",
+      "path": "manuscript/main.md",
       "field": "build.post-parse",
       "hint": "..."
     }

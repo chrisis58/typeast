@@ -1,6 +1,6 @@
 # 从零开发插件（实战）
 
-本教程带你从零编写一个适用于 Typeast 0.2.0 的插件：将 Markdown 中的提示块渲染为带加粗蓝色标题的 Word 段落，在发布前检查正文至少包含两条提示，随后进一步扩展自定义多文件组合与动态页眉。
+本教程带你从零编写一个适用于 Typeast 0.2 的插件：将 Markdown 中的提示块渲染为带加粗蓝色标题的 Word 段落，在发布前检查正文至少包含两条提示，随后进一步扩展自定义多文件组合与动态页眉。
 
 全程只需 Python 3.10+ 和已安装的 Typeast，无需 Microsoft Word。
 
@@ -20,8 +20,10 @@ note-demo/
 │       ├── __init__.py
 │       └── handlers.py
 ├── workspace.yml
-└── pages/
-    └── report.md
+└── manuscript/
+    ├── main.md
+    └── chapters/
+        └── checklist.md
 ```
 
 ### 1. 声明插件包
@@ -37,7 +39,7 @@ build-backend = "setuptools.build_meta"
 name = "typeast-demo-notes"
 version = "0.1.0"
 requires-python = ">=3.10"
-dependencies = ["typeast==0.2.0", "python-docx>=1.1,<2"]
+dependencies = ["typeast>=0.2.0a0,<0.3", "python-docx>=1.1,<2"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -115,7 +117,7 @@ class Plugin:
 保存为 `workspace.yml`：
 
 ```yaml
-source-root: pages
+source-root: manuscript
 output-dir: output
 plugins:
   - factory: demo_notes::Plugin
@@ -123,7 +125,7 @@ plugins:
       minimum: 2
 ```
 
-保存为 `pages/report.md`：
+保存为 `manuscript/chapters/checklist.md`：
 
 ```markdown
 ---
@@ -159,19 +161,19 @@ python -m pip install -e .
 typeast inspect renderers guide-note
 typeast inspect styles guide.notes
 typeast inspect hooks guide-check
-typeast inspect pipeline pages/report.md --json
-typeast check pages/report.md
-typeast publish pages/report.md
+typeast inspect pipeline manuscript/chapters/checklist.md --json
+typeast check manuscript/chapters/checklist.md
+typeast publish manuscript/chapters/checklist.md
 ```
 
-- `output/report.docx` 中将出现加粗蓝色的“阅读提示”与“交付前核对”标题。
-- `output/report.build.json` 的 `hooks.pre-publish` 下会记录 `guide-check` 及其 `{"count": 2, "minimum": 2}`。
-- 运行 `typeast publish pages/report.md --profile draft` 会跳过 `guide-check` 并输出到 `output/preview/report.docx`。
+- `output/chapters/checklist.docx` 中将出现加粗蓝色的“阅读提示”与“交付前核对”标题。
+- `output/chapters/checklist.build.json` 的 `hooks.pre-publish` 下会记录 `guide-check` 及其 `{"count": 2, "minimum": 2}`。
+- 运行 `typeast publish manuscript/chapters/checklist.md --profile draft` 会跳过 `guide-check` 并输出到 `output/preview/chapters/checklist.docx`。
 
 仅需单独测试单个渲染器文件时，也可用底层命令绕过工作区直接导出：
 
 ```sh
-python -m typeast.engine pages/report.md --extension src/demo_notes/handlers.py -o trial.docx
+python -m typeast.engine manuscript/chapters/checklist.md --extension src/demo_notes/handlers.py -o trial.docx
 ```
 
 ### 6. 自动化回归脚本
@@ -188,7 +190,7 @@ from typeast.workspace import publish
 
 with TemporaryDirectory() as folder:
     root = Path(folder)
-    entry = Path("pages/report.md")
+    entry = Path("manuscript/chapters/checklist.md")
     output = publish(entry, output=root / "report.docx")
     doc = Document(output)
     titles = [p.text for p in doc.paragraphs if p.style.name == "Guide Note Title"]
@@ -235,7 +237,7 @@ from typeast.builtins import assemble
 
 @parser("guide-digest", summary="Assemble the introduction and checklist in order.")
 def parse_digest(ctx):
-    return assemble(ctx, ["intro.md", "report.md"])
+    return assemble(ctx, ["chapters/intro.md", "chapters/checklist.md"])
 
 
 @renderer("guide-intro", summary="Display the introduction as a block quote.")
@@ -269,7 +271,7 @@ def apply_header(ctx):
         )
 ```
 
-新建 `pages/intro.md`：
+新建 `manuscript/chapters/intro.md`：
 
 ```markdown
 ---
@@ -280,10 +282,10 @@ renderer: guide-intro
 ```
 
 ::: warning 同一逻辑节内每个导出键只能写入一次
-内置 `markdown` 渲染器会自动导出 `header-title`。由于 `guide-page` 建立的共享节同时覆盖 `intro.md` 和 `report.md`，这里让 `intro.md` 使用 `guide-intro`，避免两个模板在同一节内重复导出 `header-title`。若各部件需要独立页眉，请分别赋予独立逻辑节。
+内置 `markdown` 渲染器会自动导出 `header-title`。由于 `guide-page` 建立的共享节同时覆盖 `intro.md` 和 `checklist.md`，这里让 `intro.md` 使用 `guide-intro`，避免两个模板在同一节内重复导出 `header-title`。若各部件需要独立页眉，请分别赋予独立逻辑节。
 :::
 
-新建 `pages/digest.md`：
+新建 `manuscript/main.md`：
 
 ```markdown
 ---
@@ -301,8 +303,8 @@ build:
 ```sh
 typeast inspect parsers guide-digest
 typeast inspect layouts guide-header
-typeast inspect pipeline pages/digest.md --json
-typeast publish pages/digest.md
+typeast inspect pipeline manuscript/main.md --json
+typeast publish manuscript/main.md
 ```
 
 ## 扩展中的数据存放位置速查

@@ -19,20 +19,20 @@ from typeast.workspace import (
 workspace_dir = init_workspace("book-club", output_dir=".", starter="renderer", lang="zh-CN")
 
 # Preflight validation
-check("pages/report.md", profile="draft")
+check("manuscript/main.md", profile="draft")
 
 # Pipeline plan without rendering
-plan = inspect_pipeline("pages/report.md", profile="draft")
+plan = inspect_pipeline("manuscript/main.md", profile="draft")
 
 # Catalog / packaged help inspection
 detail = inspect_extensions("renderers", name="markdown", lang="zh-CN")
 
 # Render post-render DOCX bytes in memory (no files or build report written)
-docx_bytes = render_bytes("pages/report.md", profile="draft")
+docx_bytes = render_bytes("manuscript/main.md", profile="draft")
 
 # Full publication with synchronous progress callback
 output_path = publish(
-    "pages/report.md",
+    "manuscript/main.md",
     profile="interactive",
     progress=lambda message: print(message),
 )
