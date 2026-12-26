@@ -45,6 +45,10 @@ typeast init .
 typeast publish manuscript/main.md
 ```
 
+### Test the workspace starters
+
+Use separate empty directories for the three starters in English and Simplified Chinese. For the default `manuscript` starter, run the publish command above. For `--starter plugin`, run `typeast inspect renderers reading-note` and `python -m unittest discover -s tests -v` from the workspace root. For `--starter combined`, run both sets of checks. Prefix these commands with `uv run` or `poetry run` as appropriate.
+
 ### Test the distribution
 
 Start with an empty `dist/`. The suite checks packaged files, so build the wheel from the sdist and install it over the locked dependencies. Keep `--no-sync` on test commands to avoid restoring the editable checkout before the tests run.

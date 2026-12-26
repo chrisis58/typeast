@@ -1,6 +1,6 @@
 # Quick Start
 
-Turn two Markdown chapters into one editable Word document. You’ll need Python 3.10+ and Typeast 0.2.0a3 or later. Typeast includes Pandoc.
+Turn two Markdown chapters into one editable Word document. You’ll need Python 3.10+ and the latest version of Typeast. Typeast includes Pandoc.
 
 ## 1. Create a workspace
 
@@ -41,7 +41,7 @@ poetry run typeast init .
 
 :::
 
-`init .` creates the sample in the current directory. Here are the main files you’ll edit. Select `main.md` to see the chapter order or `overview.md` to preview the first chapter.
+`init .` creates a manuscript workspace in the current directory by default. Here are the main files you’ll edit. Select `main.md` to see the chapter order or `overview.md` to preview the first chapter.
 
 ::: code-group
 

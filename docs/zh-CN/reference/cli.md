@@ -56,7 +56,7 @@ typeast check manuscript/main.md --json
 
 设置 `NO_COLOR` 可关闭颜色并保留布局。脚本调用 `inspect`、`check` 和 `init` 时，`--json` 优先于 `--format`。无论成功或失败，都沿用版本 1 的 JSON 结构。
 
-- `init` 展示工作区模板中的主要文件和首次构建命令。单独指定 `--format` 时仍保留交互提问。
+- `init` 列出本次写入的文件。Rich 视图还会按生成内容显示目录树和适用的后续命令。单独指定 `--format` 时保留交互提问。
 - `check` 成功时显示入口与所选 profile。失败时列出诊断码，以及可用的来源文件、字段和修复提示。遇到循环引用时，用树形结构展示引用路径。
 - `clean` 显示删除数量和输出目录。正在发布而跳过的文件列在 stderr 中。**所有显示模式都会执行相同的清理操作。**
 
@@ -82,7 +82,8 @@ typeast verify report.docx --quiet
 
 ```sh
 typeast init .                                      # 初始化当前目录
-typeast init . --starter renderer --lang zh-CN --json
+typeast init . --starter plugin
+typeast init . --starter combined --lang zh-CN --json
 typeast init my-report                              # 可选，在子目录中创建
 typeast init                                        # 可选，交互式选择
 ```
@@ -91,13 +92,13 @@ typeast init                                        # 可选，交互式选择
 | --- | --- |
 | `project_slug` | 目标目录名或 `.`，传入后进入非交互模式 |
 | `-o, --output-dir DIR` | 默认使用当前目录。传入名称时指定父目录，使用 `init .` 时指定工作区本身 |
-| `--starter {markdown,renderer}` | 仅内置功能或启用本地插件（传入后自动进入非交互模式） |
+| `--starter {manuscript,plugin,combined}` | [原稿（默认）、独立插件或组合工作区](../guide/workspace-and-config#starters)。指定后跳过交互提问 |
 | `--lang {en,zh-CN,zh}` | 示例语言（`zh` 自动规范化为 `zh-CN`；传入后自动进入非交互模式） |
 | `--no-input` | 跳过交互提问，未指定项采用默认值 |
 | `--overwrite` | 替换冲突的模板文件。`init .` 始终保留已有的 `pyproject.toml` 配置 |
-| `--json` | 以标准 JSON 信封输出 `{path, entry, project_slug, starter, lang}`（自动启用 `--no-input`） |
+| `--json` | 以标准 JSON 信封输出 `{path, entry, project_slug, starter, lang, files}`（自动启用 `--no-input`） |
 
-`typeast init .` 先检查工作区配置和所有模板路径，再写入文件。它保留 `.venv/`、`.git/`、锁文件和其他无关文件。JSON 中的 `path` 是实际目录，`project_slug` 从目录名生成。
+`typeast init .` 先检查工作区配置和所有模板路径，再写入文件。它保留 `.venv/`、`.git/`、锁文件和其他无关文件。JSON 中的 `path` 是实际目录，`project_slug` 从目录名生成。`files` 按相对路径列出写入或追加的文件，跳过的已有文件不在其中。`entry` 是示例原稿的绝对路径，`plugin` 返回 `null`。
 
 - 没有 `pyproject.toml` 时，生成完整的项目文件。已有此文件时，只在末尾追加 `[tool.typeast]` 和模板的插件声明，保留原有字节、注释、依赖、构建后端和其他工具配置。请自行将 Typeast 加入已有项目的依赖。
 - 已声明 `[tool.typeast]` 或其子表时返回 `output_exists`。原文件语法错误时返回 `invalid_toml`，`tool` 不是表或使用不可追加的内联表时返回 `invalid_workspace`。`--overwrite` 不会绕过这些检查。

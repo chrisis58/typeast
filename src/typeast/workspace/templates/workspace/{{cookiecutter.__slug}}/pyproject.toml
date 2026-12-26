@@ -1,33 +1,27 @@
+{% if cookiecutter.starter != 'manuscript' -%}
 [build-system]
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
+{% endif -%}
 [project]
 name = "typeast-{{ cookiecutter.__slug }}"
 version = "0.1.0"
 requires-python = ">=3.10"
-# Direct loading of local plugins requires Typeast 0.2.0a3 or later.
 dependencies = ["typeast>=0.2.0a3.dev0,<0.3"]
-
-# Optional: register workspace-specific CLI commands here.
-# [project.scripts]
-# {{ cookiecutter.__slug }}-check = "{{ cookiecutter.__module }}.cli:main"
-
+{% if cookiecutter.starter != 'manuscript' %}
 [tool.setuptools.packages.find]
 where = ["src"]
-
+include = ["{{ cookiecutter.__module }}", "{{ cookiecutter.__module }}.*"]
+{% endif %}
 [tool.typeast]
+{% if cookiecutter.starter != 'plugin' -%}
 source-root = "manuscript"
 output-dir = "output"
 defaults = "manuscript/defaults.yml"
-
-{% if cookiecutter.starter == 'renderer' -%}
+{% endif -%}
+{% if cookiecutter.starter != 'manuscript' %}
 [[tool.typeast.plugins]]
 factory = "{{ cookiecutter.__module }}::Plugin"
 path = "src"
-{% else -%}
-# Uncomment the following three lines to load the local plugin directly from src/.
-# [[tool.typeast.plugins]]
-# factory = "{{ cookiecutter.__module }}::Plugin"
-# path = "src"
 {% endif -%}

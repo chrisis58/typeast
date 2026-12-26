@@ -35,38 +35,110 @@ class WorkspaceTemplateTests(unittest.TestCase):
     def run_cli(self, cwd, *args, ok=True):
         return self.run_python(cwd, "-m", "typeast", *args, ok=ok)
 
-    def test_all_starters_use_explicit_templates_and_document_environment_choices(self):
-        for starter in ("markdown", "renderer"):
+    def test_all_starters_generate_only_the_selected_components_in_both_languages(self):
+        for starter in ("manuscript", "plugin", "combined"):
             for lang in ("en", "zh-CN"):
                 with self.subTest(starter=starter, lang=lang):
                     root = init_workspace(".", output_dir=self.temp_dir() / "sample", starter=starter, lang=lang)
-                    self.assertIn("typeast>=0.2.0a3.dev0,<0.3", (root / "pyproject.toml").read_text("utf-8"))
+                    project = root / "pyproject.toml"
+                    data = parse_project_toml(project.read_bytes(), project)
+                    self.assertIn("typeast>=0.2.0a3.dev0,<0.3", data["project"]["dependencies"])
                     self.assertFalse((root / "workspace.yml").exists())
                     settings = load_config(root)
                     self.assertNotIn("entry", settings)
-                    self.assertEqual(settings["defaults"], "manuscript/defaults.yml")
-                    self.assertEqual(settings.get("plugins", []), (
-                        [{"factory": "typeast_sample_plugin::Plugin", "path": "src"}] if starter == "renderer" else []
-                    ))
+                    self.assertNotIn("starter", settings)
+                    writing = starter != "plugin"
+                    coding = starter != "manuscript"
+                    module = "sample" if starter == "plugin" else "typeast_sample_plugin"
+                    self.assertEqual((root / "manuscript").exists(), writing)
+                    self.assertEqual((root / "src").exists(), coding)
+                    self.assertEqual((root / "tests").exists(), coding)
+                    self.assertEqual("build-system" in data, coding)
+                    self.assertEqual("setuptools" in data["tool"], coding)
+                    self.assertEqual("defaults" in settings, writing)
+                    self.assertEqual("source-root" in settings, writing)
+                    self.assertEqual("output-dir" in settings, writing)
+                    self.assertEqual("plugins" in settings, coding)
                     self.assertNotIn("uv.lock", (root / ".gitignore").read_text("utf-8"))
-                    # Cookiecutter can misclassify UTF-8 Markdown as binary and copy it verbatim.
                     for path in root.rglob("*.md"):
                         self.assertNotIn("cookiecutter.", path.read_text("utf-8"), path.relative_to(root))
                     heading = "工作区协作约定" if lang == "zh-CN" else "workspace guidelines"
                     self.assertTrue((root / "AGENTS.md").read_text("utf-8").startswith(f"# sample {heading}"))
                     for name in ("README.md", "README.zh-CN.md", "AGENTS.md"):
                         guide = (root / name).read_text("utf-8")
-                        self.assertIn("uv sync --locked", guide)
-                        self.assertIn("uv run typeast publish manuscript/main.md", guide)
-                        self.assertIn("python -m pip install -e .", guide)
-                        self.assertIn("Conda", guide)
-                        self.assertIn("poetry install --no-root", guide)
-                        self.assertIn("poetry run typeast publish manuscript/main.md", guide)
+                        for command in ("uv sync --locked", "Conda", "poetry install --no-root"):
+                            self.assertIn(command, guide)
                         self.assertNotIn("pipx", guide)
-                    self.run_cli(root, "check", "manuscript/main.md")
-                    self.run_cli(root, "publish", "manuscript/main.md", "--quiet")
-                    self.assertTrue((root / "output/main.docx").is_file())
-                    self.run_python(root, "-m", "unittest", "discover", "-s", "tests")
+                        self.assertEqual("manuscript/" in guide, writing)
+                        self.assertEqual("uv run typeast publish manuscript/main.md" in guide, writing)
+                        self.assertEqual("src/" in guide, coding)
+                        self.assertEqual("python -m unittest discover -s tests" in guide, coding)
+                    if writing:
+                        self.assertEqual(settings["defaults"], "manuscript/defaults.yml")
+                        note = (root / "manuscript/chapters/next-steps.md").read_text("utf-8")
+                        self.assertEqual('renderer="reading-note"' in note, coding)
+                        self.run_cli(root, "check", "manuscript/main.md")
+                        self.run_cli(root, "publish", "manuscript/main.md", "--quiet")
+                        self.assertTrue((root / "output/main.docx").is_file())
+                    if coding:
+                        self.assertEqual(settings["plugins"], [{"factory": module + "::Plugin", "path": "src"}])
+                        find = data["tool"]["setuptools"]["packages"]["find"]
+                        self.assertEqual(find, {"where": ["src"], "include": [module, module + ".*"]})
+                        self.run_cli(root, "inspect", "renderers", "reading-note")
+                        self.run_python(root, "-m", "unittest", "discover", "-s", "tests")
+                    if not writing:
+                        self.assertFalse((root / "output").exists())
+
+    def test_old_starter_names_are_not_accepted(self):
+        root = self.temp_dir()
+        for old in ("markdown", "renderer"):
+            with self.subTest(starter=old):
+                with self.assertRaisesRegex(ValueError, "Unsupported workspace starter"):
+                    init_workspace(".", starter=old, output_dir=root)
+                result = self.run_cli(root, "init", ".", "--starter", old, ok=False)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("--starter", result.stderr)
+                self.assertEqual(list(root.iterdir()), [])
+
+    def test_plugin_has_no_entry_and_reports_only_its_own_files(self):
+        parent = self.temp_dir()
+        result = json.loads(self.run_cli(parent, "init", "My Plugin", "--starter", "plugin", "--json").stdout)
+        root = parent / "my-plugin"
+        self.assertEqual(result["starter"], "plugin")
+        self.assertIsNone(result["entry"])
+        self.assertIn("src/my_plugin/renderers.py", result["files"])
+        self.assertIn("tests/test_plugin.py", result["files"])
+        self.assertEqual(result["files"], sorted(p.relative_to(root).as_posix()
+                                                 for p in root.rglob("*") if p.is_file()))
+        self.assertFalse((root / "manuscript").exists())
+
+    def test_existing_projects_keep_unselected_paths_and_packaging_rules(self):
+        for starter, excluded in [("plugin", "manuscript"), ("manuscript", "src"), ("manuscript", "tests")]:
+            with self.subTest(starter=starter, excluded=excluded):
+                root = self.temp_dir() / "demo"
+                root.mkdir()
+                (root / excluded).write_text("keep", encoding="utf-8")
+                (root / "README.md").write_text("existing", encoding="utf-8")
+                project = root / "pyproject.toml"
+                raw = b'[tool.poetry]\npackage-mode = false\n'
+                project.write_bytes(raw)
+                result = json.loads(self.run_cli(root, "init", ".", "--starter", starter, "--json").stdout)
+                self.assertNotIn("README.md", result["files"])
+                self.assertIn("pyproject.toml", result["files"])
+                self.assertEqual((root / excluded).read_text("utf-8"), "keep")
+                self.assertTrue(project.read_bytes().startswith(raw))
+                self.assertEqual(parse_project_toml(project.read_bytes()[len(raw):], project),
+                                 {"tool": {"typeast": load_config(root)}})
+                if starter == "plugin":
+                    self.run_cli(root, "inspect", "renderers", "reading-note")
+
+    def test_plugin_uses_importable_names_for_unusual_directories(self):
+        for slug in ("class", "123-items", "typeast"):
+            with self.subTest(slug=slug):
+                root = init_workspace(slug, output_dir=self.temp_dir(), starter="plugin")
+                module = load_config(root)["plugins"][0]["factory"].partition("::")[0]
+                self.assertEqual(module, "typeast_" + slug.replace("-", "_") + "_plugin")
+                self.assertTrue((root / "src" / module / "__init__.py").is_file())
 
     def test_default_init_uses_builtins_and_accepts_a_new_chapter(self):
         parent = self.temp_dir()
@@ -75,7 +147,7 @@ class WorkspaceTemplateTests(unittest.TestCase):
         self.assertTrue(payload["ok"])
         self.assertEqual(payload["command"], "init")
         self.assertEqual(payload["project_slug"], "my-report")
-        self.assertEqual(payload["starter"], "markdown")
+        self.assertEqual(payload["starter"], "manuscript")
         self.assertEqual(payload["lang"], "en")
 
         root = Path(payload["path"])
@@ -95,7 +167,8 @@ class WorkspaceTemplateTests(unittest.TestCase):
         self.assertNotIn("plugins", workspace_config)
         self.assertIn("workspace guidelines", (root / "AGENTS.md").read_text("utf-8"))
         self.assertIn("manuscript/main.md", (root / "manuscript/AGENTS.md").read_text("utf-8"))
-        self.assertIn("src/typeast_my_report_plugin/", (root / "src/AGENTS.md").read_text("utf-8"))
+        self.assertFalse((root / "src").exists())
+        self.assertFalse((root / "tests").exists())
 
         (root / "manuscript/chapters/results.md").write_text("# Results\n\nSummary paragraph.\n", encoding="utf-8")
         with (root / "manuscript/main.md").open("a", encoding="utf-8") as entry:
@@ -105,14 +178,14 @@ class WorkspaceTemplateTests(unittest.TestCase):
         paragraphs = [p.text for p in Document(root / "output/main.docx").paragraphs]
         self.assertLess(paragraphs.index("Project overview"), paragraphs.index("Results"))
 
-    def test_renderer_init_loads_plugin_and_publishes_styled_note(self):
+    def test_combined_init_loads_plugin_and_publishes_styled_note(self):
         parent = self.temp_dir()
         result = self.run_cli(
             parent,
             "init",
             "Book Club",
             "--starter",
-            "renderer",
+            "combined",
             "--lang",
             "zh",
             "--json",
@@ -120,7 +193,7 @@ class WorkspaceTemplateTests(unittest.TestCase):
         payload = json.loads(result.stdout)
         self.assertTrue(payload["ok"])
         self.assertEqual(payload["project_slug"], "book-club")
-        self.assertEqual(payload["starter"], "renderer")
+        self.assertEqual(payload["starter"], "combined")
         self.assertEqual(payload["lang"], "zh-CN")
 
         root = Path(payload["path"])
@@ -148,7 +221,7 @@ class WorkspaceTemplateTests(unittest.TestCase):
             path = root / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("keep", encoding="utf-8")
-        result = self.run_cli(root, "init", ".", "--starter", "renderer", "--lang", "zh", "--json")
+        result = self.run_cli(root, "init", ".", "--starter", "combined", "--lang", "zh", "--json")
         payload = json.loads(result.stdout)
         self.assertEqual(payload["path"], str(root))
         self.assertEqual(payload["project_slug"], "book-club")
@@ -177,7 +250,7 @@ class WorkspaceTemplateTests(unittest.TestCase):
         for name in keep:
             (root / name).parent.mkdir(parents=True, exist_ok=True)
             (root / name).write_bytes(b"# existing\n")
-        self.run_cli(root, "init", ".", "--starter", "renderer", "--lang", "zh-CN")
+        self.run_cli(root, "init", ".", "--starter", "combined", "--lang", "zh-CN")
         actual = project.read_bytes()
         self.assertTrue(actual.startswith(raw + b"\r\n\r\n[tool.typeast]\r\n"))
         self.assertNotIn(b"\n", actual.replace(b"\r\n", b""))
@@ -205,7 +278,7 @@ class WorkspaceTemplateTests(unittest.TestCase):
                 added = parse_project_toml(new[len(raw):], project)
                 self.assertEqual(added, {"tool": {"typeast": load_config(root)}})
                 self.assertNotIn("plugins", load_config(root))
-                self.assertIn(b'# path = "src"', new)
+                self.assertNotIn(b"tool.typeast.plugins", new)
 
     def test_init_dot_rejects_unmergeable_projects_before_writing_files(self):
         for raw, code in (
@@ -296,9 +369,10 @@ class WorkspaceTemplateTests(unittest.TestCase):
 
     def test_init_defaults_to_interactive_when_no_template_options_are_given(self):
         parent = self.temp_dir()
-        with patch("cookiecutter.main.cookiecutter", return_value=str(parent / "my-report")) as mock_cc:
+        with patch("cookiecutter.prompt.read_user_variable", return_value="Review Plugin"), \
+                patch("cookiecutter.prompt.read_user_choice", side_effect=["zh-CN", "plugin"]):
             created = init_workspace(output_dir=parent)
-        self.assertEqual(created, parent / "my-report")
-        self.assertFalse(mock_cc.call_args.kwargs["no_input"])
-        self.assertIsNone(mock_cc.call_args.kwargs["extra_context"])
-        self.assertFalse(mock_cc.call_args.kwargs["accept_hooks"])
+        self.assertEqual(created, parent / "review-plugin")
+        self.assertTrue((created / "src/review_plugin/renderers.py").is_file())
+        self.assertFalse((created / "manuscript").exists())
+        self.assertIn("工作区协作约定", (created / "AGENTS.md").read_text("utf-8"))

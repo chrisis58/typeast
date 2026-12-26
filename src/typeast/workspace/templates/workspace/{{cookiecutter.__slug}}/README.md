@@ -2,71 +2,85 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-Edit the chapters in [manuscript/chapters](manuscript/chapters/) and publish them as one editable Word document. [manuscript/main.md](manuscript/main.md) sets the chapter order. The sample runs without desktop Word.
+{% if cookiecutter.starter == 'plugin' -%}
+This reusable Typeast package provides the `reading-note` renderer. Edit [renderers.py](src/{{ cookiecutter.__module }}/renderers.py) to change the label style and register extensions in [__init__.py](src/{{ cookiecutter.__module }}/__init__.py). Tests create temporary documents.
+{% else -%}
+Write chapters in [manuscript/chapters](manuscript/chapters/), order them in [main.md](manuscript/main.md) and adjust shared styles in [defaults.yml](manuscript/defaults.yml). The sample runs without desktop Word.
+{% endif %}
+## Get started
 
-## First build
-
-Run commands from the workspace root with Python 3.10+. Pass the Markdown template to each document command. Keep shared styles and profiles in [manuscript/defaults.yml](manuscript/defaults.yml).
+Choose one environment and run its commands from the project root with Python 3.10+.
 
 ### uv (recommended)
 
 ```sh
-{% if cookiecutter.starter == 'renderer' -%}
+{% if cookiecutter.starter != 'manuscript' -%}
 uv run typeast inspect renderers reading-note
+uv run python -m unittest discover -s tests -v
 {% endif -%}
+{% if cookiecutter.starter != 'plugin' -%}
 uv run typeast check manuscript/main.md
 uv run typeast publish manuscript/main.md
+{% endif -%}
 ```
 
-`uv run` syncs project dependencies on first use. Commit `uv.lock` if you use uv. Run `uv sync --locked` to reproduce that environment on another machine. For an unreleased Typeast checkout, run `uv add --editable ../typeast` first, adjusting the path to your checkout.
+Commit `uv.lock` and use `uv sync --locked` to reproduce the environment on another machine.
 
 ### Conda or venv + pip
 
-Reuse the environment where you ran `typeast init .`. For a fresh clone, choose one environment and skip initialization.
-
-- **Conda** — run `conda create -n {{ cookiecutter.__slug }} python=3.12 pip` and `conda activate {{ cookiecutter.__slug }}`.
-- **venv** — run `python -m venv .venv` and activate with `.\.venv\Scripts\Activate.ps1` in PowerShell or `source .venv/bin/activate` in Bash or Zsh.
-
-If the environment already includes Typeast, run the commands below. For a clone that uses the template's packaging settings, `python -m pip install -e .` installs the project and its dependencies.
+Reuse the active environment. In a fresh environment, {% if cookiecutter.starter == 'manuscript' %}install Typeast with `python -m pip install --pre typeast`.{% else %}use `python -m pip install -e .` to install the project and dependencies with the default packaging settings.{% endif %}
 
 ```sh
+{% if cookiecutter.starter != 'manuscript' -%}
+typeast inspect renderers reading-note
+python -m unittest discover -s tests -v
+{% endif -%}
+{% if cookiecutter.starter != 'plugin' -%}
 typeast check manuscript/main.md
 typeast publish manuscript/main.md
+{% endif -%}
 ```
 
 ### Poetry 2
 
-Skip the first command if you just added Typeast with Poetry. In a fresh clone it installs dependencies from `pyproject.toml` using `poetry.lock` when present. Commit `poetry.lock`.
-
 ```sh
 poetry install --no-root
+{% if cookiecutter.starter != 'manuscript' -%}
+poetry run typeast inspect renderers reading-note
+poetry run python -m unittest discover -s tests -v
+{% endif -%}
+{% if cookiecutter.starter != 'plugin' -%}
 poetry run typeast check manuscript/main.md
 poetry run typeast publish manuscript/main.md
+{% endif -%}
 ```
 
-For the examples below, replace `uv run` with `poetry run` for Poetry or omit it in an active Conda or venv environment.
-
-Open `output/main.docx`. Review `output/main.build.json` for build details and local paths before sharing it.
-
+In the remaining examples, replace `uv run` with `poetry run` for Poetry or omit it in an active Conda or venv environment.
+{% if cookiecutter.starter != 'plugin' %}
 ## Add a chapter
 
-Create a new Markdown file under `manuscript/chapters/` such as `manuscript/chapters/results.md` (ordinary Markdown needs no front matter), then add `[Results](chapters/results.md){.compose}` as a paragraph separated by blank lines in [manuscript/main.md](manuscript/main.md) and publish again. For a standalone draft, run `uv run typeast publish manuscript/chapters/results.md`. Adjust shared styles in [manuscript/defaults.yml](manuscript/defaults.yml).
+Open `output/main.docx` to see the result and `output/main.build.json` for the build report. Create `manuscript/chapters/results.md` and add `[Results](chapters/results.md){.compose}` as a separate paragraph in [main.md](manuscript/main.md). Run `uv run typeast publish manuscript/chapters/results.md` to publish just that chapter.
+{% endif -%}
+{% if cookiecutter.starter == 'combined' %}
+## Customize the local plugin
 
-## Customize the plugin & commands
+[Next steps](manuscript/chapters/next-steps.md) uses `reading-note`. Edit [renderers.py](src/{{ cookiecutter.__module }}/renderers.py) to change the style and register extensions in [__init__.py](src/{{ cookiecutter.__module }}/__init__.py). Typeast loads the plugin directly via `path = "src"`. Use relative imports within the package.
+{% elif cookiecutter.starter == 'plugin' %}
+## Use the package in another workspace
 
-{% if cookiecutter.starter == 'markdown' -%}
-The sample uses built-in Markdown only. To enable the local plugin, uncomment `[[tool.typeast.plugins]]`, `factory` and `path` in [pyproject.toml](pyproject.toml). Then add this block to [next-steps.md](manuscript/chapters/next-steps.md).
-{% else -%}
-[Next steps](manuscript/chapters/next-steps.md) uses the local plugin. Try changing the label or the Markdown inside the block.
-{% endif %}
+Use `path = "src"` for local development. Build the plugin with `uv build --wheel`. If you initialized an existing project, first check that its build backend includes `src/{{ cookiecutter.__module }}/`. Install the wheel in the destination workspace’s Python environment and add this declaration to its `pyproject.toml`.
+
+```toml
+[[tool.typeast.plugins]]
+factory = "{{ cookiecutter.__module }}::Plugin"
+```
+
+Use the following Markdown in that workspace.
+
 ```markdown
 ::: {renderer="reading-note" label="Before the meeting"}
 Bring **one passage** to share.
 :::
 ```
-
-`path = "src"` lets Typeast load the plugin directly from the workspace's `src/` directory without installing the workspace package. Use relative imports within the plugin. Edit [renderers.py](src/{{ cookiecutter.__module }}/renderers.py) to change styles and register extensions in [__init__.py](src/{{ cookiecutter.__module }}/__init__.py) via `engine.register(...)`.
-
-`typeast init .` keeps existing dependencies and packaging settings. To distribute the plugin or expose standalone commands via `[project.scripts]`, configure package discovery in your build backend and install the project.
-
-Use `uv run python -m unittest discover -s tests -v` to run the isolated plugin regression test in [tests/test_plugin.py](tests/test_plugin.py). See the [Typeast documentation](https://chrisis58.github.io/typeast/) and [plugin tutorial](https://chrisis58.github.io/typeast/extending/plugin-tutorial) for parsers, hooks, and layouts.
+{% endif %}
+[Typeast documentation](https://chrisis58.github.io/typeast/)

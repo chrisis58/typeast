@@ -54,7 +54,7 @@ Adapted from a [JOSS paper](https://doi.org/10.21105/joss.07110) under [CC BY 4.
 
 ## Quick start
 
-Use [uv](https://docs.astral.sh/uv/) in an empty directory to create a workspace and publish your first Word document. You’ll need Python 3.10+ and Typeast 0.2.0a3 or later.
+Use [uv](https://docs.astral.sh/uv/) in an empty directory to create a workspace and publish your first Word document. You’ll need Python 3.10+ and the latest version of Typeast.
 
 ```sh
 uvx typeast init .
@@ -116,6 +116,8 @@ poetry run typeast publish manuscript/main.md
 </details>
 
 Open `output/main.docx` to see the result. Edit `manuscript/chapters/overview.md` and repeat the publish command to update the document. [Preview the workspace and try your first edit](https://chrisis58.github.io/typeast/guide/getting-started).
+
+`init .` creates a manuscript workspace by default. Use `--starter plugin` for a reusable Python package or `--starter combined` to try a local renderer with sample chapters. See [Choosing a starter](https://chrisis58.github.io/typeast/guide/workspace-and-config#starters).
 
 ## Documentation
 

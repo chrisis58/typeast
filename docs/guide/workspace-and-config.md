@@ -2,6 +2,33 @@
 
 Typeast resolves workspace settings, shared defaults, YAML includes, front matter, and build profiles in a deterministic order so you can separate formatting from content and reuse templates across projects.
 
+## Choosing a starter {#starters}
+
+In a new directory, `typeast init .` is equivalent to `typeast init . --starter manuscript`. See [Quick Start](./getting-started) to set up your environment.
+
+| Workspace | Command | Main directories | Use it to |
+| --- | --- | --- | --- |
+| Manuscript | `typeast init .` | `manuscript/` | Write with built-ins or installed plugins |
+| Plugin | `typeast init . --starter plugin` | `src/`, `tests/` | Develop, test and distribute a reusable Python package |
+| Combined | `typeast init . --starter combined` | `manuscript/`, `src/`, `tests/` | Write a document and its local extensions together |
+
+All three include `pyproject.toml`, `.gitignore`, bilingual READMEs and scoped `AGENTS.md` files. Add `--lang zh-CN` for Chinese samples. The manuscript starter leaves out Python packaging settings. New plugin and combined projects configure setuptools and enable a local plugin with `path = "src"`.
+
+`--starter` only determines which files to create. Typeast does not store this choice in the project configuration. You can [add a local plugin](#local-plugins) to a manuscript workspace later without running `init` again.
+
+### Try the generated workspace
+
+Run `typeast publish manuscript/main.md` in a manuscript or combined workspace. In the combined sample, the second chapter uses `reading-note` to add a label to a note.
+
+The plugin starter includes no manuscript. Run these commands in the project environment to check registration and test rendering with temporary inputs.
+
+```sh
+typeast inspect renderers reading-note
+python -m unittest discover -s tests -v
+```
+
+For example, a plugin initialized in `my-plugin` lives in `src/my_plugin/`. Build it with `uv build --wheel`, install the wheel in another workspace and declare `factory = "my_plugin::Plugin"`. Omit `path` for the installed plugin.
+
 ## Recommended project layout
 
 Typeast uses one unified repository layout where `pyproject.toml` lives at the root and manuscript (`manuscript/`) and plugin (`src/`) directories exist as needed:
@@ -19,9 +46,6 @@ my-project/
 └── tests/                 # [optional] isolated plugin regression tests using synthetic fixtures
 ```
 
-- **Manuscript-only workspace** (built-ins or externally installed plugins): keep `pyproject.toml` + `manuscript/` (no `src/` or `tests/` needed).
-- **Reusable plugin / kit repository**: keep `pyproject.toml` + `src/<package>/` + `tests/` (with synthetic test fixtures, no real manuscripts under `manuscript/`).
-- **Combined workspace** keeps manuscripts in `manuscript/` and a local plugin in `src/<package>/`. Use `--starter renderer` during [setup](./getting-started) to enable the sample renderer.
 - **Entry & chapter layout**: Typeast recommends keeping `manuscript/` root clean with only `AGENTS.md`, `main.md`, and `defaults.yml`, while placing chapters and assets in subdirectories (such as `manuscript/chapters/`, `figures/`, `appendices/`). Naming is a recommendation only—pass any entry path to `typeast check` / `typeast publish`.
 - **AI agent guides**: For workspaces combining authoring and plugin code, place a concise hub `AGENTS.md` at the root pointing to `manuscript/AGENTS.md` (authoring rules) and `src/AGENTS.md` (plugin & test rules).
 
@@ -54,12 +78,12 @@ typeast init .
 
 ### Build a cloned workspace
 
-Install dependencies and publish from the workspace root. If you use uv or Poetry, commit the corresponding lockfile.
+Skip `init` after cloning. Publish a manuscript or combined workspace as shown below. For a standalone plugin, use the test commands above. Commit the lockfile if you use uv or Poetry.
 
 | Environment | Install dependencies | Publish |
 | --- | --- | --- |
 | uv | `uv sync --locked` with a checked-in `uv.lock` or `uv sync` otherwise | `uv run typeast publish manuscript/main.md` |
-| Conda or venv | `python -m pip install -e .` in the active environment for projects using the template's packaging settings | `typeast publish manuscript/main.md` |
+| Conda or venv | `python -m pip install --pre typeast` for manuscripts or `python -m pip install -e .` with the starter’s packaging settings | `typeast publish manuscript/main.md` |
 | Poetry 2 | `poetry install --no-root` | `poetry run typeast publish manuscript/main.md` |
 
 The first `uv run` syncs the environment and creates `uv.lock`. To update Typeast with uv, run `uv lock --upgrade-package typeast` followed by `uv sync --locked`.
@@ -92,9 +116,9 @@ strict = true
 
 Put workspace keys before the first plugin table. A `[tool.typeast.plugins.options]` table supplies options to the preceding factory. All workspace paths are relative to the directory containing the TOML file.
 
-### Load a local plugin from the workspace
+### Load a local plugin from the workspace {#local-plugins}
 
-`typeast init . --starter renderer` enables a local plugin. The default `markdown` starter includes the same source. Uncomment these three lines in `pyproject.toml` to enable it in a directory named `my-report`.
+Running `typeast init . --starter combined` in `my-report` generates this declaration. To extend an existing manuscript workspace, add the plugin code under `src/typeast_my_report_plugin/` and append this declaration to `pyproject.toml`.
 
 ```toml
 [[tool.typeast.plugins]]

@@ -56,7 +56,7 @@ Use `--format` for command results and `--progress` for live builds. For `inspec
 
 Set `NO_COLOR` to keep the layout without colors. For scripts, `--json` on `inspect`, `check` and `init` takes precedence over `--format` and keeps the version 1 JSON schema, including on failure.
 
-- `init` shows the starter files and the commands for a first build. `--format` alone keeps the interactive prompts.
+- `init` lists the files written. Rich adds a directory tree and next steps for the selected starter. `--format` alone keeps interactive prompts.
 - `check` shows the source and profile on success. A failed check reports the diagnostic code, source, field and hint when available. Circular references appear as a path tree.
 - `clean` reports the removal count and output directory. It lists skipped active publications on stderr. **All formats perform the same cleanup.**
 
@@ -82,7 +82,8 @@ The bars count completed renderer calls and distinct local SVG files processed b
 
 ```sh
 typeast init .                                      # Initialize the current directory
-typeast init . --starter renderer --lang zh-CN --json
+typeast init . --starter plugin
+typeast init . --starter combined --lang zh-CN --json
 typeast init my-report                              # Optional subdirectory
 typeast init                                        # Optional interactive prompts
 ```
@@ -91,13 +92,13 @@ typeast init                                        # Optional interactive promp
 | --- | --- |
 | `project_slug` | Directory name or `.` (implies non-interactive) |
 | `-o, --output-dir DIR` | Parent directory, or the workspace itself for `init .` (default `.`) |
-| `--starter {markdown,renderer}` | Built-ins only or active local plugin (implies non-interactive) |
+| `--starter {manuscript,plugin,combined}` | [Manuscript (default), standalone plugin or combined workspace](../guide/workspace-and-config#starters). Suppresses prompts |
 | `--lang {en,zh-CN,zh}` | Sample language (`zh` normalizes to `zh-CN`; implies non-interactive) |
 | `--no-input` | Skip interactive prompts and use defaults for omitted options |
 | `--overwrite` | Replace conflicting starter files. `init .` always preserves existing `pyproject.toml` settings |
-| `--json` | Emit `{path, entry, project_slug, starter, lang}` in the standard JSON envelope (implies `--no-input`) |
+| `--json` | Emit `{path, entry, project_slug, starter, lang, files}` in the standard JSON envelope (implies `--no-input`) |
 
-`typeast init .` checks the configuration and every starter path before writing. It keeps `.venv/`, `.git/`, lockfiles and unrelated files. JSON reports the actual directory as `path` and its normalized name as `project_slug`.
+`typeast init .` checks the configuration and every starter path before writing. It keeps `.venv/`, `.git/`, lockfiles and unrelated files. JSON reports the actual directory as `path` and its normalized name as `project_slug`. `files` lists relative paths for written or extended files and excludes skipped files. `entry` is the absolute sample manuscript path or `null` for `plugin`.
 
 - With no `pyproject.toml`, Typeast creates a complete project file. With an existing one, it appends only `[tool.typeast]` and the starter's plugin declarations. Original bytes, comments, dependencies, build backend and tool settings stay intact. Add Typeast to existing projects with your package manager.
 - An existing `[tool.typeast]` or any of its subtables yields `output_exists`. Malformed TOML yields `invalid_toml`. A non-table `tool` value or a closed inline table yields `invalid_workspace`. These checks apply even with `--overwrite`.

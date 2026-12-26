@@ -6,6 +6,7 @@ import sys
 
 from typeast.engine.diagnostics import DiagnosticError
 from ._terminal import console_for, use_rich
+from .scaffold import STARTERS, _create_workspace
 
 
 CONFIG_HELP = 'TOML file with [tool.typeast] (default: search upward for pyproject.toml)'
@@ -63,22 +64,14 @@ def _run_clean(args):
 
 def _query(args):
     if args.command == 'init':
-        from .scaffold import _create_workspace, normalize_language
         no_input = True if (args.json or args.no_input) else None
-        created, slug = _create_workspace(
+        return _create_workspace(
             args.project_slug,
             output_dir=args.output_dir,
             starter=args.starter,
             lang=args.lang,
             no_input=no_input,
             overwrite=args.overwrite,
-        )
-        return dict(
-            path=str(created),
-            entry=str(created / 'manuscript' / 'main.md'),
-            project_slug=slug,
-            starter=args.starter or 'markdown',
-            lang=normalize_language(args.lang) or 'en',
         )
     if args.command == 'check':
         from .pipeline import check
@@ -147,6 +140,8 @@ def _run_query(args):
             print_inspection(console, args.kind, result)
     elif args.command == 'init':
         print('Workspace created: ' + result['path'])
+        for name in result['files']:
+            print('  ' + name)
     elif args.command == 'check':
         print('Template check passed: ' + result['source'])
     else:
@@ -163,8 +158,8 @@ def main(argv=None):
                       help='Workspace name or . to initialize here and extend an existing pyproject.toml')
     init.add_argument('-o', '--output-dir', type=Path, default=Path('.'),
                       help='Parent directory, or the workspace itself for init . (default: current directory)')
-    init.add_argument('--starter', choices=('markdown', 'renderer'),
-                      help='Starter mode: markdown (built-ins) or renderer (local plugin enabled)')
+    init.add_argument('--starter', choices=STARTERS,
+                      help='Create manuscripts (default), a standalone plugin, or both')
     init.add_argument('--lang', choices=('en', 'zh-CN', 'zh'),
                       help='Sample language: en or zh-CN (shorthand: zh)')
     init.add_argument('--no-input', action='store_true',

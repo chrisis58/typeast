@@ -54,7 +54,7 @@ Typeast 将 Markdown 转为可编辑的 Word 文档。你可以用 `@parser` 自
 
 ## 快速开始
 
-在空目录中使用 [uv](https://docs.astral.sh/uv/) 创建工作区并生成第一份 Word 文档。需要 Python 3.10+ 和 Typeast 0.2.0a3 或更高版本。
+在空目录中使用 [uv](https://docs.astral.sh/uv/) 创建工作区并生成第一份 Word 文档。需要 Python 3.10+ 和最新版 Typeast。
 
 ```sh
 uvx typeast init . --lang zh-CN
@@ -116,6 +116,8 @@ poetry run typeast publish manuscript/main.md
 </details>
 
 打开 `output/main.docx` 查看成品。修改 `manuscript/chapters/overview.md` 后，再次运行发布命令即可更新文档。查看[工作区预览和首次编辑示例](https://chrisis58.github.io/typeast/zh-CN/guide/getting-started)。
+
+`init .` 默认生成原稿工作区。开发独立插件时使用 `--starter plugin`，要在原稿中试用本地渲染器时使用 `--starter combined`。详见[选择工作区模板](https://chrisis58.github.io/typeast/zh-CN/guide/workspace-and-config#starters)。
 
 ## 文档导航
 

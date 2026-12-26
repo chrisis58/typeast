@@ -5,7 +5,7 @@ Build a complete Typeast 0.2 plugin from scratch that turns Markdown notes into 
 You only need Python 3.10+ and Typeast installed—every step below runs without Microsoft Word.
 
 ::: tip Prefer a pre-generated starter?
-Run `uvx typeast init . --starter renderer` in a new project directory to generate `pyproject.toml`, a local plugin and an isolated plugin test. With Conda, venv or Poetry, choose your environment in [Quick Start](../guide/getting-started) and add `--starter renderer` to `init .`.
+Run `uvx typeast init . --starter plugin` in a new directory for a standalone package and tests. Choose `--starter combined` to include a sample manuscript. With Conda, venv or Poetry, add the corresponding option to `init .` in [Quick Start](../guide/getting-started). The tutorial below builds a separate example from scratch.
 :::
 
 ## Part 1: Minimal plugin

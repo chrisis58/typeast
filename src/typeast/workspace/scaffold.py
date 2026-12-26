@@ -1,13 +1,15 @@
 """Scaffold a new Typeast workspace from the packaged Cookiecutter template."""
 from contextlib import nullcontext
 from importlib import resources
+import keyword
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from typeast.engine.diagnostics import DiagnosticError
 from .config import PROJECT_FILE, parse_project_toml
 
-STARTERS = ('markdown', 'renderer')
+STARTERS = ('manuscript', 'plugin', 'combined')
+_EXCLUDED = {'manuscript': {'src', 'tests'}, 'plugin': {'manuscript'}, 'combined': set()}
 LANGUAGES = {'en': 'en', 'zh-CN': 'zh-CN', 'zh': 'zh-CN'}
 
 
@@ -33,7 +35,7 @@ def normalize_starter(value):
             'invalid_option',
             f'Unsupported workspace starter: {value!r}',
             field='starter',
-            hint='Choose markdown or renderer.',
+            hint='Choose manuscript, plugin or combined.',
         )
     return value
 
@@ -73,14 +75,21 @@ def _workspace_appendix(project, template):
     return suffix
 
 
-def _install_in_place(staged, root, overwrite):
+def _install(staged, root, *, starter, in_place, overwrite):
     # Check the entire template before writing anything into a user's directory.
+    _check_target(root)
+    if not in_place and root.exists() and not (overwrite and root.is_dir()):
+        raise DiagnosticError('output_exists', 'Project directory already exists', path=root,
+                              hint='Choose another project name or pass --overwrite.')
     project = root / PROJECT_FILE
     _check_target(project)
-    appendix = _workspace_appendix(project, staged / PROJECT_FILE) if project.is_file() else None
+    appendix = _workspace_appendix(project, staged / PROJECT_FILE) if in_place and project.is_file() else None
     files = []
     for item in sorted(staged.rglob('*')):
-        target = root / item.relative_to(staged)
+        relative = item.relative_to(staged)
+        if relative.parts[0] in _EXCLUDED[starter]:
+            continue
+        target = root / relative
         if target == project and appendix is not None:
             continue
         _check_target(target)
@@ -108,6 +117,10 @@ def _install_in_place(staged, root, overwrite):
                 stream.write(item.read_bytes())
         if appendix is not None:
             config.write(appendix)
+    paths = [target.relative_to(root).as_posix() for _, target in files]
+    if appendix is not None:
+        paths.append(PROJECT_FILE)
+    return sorted(paths)
 
 
 def init_workspace(
@@ -120,15 +133,16 @@ def init_workspace(
     overwrite=False,
 ):
     """Create a workspace, using "." to populate output_dir itself."""
-    path, _ = _create_workspace(project_slug, output_dir=output_dir, starter=starter, lang=lang,
-                                no_input=no_input, overwrite=overwrite)
-    return path
+    result = _create_workspace(project_slug, output_dir=output_dir, starter=starter, lang=lang,
+                               no_input=no_input, overwrite=overwrite)
+    return Path(result['path'])
 
 
 def _create_workspace(project_slug, *, output_dir, starter, lang, no_input, overwrite):
-    """Return both the actual directory and the normalized starter package slug."""
-    from cookiecutter.exceptions import CookiecutterException, OutputDirExistsException
-    from cookiecutter.main import cookiecutter
+    """Use the resolved Cookiecutter choices for installation and the CLI preview."""
+    from cookiecutter.exceptions import CookiecutterException
+    from cookiecutter.generate import generate_context, generate_files
+    from cookiecutter.prompt import prompt_for_config
 
     normalized_lang = normalize_language(lang)
     normalized_starter = normalize_starter(starter)
@@ -155,24 +169,18 @@ def _create_workspace(project_slug, *, output_dir, starter, lang, no_input, over
         extra_context['project_slug'] = target_root.name or 'my-report'
 
     template_ref = resources.files('typeast.workspace').joinpath('templates', 'workspace')
-    with resources.as_file(template_ref) as template_path, TemporaryDirectory(prefix='typeast-init-') as replay_dir:
+    with resources.as_file(template_ref) as template_path, TemporaryDirectory(prefix='typeast-init-') as temp:
         try:
-            created = cookiecutter(
-                str(template_path),
-                no_input=effective_no_input,
-                extra_context=extra_context or None,
-                output_dir=str(Path(replay_dir) / 'workspace' if in_place else target_root),
-                overwrite_if_exists=overwrite,
-                default_config={'replay_dir': replay_dir},
-                accept_hooks=False,
-            )
-        except OutputDirExistsException as error:
-            raise DiagnosticError(
-                'output_exists',
-                str(error),
-                path=target_root,
-                hint='Choose another project name or pass --overwrite.',
-            ) from None
+            context = generate_context(str(template_path / 'cookiecutter.json'), extra_context=extra_context)
+            options = prompt_for_config(context, no_input=effective_no_input)
+            starter = normalize_starter(options['starter'])
+            slug = options['__slug']
+            # A standalone distribution normally uses the project name as its import name.
+            module = slug.replace('-', '_')
+            if starter == 'plugin' and module.isidentifier() and not keyword.iskeyword(module) and module != 'typeast':
+                options['__module'] = module
+            staged = Path(generate_files(repo_dir=template_path, context={'cookiecutter': options},
+                                         output_dir=temp, accept_hooks=False))
         except CookiecutterException as error:
             raise DiagnosticError(
                 'scaffold_error',
@@ -180,8 +188,7 @@ def _create_workspace(project_slug, *, output_dir, starter, lang, no_input, over
                 path=target_root,
                 hint='Check target directory permissions and options.',
             ) from None
-        created = Path(created).resolve()
-        if in_place:
-            _install_in_place(created, target_root, overwrite)
-            return target_root, created.name
-        return created, created.name
+        root = target_root if in_place else target_root / staged.name
+        files = _install(staged, root, starter=starter, in_place=in_place, overwrite=overwrite)
+        return dict(path=str(root), project_slug=slug, starter=starter, lang=options['language'], files=files,
+                    entry=str(root / 'manuscript' / 'main.md') if starter != 'plugin' else None)

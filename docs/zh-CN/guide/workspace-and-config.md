@@ -2,6 +2,33 @@
 
 Typeast 按确定性顺序合并工作区默认配置、YAML `include`、模板 frontmatter 和构建 profile，让文档排版、构建流程与正文内容彻底解耦。
 
+## 选择工作区模板 {#starters}
+
+在新目录中运行 `typeast init .` 等同于 `typeast init . --starter manuscript`。需要安装 Typeast 时，先看[快速开始](./getting-started)。
+
+| 工作区 | 初始化命令 | 生成的主要目录 | 适合的工作 |
+| --- | --- | --- | --- |
+| 原稿 | `typeast init .` | `manuscript/` | 用内置扩展或已安装的插件写作 |
+| 插件 | `typeast init . --starter plugin` | `src/`、`tests/` | 开发、测试并分发可复用的 Python 插件 |
+| 组合 | `typeast init . --starter combined` | `manuscript/`、`src/`、`tests/` | 在同一项目中编写原稿和本地扩展 |
+
+三种模板都会提供 `pyproject.toml`、`.gitignore`、中英文 README 和对应的 `AGENTS.md`。加上 `--lang zh-CN` 可以生成中文示例。原稿工作区不配置 Python 包构建后端。新建插件或组合工作区时，模板会配置 setuptools，并通过 `path = "src"` 启用本地插件。
+
+`--starter` 只影响初始化时生成的文件。Typeast 不在项目配置中保存这个选项。之后可以给原稿工作区[添加本地插件](#local-plugins)，无需重新初始化。
+
+### 查看生成结果
+
+原稿和组合工作区可以运行 `typeast publish manuscript/main.md`。组合工作区的第二章用 `reading-note` 为提示段添加标题。
+
+插件工作区没有示例原稿。以下命令在项目环境中检查扩展注册并使用临时原稿验证渲染结果。
+
+```sh
+typeast inspect renderers reading-note
+python -m unittest discover -s tests -v
+```
+
+例如，在 `my-plugin` 目录初始化的插件包位于 `src/my_plugin/`。使用 `uv build --wheel` 构建后，在另一个工作区安装该 wheel，并声明 `factory = "my_plugin::Plugin"`。已安装的插件省略 `path`。
+
 ## 推荐项目目录结构
 
 Typeast 推荐一套统一目录结构：将 `pyproject.toml` 放在根目录，**插件代码目录（`src/`）**与**原稿目录（`manuscript/`）**按需存在：
@@ -19,9 +46,6 @@ my-project/
 └── tests/                 # [按需] 基于虚构数据的插件回归测试
 ```
 
-- **纯写文档的工作区**（仅用内置功能或已安装的外部插件）：保留 `pyproject.toml` + `manuscript/`（无需 `src/` 或 `tests/`）。
-- **可复用插件 / 规范套件仓库**：保留 `pyproject.toml` + `src/<package>/` + `tests/`（用虚构测试夹具验证，不存放真实业务原稿）。
-- **原稿与本地插件**可在同一个项目中维护。将原稿放在 `manuscript/`，插件放在 `src/<package>/`。[初始化](./getting-started)时可传入 `--starter renderer` 启用本地渲染器。
 - **入口与子目录约定**：推荐在 `manuscript/` 顶层只保留 `AGENTS.md`、`defaults.yml` 与 `main.md`，将各章节与资源放入 `manuscript/chapters/`（及按需扩展 `figures/`、`appendices/` 等子目录）。这仅为推荐约定，不限制具体文件名，命令行可显式传入任意入口路径。
 - **AI 协作约定拆分**：同时包含原稿与插件代码的工作区，可在根目录放简短总览 `AGENTS.md`，并分别在 `manuscript/AGENTS.md`（写作规范）和 `src/AGENTS.md`（插件与测试规范）维护各自规则。
 
@@ -54,12 +78,12 @@ typeast init . --lang zh-CN
 
 ### 克隆已有工作区
 
-在根目录安装依赖后直接发布。使用 uv 或 Poetry 时，请把对应的锁文件提交到仓库。
+克隆后跳过 `init`。原稿和组合工作区可以按下表发布，独立插件则使用上面的测试命令。使用 uv 或 Poetry 时，请把对应的锁文件提交到仓库。
 
 | 环境 | 安装依赖 | 发布 |
 | --- | --- | --- |
 | uv | 已有 `uv.lock` 时使用 `uv sync --locked`，否则使用 `uv sync` | `uv run typeast publish manuscript/main.md` |
-| Conda 或 venv | 使用模板默认打包配置时，激活环境并运行 `python -m pip install -e .` | `typeast publish manuscript/main.md` |
+| Conda 或 venv | 原稿工作区使用 `python -m pip install --pre typeast`，带默认打包配置的插件或组合工作区使用 `python -m pip install -e .` | `typeast publish manuscript/main.md` |
 | Poetry 2 | `poetry install --no-root` | `poetry run typeast publish manuscript/main.md` |
 
 使用 uv 时，第一次运行 `uv run` 会同步环境并生成 `uv.lock`。要更新 Typeast，依次运行 `uv lock --upgrade-package typeast` 和 `uv sync --locked`。
@@ -92,9 +116,9 @@ strict = true
 
 工作区字段写在第一个插件表之前。`[tool.typeast.plugins.options]` 为紧邻的上一个插件工厂提供参数。工作区内的相对路径均以 TOML 文件所在目录为基准。
 
-### 从工作区加载本地插件
+### 从工作区加载本地插件 {#local-plugins}
 
-`typeast init . --starter renderer` 会在当前项目启用本地插件。默认的 `markdown` 模板保留同一份源码，在 `pyproject.toml` 中取消以下三行的注释即可启用。示例目录名为 `my-report`。
+在名为 `my-report` 的目录运行 `typeast init . --starter combined` 会生成以下声明。已有原稿工作区可以直接添加 `src/typeast_my_report_plugin/` 及其插件代码，然后在 `pyproject.toml` 末尾加入相同的声明。
 
 ```toml
 [[tool.typeast.plugins]]

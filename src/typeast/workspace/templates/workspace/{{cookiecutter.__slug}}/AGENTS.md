@@ -1,31 +1,39 @@
 {% if cookiecutter.language == 'en' -%}
 # {{ cookiecutter.__slug }} workspace guidelines
 
-Run commands from the workspace root and review `[tool.typeast]` in `pyproject.toml`, `manuscript/defaults.yml`, and `manuscript/main.md` before making changes.
+Run commands from the project root. Read `[tool.typeast]` in `pyproject.toml` first. Keep the existing environment manager, dependencies and build settings.
+{% if cookiecutter.starter != 'plugin' %}
+## Manuscripts
 
-- Read `manuscript/AGENTS.md` before editing manuscripts or assets in `manuscript/`.
-- Read `src/AGENTS.md` before editing plugin code in `src/` or tests in `tests/`.
-- Typeast manages `output/` and `.typeast/`. Edit source files instead of generated DOCX files, and keep build reports with local paths out of version control.
+- Read `manuscript/AGENTS.md` before editing chapters or assets. Review `manuscript/main.md` and `manuscript/defaults.yml`.
+- Run `uv run typeast check manuscript/main.md` and `uv run typeast publish manuscript/main.md`. Verify `output/main.docx` and `output/main.build.json`. Keep generated documents and reports out of Git.
+{% endif -%}
+{% if cookiecutter.starter != 'manuscript' %}
+## Plugins
 
-## Verification and handoff
+- Read `src/AGENTS.md` before editing `src/{{ cookiecutter.__module }}/` or `tests/`. Register extensions in `__init__.py`.
+- Run `uv run typeast inspect renderers reading-note` and `uv run python -m unittest discover -s tests -v`. Use synthetic inputs.
+{% endif %}
+## Environment and handoff
 
-1. Keep the workspace's environment manager. With uv, commit `uv.lock` and use `uv sync --locked` for a checked-in lockfile. In an active Conda or venv environment, omit `uv run`. For a clone using the template's packaging settings, `python -m pip install -e .` installs project dependencies. With Poetry 2, run `poetry install --no-root` in a fresh clone, then `poetry run typeast check manuscript/main.md` and `poetry run typeast publish manuscript/main.md`. Replace `uv run` with `poetry run` below.
-2. Run `uv run typeast check manuscript/main.md` to validate configuration, composition links and bindings, then `uv run typeast publish manuscript/main.md` to verify `output/main.docx` and `output/main.build.json`.
-3. Run `uv run python -m unittest discover -s tests -v` after editing plugin code.
-4. Report changed files, commands run, and whether the rendered layout was inspected in Word.
+With uv, use `uv sync --locked` for a checked-in lockfile. With Poetry, run `poetry install --no-root` after cloning and replace `uv run` with `poetry run`. In an active Conda or venv environment, omit `uv run`. Report changed files, commands and any checks skipped.
 {% else -%}
 # {{ cookiecutter.__slug }} 工作区协作约定
 
-从工作区根目录运行命令，改动前先查看 `pyproject.toml` 中的 `[tool.typeast]`、`manuscript/defaults.yml` 和 `manuscript/main.md`。
+在项目根目录运行命令。先阅读 `pyproject.toml` 的 `[tool.typeast]`，保留已有的环境管理工具、依赖和构建配置。
+{% if cookiecutter.starter != 'plugin' %}
+## 原稿
 
-- 编辑 `manuscript/` 下的原稿与资源时，先阅读 `manuscript/AGENTS.md`。
-- 编辑 `src/` 下的插件代码或 `tests/` 下的测试时，先阅读 `src/AGENTS.md`。
-- `output/` 和 `.typeast/` 由构建器管理，不要手改成品 DOCX，也不要把构建报告中的本地路径提交到仓库。
+- 编辑正文或资源前阅读 `manuscript/AGENTS.md`，核对 `manuscript/main.md` 和 `manuscript/defaults.yml`。
+- 运行 `uv run typeast check manuscript/main.md` 和 `uv run typeast publish manuscript/main.md`，核对 `output/main.docx` 与 `output/main.build.json`。成品和报告不提交到 Git。
+{% endif -%}
+{% if cookiecutter.starter != 'manuscript' %}
+## 插件
 
-## 验证与交接
+- 编辑 `src/{{ cookiecutter.__module }}/` 或 `tests/` 前阅读 `src/AGENTS.md`。在 `__init__.py` 注册扩展。
+- 运行 `uv run typeast inspect renderers reading-note` 和 `uv run python -m unittest discover -s tests -v`，测试使用虚构语料。
+{% endif %}
+## 环境与交接
 
-1. 沿用项目选择的环境。使用 uv 时提交 `uv.lock`，已有锁文件时用 `uv sync --locked`。使用 Conda 或 venv 时，在已激活的环境中省略 `uv run`。克隆使用模板默认打包配置的项目后，可用 `python -m pip install -e .` 安装项目依赖。使用 Poetry 2 时，克隆后运行 `poetry install --no-root`，再执行 `poetry run typeast check manuscript/main.md` 和 `poetry run typeast publish manuscript/main.md`。后续将 `uv run` 换成 `poetry run`。
-2. 运行 `uv run typeast check manuscript/main.md` 检查配置、组合链接和绑定，再运行 `uv run typeast publish manuscript/main.md` 核对 `output/main.docx` 与 `output/main.build.json`。
-3. 改动插件后运行 `uv run python -m unittest discover -s tests -v`。
-4. 交接时说明修改了哪些源文件、执行了哪些检查及未在 Word 中实机查看的项目。
+已有 uv 锁文件时运行 `uv sync --locked`。使用 Poetry 时，克隆后运行 `poetry install --no-root`，后续将 `uv run` 换成 `poetry run`。使用 Conda 或 venv 时，在已激活环境中省略 `uv run`。交接时说明修改内容、执行的命令和未完成的检查。
 {% endif -%}

@@ -52,24 +52,26 @@ def _success(console, message, path):
 def print_workspace(console, result):
     root = Path(result['path'])
     _success(console, 'Workspace created', root)
-    # Show the starter's files only. An overwritten directory may contain other work.
     project = Tree(Text(root.name + '/', style=f'bold {ACCENT}'))
-    project.add(Text('pyproject.toml  [tool.typeast]'))
-    manuscript = project.add('manuscript/')
-    manuscript.add(Text('main.md', style=ACCENT))
-    manuscript.add('defaults.yml')
-    manuscript.add('chapters/')
-    module = 'typeast_' + result['project_slug'].replace('-', '_') + '_plugin'
-    project.add(f'src/{module}/renderers.py')
-    project.add('AGENTS.md')
+    branches = {Path('.'): project}
+    for name in result['files']:
+        path = Path(name)
+        for parent in reversed(path.parents):
+            if parent not in branches:
+                branches[parent] = branches[parent.parent].add(Text(parent.name + '/'))
+        label = path.name + ('  [tool.typeast]' if name == 'pyproject.toml' else '')
+        style = ACCENT if name in ('manuscript/main.md', 'tests/test_plugin.py') else ''
+        branches[path.parent].add(Text(label, style=style))
     console.print(project)
     console.print(Text('Next steps', style='bold'))
     if root != Path.cwd().resolve():
         console.print(Text(f'  cd "{display_path(root)}"', style=ACCENT))
-    if result['starter'] == 'renderer':
-        console.print(Text('  The local plugin is loaded from src/.', style='dim'))
     console.print(Text('  Run in the project environment', style='dim'))
-    console.print(Text('  typeast check manuscript/main.md\n  typeast publish manuscript/main.md', style=ACCENT))
+    if result['starter'] != 'manuscript':
+        console.print(Text('  typeast inspect renderers reading-note', style=ACCENT))
+        console.print(Text('  python -m unittest discover -s tests -v', style=ACCENT))
+    if result['entry']:
+        console.print(Text('  typeast check manuscript/main.md\n  typeast publish manuscript/main.md', style=ACCENT))
 
 
 def print_check(console, result):

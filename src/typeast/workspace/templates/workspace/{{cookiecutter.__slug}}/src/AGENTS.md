@@ -1,27 +1,23 @@
 {% if cookiecutter.language == 'zh-CN' -%}
 # 插件开发约定（`src/`）
 
-{% if cookiecutter.starter == 'renderer' -%}
-- 当前工作区已启用本地插件 `{{ cookiecutter.__module }}`，详见 `src/{{ cookiecutter.__module }}/renderers.py` 与 `manuscript/chapters/next-steps.md` 中的 `reading-note` 示例。
+- 在 `src/{{ cookiecutter.__module }}/renderers.py` 修改 `reading-note`。新扩展在同包的 `__init__.py` 中通过 `Plugin.install(engine)` 和 `engine.register(...)` 注册。
+- 本地插件通过 `path = "src"` 加载，包内使用相对导入。用 `ctx.params` 和 `ctx.path` 读取作者提供的配置与资源，避免硬编码文件名。
+- 在 `tests/test_plugin.py` 中使用临时目录和虚构内容。运行 `uv run python -m unittest discover -s tests -v`。
+{% if cookiecutter.starter == 'combined' -%}
+- 同时检查 `manuscript/chapters/next-steps.md` 中的示例和全文成品。
 {% else -%}
-- 当前工作区默认仅使用内置扩展。启用本地插件时，取消 `pyproject.toml` 中 `[[tool.typeast.plugins]]`、`factory` 和 `path` 三行的注释。
+- 分发前用 `uv build --wheel` 构建，在独立环境中安装并检查插件。打包时核对帮助和素材均已包含。
 {% endif -%}
-- `path = "src"` 让 Typeast 直接加载工作区插件。包内使用相对导入，无需调整项目的包发现配置。
-- 在 `src/{{ cookiecutter.__module }}/` 中编写 `@renderer`、`@layout`、`@parser` 或 Hook，并在 `src/{{ cookiecutter.__module }}/__init__.py` 的 `Plugin.install(engine)` 中统一通过 `engine.register(...)` 注册。
-- 插件代码不得硬编码 `manuscript/` 中的具体文件名，应通过 `ctx.params`、`ctx.inject(..., default=...)`、`ctx.path` 与 `resource_path(...)` 工作。
-- 随插件分发的固定素材放入 `src/{{ cookiecutter.__module }}/assets/`，离线帮助放入 `src/{{ cookiecutter.__module }}/docs/` 并在 `pyproject.toml` 声明 `[tool.setuptools.package-data]`；工作区自定义命令行可在 `[project.scripts]` 注册。
-- 使用 Conda 或 venv 时，在已激活的环境中省略 `uv run`，使用 Poetry 时将其替换为 `poetry run`。改动插件后用 `uv run typeast inspect renderers reading-note`（或新扩展名）核对注册，并运行 `uv run python -m unittest discover -s tests -v`（测试须使用临时目录与虚构语料，不依赖真实 `manuscript/`）。
 {% else -%}
 # Plugin development guidelines (`src/`)
 
-{% if cookiecutter.starter == 'renderer' -%}
-- The local plugin `{{ cookiecutter.__module }}` is active; see `src/{{ cookiecutter.__module }}/renderers.py` and the `reading-note` example in `manuscript/chapters/next-steps.md`.
+- Edit `reading-note` in `src/{{ cookiecutter.__module }}/renderers.py`. Register extensions via `engine.register(...)` in `Plugin.install(engine)` in the adjacent `__init__.py`.
+- Use relative imports with `path = "src"`. Resolve author settings and assets using `ctx.params` and `ctx.path`. Avoid hardcoded file names.
+- Use temporary directories and synthetic inputs in `tests/test_plugin.py`. Run `uv run python -m unittest discover -s tests -v`.
+{% if cookiecutter.starter == 'combined' -%}
+- Also verify the example in `manuscript/chapters/next-steps.md` and the full document.
 {% else -%}
-- This workspace uses built-ins by default. To enable the local plugin, uncomment `[[tool.typeast.plugins]]`, `factory` and `path` in `pyproject.toml`.
+- Before distribution, run `uv build --wheel`, install the wheel in a separate environment and verify the plugin, including packaged help and assets.
 {% endif -%}
-- `path = "src"` loads the local plugin directly. Use relative imports inside the package and keep existing package discovery settings.
-- Implement `@renderer`, `@layout`, `@parser`, or hook handlers under `src/{{ cookiecutter.__module }}/` and register them in `Plugin.install(engine)` via `engine.register(...)` in `src/{{ cookiecutter.__module }}/__init__.py`.
-- Never hardcode specific chapter paths under `manuscript/`; rely on `ctx.params`, `ctx.inject(..., default=...)`, `ctx.path`, and `resource_path(...)`.
-- Place fixed plugin assets under `src/{{ cookiecutter.__module }}/assets/` and packaged help under `src/{{ cookiecutter.__module }}/docs/` with `[tool.setuptools.package-data]` in `pyproject.toml`. Register workspace CLI commands under `[project.scripts]`.
-- Omit `uv run` in an active Conda or venv environment, or replace it with `poetry run` for Poetry. After editing plugin code, inspect registration with `uv run typeast inspect renderers reading-note` (or your extension name) and run `uv run python -m unittest discover -s tests -v` using isolated temporary inputs rather than real `manuscript/`.
 {% endif -%}

@@ -46,7 +46,15 @@ uv run --no-sync typeast inspect pipeline examples/pages/report.md --json
 
 ## 4. 内置工作区模板（`src/typeast/workspace/templates/workspace/`）
 
-修改随包分发的工作区脚手架模板或 `typeast init` 后，需确保 `starter=markdown` / `starter=renderer` 与 `language=en` / `language=zh-CN` 均可正常生成并通过 `check`、`publish` 与工作区内 `tests/test_plugin.py`（重建 wheel 后运行 `uv run --no-sync python -m unittest discover -s tests -p test_workspace_template.py -v` 验证）。
+修改 `typeast init` 或随包分发的 Cookiecutter 模板时，保持三种 starter 共用一套模板。starter 只决定初始化生成的文件，不写入 `[tool.typeast]`，也不参与渲染调度。修改模板后同步维护根目录及各子目录生成的 `AGENTS.md` 和中英文 README。每种工作区的指引只引用实际生成的文件。
+
+| Starter | 生成内容 | 验收 |
+| --- | --- | --- |
+| `manuscript`（默认） | 原稿和共享样式，无本地源码、测试和打包后端 | 对 `manuscript/main.md` 执行 `check` 和 `publish` |
+| `plugin` | 独立 Python 插件包与隔离测试，无原稿目录 | 检查 `inspect renderers reading-note`、`tests/test_plugin.py` 与插件 wheel |
+| `combined` | 原稿、本地插件与隔离测试，示例原稿调用本地渲染器 | 同时检查原稿构建和插件测试 |
+
+在安装新 wheel 后运行 `uv run --no-sync python -m unittest discover -s tests -p test_workspace_template.py -v`，覆盖 `en` 和 `zh-CN` 共六种组合。检查 `init .` 保留已有项目配置，预览只列出实际写入的文件。插件模板的 `init --json` 返回 `entry: null`，其他两种返回示例原稿路径。所有文档命令都要显式传入模板路径。
 
 ## 5. 发版流程（PyPI）
 

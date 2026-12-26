@@ -36,17 +36,17 @@ Unboxed symbols represent data. **Solid borders** mark the pipeline stages, and 
 
 The orange dots mark four optional [hook points](./lifecycle-and-hooks#lifecycle-hook-stages) before and after parsing and rendering. This example runs without hooks. To check that the book title is bold, you could add a hook after parsing.
 
-Build a reading card from one Markdown file. The `renderer` starter provides a local plugin that adds a label above the book title. Typeast registers this renderer, the built-in parser, and the built-in layout through the same `engine.register(...)` method.
+Build a reading card from one Markdown file. The `combined` starter provides a local plugin that adds a label above the book title. Typeast registers this renderer, the built-in parser, and the built-in layout through the same `engine.register(...)` method.
 
 Start in a new directory called `book-club`. Its name determines the plugin package name used below.
 
 ```sh
 mkdir book-club
 cd book-club
-uvx typeast init . --starter renderer
+uvx typeast init . --starter combined
 ```
 
-With Conda, venv or Poetry, choose your environment in [Quick Start](../guide/getting-started) and add `--starter renderer` to `init .`. The starter loads the plugin directly via `path = "src"`. Replace `uv run` below with `poetry run` for Poetry or omit it in an active Conda or venv environment.
+With Conda, venv or Poetry, choose your environment in [Quick Start](../guide/getting-started) and add `--starter combined` to `init .`. The starter loads the plugin directly via `path = "src"`. Replace `uv run` below with `poetry run` for Poetry or omit it in an active Conda or venv environment.
 
 Create `manuscript/chapters/card.md`. The diagram shows only the Markdown body. The parser defaults to `markdown`. In the YAML front matter, select the plugin’s `reading-note` renderer and `page-layout` for the running header.
 

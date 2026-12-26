@@ -45,6 +45,10 @@ typeast init . --lang zh-CN
 typeast publish manuscript/main.md
 ```
 
+### 验证工作区模板
+
+在不同的空目录中分别验证三种起步模板，覆盖英语和简体中文。`manuscript` 是默认值，运行上面的发布命令。`plugin` 使用 `--starter plugin`，在工作区根目录运行 `typeast inspect renderers reading-note` 和 `python -m unittest discover -s tests -v`。`combined` 使用 `--starter combined`，同时检查原稿和插件。按所选环境添加 `uv run` 或 `poetry run` 前缀。
+
 ### 验证发行包
 
 先确保 `dist/` 为空。测试会检查实际打包的文件，因此要从 sdist 构建 wheel，再将它装入已同步锁定依赖的环境。测试命令保留 `--no-sync`，避免 uv 提前切回可编辑安装。

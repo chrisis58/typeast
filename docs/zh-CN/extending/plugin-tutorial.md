@@ -5,7 +5,7 @@
 全程只需 Python 3.10+ 和已安装的 Typeast，无需 Microsoft Word。
 
 ::: tip 想从现成脚手架开始？
-在新项目目录运行 `uvx typeast init . --starter renderer --lang zh-CN`，即可生成包含 `pyproject.toml`、本地插件与隔离测试的完整工作区。使用 Conda、venv 或 Poetry 时，按[快速开始](../guide/getting-started)选择环境，并在 `init .` 后加上 `--starter renderer`。
+在新目录运行 `uvx typeast init . --starter plugin --lang zh-CN` 可生成独立插件包和测试。希望用示例原稿试用插件时，选择 `--starter combined`。使用 Conda、venv 或 Poetry 时，将对应选项加在[快速开始](../guide/getting-started)中的 `init .` 命令后。下文从空目录手动搭建示例。
 :::
 
 ## 第一部分：最小可用插件

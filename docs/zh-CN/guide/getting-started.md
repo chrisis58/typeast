@@ -1,6 +1,6 @@
 # 快速开始
 
-把两份 Markdown 文件合成一份可编辑的 Word 文档。需要 Python 3.10+ 和 Typeast 0.2.0a3 或更高版本。Typeast 已包含 Pandoc。
+把两份 Markdown 文件合成一份可编辑的 Word 文档。需要 Python 3.10+ 和最新版 Typeast。Typeast 已包含 Pandoc。
 
 ## 1. 创建工作区
 
@@ -41,7 +41,7 @@ poetry run typeast init . --lang zh-CN
 
 :::
 
-`init .` 在当前目录生成示例工作区。下面列出了写作时常用的文件。点击 `main.md` 查看章节顺序，点击 `overview.md` 预览第一章。
+`init .` 默认在当前目录生成原稿工作区（`manuscript`）。下面列出了写作时常用的文件。点击 `main.md` 查看章节顺序，点击 `overview.md` 预览第一章。
 
 ::: code-group
 

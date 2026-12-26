@@ -255,11 +255,11 @@ class CommandDisplayTests(unittest.TestCase):
         self.assertFalse((self.root / 'output').exists())
 
     def test_init_tree_next_commands_and_json(self):
-        args = ('init', 'Book Club', '--starter', 'renderer', '--lang', 'zh', '-o', self.root)
+        args = ('init', 'Book Club', '--starter', 'combined', '--lang', 'zh', '-o', self.root)
         out, err = self.run_cli(*args, '--format', 'rich')
         self.assertEqual(err, '')
         for part in ('Workspace created', 'book-club', 'pyproject.toml', '[tool.typeast]', 'manuscript/', 'defaults.yml',
-                     'src/typeast_book_club_plugin/renderers.py', 'AGENTS.md', 'The local plugin is loaded from src/',
+                     'src/', 'typeast_book_club_plugin/', 'renderers.py', 'AGENTS.md', 'tests/', 'test_plugin.py',
                      'typeast check manuscript/main.md', 'typeast publish manuscript/main.md'):
             self.assertIn(part, out)
         _, err = self.run_cli(*args, '--format', 'rich', status=1)
@@ -267,16 +267,25 @@ class CommandDisplayTests(unittest.TestCase):
         out, _ = self.run_cli('init', 'demo', '-o', self.root, '--format', 'rich', '--json', out=Terminal)
         self.assertEqual(json.loads(out)['project_slug'], 'demo')
 
-    def test_in_place_init_shows_normalized_package_and_environment_neutral_commands(self):
-        folder = self.root / 'Book Club'
-        folder.mkdir()
+    def test_in_place_init_shows_only_selected_files_and_commands(self):
         self.addCleanup(os.chdir, Path.cwd())
-        os.chdir(folder)
-        out, _ = self.run_cli('init', '.', '--format', 'rich')
-        self.assertIn('src/typeast_book_club_plugin/renderers.py', out)
-        self.assertIn('typeast publish manuscript/main.md', out)
-        for part in ('cd "', 'uv ', 'pip ', 'conda ', 'The local plugin is loaded from src/'):
-            self.assertNotIn(part, out)
+        for starter in ('manuscript', 'plugin', 'combined'):
+            with self.subTest(starter=starter):
+                folder = self.root / starter
+                folder.mkdir()
+                os.chdir(folder)
+                (folder / 'private.txt').touch()
+                args = () if starter == 'manuscript' else ('--starter', starter)
+                out, _ = self.run_cli('init', '.', *args, '--format', 'rich')
+                for part in ('manuscript/', 'main.md', 'defaults.yml', 'typeast publish manuscript/main.md'):
+                    self.assertEqual(part in out, starter != 'plugin')
+                for part in ('src/', 'renderers.py', 'tests/', 'test_plugin.py', 'python -m unittest'):
+                    self.assertEqual(part in out, starter != 'manuscript')
+                for part in ('cd "', 'uv ', 'pip ', 'conda ', 'private.txt'):
+                    self.assertNotIn(part, out)
+        plain, _ = self.run_cli('init', 'my-plugin', '--starter', 'plugin', '--format', 'plain')
+        self.assertIn('src/my_plugin/renderers.py', plain)
+        self.assertNotIn('manuscript/', plain)
 
     def test_clean_reports_skipped_publications_on_stderr(self):
         folder = self.root / 'output'
@@ -321,9 +330,12 @@ class CommandDisplayTests(unittest.TestCase):
         self.assertIn('writes=', output)
 
     def test_format_does_not_silence_interactive_init(self):
-        with patch('cookiecutter.main.cookiecutter', return_value=str(self.root / 'my-report')) as generate:
-            self.run_cli('init', '-o', self.root, '--format', 'rich')
-        self.assertFalse(generate.call_args.kwargs['no_input'])
+        with patch('cookiecutter.prompt.read_user_variable', return_value='my-report'), \
+                patch('cookiecutter.prompt.read_user_choice', side_effect=['en', 'plugin']):
+            out, _ = self.run_cli('init', '-o', self.root, '--format', 'rich')
+        self.assertIn('my_report/', out)
+        self.assertIn('python -m unittest', out)
+        self.assertNotIn('typeast publish', out)
 
     def test_invalid_format_rejected_before_side_effects(self):
         out, err = self.run_cli('init', 'demo', '-o', self.root, '--format', 'bad', status=2)
