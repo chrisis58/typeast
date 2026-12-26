@@ -24,7 +24,7 @@ uv run typeast publish manuscript/main.md
 
 打开 `output/main.docx` 查看成品，并在 `output/main.build.json` 查看耗时与构建记录（报告包含本地路径，分享前请检查）。
 
-`manuscript/` 顶层仅保留 `AGENTS.md`、推荐主入口 `main.md`（可自由重命名）与共享样式配置 `defaults.yml`，新增章节放在 `manuscript/chapters/` 下并在 `manuscript/main.md` 中添加相对链接。
+`manuscript/` 顶层仅保留 `AGENTS.md`、推荐主入口 `main.md`（可自由重命名）与共享样式配置 `defaults.yml`，新增章节放在 `manuscript/chapters/` 下并在 `manuscript/main.md` 中用独立成段的 `.compose` 链接引入。
 
 想看看完整稿件如何组织，可以打开[期刊论文示例](./article-example)。这个独立工作区将多份 Markdown 章节、参考文献和 CSV 数据排成六页论文，也可以直接下载成品。
 
@@ -58,7 +58,7 @@ uv run python -m unittest discover -s tests -v
 
 示例在 `examples/pyproject.toml` 的 `[tool.typeast]` 中声明工作区，复用仓库根目录的 Python 环境和锁文件。如果已进入 `examples/`，可运行 `uv run --locked --project .. typeast check pages/report.zh-CN.md` 指定根目录的环境。
 
-试用未发布的版本时，将工作区建在源码仓库旁边，并让工作区使用同一份引擎源码。新版模板需要支持 `[tool.typeast]` 和 `.compose` 链接的引擎。
+试用未发布的版本时，将工作区建在源码仓库旁边，并让工作区使用同一份引擎源码。当前模板需要 Typeast `0.2.0a2` 或更高版本（支持 `[tool.typeast]` 和 `.compose` 链接）。
 
 ```sh
 uv run --locked typeast init my-report --output-dir .. --lang zh-CN

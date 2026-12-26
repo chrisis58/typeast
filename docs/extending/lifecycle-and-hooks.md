@@ -48,8 +48,8 @@ Decorators use underscores (`@pre_parse`), while YAML `build` queues use hyphens
 | Decorator | YAML queue | Context & contract | Commands |
 | --- | --- | --- | --- |
 | `@pre_parse(name)` | `build.pre-parse` | `PreParseContext` (`template`, `log`, `report`) → return same or new `Template` | `check`, `render`, `publish` |
-| `@post_parse(name)` | `build.post-parse` | `PostParseContext` (`ast`, `resource_base`, `log`, `report`) → edit assembled AST in place | `check`, `render`, `publish` |
-| `@pre_render(name)` | `build.pre-render` | `PreRenderContext` (`ast`, `resource_base`, `log`, `report`) → prepare AST/resources in place | `render`, `publish` |
+| `@post_parse(name)` | `build.post-parse` | `PostParseContext` (`ast`, `resource_base`, `log`, `report`, `advance`) → edit assembled AST in place | `check`, `render`, `publish` |
+| `@pre_render(name)` | `build.pre-render` | `PreRenderContext` (`ast`, `resource_base`, `log`, `report`, `advance`) → prepare AST/resources in place | `render`, `publish` |
 | `@post_render(name)` | `build.post-render` | `PostRenderContext` (`data`, `log`, `report`) → return DOCX `bytes` | `render`, `publish` |
 | `@pre_publish(name, requires_word=False, layout=False, read_only=False)` | `build.pre-publish` | `PrePublishContext` → return DOCX `bytes`, edit `ctx.document` in place, or return a Word layout callback | `publish` |
 | `@post_publish(name, requires_word=False)` | `build.post-publish` | `PostPublishContext` (`workspace`, `profile`, `docx`, `build_report`, `log`, `report`) → return `None` or `PostPublishResult` | `publish` |

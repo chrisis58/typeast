@@ -64,7 +64,7 @@ uv run typeast check manuscript/main.md
 uv run typeast publish manuscript/main.md
 ```
 
-The starter on this branch stores workspace paths and plugins in `[tool.typeast]` in `pyproject.toml`. Shared styles and build profiles stay in `manuscript/defaults.yml`.
+The starter stores workspace paths and plugins in `[tool.typeast]` in `pyproject.toml`. Shared styles and build profiles stay in `manuscript/defaults.yml`.
 
 For a local checkout, run `uv sync --locked` and `uv run --locked typeast publish examples/pages/report.md` at the repository root. See [Quick Start](https://chrisis58.github.io/typeast/guide/getting-started) for local development and the plugin starter.
 
@@ -78,7 +78,7 @@ Full searchable bilingual documentation lives at **[chrisis58.github.io/typeast]
 
 - [What is Typeast?](https://chrisis58.github.io/typeast/guide/what-is-typeast) · [Quick Start](https://chrisis58.github.io/typeast/guide/getting-started)
 - [Workspace & Project Layout](https://chrisis58.github.io/typeast/guide/workspace-and-config) · [Writing & Composition](https://chrisis58.github.io/typeast/guide/writing-and-composition) · [Styling & Page Layout](https://chrisis58.github.io/typeast/guide/styling-and-layout)
-- [Built-in Extensions](https://chrisis58.github.io/typeast/builtins/) (also readable offline via `typeast inspect renderers markdown --lang zh-CN`)
+- [Built-in Extensions](https://chrisis58.github.io/typeast/builtins/) (also readable offline via `typeast inspect renderers markdown`, or with `--lang zh-CN` for Chinese)
 - [Rendering Pipeline](https://chrisis58.github.io/typeast/extending/architecture) · [Build a Plugin](https://chrisis58.github.io/typeast/extending/plugin-tutorial) · [Lifecycle Hooks & Packaging](https://chrisis58.github.io/typeast/extending/lifecycle-and-hooks)
 - [CLI Reference](https://chrisis58.github.io/typeast/reference/cli) · [Build Report & Diagnostics](https://chrisis58.github.io/typeast/reference/build-report) · [DOCX Style Options](https://chrisis58.github.io/typeast/reference/docx-options) · [Python API](https://chrisis58.github.io/typeast/reference/python-api)
 

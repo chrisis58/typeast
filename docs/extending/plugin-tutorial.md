@@ -10,7 +10,7 @@ Run `uvx --prerelease=allow typeast init book-club --starter renderer` to genera
 
 ## Part 1: Minimal plugin
 
-Create an empty `note-demo` directory outside the Typeast repository in your active virtual environment (save all files as UTF-8):
+Create an empty `note-demo` directory outside the Typeast repository (save all files as UTF-8):
 
 ```text
 note-demo/
@@ -38,7 +38,7 @@ build-backend = "setuptools.build_meta"
 name = "typeast-demo-notes"
 version = "0.1.0"
 requires-python = ">=3.10"
-dependencies = ["typeast>=0.2.0a2.dev0,<0.3", "python-docx>=1.1,<2"]
+dependencies = ["typeast>=0.2.0a2,<0.3", "python-docx>=1.1,<2"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -324,7 +324,7 @@ uv run typeast publish manuscript/main.md
 
 | Symptom | First checks |
 | --- | --- |
-| `plugin_load_error` | Run `python -c "from demo_notes import Plugin; print(Plugin)"`. Verify the `::` separator in `factory`, and run inside the workspace or pass `--config`. |
+| `plugin_load_error` | Run `uv run python -c "from demo_notes import Plugin; print(Plugin)"`. Verify the `::` separator in `factory`, and run inside the workspace or pass `--config`. |
 | Listed hook never runs | Inspect `queues` with `uv run typeast inspect pipeline ... --profile ...`. Confirm the hook is declared on the entry (not only on a child) and not cleared by a profile. |
 | `check` passes but `publish` fails | Run `uv run typeast render` to an unused path to separate rendering errors from `pre-publish` steps. |
 | `layout_conflict` or `missing_section` | Check declared `writes`, parent/child `section=True` ownership, and guard reusable containers with `if ctx.section is not None`. |

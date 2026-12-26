@@ -3,7 +3,7 @@
 Typeast emits two structured JSON formats designed for CI pipelines, scripts, and AI coding agents:
 
 1. **`.build.json`** written beside every published DOCX by `typeast publish`.
-2. **`--json` stdout payloads** emitted by `typeast check --json` and `typeast inspect ... --json`.
+2. **`--json` stdout payloads** emitted by `typeast init --json`, `typeast check --json`, and `typeast inspect ... --json`.
 
 ## Build report (`.build.json`)
 
@@ -87,7 +87,7 @@ for name, record in renderer_calls(data["renderers"]):
 
 ## Structured diagnostics (`--json`)
 
-`typeast check --json` and all `typeast inspect ... --json` queries print a single UTF-8 JSON object to stdout (plugin `print()` calls are redirected to stderr):
+`typeast init --json`, `typeast check --json`, and all `typeast inspect ... --json` queries print a single UTF-8 JSON object to stdout (plugin `print()` calls are redirected to stderr):
 
 ```json
 {
@@ -110,12 +110,13 @@ for name, record in renderer_calls(data["renderers"]):
 
 | Code | What to check |
 | --- | --- |
+| `output_exists`, `invalid_option`, `scaffold_error` | Target directory already exists (pass `--overwrite`), invalid `init` option, or workspace scaffolding failure |
 | `workspace_not_found`, `invalid_workspace`, `invalid_toml` | Check the `pyproject.toml` path, TOML syntax, `[tool.typeast]` and field types |
 | `invalid_template` | Check the reported template error, including YAML syntax in `defaults.yml`, included files or Markdown front matter |
 | `invalid_renderer_params` | `.typeast-params` mapping structure, key types, and Div attribute conflicts |
 | `plugin_load_error`, `plugin_init_error` | Plugin installation, `module::callable` factory syntax, and `options` |
 | `documentation_error` | Package name, `docs` resource path, and UTF-8 encoding |
-| `unknown_renderer`, `unknown_hook`, `wrong_hook_stage`, `unknown_style_set` | Extension catalog under the same `--config` and correct hook stage |
+| `unknown_parser`, `unknown_renderer`, `unknown_layout`, `unknown_hook`, `wrong_hook_stage`, `unknown_style_set` | Extension catalog under the same `--config` and correct hook stage |
 | `unknown_profile`, `unknown_build_option`, `invalid_queue` | Profile name, `build` keys, and list types |
 | `template_cycle`, `replay_queue_conflict` | Recursive include/assembly cycle or outdated expanded file |
 | `layout_conflict`, `invalid_page_boundary`, `missing_section` | Overlapping layout `writes`, page breaks inside cells/footnotes, or `ctx.section.export` inside an unowned container |

@@ -10,7 +10,7 @@
 
 ## 第一部分：最小可用插件
 
-在已激活的虚拟环境中，在仓库外部新建空目录 `note-demo`（所有文件使用 UTF-8 编码）：
+在仓库外部新建空目录 `note-demo`（所有文件使用 UTF-8 编码）：
 
 ```text
 note-demo/
@@ -38,7 +38,7 @@ build-backend = "setuptools.build_meta"
 name = "typeast-demo-notes"
 version = "0.1.0"
 requires-python = ">=3.10"
-dependencies = ["typeast>=0.2.0a2.dev0,<0.3", "python-docx>=1.1,<2"]
+dependencies = ["typeast>=0.2.0a2,<0.3", "python-docx>=1.1,<2"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -324,7 +324,7 @@ uv run typeast publish manuscript/main.md
 
 | 现象 | 优先检查 |
 | --- | --- |
-| `plugin_load_error` | 运行 `python -c "from demo_notes import Plugin; print(Plugin)"`；核对 `factory` 是否使用双冒号 `::`，确认在工作区根目录运行或传入 `--config`。 |
+| `plugin_load_error` | 运行 `uv run python -c "from demo_notes import Plugin; print(Plugin)"`；核对 `factory` 是否使用双冒号 `::`，确认在工作区根目录运行或传入 `--config`。 |
 | 配置了 Hook 但从未执行 | 用 `uv run typeast inspect pipeline ... --profile ...` 检查 `queues`，确认声明在入口而非子模板，且未被 profile 清空。 |
 | `check` 通过但 `publish` 失败 | 先运行 `uv run typeast render` 到新路径，区分渲染期错误与 `pre-publish` 阶段错误。 |
 | `layout_conflict` 或 `missing_section` | 检查布局 `writes` 是否重叠、父子 `section=True` 归属，并对可复用容器加 `if ctx.section is not None` 保护。 |

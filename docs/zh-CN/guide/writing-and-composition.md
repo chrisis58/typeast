@@ -38,7 +38,7 @@ title: 系统架构说明
 - 普通链接和列表保留原意。组合链接可放在文档顶层或布局 Div 内，放在行内或列表项中会报错。
 - **跨文件脚注与引用定义**：入口与各层 Markdown 模板会交给 Pandoc 联合读取，在一个文件中定义的引用链接或脚注（如 `[fig]: plot.png`）可在另一文件中直接引用。
 - **重复引用与锚点去重**：同一子模板被多次引用时，首次出现保留显式锚点（如 `#intro`），后续实例自动为冲突锚点加部件前缀（如 `#part-chapter-2--intro`）并更新内部链接；不同模板间若存在重复全局 ID 则报错并指出两处来源。
-- **子章节可独立预览**：每个章节本身仍是合法模板，可直接 `typeast publish chapters/design.md --profile draft` 快速预览单章。
+- **子章节可独立预览**：每个章节本身仍是合法模板，可直接运行 `uv run typeast publish manuscript/chapters/design.md --profile draft` 快速预览单章。
 
 完整规则见内置文档 [组合链接](/zh-CN/builtins/compose)。
 

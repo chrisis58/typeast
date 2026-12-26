@@ -76,8 +76,8 @@ output.write_bytes(
 
 - **装饰器**：`parser`、`renderer`、`layout`、`pre_parse`、`post_parse`、`pre_render`、`post_render`、`pre_publish`、`post_publish`
 - **别名与样式**：`template_alias`、`StyleSpec`、`StyleSet`、`LayoutTarget`
-- **上下文与结果**：`Template`、`ParserContext`、`RendererContext`、`RendererResult`、`LayoutContext`、`PreParseContext`、`PostParseContext`、`PreRenderContext`、`PostRenderContext`、`PrePublishContext`、`PostPublishContext`、`PostPublishResult`
-- **辅助工具**：`edit_bindings`、`resource_path`、`image_target`
+- **上下文、结果与进度事件**：`Template`、`ParserContext`、`RendererContext`、`RendererResult`、`LayoutContext`、`PreParseContext`、`PostParseContext`、`PreRenderContext`、`PostRenderContext`、`PrePublishContext`、`PostPublishContext`、`PostPublishResult`、`ProgressEvent`
+- **辅助工具**：`edit_bindings`、`expanded_markdown`、`plain`、`resource_path`、`image_target`
 - **组合辅助**（`typeast.builtins`）：`assemble(ctx, children)`
 - **Word 排版辅助**（`typeast.workspace.word`）：`AppliedWordLayout(data)`
 - **DOCX XML 差异对比**（`typeast.builtins.hooks.docx_diff`）：`compare_docx(baseline_bytes, target_bytes, base_label="baseline", deletions="comments")`

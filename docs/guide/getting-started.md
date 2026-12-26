@@ -24,7 +24,7 @@ On Windows with desktop Word, `uv add "typeast[word]"` enables Word automation. 
 
 Open `output/main.docx` to view the generated Word document, and inspect `output/main.build.json` for timings and diagnostics (review local paths before sharing).
 
-Keep the root of `manuscript/` clean with only `AGENTS.md`, `main.md` (freely renameable), and shared `defaults.yml`; place chapters under `manuscript/chapters/` and link them from `manuscript/main.md`.
+Keep the root of `manuscript/` clean with only `AGENTS.md`, `main.md` (freely renameable), and shared `defaults.yml`; place chapters under `manuscript/chapters/` and include them from `manuscript/main.md` using standalone `.compose` links.
 
 For a complete manuscript, explore the [journal article example](./article-example). Its standalone workspace combines multiple Markdown sections, a bibliography and CSV data. You can download the result before building it yourself.
 
@@ -58,7 +58,7 @@ To try the bundled sample, run `uv sync --locked` and `uv run --locked typeast p
 
 The sample uses `examples/pyproject.toml` for `[tool.typeast]` and shares the repository’s Python environment and lockfile. From inside `examples/`, run `uv run --locked --project .. typeast check pages/report.md` to select that environment.
 
-When testing an unreleased version, create the workspace alongside the checkout and use the same local engine for authoring. The current starter requires an engine that supports `[tool.typeast]` and `.compose` links.
+When testing an unreleased version, create the workspace alongside the checkout and use the same local engine for authoring. The starter requires Typeast `0.2.0a2` or later (`[tool.typeast]` and `.compose` links).
 
 ```sh
 uv run --locked typeast init my-report --output-dir ..
