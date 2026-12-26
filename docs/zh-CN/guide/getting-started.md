@@ -52,21 +52,6 @@ uv run python -m unittest discover -s tests -v
 
 模板包含 `tests/test_plugin.py`、双语 README 和分目录的 `AGENTS.md`。要交互式选择目录名、语言和起步模式，可运行 `uvx --prerelease=allow typeast init`。
 
-### 使用本地 Typeast 源码
-
-在仓库根目录运行 `uv sync --locked` 和 `uv run --locked typeast publish examples/pages/report.zh-CN.md` 可构建内置示例。
-
-示例在 `examples/pyproject.toml` 的 `[tool.typeast]` 中声明工作区，复用仓库根目录的 Python 环境和锁文件。如果已进入 `examples/`，可运行 `uv run --locked --project .. typeast check pages/report.zh-CN.md` 指定根目录的环境。
-
-试用未发布的版本时，将工作区建在源码仓库旁边，并让工作区使用同一份引擎源码。当前模板需要 Typeast `0.2.0a2` 或更高版本（支持 `[tool.typeast]` 和 `.compose` 链接）。
-
-```sh
-uv run --locked typeast init my-report --output-dir .. --lang zh-CN
-cd ../my-report
-uv add --editable ../typeast
-uv run typeast publish manuscript/main.md
-```
-
 ## 3. 离线查询内置扩展帮助
 
 Typeast 将双语帮助文档直接打进 wheel，无需联网即可查询：

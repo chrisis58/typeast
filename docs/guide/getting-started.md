@@ -52,21 +52,6 @@ uv run python -m unittest discover -s tests -v
 
 The starter includes `tests/test_plugin.py`, bilingual READMEs and scoped `AGENTS.md` files. For interactive setup, run `uvx --prerelease=allow typeast init` without a workspace name.
 
-### Working from a Typeast checkout
-
-To try the bundled sample, run `uv sync --locked` and `uv run --locked typeast publish examples/pages/report.md` at the repository root.
-
-The sample uses `examples/pyproject.toml` for `[tool.typeast]` and shares the repository’s Python environment and lockfile. From inside `examples/`, run `uv run --locked --project .. typeast check pages/report.md` to select that environment.
-
-When testing an unreleased version, create the workspace alongside the checkout and use the same local engine for authoring. The starter requires Typeast `0.2.0a2` or later (`[tool.typeast]` and `.compose` links).
-
-```sh
-uv run --locked typeast init my-report --output-dir ..
-cd ../my-report
-uv add --editable ../typeast
-uv run typeast publish manuscript/main.md
-```
-
 ## 3. Explore built-in extensions offline
 
 Typeast bundles its own help topics inside the wheel:
