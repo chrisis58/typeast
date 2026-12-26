@@ -61,6 +61,7 @@ const SECTIONS = [
   },
 ]
 
+const KNOWN_PAGES = new Set(SECTIONS.flatMap((section) => section.pages))
 const includeCache = new Map()
 
 function readIncludeRegion(spec) {
@@ -100,21 +101,41 @@ function routePath(page, localePrefix) {
   return `${localePrefix}${clean}`
 }
 
-function pageUrl(page, localePrefix) {
+function mdUrl(page, localePrefix) {
+  return `${siteUrl}${localePrefix}${page}.md`
+}
+
+function htmlUrl(page, localePrefix) {
   return `${siteUrl}${routePath(page, localePrefix)}`
 }
 
-function resolveDocLink(target, currentPage, localePrefix) {
+function resolveDocLink(target, currentPage, localePrefix, isImage) {
   if (/^(?:https?:|mailto:|#)/.test(target)) return target
   const [rawPath, hash] = target.split('#')
   const suffix = hash ? `#${hash}` : ''
+
+  let normalized
   if (rawPath.startsWith('/')) {
-    return `${siteUrl}${rawPath.replace(/^\/+/, '').replace(/\.md$/, '')}${suffix}`
+    normalized = rawPath.replace(/^\/+/, '')
+  } else {
+    const baseDir = posix.dirname(routePath(currentPage, localePrefix))
+    normalized = posix.normalize(posix.join(baseDir === '.' ? '' : baseDir, rawPath)).replace(/^\/+/, '')
   }
-  const baseDir = posix.dirname(routePath(currentPage, localePrefix))
-  const joined = posix.normalize(posix.join(baseDir === '.' ? '' : baseDir, rawPath))
-  const normalized = joined.replace(/\.md$/, '').replace(/(^|\/)index$/, '$1')
-  return `${siteUrl}${normalized.replace(/^\/+/, '')}${suffix}`
+
+  if (isImage) {
+    return `${siteUrl}${normalized}${suffix}`
+  }
+
+  const withoutMd = normalized.replace(/\.md$/, '').replace(/\/$/, '')
+  const candidateLocale = withoutMd.startsWith('zh-CN/') ? 'zh-CN/' : ''
+  const candidatePage = candidateLocale ? withoutMd.slice('zh-CN/'.length) : withoutMd
+  if (KNOWN_PAGES.has(candidatePage)) {
+    return `${siteUrl}${candidateLocale}${candidatePage}.md${suffix}`
+  }
+  if (KNOWN_PAGES.has(`${candidatePage}/index`)) {
+    return `${siteUrl}${candidateLocale}${candidatePage}/index.md${suffix}`
+  }
+  return `${siteUrl}${normalized}${suffix}`
 }
 
 function cleanMarkdown(raw, currentPage, localePrefix) {
@@ -171,9 +192,10 @@ function cleanMarkdown(raw, currentPage, localePrefix) {
     if (/^#{1,6}\s/.test(cleaned)) {
       cleaned = cleaned.replace(/\s+\{#[A-Za-z0-9_-]+\}\s*$/, '')
     }
-    // Rewrite relative doc links to canonical URLs while leaving reference-style definitions intact.
+    // Rewrite internal doc links to raw .md URLs and images to absolute site URLs.
     cleaned = cleaned.replace(/(!?\[[^\]]*\]\()([^)\s]+)(\))/g, (_, pre, target, post) => {
-      return `${pre}${resolveDocLink(target, currentPage, localePrefix)}${post}`
+      const isImage = pre.startsWith('!')
+      return `${pre}${resolveDocLink(target, currentPage, localePrefix, isImage)}${post}`
     })
 
     if (inContainer) {
@@ -204,7 +226,7 @@ function extractTitleAndSummary(cleaned, fallbackTitle) {
       trimmed.startsWith('```') ||
       trimmed.startsWith('~~~') ||
       trimmed.startsWith('|') ||
-      trimmed.startsWith('[') && /\b·\b/.test(trimmed)
+      (trimmed.startsWith('[') && /\b·\b/.test(trimmed))
     ) {
       continue
     }
@@ -223,7 +245,6 @@ function extractTitleAndSummary(cleaned, fallbackTitle) {
 }
 
 function verifyAllPagesCovered(localeDir) {
-  const expected = new Set(SECTIONS.flatMap((section) => section.pages))
   const found = []
   for (const dir of ['guide', 'builtins', 'extending', 'reference']) {
     const fullDir = join(localeDir, dir)
@@ -233,7 +254,7 @@ function verifyAllPagesCovered(localeDir) {
       found.push(key)
     }
   }
-  const missing = found.filter((key) => !expected.has(key))
+  const missing = found.filter((key) => !KNOWN_PAGES.has(key))
   if (missing.length > 0) {
     throw new Error(`Pages missing from scripts/generate-llms.mjs (${localeDir}): ${missing.join(', ')}`)
   }
@@ -253,7 +274,7 @@ function buildLocale({ localePrefix, localeDir, isZh }) {
       '',
       '给 AI Agent 的使用建议：',
       '- 如当前处于已配置的 Typeast 工作区中，优先使用离线 CLI 获取与已装版本和插件完全一致的精确信息：`uv run typeast inspect --json`、`uv run typeast inspect pipeline <entry.md> --json`、`uv run typeast check <entry.md> --json`。',
-      `- 如需一次性读取全部中文纯 Markdown 文档，请直接获取：[llms-full.txt](${siteUrl}zh-CN/llms-full.txt)。`,
+      `- 下方所有章节链接均直接指向清洗后的纯 Markdown（\`.md\`）文件；如需一次性读取全部中文文档，请直接获取 [llms-full.txt](${siteUrl}zh-CN/llms-full.txt)。`,
       '- 工作区配置位于根目录 `pyproject.toml` 的 `[tool.typeast]`，共享样式与构建配置位于 `manuscript/defaults.yml`，章节通过独立成段的 `[标题](路径.md){.compose}` 组合。',
       '',
     )
@@ -270,7 +291,7 @@ function buildLocale({ localePrefix, localeDir, isZh }) {
       '',
       'Guidance for AI agents:',
       '- Inside an existing Typeast workspace, prefer the offline CLI for exact version- and plugin-aware schemas: `uv run typeast inspect --json`, `uv run typeast inspect pipeline <entry.md> --json`, and `uv run typeast check <entry.md> --json`.',
-      `- For the complete plain-Markdown documentation bundle in one fetch, read [llms-full.txt](${siteUrl}llms-full.txt).`,
+      `- Every page link below resolves directly to clean plain Markdown (\`.md\`); for the complete documentation bundle in one fetch, read [llms-full.txt](${siteUrl}llms-full.txt).`,
       '- Workspaces are configured under `[tool.typeast]` in root `pyproject.toml`, shared styles/profiles live in `manuscript/defaults.yml`, and chapters are composed via standalone `[Title](path.md){.compose}` paragraphs.',
       '',
     )
@@ -281,6 +302,9 @@ function buildLocale({ localePrefix, localeDir, isZh }) {
     )
   }
 
+  const outDir = localePrefix ? join(publicRoot, localePrefix.replace(/\/$/, '')) : publicRoot
+  mkdirSync(outDir, { recursive: true })
+
   let pageCount = 0
   for (const section of SECTIONS) {
     indexLines.push(`## ${isZh ? section.zh : section.en}`, '')
@@ -289,9 +313,15 @@ function buildLocale({ localePrefix, localeDir, isZh }) {
       const raw = readFileSync(filePath, 'utf-8')
       const cleaned = cleanMarkdown(raw, page, localePrefix)
       const { title, summary } = extractTitleAndSummary(cleaned, page)
-      const url = pageUrl(page, localePrefix)
-      indexLines.push(summary ? `- [${title}](${url}): ${summary}` : `- [${title}](${url})`)
-      fullChunks.push(`\n---\n\nSource: ${url}\n\n${cleaned.body}`)
+      const rawUrl = mdUrl(page, localePrefix)
+      const webUrl = htmlUrl(page, localePrefix)
+
+      const pageOutPath = join(outDir, `${page}.md`)
+      mkdirSync(dirname(pageOutPath), { recursive: true })
+      writeFileSync(pageOutPath, `${cleaned.body}\n`, 'utf-8')
+
+      indexLines.push(summary ? `- [${title}](${rawUrl}): ${summary}` : `- [${title}](${rawUrl})`)
+      fullChunks.push(`\n---\n\nSource: ${rawUrl} (HTML: ${webUrl})\n\n${cleaned.body}`)
       pageCount += 1
     }
     indexLines.push('')
@@ -321,8 +351,6 @@ function buildLocale({ localePrefix, localeDir, isZh }) {
     )
   }
 
-  const outDir = localePrefix ? join(publicRoot, localePrefix.replace(/\/$/, '')) : publicRoot
-  mkdirSync(outDir, { recursive: true })
   writeFileSync(join(outDir, 'llms.txt'), `${indexLines.join('\n')}`, 'utf-8')
   writeFileSync(join(outDir, 'llms-full.txt'), `${fullChunks.join('\n')}\n`, 'utf-8')
   return pageCount
@@ -335,4 +363,6 @@ const zhPages = buildLocale({
   isZh: true,
 })
 
-console.log(`Generated llms.txt and llms-full.txt for en (${enPages} pages) and zh-CN (${zhPages} pages).`)
+console.log(
+  `Generated llms.txt, llms-full.txt, and raw .md pages for en (${enPages} pages) and zh-CN (${zhPages} pages).`,
+)

@@ -27,5 +27,8 @@ zh-CN/builtins/word-update.md
 # Generated for AI agents by scripts/generate-llms.mjs
 public/llms.txt
 public/llms-full.txt
-public/zh-CN/llms.txt
-public/zh-CN/llms-full.txt
+public/guide/
+public/builtins/
+public/extending/
+public/reference/
+public/zh-CN/
