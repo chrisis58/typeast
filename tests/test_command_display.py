@@ -265,7 +265,7 @@ class CommandDisplayTests(unittest.TestCase):
         out, err = self.run_cli(*args, '--format', 'rich')
         self.assertEqual(err, '')
         for part in ('Workspace created', 'book-club', 'pyproject.toml', '[tool.typeast]', 'manuscript/', 'defaults.yml',
-                     'src/typeast_book_club_plugin/renderers.py', 'AGENTS.md', 'Install the local plugin',
+                     'src/typeast_book_club_plugin/renderers.py', 'AGENTS.md', 'The local plugin is loaded from src/',
                      'typeast check', 'typeast publish'):
             self.assertIn(part, out)
         _, err = self.run_cli(*args, '--format', 'rich', status=1)
@@ -281,7 +281,7 @@ class CommandDisplayTests(unittest.TestCase):
         out, _ = self.run_cli('init', '.', '--format', 'rich')
         self.assertIn('src/typeast_book_club_plugin/renderers.py', out)
         self.assertIn('typeast publish', out)
-        for part in ('cd "', 'uv ', 'pip ', 'conda ', 'Install the local plugin'):
+        for part in ('cd "', 'uv ', 'pip ', 'conda ', 'The local plugin is loaded from src/'):
             self.assertNotIn(part, out)
 
     def test_clean_reports_skipped_publications_on_stderr(self):

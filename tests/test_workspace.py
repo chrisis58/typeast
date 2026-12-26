@@ -2,6 +2,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 import json
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -15,6 +16,27 @@ FIXTURE = ROOT / 'examples'
 
 
 class WorkspaceTests(unittest.TestCase):
+    def test_local_plugins_are_scoped_to_the_workspace_source_directory(self):
+        from typeast.workspace.pipeline import WorkspaceEngine
+
+        before = list(sys.path)
+        with tempfile.TemporaryDirectory() as directory:
+            for name in ("first", "second"):
+                root = Path(directory) / name
+                package = root / "custom" / "json"
+                package.mkdir(parents=True)
+                (package / "values.py").write_text(f'VALUE = "{name}"\n', encoding="utf-8")
+                (package / "__init__.py").write_text(
+                    "from .values import VALUE\n"
+                    "def Plugin(root, options):\n"
+                    "    return VALUE + options['suffix']\n", encoding="utf-8")
+                (root / "pyproject.toml").write_text(
+                    '[[tool.typeast.plugins]]\nfactory = "json::Plugin"\npath = "custom"\n'
+                    '[tool.typeast.plugins.options]\nsuffix = "!"\n', encoding="utf-8")
+                self.assertEqual(WorkspaceEngine(root, None).plugins, [name + "!"])
+                self.assertEqual(sys.path, before)
+                self.assertIs(sys.modules["json"], json)
+
     def test_double_colon_callbacks(self):
         from typeast.workspace.config import load_callable, load_config
 

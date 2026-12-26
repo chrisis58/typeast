@@ -12,7 +12,7 @@ from unittest.mock import patch
 from docx import Document
 
 from typeast.workspace import init_workspace
-from typeast.workspace.config import load_config
+from typeast.workspace.config import load_config, parse_project_toml
 
 
 class WorkspaceTemplateTests(unittest.TestCase):
@@ -21,10 +21,9 @@ class WorkspaceTemplateTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         return Path(temp.name).resolve()
 
-    def run_python(self, cwd, *args, pythonpath=None, ok=True):
+    def run_python(self, cwd, *args, ok=True):
         env = dict(os.environ, PYTHONUTF8="1")
-        if pythonpath is not None:
-            env["PYTHONPATH"] = str(pythonpath)
+        env.pop("PYTHONPATH", None)
         result = subprocess.run([sys.executable, *args], cwd=cwd, env=env,
                                 capture_output=True, text=True, encoding="utf-8", timeout=60)
         if ok:
@@ -33,8 +32,8 @@ class WorkspaceTemplateTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0, result.stdout)
         return result
 
-    def run_cli(self, cwd, *args, pythonpath=None, ok=True):
-        return self.run_python(cwd, "-m", "typeast", *args, pythonpath=pythonpath, ok=ok)
+    def run_cli(self, cwd, *args, ok=True):
+        return self.run_python(cwd, "-m", "typeast", *args, ok=ok)
 
     def test_all_starters_support_default_entry_and_document_environment_choices(self):
         for starter in ("markdown", "renderer"):
@@ -47,7 +46,7 @@ class WorkspaceTemplateTests(unittest.TestCase):
                     self.assertEqual(settings["entry"], "manuscript/main.md")
                     self.assertEqual(settings["defaults"], "manuscript/defaults.yml")
                     self.assertEqual(settings.get("plugins", []), (
-                        [{"factory": "typeast_sample_plugin::Plugin"}] if starter == "renderer" else []
+                        [{"factory": "typeast_sample_plugin::Plugin", "path": "src"}] if starter == "renderer" else []
                     ))
                     self.assertNotIn("uv.lock", (root / ".gitignore").read_text("utf-8"))
                     # Cookiecutter can misclassify UTF-8 Markdown as binary and copy it verbatim.
@@ -61,10 +60,13 @@ class WorkspaceTemplateTests(unittest.TestCase):
                         self.assertIn("uv run typeast publish", guide)
                         self.assertIn("python -m pip install -e .", guide)
                         self.assertIn("Conda", guide)
-                    self.run_cli(root, "check", pythonpath=root / "src")
-                    self.run_cli(root, "publish", "--quiet", pythonpath=root / "src")
+                        self.assertIn("poetry install --no-root", guide)
+                        self.assertIn("poetry run typeast publish", guide)
+                        self.assertNotIn("pipx", guide)
+                    self.run_cli(root, "check")
+                    self.run_cli(root, "publish", "--quiet")
                     self.assertTrue((root / "output/main.docx").is_file())
-                    self.run_python(root, "-m", "unittest", "discover", "-s", "tests", pythonpath=root / "src")
+                    self.run_python(root, "-m", "unittest", "discover", "-s", "tests")
 
     def test_default_init_uses_builtins_and_accepts_a_new_chapter(self):
         parent = self.temp_dir()
@@ -98,8 +100,8 @@ class WorkspaceTemplateTests(unittest.TestCase):
         (root / "manuscript/chapters/results.md").write_text("# Results\n\nSummary paragraph.\n", encoding="utf-8")
         with (root / "manuscript/main.md").open("a", encoding="utf-8") as entry:
             entry.write("\n[Results](chapters/results.md){.compose}\n")
-        self.run_cli(root, "check", "manuscript/main.md", pythonpath=root / "src")
-        self.run_cli(root, "publish", "manuscript/main.md", pythonpath=root / "src")
+        self.run_cli(root, "check", "manuscript/main.md")
+        self.run_cli(root, "publish", "manuscript/main.md")
         paragraphs = [p.text for p in Document(root / "output/main.docx").paragraphs]
         self.assertLess(paragraphs.index("Project overview"), paragraphs.index("Results"))
 
@@ -127,16 +129,17 @@ class WorkspaceTemplateTests(unittest.TestCase):
         self.assertIn("src/typeast_book_club_plugin/renderers.py", (root / "src/AGENTS.md").read_text("utf-8"))
 
         item = json.loads(
-            self.run_cli(root, "inspect", "renderers", "reading-note", "--json", pythonpath=root / "src").stdout
+            self.run_cli(root, "inspect", "renderers", "reading-note", "--json").stdout
         )
         self.assertEqual(item["detail"]["styles"], ["reading.notes"])
-        self.run_cli(root, "check", "manuscript/main.md", pythonpath=root / "src")
-        self.run_cli(root, "publish", "manuscript/main.md", pythonpath=root / "src")
+        self.assertNotIn("_typeast_local_", json.dumps(item))
+        self.run_cli(root, "check", "manuscript/main.md")
+        self.run_cli(root, "publish", "manuscript/main.md")
         doc = Document(root / "output/main.docx")
         self.assertEqual([p.text for p in doc.paragraphs if p.style.name == "Reading Note Label"], ["会前准备"])
         report = json.loads((root / "output/main.build.json").read_bytes())
         self.assertIn("reading.notes", report["style_sets"])
-        self.run_python(root, "-m", "unittest", "discover", "-s", "tests", "-v", pythonpath=root / "src")
+        self.run_python(root, "-m", "unittest", "discover", "-s", "tests", "-v")
 
     def test_init_dot_preserves_environment_and_uses_the_current_directory(self):
         root = self.temp_dir() / "Book Club"
@@ -151,25 +154,104 @@ class WorkspaceTemplateTests(unittest.TestCase):
         self.assertEqual(payload["project_slug"], "book-club")
         self.assertEqual(payload["entry"], str(root / "manuscript/main.md"))
         self.assertEqual(payload["lang"], "zh-CN")
-        self.assertEqual(load_config(root)["plugins"], [{"factory": "typeast_book_club_plugin::Plugin"}])
+        self.assertEqual(load_config(root)["plugins"], [{"factory": "typeast_book_club_plugin::Plugin", "path": "src"}])
         self.assertTrue((root / "src/typeast_book_club_plugin/renderers.py").is_file())
         self.assertFalse((root / "book-club").exists())
         self.assertFalse((root / "uv.lock").exists())
         for name in existing:
             self.assertEqual((root / name).read_text("utf-8"), "keep")
 
+    def test_init_dot_extends_an_existing_python_project_without_rewriting_it(self):
+        root = self.temp_dir() / "My Report"
+        root.mkdir()
+        project = root / "pyproject.toml"
+        raw = (
+            '# A comment mentioning [tool.typeast]\n[project]\nname = "existing"\nversion = "2.0"\n'
+            'dependencies = ["typeast", "some-library"]  # keep this\n'
+            '[build-system]\nrequires = ["poetry-core"]\nbuild-backend = "poetry.core.masonry.api"\n'
+            '[tool.poetry]\npackages = [{ include = "existing" }]\n[tool.ruff]\nline-length = 96\n'
+            '[tool.setuptools.packages.find]\nwhere = ["lib"]'
+        ).replace("\n", "\r\n").encode("utf-8-sig")
+        project.write_bytes(raw)
+        keep = ("README.md", ".gitignore", "AGENTS.md", "src/AGENTS.md", "poetry.lock", "lib/existing/__init__.py")
+        for name in keep:
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / name).write_bytes(b"# existing\n")
+        self.run_cli(root, "init", ".", "--starter", "renderer", "--lang", "zh-CN")
+        actual = project.read_bytes()
+        self.assertTrue(actual.startswith(raw + b"\r\n\r\n[tool.typeast]\r\n"))
+        self.assertNotIn(b"\n", actual.replace(b"\r\n", b""))
+        data = parse_project_toml(actual, project)
+        workspace = data["tool"].pop("typeast")
+        self.assertEqual(data, parse_project_toml(raw, project))
+        self.assertEqual(workspace["plugins"], [{"factory": "typeast_my_report_plugin::Plugin", "path": "src"}])
+        for name in keep:
+            self.assertEqual((root / name).read_bytes(), b"# existing\n")
+        self.run_cli(root, "inspect", "renderers", "reading-note")
+        self.run_cli(root, "check")
+        self.run_cli(root, "publish", "--quiet")
+        self.assertTrue((root / "output/main.docx").is_file())
+        self.run_python(root, "-m", "unittest", "discover", "-s", "tests", "-v")
+
+    def test_init_dot_appends_only_the_workspace_tables_to_a_minimal_project(self):
+        for raw in (b"", b"[project]\nname = 'paper'\n", b"[tool.poetry]\npackage-mode = false\n"):
+            with self.subTest(raw=raw):
+                root = self.temp_dir()
+                project = root / "pyproject.toml"
+                project.write_bytes(raw)
+                init_workspace(".", output_dir=root)
+                new = project.read_bytes()
+                self.assertTrue(new.startswith(raw))
+                added = parse_project_toml(new[len(raw):], project)
+                self.assertEqual(added, {"tool": {"typeast": load_config(root)}})
+                self.assertNotIn("plugins", load_config(root))
+                self.assertIn(b'# path = "src"', new)
+
+    def test_init_dot_rejects_unmergeable_projects_before_writing_files(self):
+        for raw, code in (
+            (b"[project", "invalid_toml"), (b"\xff", "invalid_toml"), (b"tool = 1", "invalid_workspace"),
+            (b"tool = { other = {} }", "invalid_workspace"), (b"[tool.typeast]", "output_exists"),
+            (b"[[tool.typeast.plugins]]", "output_exists"), (b'tool."typeast".entry = "mine.md"', "output_exists"),
+        ):
+            with self.subTest(raw=raw):
+                root = self.temp_dir()
+                project = root / "pyproject.toml"
+                project.write_bytes(raw)
+                for overwrite in (False, True):
+                    with self.assertRaises(ValueError) as caught:
+                        init_workspace(".", output_dir=root, overwrite=overwrite)
+                    self.assertEqual(caught.exception.code, code)
+                    self.assertEqual(list(root.iterdir()), [project])
+                    self.assertEqual(project.read_bytes(), raw)
+
     def test_init_dot_checks_all_conflicts_before_writing_and_overwrites_only_starter_files(self):
         root = self.temp_dir()
-        for name in ("pyproject.toml", "custom.txt"):
-            (root / name).write_text("original", encoding="utf-8")
+        project = root / "pyproject.toml"
+        original = b'[project]\nname = "original"\n'
+        project.write_bytes(original)
+        conflict = root / "manuscript/main.md"
+        conflict.parent.mkdir()
+        conflict.write_bytes(b"original")
         error = json.loads(self.run_cli(root, "init", ".", "--json", ok=False).stdout)["diagnostics"][0]
         self.assertEqual(error["code"], "output_exists")
-        self.assertEqual(error["path"], str(root / "pyproject.toml"))
-        self.assertEqual(sorted(p.name for p in root.iterdir()), ["custom.txt", "pyproject.toml"])
-        self.assertEqual((root / "pyproject.toml").read_text("utf-8"), "original")
+        self.assertEqual(error["path"], str(conflict))
+        self.assertEqual(sorted(p.name for p in root.iterdir()), ["manuscript", "pyproject.toml"])
+        self.assertEqual(project.read_bytes(), original)
+        self.assertEqual(conflict.read_bytes(), b"original")
         self.assertEqual(init_workspace(".", output_dir=root, overwrite=True), root)
         self.assertEqual(load_config(root)["entry"], "manuscript/main.md")
-        self.assertEqual((root / "custom.txt").read_text("utf-8"), "original")
+        self.assertTrue(project.read_bytes().startswith(original))
+        self.assertNotEqual(conflict.read_bytes(), b"original")
+
+    def test_init_dot_never_appends_through_a_linked_project(self):
+        root = self.temp_dir()
+        original = root / "other.toml"
+        original.write_bytes(b"[project]\n")
+        (root / "pyproject.toml").hardlink_to(original)
+        with self.assertRaisesRegex(ValueError, "pyproject.toml"):
+            init_workspace(".", output_dir=root, overwrite=True)
+        self.assertEqual(original.read_bytes(), b"[project]\n")
+        self.assertFalse((root / "manuscript").exists())
 
     def test_init_dot_rejects_a_file_blocking_a_subdirectory_even_with_overwrite(self):
         root = self.temp_dir()

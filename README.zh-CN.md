@@ -104,13 +104,16 @@ typeast publish
 <details>
 <summary>Poetry 2</summary>
 
-用 [pipx](https://pipx.pypa.io/) 运行一次初始化命令，让 Poetry 读取模板生成的 `pyproject.toml`。已有 Typeast 命令时可直接运行 `typeast init . --lang zh-CN`。
+已有 `pyproject.toml` 时跳过 `poetry init -n`。如果项目已经依赖 Typeast，从第三条命令开始。
 
 ```sh
-pipx run --pip-args=--pre typeast init . --lang zh-CN
-poetry install --no-root
+poetry init -n
+poetry add typeast --allow-prereleases
+poetry run typeast init . --lang zh-CN
 poetry run typeast publish
 ```
+
+`init .` 在已有的 `pyproject.toml` 末尾追加 `[tool.typeast]`，保留依赖、注释和打包配置。要试用本地渲染器，给初始化命令加上 `--starter renderer`。Typeast 直接从 `src/` 加载插件，无需安装工作区包。
 
 </details>
 

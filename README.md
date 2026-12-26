@@ -104,13 +104,16 @@ typeast publish
 <details>
 <summary>Poetry 2</summary>
 
-Use [pipx](https://pipx.pypa.io/) once to create `pyproject.toml` for Poetry. If Typeast is already available, use `typeast init .` for the first command.
+Skip `poetry init -n` if the project already has a `pyproject.toml`. If Typeast is already a dependency, start at the third command.
 
 ```sh
-pipx run --pip-args=--pre typeast init .
-poetry install --no-root
+poetry init -n
+poetry add typeast --allow-prereleases
+poetry run typeast init .
 poetry run typeast publish
 ```
+
+`init .` appends `[tool.typeast]` to an existing `pyproject.toml`, preserving dependencies, comments and packaging settings. Add `--starter renderer` to the Typeast initialization command to try a local renderer. Typeast loads it from `src/` without installing the workspace package.
 
 </details>
 

@@ -21,7 +21,7 @@ my-project/
 
 - **Manuscript-only workspace** (built-ins or externally installed plugins): keep `pyproject.toml` + `manuscript/` (no `src/` or `tests/` needed).
 - **Reusable plugin / kit repository**: keep `pyproject.toml` + `src/<package>/` + `tests/` (with synthetic test fixtures, no real manuscripts under `manuscript/`).
-- **Combined workspace** (manuscripts + local plugin & custom CLI commands): keep both `manuscript/` and `src/<package>/`. Follow the [local plugin setup](./getting-started#local-plugins) for uv, Conda, venv or Poetry to install the package and its dependencies. Point `[tool.setuptools.packages.find]` at `where = ["src"]` so `manuscript/` is never packaged into a wheel, and register workspace helper commands in `[project.scripts]`.
+- **Combined workspace** keeps manuscripts in `manuscript/` and a local plugin in `src/<package>/`. Use `--starter renderer` during [setup](./getting-started#local-plugins) to enable the sample renderer.
 - **Entry & chapter layout**: Typeast recommends keeping `manuscript/` root clean with only `AGENTS.md`, `main.md`, and `defaults.yml`, while placing chapters and assets in subdirectories (such as `manuscript/chapters/`, `figures/`, `appendices/`). Naming is a recommendation only—pass any entry path to `typeast check` / `typeast publish`.
 - **AI agent guides**: For workspaces combining authoring and plugin code, place a concise hub `AGENTS.md` at the root pointing to `manuscript/AGENTS.md` (authoring rules) and `src/AGENTS.md` (plugin & test rules).
 
@@ -54,6 +54,20 @@ strict = true
 | `plugins` | `[]` | One `[[tool.typeast.plugins]]` table per plugin, in installation order |
 
 Put workspace keys before the first plugin table. A `[tool.typeast.plugins.options]` table supplies options to the preceding factory. All workspace paths are relative to the directory containing the TOML file.
+
+### Load a local plugin from the workspace
+
+`typeast init . --starter renderer` enables a local plugin. The default `markdown` starter includes the same source. Uncomment these three lines in `pyproject.toml` to enable it in a directory named `my-report`.
+
+```toml
+[[tool.typeast.plugins]]
+factory = "typeast_my_report_plugin::Plugin"
+path = "src"
+```
+
+`path` is the directory containing the Python package. This example loads `Plugin` from `src/typeast_my_report_plugin/__init__.py`. The path is relative to the TOML directory, must stay inside the workspace and cannot contain `..`. Typeast loads each source directory separately. Use relative imports such as `from .renderers import render_note` inside the plugin. Omit `path` to resolve a factory through the Python environment's usual import rules.
+
+`init .` leaves existing dependency and package discovery settings intact. Local rendering and tests work without installing the workspace package. To distribute the plugin or register `[project.scripts]` commands, configure package discovery for your build backend and install the project. A `validator` must also be importable in the active Python environment.
 
 ### Default entry and lookup order
 

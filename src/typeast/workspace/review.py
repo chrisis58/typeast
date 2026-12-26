@@ -143,7 +143,15 @@ def review_source(source, *, diff_base, diff_target=None, config=None, progress=
         if not entry.is_file():
             raise ValueError(f'Git review {label} is missing {source_relative}. Use an entry present in both versions.')
         try:
-            return resolve_workspace(entry, folder / config_relative)
+            project = resolve_workspace(entry, folder / config_relative)
+            # A snapshot supplies content and plugin options, never Python source.
+            local = {(p['factory'], p['path']) for p in current.settings.get('plugins', []) if 'path' in p}
+            for index, plugin in enumerate(project.settings.get('plugins', [])):
+                if 'path' in plugin and (plugin['factory'], plugin['path']) not in local:
+                    raise DiagnosticError('plugin_load_error', 'Local plugin is not enabled in the current workspace',
+                                          field=f'plugins[{index}].path',
+                                          hint='Check the local plugin factory and path in the current project.')
+            return replace(project, plugin_root=root)
         except DiagnosticError as error:
             # Report the revision and repository path, not the temporary extraction directory.
             raise DiagnosticError(error.code, f'Git review {label}: {error.message}',

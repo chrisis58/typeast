@@ -67,7 +67,7 @@ def print_workspace(console, result):
     if root != Path.cwd().resolve():
         console.print(Text(f'  cd "{display_path(root)}"', style=ACCENT))
     if result['starter'] == 'renderer':
-        console.print(Text('  Install the local plugin first (see README.md).', style='dim'))
+        console.print(Text('  The local plugin is loaded from src/.', style='dim'))
     console.print(Text('  Run in the project environment', style='dim'))
     console.print(Text('  typeast check\n  typeast publish', style=ACCENT))
 

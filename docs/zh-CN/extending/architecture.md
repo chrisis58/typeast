@@ -46,7 +46,7 @@ cd book-club
 uvx typeast init . --starter renderer --lang zh-CN
 ```
 
-使用 Conda、venv 或 Poetry 时，按[快速开始](../guide/getting-started)选择环境，给 `init .` 加上 `--starter renderer`，然后[安装本地插件](../guide/getting-started#local-plugins)。后续命令中的 `uv run` 在 Poetry 中换成 `poetry run`，在已激活的 Conda 或 venv 环境中省略。
+使用 Conda、venv 或 Poetry 时，按[快速开始](../guide/getting-started)选择环境，给 `init .` 加上 `--starter renderer`。模板通过 `path = "src"` 直接加载本地插件。后续命令中的 `uv run` 在 Poetry 中换成 `poetry run`，在已激活的 Conda 或 venv 环境中省略。
 
 新建 `manuscript/chapters/card.md`。图左侧只展示 Markdown 正文。解析器默认使用 `markdown`，文件开头的 YAML 配置选用插件提供的渲染器 `reading-note` 和内置布局 `page-layout`。
 

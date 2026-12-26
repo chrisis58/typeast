@@ -4,8 +4,9 @@
 {% if cookiecutter.starter == 'renderer' -%}
 - 当前工作区已启用本地插件 `{{ cookiecutter.__module }}`，详见 `src/{{ cookiecutter.__module }}/renderers.py` 与 `manuscript/chapters/next-steps.md` 中的 `reading-note` 示例。
 {% else -%}
-- 当前工作区默认仅使用内置扩展。启用本地插件时，按根目录 `README.zh-CN.md` 中所选环境的说明安装当前项目，并取消 `pyproject.toml` 中 `[[tool.typeast.plugins]]` 与 `factory` 两行的注释。
+- 当前工作区默认仅使用内置扩展。启用本地插件时，取消 `pyproject.toml` 中 `[[tool.typeast.plugins]]`、`factory` 和 `path` 三行的注释。
 {% endif -%}
+- `path = "src"` 让 Typeast 直接加载工作区插件。包内使用相对导入，无需调整项目的包发现配置。
 - 在 `src/{{ cookiecutter.__module }}/` 中编写 `@renderer`、`@layout`、`@parser` 或 Hook，并在 `src/{{ cookiecutter.__module }}/__init__.py` 的 `Plugin.install(engine)` 中统一通过 `engine.register(...)` 注册。
 - 插件代码不得硬编码 `manuscript/` 中的具体文件名，应通过 `ctx.params`、`ctx.inject(..., default=...)`、`ctx.path` 与 `resource_path(...)` 工作。
 - 随插件分发的固定素材放入 `src/{{ cookiecutter.__module }}/assets/`，离线帮助放入 `src/{{ cookiecutter.__module }}/docs/` 并在 `pyproject.toml` 声明 `[tool.setuptools.package-data]`；工作区自定义命令行可在 `[project.scripts]` 注册。
@@ -16,8 +17,9 @@
 {% if cookiecutter.starter == 'renderer' -%}
 - The local plugin `{{ cookiecutter.__module }}` is active; see `src/{{ cookiecutter.__module }}/renderers.py` and the `reading-note` example in `manuscript/chapters/next-steps.md`.
 {% else -%}
-- This workspace uses built-ins by default. To enable the local plugin, install this project using the instructions for your environment in the root `README.md` and uncomment the `[[tool.typeast.plugins]]` and `factory` lines in `pyproject.toml`.
+- This workspace uses built-ins by default. To enable the local plugin, uncomment `[[tool.typeast.plugins]]`, `factory` and `path` in `pyproject.toml`.
 {% endif -%}
+- `path = "src"` loads the local plugin directly. Use relative imports inside the package and keep existing package discovery settings.
 - Implement `@renderer`, `@layout`, `@parser`, or hook handlers under `src/{{ cookiecutter.__module }}/` and register them in `Plugin.install(engine)` via `engine.register(...)` in `src/{{ cookiecutter.__module }}/__init__.py`.
 - Never hardcode specific chapter paths under `manuscript/`; rely on `ctx.params`, `ctx.inject(..., default=...)`, `ctx.path`, and `resource_path(...)`.
 - Place fixed plugin assets under `src/{{ cookiecutter.__module }}/assets/` and packaged help under `src/{{ cookiecutter.__module }}/docs/` with `[tool.setuptools.package-data]` in `pyproject.toml`. Register workspace CLI commands under `[project.scripts]`.

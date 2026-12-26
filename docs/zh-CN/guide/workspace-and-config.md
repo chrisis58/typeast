@@ -21,7 +21,7 @@ my-project/
 
 - **纯写文档的工作区**（仅用内置功能或已安装的外部插件）：保留 `pyproject.toml` + `manuscript/`（无需 `src/` 或 `tests/`）。
 - **可复用插件 / 规范套件仓库**：保留 `pyproject.toml` + `src/<package>/` + `tests/`（用虚构测试夹具验证，不存放真实业务原稿）。
-- **原稿 + 本地插件一体化工作区**：`manuscript/` 与 `src/<package>/` 共存，按[所选环境的安装步骤](./getting-started#local-plugins)在 uv、Conda、venv 或 Poetry 中安装项目和插件依赖。在 `pyproject.toml` 中将 `[tool.setuptools.packages.find]` 设为 `where = ["src"]` 隔离原稿，并可通过 `[project.scripts]` 注册项目专属 CLI 命令。
+- **原稿与本地插件**可在同一个项目中维护。将原稿放在 `manuscript/`，插件放在 `src/<package>/`。[初始化](./getting-started#local-plugins)时可传入 `--starter renderer` 启用本地渲染器。
 - **入口与子目录约定**：推荐在 `manuscript/` 顶层只保留 `AGENTS.md`、`defaults.yml` 与 `main.md`，将各章节与资源放入 `manuscript/chapters/`（及按需扩展 `figures/`、`appendices/` 等子目录）。这仅为推荐约定，不限制具体文件名，命令行可显式传入任意入口路径。
 - **AI 协作约定拆分**：同时包含原稿与插件代码的工作区，可在根目录放简短总览 `AGENTS.md`，并分别在 `manuscript/AGENTS.md`（写作规范）和 `src/AGENTS.md`（插件与测试规范）维护各自规则。
 
@@ -54,6 +54,20 @@ strict = true
 | `plugins` | `[]` | 每个插件对应一个 `[[tool.typeast.plugins]]` 表，按声明顺序安装 |
 
 工作区字段写在第一个插件表之前。`[tool.typeast.plugins.options]` 为紧邻的上一个插件工厂提供参数。工作区内的相对路径均以 TOML 文件所在目录为基准。
+
+### 从工作区加载本地插件
+
+`typeast init . --starter renderer` 会在当前项目启用本地插件。默认的 `markdown` 模板保留同一份源码，在 `pyproject.toml` 中取消以下三行的注释即可启用。示例目录名为 `my-report`。
+
+```toml
+[[tool.typeast.plugins]]
+factory = "typeast_my_report_plugin::Plugin"
+path = "src"
+```
+
+`path` 指向包含 Python 包的目录。上例会从 `src/typeast_my_report_plugin/__init__.py` 加载 `Plugin`。路径相对于 TOML 所在目录，必须在工作区内且不能包含 `..`。每个源码目录单独加载，插件内部使用 `from .renderers import render_note` 等相对导入。省略 `path` 时，Typeast 按 Python 环境的正常导入规则查找工厂。
+
+`init .` 不改动已有的依赖和包发现配置。本地渲染和测试无需安装工作区包。若要分发插件或注册 `[project.scripts]` 命令，请按照构建后端的要求配置包发现并安装项目。`validator` 也需要能从当前 Python 环境导入。
 
 ### 默认入口与查找顺序
 

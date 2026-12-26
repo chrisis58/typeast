@@ -1,9 +1,11 @@
 """Scaffold a new Typeast workspace from the packaged Cookiecutter template."""
+from contextlib import nullcontext
 from importlib import resources
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from typeast.engine.diagnostics import DiagnosticError
+from .config import PROJECT_FILE, parse_project_toml
 
 STARTERS = ('markdown', 'renderer')
 LANGUAGES = {'en': 'en', 'zh-CN': 'zh-CN', 'zh': 'zh-CN'}
@@ -36,27 +38,76 @@ def normalize_starter(value):
     return value
 
 
+def _check_target(target):
+    if target.is_symlink() or target.resolve() != target or (target.is_file() and target.stat().st_nlink > 1):
+        raise DiagnosticError('output_exists', 'Cannot install through a link', path=target,
+                              hint='Move the link or choose a different workspace.')
+
+
+def _workspace_appendix(project, template):
+    """Append just the rendered workspace tables, preserving the original TOML byte for byte."""
+    raw = project.read_bytes()
+    data = parse_project_toml(raw, project)
+    tool = data.get('tool', {})
+    if not isinstance(tool, dict):
+        raise DiagnosticError('invalid_workspace', 'Expected a [tool] table', path=project,
+                              field='tool', hint='Use a TOML table for tool settings.')
+    if 'typeast' in tool:
+        raise DiagnosticError('output_exists', 'The project already defines [tool.typeast]', path=project,
+                              field='tool.typeast', hint='Edit the existing workspace settings directly.')
+
+    starter = template.read_text(encoding='utf-8')
+    # The starter keeps all workspace tables together at the end of the file.
+    tables = starter[starter.index('[tool.typeast]\n'):]
+    newline = b'\r\n' if b'\r\n' in raw else b'\n'
+    suffix = tables.encode('utf-8').replace(b'\n', newline)
+    if raw.removeprefix(b'\xef\xbb\xbf').strip():
+        suffix = (newline if raw.endswith(b'\n') else newline * 2) + suffix
+    # A valid input such as `tool = { other = {} }` may seal the parent table.
+    try:
+        parse_project_toml(raw + suffix, project)
+    except DiagnosticError as error:
+        raise DiagnosticError('invalid_workspace', 'Cannot append [tool.typeast] to this project',
+                              path=project, field='tool.typeast',
+                              hint='Define tool settings as regular TOML tables instead of an inline table.') from error
+    return suffix
+
+
 def _install_in_place(staged, root, overwrite):
     # Check the entire template before writing anything into a user's directory.
+    project = root / PROJECT_FILE
+    _check_target(project)
+    appendix = _workspace_appendix(project, staged / PROJECT_FILE) if project.is_file() else None
     files = []
     for item in sorted(staged.rglob('*')):
         target = root / item.relative_to(staged)
-        if target.is_symlink() or target.resolve() != target or (target.is_file() and target.stat().st_nlink > 1):
-            raise DiagnosticError('output_exists', 'Cannot install through a link', path=target,
-                                  hint='Move the link or choose a different workspace.')
+        if target == project and appendix is not None:
+            continue
+        _check_target(target)
         if target.exists():
             if item.is_dir() and target.is_dir():
                 continue
-            if not (overwrite and item.is_file() and target.is_file()):
+            # Python project generators commonly create these files first.
+            shared = target.name == 'AGENTS.md' or (
+                target.parent == root and target.name in {'.gitignore', 'README.md', 'README.zh-CN.md'}
+            )
+            both_files = item.is_file() and target.is_file()
+            if both_files and shared and appendix is not None and not overwrite:
+                continue
+            if not (both_files and overwrite):
                 raise DiagnosticError('output_exists', 'Starter path already exists', path=target,
                                       hint='Move the conflicting path or use --overwrite to replace files.')
         if item.is_file():
             files.append((item, target))
 
-    for item, target in files:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        with target.open('wb' if overwrite else 'xb') as stream:
-            stream.write(item.read_bytes())
+    config_file = project.open('ab') if appendix is not None else nullcontext()
+    with config_file as config:
+        for item, target in files:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with target.open('wb' if overwrite else 'xb') as stream:
+                stream.write(item.read_bytes())
+        if appendix is not None:
+            config.write(appendix)
 
 
 def init_workspace(

@@ -21,4 +21,6 @@ If both SHAs match and no earlier publication step could change the document, Ty
 
 Both revisions must contain the entry and a TOML file with `[tool.typeast]` at the same repository-relative paths. Each revision uses its own settings from `pyproject.toml` or the file selected with `--config`. A missing file, missing table or invalid configuration stops review. To compare an older project, use a revision that has been migrated. While migrating the working tree, use `--no-diff` until HEAD contains the new configuration.
 
+For local plugins with a `path`, review runs the current workspace's Python code with each revision's `options`. The historical `factory` and `path` must match a declaration enabled in the current workspace. Typeast never imports the local plugin from a Git snapshot.
+
 When reading historical snapshots, Typeast applies SVG conversion once to the whole document if a child used `svg-rasterize` and the assembly entry omitted `pre-render`. The working tree uses only the entry's effective queue.

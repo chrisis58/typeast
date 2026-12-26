@@ -18,7 +18,7 @@ uv run typeast check
 uv run typeast publish
 ```
 
-首次执行 `uv run` 时会自动安装当前项目及其依赖。使用 uv 时，请将 `uv.lock` 纳入版本控制，其他机器可用 `uv sync --locked` 复现环境。如果使用未发布的 Typeast 源码，先运行 `uv add --editable ../typeast`，按实际位置调整源码路径。
+首次执行 `uv run` 时会自动同步项目依赖。使用 uv 时，请将 `uv.lock` 纳入版本控制，其他机器可用 `uv sync --locked` 复现环境。如果使用未发布的 Typeast 源码，先运行 `uv add --editable ../typeast`，按实际位置调整源码路径。
 
 ### Conda 或 venv + pip
 
@@ -27,31 +27,23 @@ uv run typeast publish
 - **Conda** — 运行 `conda create -n {{ cookiecutter.__slug }} python=3.12 pip` 和 `conda activate {{ cookiecutter.__slug }}`。
 - **venv** — 运行 `python -m venv .venv`，在 PowerShell 中用 `.\.venv\Scripts\Activate.ps1` 激活，在 Bash 或 Zsh 中用 `source .venv/bin/activate` 激活。
 
+如果环境中已有 Typeast，直接运行以下命令。克隆使用模板默认打包配置的工作区后，可用 `python -m pip install -e .` 安装项目依赖。
+
 ```sh
-python -m pip install -e .
 typeast check
 typeast publish
 ```
 
-{% if cookiecutter.starter == 'markdown' -%}
-如果已安装 Typeast，可以直接发布内置 Markdown 示例，等到启用本地插件或运行测试时再安装当前项目。
-
-{% endif -%}
 ### Poetry 2
 
-直接使用现有的 `pyproject.toml`。Poetry 负责安装依赖，再通过 setuptools 以可编辑方式安装本地插件。
+刚运行过 `poetry add typeast` 时可以跳过第一条命令。克隆工作区后，第一条命令会按 `pyproject.toml` 和已有的 `poetry.lock` 安装依赖。请提交 `poetry.lock`。
 
 ```sh
 poetry install --no-root
-poetry run python -m pip install --no-deps -e .
 poetry run typeast check
 poetry run typeast publish
 ```
 
-{% if cookiecutter.starter == 'markdown' -%}
-仅使用内置 Markdown 示例时，可以跳过第二条安装本地插件的命令。
-
-{% endif -%}
 后续示例中的 `uv run` 在 Poetry 环境中替换为 `poetry run`，在已激活的 Conda 或 venv 环境中省略。
 
 打开 `output/main.docx` 查看成品。配套的 `output/main.build.json` 记录了构建过程，分享前请检查其中的本地路径。
@@ -63,7 +55,7 @@ poetry run typeast publish
 ## 自定义插件与命令
 
 {% if cookiecutter.starter == 'markdown' -%}
-当前示例仅使用内置 Markdown 渲染器。启用本地插件时，按上文安装当前项目，取消 [pyproject.toml](pyproject.toml) 中 `[[tool.typeast.plugins]]` 和 `factory` 两行的注释，再把下面的提示段加入 [next-steps.md](manuscript/chapters/next-steps.md)。
+当前示例仅使用内置 Markdown 渲染器。要启用本地插件，取消 [pyproject.toml](pyproject.toml) 中 `[[tool.typeast.plugins]]`、`factory` 和 `path` 三行的注释，再把下面的提示段加入 [next-steps.md](manuscript/chapters/next-steps.md)。
 {% else -%}
 [后续计划](manuscript/chapters/next-steps.md) 已使用本地插件。可以尝试修改提示标题或块内的 Markdown。
 {% endif %}
@@ -73,6 +65,8 @@ poetry run typeast publish
 :::
 ```
 
-在 [renderers.py](src/{{ cookiecutter.__module }}/renderers.py) 中调整样式，新增扩展在 [__init__.py](src/{{ cookiecutter.__module }}/__init__.py) 中通过 `engine.register(...)` 注册。如需为工作区增加自定义命令，可在根目录 [pyproject.toml](pyproject.toml) 的 `[project.scripts]` 中声明。
+`path = "src"` 让 Typeast 直接从工作区的 `src/` 加载插件，无需安装工作区包。插件内部使用相对导入。在 [renderers.py](src/{{ cookiecutter.__module }}/renderers.py) 中调整样式，在 [__init__.py](src/{{ cookiecutter.__module }}/__init__.py) 中通过 `engine.register(...)` 注册扩展。
+
+`typeast init .` 会保留已有项目的依赖和打包配置。若要分发插件或使用 `[project.scripts]` 提供独立命令，请在构建后端中配置包发现并安装项目。
 
 运行 `uv run python -m unittest discover -s tests -v` 执行 [tests/test_plugin.py](tests/test_plugin.py) 中的隔离插件测试。更多解析器、Hook 与布局说明见 [Typeast 文档站](https://chrisis58.github.io/typeast/zh-CN/) 与[插件开发实战](https://chrisis58.github.io/typeast/zh-CN/extending/plugin-tutorial)。

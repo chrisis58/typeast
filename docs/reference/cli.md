@@ -94,10 +94,14 @@ typeast init                                        # Optional interactive promp
 | `--starter {markdown,renderer}` | Built-ins only or active local plugin (implies non-interactive) |
 | `--lang {en,zh-CN,zh}` | Sample language (`zh` normalizes to `zh-CN`; implies non-interactive) |
 | `--no-input` | Skip interactive prompts and use defaults for omitted options |
-| `--overwrite` | Replace conflicting starter files, including whole configuration files |
+| `--overwrite` | Replace conflicting starter files. `init .` always preserves existing `pyproject.toml` settings |
 | `--json` | Emit `{path, entry, project_slug, starter, lang}` in the standard JSON envelope (implies `--no-input`) |
 
-`typeast init .` uses the current directory and preserves `.venv/`, `.git/` and unrelated files. It checks all template paths first. By default, any conflicting file yields `output_exists` before the first write. Even with `--overwrite`, in-place setup refuses to write through links or replace a directory with a file. JSON reports the actual directory as `path` and its normalized name as `project_slug`.
+`typeast init .` checks the configuration and every starter path before writing. It keeps `.venv/`, `.git/`, lockfiles and unrelated files. JSON reports the actual directory as `path` and its normalized name as `project_slug`.
+
+- With no `pyproject.toml`, Typeast creates a complete project file. With an existing one, it appends only `[tool.typeast]` and the starter's plugin declarations. Original bytes, comments, dependencies, build backend and tool settings stay intact. Add Typeast to existing projects with your package manager.
+- An existing `[tool.typeast]` or any of its subtables yields `output_exists`. Malformed TOML yields `invalid_toml`. A non-table `tool` value or a closed inline table yields `invalid_workspace`. These checks apply even with `--overwrite`.
+- In an existing Python project, Typeast keeps root `README.md`, `README.zh-CN.md` and `.gitignore` files and all existing `AGENTS.md` files by default. Other conflicting starter files yield `output_exists`. Use `--overwrite` to replace starter files. In-place setup refuses to write through links or replace a directory with a file.
 
 You can also create a subdirectory with `typeast init my-report`. An existing directory with that name is rejected by default. `init` only writes starter files. We recommend `uvx typeast init .`. See [Quick Start](../guide/getting-started) for the full commands for uv, Conda, venv and Poetry.
 

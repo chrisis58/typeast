@@ -110,12 +110,12 @@ for name, record in renderer_calls(data["renderers"]):
 
 | Code | What to check |
 | --- | --- |
-| `output_exists`, `invalid_option`, `scaffold_error` | An existing directory, conflicting starter path, invalid `init` option or workspace generation failure |
+| `output_exists`, `invalid_option`, `scaffold_error` | Existing `[tool.typeast]`, directory or starter path conflict, invalid `init` option or workspace generation failure |
 | `missing_entry` | Pass a Markdown file or set `entry` under `[tool.typeast]` |
 | `workspace_not_found`, `invalid_workspace`, `invalid_toml` | Check the `pyproject.toml` path, TOML syntax, `[tool.typeast]` and field types |
 | `invalid_template` | Check the reported template error, including YAML syntax in `defaults.yml`, included files or Markdown front matter |
 | `invalid_renderer_params` | `.typeast-params` mapping structure, key types, and Div attribute conflicts |
-| `plugin_load_error`, `plugin_init_error` | Plugin installation, `module::callable` factory syntax, and `options` |
+| `plugin_load_error`, `plugin_init_error` | Local plugin `path` and relative imports, installed packages for external plugins, `module::callable` factory syntax and `options` |
 | `documentation_error` | Package name, `docs` resource path, and UTF-8 encoding |
 | `unknown_parser`, `unknown_renderer`, `unknown_layout`, `unknown_hook`, `wrong_hook_stage`, `unknown_style_set` | Extension catalog under the same `--config` and correct hook stage |
 | `unknown_profile`, `unknown_build_option`, `invalid_queue` | Profile name, `build` keys, and list types |

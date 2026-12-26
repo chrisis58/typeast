@@ -42,7 +42,7 @@ output_path = publish(
 
 `init_workspace(".")` initializes the current directory or `output_dir` if supplied. The function returns the workspace path and leaves the caller's working directory unchanged. The example passes `config` to select the new project. With `source=None`, document functions read `entry` from the selected `[tool.typeast]` table, searching upward from the current directory if `config` is also omitted. An explicit source takes precedence.
 
-- **`init_workspace(project_slug=None, *, output_dir=".", starter=None, lang=None, no_input=None, overwrite=False)`** — creates a new standalone workspace from the bundled Cookiecutter starter and returns its resolved `Path`.
+- **`init_workspace(project_slug=None, *, output_dir=".", starter=None, lang=None, no_input=None, overwrite=False)`** — initializes a workspace from the bundled Cookiecutter starter and returns its resolved `Path`. With `"."` it appends `[tool.typeast]` to an existing `pyproject.toml`, preserving prior settings. An existing Typeast table raises an error even with `overwrite=True`.
 - **`publish(source=None, *, config=None, profile=None, output=None, progress=None, ...)`** — runs the complete publication pipeline, writes the DOCX and `.build.json`, runs `post-publish` hooks, and returns the actual output `Path`.
 - **`render(source=None, *, config=None, profile=None, output=None, progress=None)`** — runs through `post-render` and writes an intermediate DOCX to an unused path.
 - **`render_bytes(source=None, *, config=None, profile=None, progress=None, historical=False)`** — returns post-render DOCX `bytes` in memory without writing files or reports. `historical=True` enables fallback to historical defaults for Git baseline comparison.

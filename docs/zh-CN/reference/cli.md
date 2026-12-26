@@ -94,10 +94,14 @@ typeast init                                        # 可选，交互式选择
 | `--starter {markdown,renderer}` | 仅内置功能或启用本地插件（传入后自动进入非交互模式） |
 | `--lang {en,zh-CN,zh}` | 示例语言（`zh` 自动规范化为 `zh-CN`；传入后自动进入非交互模式） |
 | `--no-input` | 跳过交互提问，未指定项采用默认值 |
-| `--overwrite` | 允许替换与模板同名的文件，已有配置文件会被整体替换 |
+| `--overwrite` | 替换冲突的模板文件。`init .` 始终保留已有的 `pyproject.toml` 配置 |
 | `--json` | 以标准 JSON 信封输出 `{path, entry, project_slug, starter, lang}`（自动启用 `--no-input`） |
 
-`typeast init .` 直接使用当前目录，保留 `.venv/`、`.git/` 和其他无关文件。它会先检查全部模板路径，默认遇到同名文件就返回 `output_exists`，不会留下部分模板。即使传入 `--overwrite`，原地初始化也拒绝通过链接写入或用文件替换目录。JSON 中的 `path` 是实际目录，`project_slug` 是从目录名规范化得到的项目名。
+`typeast init .` 先检查工作区配置和所有模板路径，再写入文件。它保留 `.venv/`、`.git/`、锁文件和其他无关文件。JSON 中的 `path` 是实际目录，`project_slug` 从目录名生成。
+
+- 没有 `pyproject.toml` 时，生成完整的项目文件。已有此文件时，只在末尾追加 `[tool.typeast]` 和模板的插件声明，保留原有字节、注释、依赖、构建后端和其他工具配置。请自行将 Typeast 加入已有项目的依赖。
+- 已声明 `[tool.typeast]` 或其子表时返回 `output_exists`。原文件语法错误时返回 `invalid_toml`，`tool` 不是表或使用不可追加的内联表时返回 `invalid_workspace`。`--overwrite` 不会绕过这些检查。
+- 在已有 Python 项目中，默认保留根目录下的 `README.md`、`README.zh-CN.md` 和 `.gitignore`，以及各目录已有的 `AGENTS.md`。遇到其他同名模板文件时，默认返回 `output_exists`。`--overwrite` 可以替换这些模板文件。原地初始化拒绝通过链接写入或用文件替换目录。
 
 也可以使用 `typeast init my-report` 创建子目录，默认拒绝已存在的同名目录。`init` 只写入模板文件。推荐使用 `uvx typeast init .`，也可选择 Conda、venv 或 Poetry。各环境的完整命令见[快速开始](../guide/getting-started)。
 

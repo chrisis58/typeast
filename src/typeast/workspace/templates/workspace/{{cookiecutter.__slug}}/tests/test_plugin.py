@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from shutil import copytree
 from tempfile import TemporaryDirectory
 import unittest
 
@@ -13,11 +14,14 @@ class LocalPluginTests(unittest.TestCase):
     def test_reading_note_renders_label_and_registers_style_set(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
+            package = Path("src") / "{{ cookiecutter.__module }}"
+            copytree(Path(__file__).resolve().parents[1] / package, root / package)
             (root / "pyproject.toml").write_text(
                 '[tool.typeast]\n'
                 'entry = "main.md"\n'
                 '[[tool.typeast.plugins]]\n'
-                'factory = "{{ cookiecutter.__module }}::Plugin"\n',
+                'factory = "{{ cookiecutter.__module }}::Plugin"\n'
+                'path = "src"\n',
                 encoding="utf-8",
             )
             entry = root / "main.md"

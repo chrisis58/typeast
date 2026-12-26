@@ -46,7 +46,7 @@ cd book-club
 uvx typeast init . --starter renderer
 ```
 
-With Conda, venv or Poetry, choose your environment in [Quick Start](../guide/getting-started), add `--starter renderer` to `init .`, then [install the local plugin](../guide/getting-started#local-plugins). Replace `uv run` below with `poetry run` for Poetry or omit it in an active Conda or venv environment.
+With Conda, venv or Poetry, choose your environment in [Quick Start](../guide/getting-started) and add `--starter renderer` to `init .`. The starter loads the plugin directly via `path = "src"`. Replace `uv run` below with `poetry run` for Poetry or omit it in an active Conda or venv environment.
 
 Create `manuscript/chapters/card.md`. The diagram shows only the Markdown body. The parser defaults to `markdown`. In the YAML front matter, select the plugin’s `reading-note` renderer and `page-layout` for the running header.
 

@@ -212,6 +212,28 @@ class GitReviewTests(unittest.TestCase):
         git(self.root, 'commit', '-qm', 'Synthetic fixture')
         return git(self.root, 'rev-parse', 'HEAD').decode().strip()
 
+    def test_review_uses_only_current_local_plugin_code_and_historical_options(self):
+        config = self.root / 'pyproject.toml'
+        original = config.read_text(encoding='utf-8')
+        settings = original + ('[[tool.typeast.plugins]]\nfactory = "fixture::Plugin"\npath = "src"\n'
+                               '[tool.typeast.plugins.options]\n')
+        self.write('pyproject.toml', settings + 'label = "base"\n')
+        package = 'src/fixture/__init__.py'
+        self.write(package, 'raise AssertionError("executed historical code")\n')
+        base = self.commit()
+        self.write('pyproject.toml', settings + 'label = "target"\n')
+        self.write('manuscripts/body.md', '# Updated\n')
+        target = self.commit()
+        self.write(package, 'from pathlib import Path\n'
+                            'def Plugin(root, options):\n'
+                            '    Path(__file__).with_name(options["label"]).touch()\n')
+        self.assertTrue(publish(self.source, diff_base=base, diff_target=target).is_file())
+        for label in ('base', 'target'):
+            self.assertTrue((self.root / 'src/fixture' / label).is_file())
+        self.write('pyproject.toml', original)
+        with self.assertRaisesRegex(ValueError, 'Local plugin is not enabled'):
+            publish(self.source, diff_base=base, diff_target=target)
+
     def test_review_requires_a_toml_workspace_in_each_revision(self):
         project = self.root / 'pyproject.toml'
         current = project.read_text(encoding='utf-8')

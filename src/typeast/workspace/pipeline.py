@@ -25,7 +25,7 @@ from typeast.builtins import WORKSPACE_EXTENSIONS
 from .locking import publish_lock
 from .config import (
     PROJECT_FILE, WorkspaceConfig, build_options, default_output_path, entry_metadata, load_callable,
-    load_config, queue_names, resolve_entry, resolve_workspace,
+    load_config, local_namespace, queue_names, resolve_entry, resolve_workspace,
 )
 
 
@@ -58,7 +58,7 @@ class _HistoricalQueue(list):
 
 
 class WorkspaceEngine(RenderEngine):
-    def __init__(self, root, entry, config=None, *, progress=None, config_path=None):
+    def __init__(self, root, entry, config=None, *, progress=None, config_path=None, plugin_root=None):
         super().__init__(progress=progress)
         self.root = Path(root).resolve()
         self.entry = Path(entry).resolve() if entry is not None else None
@@ -72,6 +72,7 @@ class WorkspaceEngine(RenderEngine):
         self.output_read_only = True
         self.publish_destination = None
         self.plugins = []
+        self.local_packages = {}
         self.post_render = ()
         self.pre_publish = ()
         self.post_publish = ()
@@ -85,12 +86,24 @@ class WorkspaceEngine(RenderEngine):
         self.alias_sources = {name: 'typeast.builtins' for name in self._aliases}
         for index, declaration in enumerate(self.config.get('plugins', [])):
             spec = declaration['factory']
+            namespace = None
+            if 'path' in declaration:
+                base = plugin_root or self.root
+                directory = (base / declaration['path']).resolve()
+                if not directory.is_relative_to(base) or not directory.is_dir():
+                    raise DiagnosticError('plugin_load_error', 'Invalid local plugin directory: ' + str(directory),
+                                          path=self.config_path, field=f'plugins[{index}].path',
+                                          hint='Choose an existing import directory inside the workspace.')
+                namespace = local_namespace(directory)
+                package = spec.partition('::')[0].partition('.')[0]
+                self.local_packages[package] = namespace
             try:
-                factory = load_callable(spec)
+                factory = load_callable(spec, namespace=namespace) if namespace else load_callable(spec)
             except ValueError as error:
+                hint = (f'Check the package and its relative imports under {directory}.' if namespace else
+                        'Check the module::callable and install the plugin in this environment.')
                 raise DiagnosticError('plugin_load_error', str(error), path=self.config_path,
-                                      field=f'plugins[{index}].factory',
-                                      hint='Check the module::callable and install the plugin in this environment.') from error
+                                      field=f'plugins[{index}].factory', hint=hint) from error
             try:
                 plugin = factory(self.root, declaration.get('options', {}))
                 install = getattr(plugin, 'install', None)
@@ -125,7 +138,7 @@ class WorkspaceEngine(RenderEngine):
 
     def _migrate_historical_queues(self, params, where, *, old_ast=False, old_docx=False):
         # Translate retired names before splitting old queues by today's hook stages.
-        # Only the installed plugins run, never code from the historical revision.
+        # Only current plugins run, never code from the historical revision.
         for plugin in self.plugins:
             migrate = getattr(plugin, 'migrate_historical_metadata', None)
             if migrate is not None:
@@ -503,7 +516,8 @@ def initialize_workspace(source, config_path=None, *, profile=None, progress=Non
     root, settings = project.path.parent, project.settings
     source_path, source_root = resolve_entry(project, source)
     version = configure_pandoc() if measure is None else measure('Check Pandoc', configure_pandoc)
-    engine = (engine_type or WorkspaceEngine)(root, source_path, settings, progress=progress, config_path=project.path)
+    engine = (engine_type or WorkspaceEngine)(root, source_path, settings, progress=progress,
+                                               config_path=project.path, plugin_root=project.plugin_root)
     engine.build_profile = profile
     return engine, source_root, version
 

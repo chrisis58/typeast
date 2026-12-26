@@ -25,8 +25,10 @@ defaults = "manuscript/defaults.yml"
 {% if cookiecutter.starter == 'renderer' -%}
 [[tool.typeast.plugins]]
 factory = "{{ cookiecutter.__module }}::Plugin"
+path = "src"
 {% else -%}
-# Install this project (uv sync or python -m pip install -e .) and uncomment the next two lines.
+# Uncomment the following three lines to load the local plugin directly from src/.
 # [[tool.typeast.plugins]]
 # factory = "{{ cookiecutter.__module }}::Plugin"
+# path = "src"
 {% endif -%}

@@ -9,7 +9,7 @@ Run commands from the workspace root and review `[tool.typeast]` in `pyproject.t
 
 ## Verification and handoff
 
-1. Keep the workspace's environment manager. With uv, commit `uv.lock` and use `uv sync --locked` for a checked-in lockfile. In an active Conda or venv environment, install the local plugin with `python -m pip install -e .` and omit `uv run` below. With Poetry 2, run `poetry install --no-root` and `poetry run python -m pip install --no-deps -e .`, then replace `uv run` with `poetry run`.
+1. Keep the workspace's environment manager. With uv, commit `uv.lock` and use `uv sync --locked` for a checked-in lockfile. In an active Conda or venv environment, omit `uv run`. For a clone using the template's packaging settings, `python -m pip install -e .` installs project dependencies. With Poetry 2, run `poetry install --no-root` in a fresh clone, then `poetry run typeast check` and `poetry run typeast publish`. Replace `uv run` with `poetry run` below.
 2. Check `entry` in `[tool.typeast]`. Run `uv run typeast check` to validate configuration, composition links and bindings, then `uv run typeast publish` to verify `output/main.docx` and `output/main.build.json`.
 3. Run `uv run python -m unittest discover -s tests -v` after editing plugin code.
 4. Report changed files, commands run, and whether the rendered layout was inspected in Word.
@@ -24,7 +24,7 @@ Run commands from the workspace root and review `[tool.typeast]` in `pyproject.t
 
 ## 验证与交接
 
-1. 沿用项目选择的环境。使用 uv 时提交 `uv.lock`，已有锁文件时用 `uv sync --locked`。使用 Conda 或 venv 时，在已激活的环境中运行 `python -m pip install -e .` 安装本地插件，以下命令省略 `uv run`。使用 Poetry 2 时，依次运行 `poetry install --no-root` 和 `poetry run python -m pip install --no-deps -e .`，后续将 `uv run` 换成 `poetry run`。
+1. 沿用项目选择的环境。使用 uv 时提交 `uv.lock`，已有锁文件时用 `uv sync --locked`。使用 Conda 或 venv 时，在已激活的环境中省略 `uv run`。克隆使用模板默认打包配置的项目后，可用 `python -m pip install -e .` 安装项目依赖。使用 Poetry 2 时，克隆后运行 `poetry install --no-root`，再执行 `poetry run typeast check` 和 `poetry run typeast publish`。后续将 `uv run` 换成 `poetry run`。
 2. 核对 `[tool.typeast]` 的 `entry`，运行 `uv run typeast check` 检查配置、组合链接和绑定，再运行 `uv run typeast publish` 核对 `output/main.docx` 与 `output/main.build.json`。
 3. 改动插件后运行 `uv run python -m unittest discover -s tests -v`。
 4. 交接时说明修改了哪些源文件、执行了哪些检查及未在 Word 中实机查看的项目。

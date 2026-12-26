@@ -1,10 +1,10 @@
 # 快速开始
 
-Typeast 需要 **Python 3.10+**，已包含 Pandoc。先进入新项目目录，选择下方任意一种环境，执行一次 `typeast init .` 在当前目录生成工作区。
+Typeast 需要 **Python 3.10+**，已包含 Pandoc。在新目录或已有 Python 项目中选择一种环境，执行一次 `typeast init .` 即可创建工作区。
 
 ## 1. 创建工作区并发布
 
-如果已有空的项目目录，在终端中进入该目录即可。也可以新建一个目录。
+在终端中进入项目根目录，或新建一个目录。
 
 ```sh
 mkdir my-report
@@ -45,8 +45,9 @@ typeast publish
 ```
 
 ```sh [Poetry 2]
-pipx run --pip-args=--pre typeast init . --lang zh-CN
-poetry install --no-root
+poetry init -n
+poetry add typeast --allow-prereleases
+poetry run typeast init . --lang zh-CN
 poetry run typeast publish
 ```
 
@@ -56,38 +57,50 @@ poetry run typeast publish
 
 - **[uv](https://docs.astral.sh/uv/getting-started/installation/)** 通过 `uvx` 在隔离的工具环境中完成初始化。首次执行 `uv run` 会创建并同步项目的 `.venv`，生成 `uv.lock`。将锁文件纳入版本控制，其他机器可用 `uv sync --locked` 复现环境。需要更新引擎时依次运行 `uv lock --upgrade-package typeast` 和 `uv sync --locked`。
 - **[Conda](https://docs.conda.io/projects/conda/en/stable/user-guide/tasks/manage-environments.html) 和 [venv](https://docs.python.org/3/library/venv.html)** 在同一个环境中完成初始化和发布。如果已激活包含 Python 和 pip 的项目环境，从 `python -m pip install` 开始执行即可。
-- **[Poetry 2](https://python-poetry.org/docs/cli/#install)** 读取 Typeast 生成的 `pyproject.toml`。首次用 [pipx](https://pipx.pypa.io/) 运行初始化命令，已有 Typeast 命令时可直接运行 `typeast init . --lang zh-CN`。跳过 `poetry init`，避免同名文件冲突。`--no-root` 安装包含 Typeast 在内的项目依赖。请将 `poetry.lock` 纳入版本控制。
+- **[Poetry 2](https://python-poetry.org/docs/cli/#add)** 在项目环境中安装并运行 Typeast。已有 `pyproject.toml` 时跳过 `poetry init -n`，已添加 Typeast 时从 `poetry run typeast init . --lang zh-CN` 开始。请提交 `poetry.lock`。
 
-`init .` 保留 `.git/`、`.venv/` 和其他无关文件。遇到与模板同名的文件，例如已有的 `pyproject.toml`，默认会在写入前停止。克隆已有 Typeast 工作区时，跳过 `init`，按下表安装即可。要在已有 Python 项目中接入 Typeast，可以直接[配置工作区](./workspace-and-config)。
+### 已有 Python 项目
+
+`init .` 在现有的 `pyproject.toml` 末尾追加 `[tool.typeast]`，原有的注释、依赖、构建后端和包发现设置保持不变。请用项目的包管理工具添加 Typeast 依赖。例如，已有 uv 项目可以依次执行 `uv add "typeast>=0.2.0a3.dev0,<0.3"`、`uv run typeast init . --lang zh-CN` 和 `uv run typeast publish`。
+
+已有 `[tool.typeast]` 时直接使用该工作区。若原稿或插件文件与模板冲突，初始化会在写入前停止。[CLI 参考](../reference/cli)列出了保留的文件和 `--overwrite` 的适用范围。
 
 ### 已有工作区与本地插件 {#local-plugins}
 
-选择 `renderer` 模板、使用本地插件或运行 `tests/test_plugin.py` 时，在初始化后、首次发布前安装当前项目。刚克隆的工作区也适用以下命令。
+想在首次构建时试用本地渲染器，给初始化命令加上 `--starter renderer`。例如在 Poetry 中运行 `poetry run typeast init . --starter renderer --lang zh-CN`。模板在 `[[tool.typeast.plugins]]` 中声明 `path = "src"`，Typeast 直接从这里加载插件。发布和运行 `tests/test_plugin.py` 都无需额外安装工作区包。详见[工作区配置](./workspace-and-config)。
 
-| 环境 | 在工作区根目录安装 | 发布 |
+克隆已有工作区后，跳过 `init`，在根目录执行以下命令。
+
+| 环境 | 安装依赖 | 发布 |
 | --- | --- | --- |
-| uv | 仓库含 `uv.lock` 时用 `uv sync --locked`，否则用 `uv sync`。直接执行 `uv run` 也会自动同步。 | `uv run typeast publish` |
-| Conda 或 venv | 激活环境后运行 `python -m pip install -e .` | `typeast publish` |
-| Poetry 2 | 依次运行 `poetry install --no-root` 和 `poetry run python -m pip install --no-deps -e .` | `poetry run typeast publish` |
+| uv | 已有 `uv.lock` 时使用 `uv sync --locked`，否则使用 `uv sync` | `uv run typeast publish` |
+| Conda 或 venv | 使用模板默认打包配置时，激活环境并运行 `python -m pip install -e .` | `typeast publish` |
+| Poetry 2 | `poetry install --no-root` | `poetry run typeast publish` |
 
-模板通过 setuptools 查找本地 Python 包。使用 Poetry 时，以可编辑方式安装当前项目即可加载插件，`--no-deps` 让 Poetry 继续负责解析依赖。后续示例中的 `uv run` 在 Poetry 环境中换成 `poetry run`，在已激活的 Conda 或 venv 环境中省略。
+后续示例中的 `uv run` 在 Poetry 环境中换成 `poetry run`，在已激活的 Conda 或 venv 环境中省略。
 
 ### 使用本地源码 {#local-checkout}
 
-假设引擎源码位于 `../typeast`，在新项目目录执行以下命令。
+假设引擎源码位于 `../typeast`，在工作区目录中选择以下一种方式。已有 `pyproject.toml` 时跳过 `poetry init -n`。
 
-```sh
+::: code-group
+
+```sh [uv]
 uv run --project ../typeast typeast init . --lang zh-CN
 uv add --editable ../typeast
 uv run typeast publish
 ```
 
-使用 Conda 或 venv 时，将所选标签中从 PyPI 安装的命令替换为 `python -m pip install -e ../typeast`。使用 Poetry 时，先执行 `pipx run --spec ../typeast typeast init . --lang zh-CN`，在生成的 `pyproject.toml` 中补充以下本地依赖配置，再运行 `poetry install --no-root`。
-
-```toml
-[tool.poetry.dependencies]
-typeast = { path = "../typeast", develop = true }
+```sh [Poetry 2]
+poetry init -n
+poetry add ../typeast
+poetry run typeast init . --lang zh-CN
+poetry run typeast publish
 ```
+
+:::
+
+使用 Conda 或 venv 时，将上文从 PyPI 安装的命令替换为 `python -m pip install -e ../typeast`。
 
 ## 2. 构建和编辑原稿
 
@@ -114,7 +127,7 @@ uv run typeast publish manuscript/chapters/next-steps.md
 - `--lang` — 示例语言（`en` 或 `zh-CN`，简写 `zh`）
 - `--starter` — `markdown`（仅启用内置功能，保留随时可开启的本地插件示例）或 `renderer`（默认启用本地插件与带样式的 `reading-note` 提示块）
 - `-o` / `--output-dir` — 目标的父目录，使用 `init .` 时直接指定目标目录
-- `--overwrite` — 替换与模板同名的文件。`init .` 会保留 `.venv/`、`.git/` 和其他无关文件，默认遇到冲突时在写入前停止
+- `--overwrite` — 替换冲突的模板文件。`init .` 始终保留已有的 `pyproject.toml` 和其中的配置
 - `--json` — 输出结构化 JSON（`schema_version: 1`）
 
 要体验本地渲染器，另选一个**新的空目录**，在初始化命令中添加 `--starter renderer`。使用 uv 时运行以下命令。

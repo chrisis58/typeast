@@ -27,7 +27,7 @@ note-demo/
 
 ### 1. Declare the package
 
-Save as `pyproject.toml`. uv installs the distribution `typeast-demo-notes`, while Python and Typeast import `demo_notes`:
+Use this `pyproject.toml` for a new project. In an existing project, keep its packaging settings and add any missing dependencies with your package manager. Step 4 loads `demo_notes` directly via `path = "src"`.
 
 ```toml
 [build-system]
@@ -123,6 +123,7 @@ output-dir = "output"
 
 [[tool.typeast.plugins]]
 factory = "demo_notes::Plugin"
+path = "src"
 
 [tool.typeast.plugins.options]
 minimum = 2
@@ -157,7 +158,7 @@ Check that attachment links open.
 
 ### 5. Install and verify
 
-Run the commands below in `note-demo`. The first `uv run` installs the local plugin. With Conda, venv or Poetry, [install the local plugin](../guide/getting-started#local-plugins) first. Omit `uv run` from the examples for an active Conda or venv environment, or replace it with `poetry run` for Poetry.
+Run these commands in `note-demo`. With Poetry, install dependencies using `poetry install --no-root` and replace `uv run` with `poetry run` below. Omit `uv run` in an active Conda or venv environment with the dependencies installed.
 
 ```sh
 uv run typeast inspect renderers guide-note
@@ -185,6 +186,7 @@ Save as `verify_demo.py` and run `uv run python verify_demo.py` to test both suc
 ```python
 import json
 from pathlib import Path
+from shutil import copytree
 from tempfile import TemporaryDirectory
 
 from docx import Document
@@ -201,8 +203,9 @@ with TemporaryDirectory() as folder:
     step = report["hooks"]["pre-publish"][0]["guide-check"]
     assert step["report"] == {"count": 2, "minimum": 2}
 
+    copytree("src/demo_notes", root / "src/demo_notes")
     (root / "pyproject.toml").write_text(
-        '[tool.typeast]\n[[tool.typeast.plugins]]\nfactory = "demo_notes::Plugin"\n',
+        '[tool.typeast]\n[[tool.typeast.plugins]]\nfactory = "demo_notes::Plugin"\npath = "src"\n',
         encoding="utf-8",
     )
     empty = root / "empty.md"
@@ -324,7 +327,7 @@ uv run typeast publish manuscript/main.md
 
 | Symptom | First checks |
 | --- | --- |
-| `plugin_load_error` | Run `uv run python -c "from demo_notes import Plugin; print(Plugin)"`. Verify the `::` separator in `factory`, and run inside the workspace or pass `--config`. |
+| `plugin_load_error` | Check `path = "src"`, `src/demo_notes/__init__.py` and the `::` separator in `factory`. Run `uv run typeast inspect renderers` to see what the workspace loads. |
 | Listed hook never runs | Inspect `queues` with `uv run typeast inspect pipeline ... --profile ...`. Confirm the hook is declared on the entry (not only on a child) and not cleared by a profile. |
 | `check` passes but `publish` fails | Run `uv run typeast render` to an unused path to separate rendering errors from `pre-publish` steps. |
 | `layout_conflict` or `missing_section` | Check declared `writes`, parent/child `section=True` ownership, and guard reusable containers with `if ctx.section is not None`. |

@@ -27,7 +27,7 @@ note-demo/
 
 ### 1. 声明插件包
 
-保存为 `pyproject.toml`。uv 安装发行包 `typeast-demo-notes`，Python 和工作区导入 `demo_notes`：
+新项目可使用以下 `pyproject.toml`。已有项目保留原来的打包配置，用所选的环境管理工具添加缺少的依赖即可。第 4 步将通过 `path = "src"` 直接加载 `demo_notes`。
 
 ```toml
 [build-system]
@@ -123,6 +123,7 @@ output-dir = "output"
 
 [[tool.typeast.plugins]]
 factory = "demo_notes::Plugin"
+path = "src"
 
 [tool.typeast.plugins.options]
 minimum = 2
@@ -157,7 +158,7 @@ profiles:
 
 ### 5. 安装与验证
 
-在 `note-demo` 目录中执行以下命令。首次执行 `uv run` 会自动安装本地插件。使用 Conda、venv 或 Poetry 时，先[安装本地插件](../guide/getting-started#local-plugins)。后续命令中的 `uv run` 在已激活的 Conda 或 venv 环境中省略，在 Poetry 中替换为 `poetry run`。
+在 `note-demo` 目录中执行以下命令。使用 Poetry 时，可以先执行 `poetry install --no-root` 安装依赖，后续将 `uv run` 换成 `poetry run`。在已激活且已安装依赖的 Conda 或 venv 环境中省略 `uv run`。
 
 ```sh
 uv run typeast inspect renderers guide-note
@@ -185,6 +186,7 @@ uv run python -m typeast.engine manuscript/chapters/checklist.md --extension src
 ```python
 import json
 from pathlib import Path
+from shutil import copytree
 from tempfile import TemporaryDirectory
 
 from docx import Document
@@ -201,8 +203,9 @@ with TemporaryDirectory() as folder:
     step = report["hooks"]["pre-publish"][0]["guide-check"]
     assert step["report"] == {"count": 2, "minimum": 2}
 
+    copytree("src/demo_notes", root / "src/demo_notes")
     (root / "pyproject.toml").write_text(
-        '[tool.typeast]\n[[tool.typeast.plugins]]\nfactory = "demo_notes::Plugin"\n',
+        '[tool.typeast]\n[[tool.typeast.plugins]]\nfactory = "demo_notes::Plugin"\npath = "src"\n',
         encoding="utf-8",
     )
     empty = root / "empty.md"
@@ -324,7 +327,7 @@ uv run typeast publish manuscript/main.md
 
 | 现象 | 优先检查 |
 | --- | --- |
-| `plugin_load_error` | 运行 `uv run python -c "from demo_notes import Plugin; print(Plugin)"`；核对 `factory` 是否使用双冒号 `::`，确认在工作区根目录运行或传入 `--config`。 |
+| `plugin_load_error` | 检查 `path = "src"`、`src/demo_notes/__init__.py` 和 `factory` 的双冒号。用 `uv run typeast inspect renderers` 检查工作区实际加载的扩展。 |
 | 配置了 Hook 但从未执行 | 用 `uv run typeast inspect pipeline ... --profile ...` 检查 `queues`，确认声明在入口而非子模板，且未被 profile 清空。 |
 | `check` 通过但 `publish` 失败 | 先运行 `uv run typeast render` 到新路径，区分渲染期错误与 `pre-publish` 阶段错误。 |
 | `layout_conflict` 或 `missing_section` | 检查布局 `writes` 是否重叠、父子 `section=True` 归属，并对可复用容器加 `if ctx.section is not None` 保护。 |

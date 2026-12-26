@@ -21,4 +21,6 @@ typeast publish layout.md --no-diff
 
 基准和目标版本都必须在仓库内相同的相对路径下包含入口和带有 `[tool.typeast]` 的 TOML 文件。各版本分别读取自己的 `pyproject.toml` 或 `--config` 指定的文件。缺少文件、缺少配置表或配置无效都会中止审阅。比较旧项目时，请选择已迁移的提交作为基准或目标。工作树迁移后，在新配置提交到 HEAD 前，可用 `--no-diff` 跳过审阅。
 
+对于声明了 `path` 的本地插件，审阅使用当前工作区的 Python 代码，按各版本的 `options` 初始化。历史配置中的 `factory` 和 `path` 必须与当前工作区启用的声明一致。Typeast 不会从 Git 快照导入本地插件。
+
 兼容旧快照时，若组合入口没有声明 `pre-render` 且子模板曾启用 `svg-rasterize`，历史渲染会对全文运行一次 SVG 转换。当前工作树只使用入口的有效队列。

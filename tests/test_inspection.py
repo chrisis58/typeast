@@ -143,6 +143,26 @@ class InspectionTests(unittest.TestCase):
             self.assertIsNone(error['path'])
             self.assertIn(group, error['hint'])
 
+    def test_local_package_help_and_source_work_without_installation(self):
+        self.config.write_text('[[tool.typeast.plugins]]\nfactory = "notes.plugin::Plugin"\npath = "src"\n',
+                               encoding='utf-8')
+        package = self.root / 'src/notes'
+        package.mkdir(parents=True)
+        (package / '__init__.py').touch()
+        (package / 'plugin.py').write_text(
+            'from typeast import renderer\n'
+            '@renderer("note", docs="notes::guide.md")\n'
+            'def note(ctx): return ctx.blocks\n'
+            'class Plugin:\n'
+            '    def __init__(self, root, options): pass\n'
+            '    def install(self, engine): engine.register(note)\n', encoding='utf-8')
+        (package / 'guide.md').write_text('# Note', encoding='utf-8')
+        (package / 'guide.zh-CN.md').write_text('# 提示', encoding='utf-8')
+        for lang, title in [('en', '# Note'), ('zh-CN', '# 提示')]:
+            detail = inspect_extensions('renderers', name='note', config=self.config, lang=lang)['detail']
+            self.assertEqual(detail['source'], 'notes.plugin.note')
+            self.assertEqual(detail['documentation'], title)
+
     def test_shared_package_docs_and_bound_methods_are_loaded_on_demand(self):
         reference = 'typeast::docs/markdown.md'
 
@@ -517,6 +537,13 @@ class InspectionTests(unittest.TestCase):
             ('plugins = false', 'invalid_workspace', 'plugins'),
             ('plugins = [{factroy = "sample::plugin"}]', 'invalid_workspace', 'plugins[0].factory'),
             ('plugins = [{factory = "sample::plugin", options = 1}]', 'invalid_workspace', 'plugins[0].options'),
+            ('plugins = [{factory = "sample::plugin", path = 1}]', 'invalid_workspace', 'plugins[0].path'),
+            ('plugins = [{factory = "sample::plugin", path = ""}]', 'invalid_workspace', 'plugins[0].path'),
+            ('plugins = [{factory = "sample::plugin", path = "../lib"}]', 'invalid_workspace', 'plugins[0].path'),
+            ('plugins = [{factory = "sample::plugin", path = "C:/src"}]', 'invalid_workspace', 'plugins[0].path'),
+            ('plugins = [{factory = "sample::plugin", path = "/src"}]', 'invalid_workspace', 'plugins[0].path'),
+            ('plugins = [{factory = "sample::plugin", path = "missing"}]', 'plugin_load_error', 'plugins[0].path'),
+            ('plugins = [{factory = "json::loads", path = "."}]', 'plugin_load_error', 'plugins[0].factory'),
             ('plugins = [{factory = "json::missing"}]', 'plugin_load_error', 'plugins[0].factory'),
         ]:
             with self.subTest(text=text):

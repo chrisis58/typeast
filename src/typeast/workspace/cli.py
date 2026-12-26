@@ -161,7 +161,7 @@ def main(argv=None):
     init = commands.add_parser('init', help='Create a new workspace from the bundled starter template')
     _format_argument(init)
     init.add_argument('project_slug', nargs='?',
-                      help='Workspace name or . to initialize in place (implies non-interactive)')
+                      help='Workspace name or . to initialize here and extend an existing pyproject.toml')
     init.add_argument('-o', '--output-dir', type=Path, default=Path('.'),
                       help='Parent directory, or the workspace itself for init . (default: current directory)')
     init.add_argument('--starter', choices=('markdown', 'renderer'),
@@ -171,7 +171,7 @@ def main(argv=None):
     init.add_argument('--no-input', action='store_true',
                       help='Skip interactive prompts and use defaults for unspecified options')
     init.add_argument('--overwrite', action='store_true',
-                      help='Replace conflicting starter files in an existing workspace')
+                      help='Replace conflicting starter files (init . always preserves pyproject.toml)')
     init.add_argument('--json', action='store_true',
                       help='Emit structured JSON output (implies --no-input)')
     b = commands.add_parser('publish', help='Render, publish and run the configured post-publish actions')

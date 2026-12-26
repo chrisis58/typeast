@@ -110,12 +110,12 @@ for name, record in renderer_calls(data["renderers"]):
 
 | 错误码 | 排查方向 |
 | --- | --- |
-| `output_exists`、`invalid_option`、`scaffold_error` | `init` 目标目录或模板路径冲突、参数无效或工作区生成失败 |
+| `output_exists`、`invalid_option`、`scaffold_error` | 已有 `[tool.typeast]`、目标目录或模板路径冲突、`init` 参数无效或工作区生成失败 |
 | `missing_entry` | 显式传入 Markdown 路径，或在 `[tool.typeast]` 设置 `entry` |
 | `workspace_not_found`、`invalid_workspace`、`invalid_toml` | 检查 `pyproject.toml` 路径、TOML 语法、`[tool.typeast]` 和字段类型 |
 | `invalid_template` | 按提示检查模板错误，包括 `defaults.yml`、引用文件或 Markdown frontmatter 中的 YAML 语法 |
 | `invalid_renderer_params` | `.typeast-params` 顶层映射结构、键名类型或与 Div 属性重名 |
-| `plugin_load_error`、`plugin_init_error` | 插件安装、`module::callable` 工厂写法及 `options` |
+| `plugin_load_error`、`plugin_init_error` | 本地插件的 `path` 和包内相对导入，或外部插件的安装状态。核对 `module::callable` 工厂写法和 `options` |
 | `documentation_error` | 包名、`docs` 资源路径及 UTF-8 编码 |
 | `unknown_parser`、`unknown_renderer`、`unknown_layout`、`unknown_hook`、`wrong_hook_stage`、`unknown_style_set` | 同配置下的扩展目录及 Hook 所属阶段 |
 | `unknown_profile`、`unknown_build_option`、`invalid_queue` | Profile 名称、`build` 键名与队列列表类型 |

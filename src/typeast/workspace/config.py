@@ -1,6 +1,9 @@
 """Workspace configuration and plugin loading, without application policy."""
 from dataclasses import dataclass
+from hashlib import sha256
 from importlib import import_module
+from importlib.machinery import ModuleSpec
+from importlib.util import module_from_spec
 import ntpath
 from pathlib import Path, PureWindowsPath
 import re
@@ -25,6 +28,7 @@ PROJECT_FILE = 'pyproject.toml'
 class WorkspaceConfig:
     path: Path
     settings: dict
+    plugin_root: Path | None = None
 
 
 def _callable_parts(spec):
@@ -59,6 +63,11 @@ def validate_workspace(data, path):
         if not isinstance(plugin, dict):
             invalid(f'plugins[{index}]', 'a mapping with a factory')
         callable_ref(plugin.get('factory'), f'plugins[{index}].factory')
+        if 'path' in plugin:
+            location = plugin['path']
+            if (not isinstance(location, str) or not location.strip() or PureWindowsPath(location).anchor
+                    or '..' in PureWindowsPath(location).parts):
+                invalid(f'plugins[{index}].path', 'a relative import directory inside the workspace')
         if 'options' in plugin and not isinstance(plugin['options'], dict):
             invalid(f'plugins[{index}].options', 'a table')
     return data
@@ -133,13 +142,17 @@ def entry_metadata(params, root, config):
     return merge(defaults, params)
 
 
-def read_project(path):
-    """Return None only when a parsed project does not declare a Typeast workspace."""
+def parse_project_toml(raw, path):
     try:
-        data = tomllib.loads(path.read_text(encoding='utf-8-sig'))
+        return tomllib.loads(raw.decode('utf-8-sig'))
     except (tomllib.TOMLDecodeError, UnicodeDecodeError) as error:
         raise DiagnosticError('invalid_toml', f'Invalid TOML: {error}', path=path,
                               hint='Check TOML syntax and UTF-8 encoding.') from error
+
+
+def read_project(path):
+    """Return None only when a parsed project does not declare a Typeast workspace."""
+    data = parse_project_toml(path.read_bytes(), path)
     tool = data.get('tool', {})
     if not isinstance(tool, dict) or 'typeast' not in tool:
         return None
@@ -227,12 +240,24 @@ def resolve_entry(project, source):
                               path=project.path, field='entry', hint=hint) from error
 
 
-def load_callable(spec):
+def local_namespace(directory):
+    """Give each source directory its own import cache without changing sys.path."""
+    name = '_typeast_local_' + sha256(str(directory).encode('utf-8')).hexdigest()[:24]
+    if name not in sys.modules:
+        spec = ModuleSpec(name, loader=None, is_package=True)
+        spec.submodule_search_locations = [str(directory)]
+        sys.modules.setdefault(name, module_from_spec(spec))
+    return name
+
+
+def load_callable(spec, *, namespace=None):
     module, name = _callable_parts(spec)
+    prefix = f'{namespace}.' if namespace else ''
     try:
-        callback = getattr(import_module(module), name)
+        callback = getattr(import_module(prefix + module), name)
     except (ImportError, AttributeError, TypeError) as error:
-        raise ValueError(f'Cannot load {spec}: {error}') from error
+        detail = str(error).replace(prefix, '') if prefix else str(error)
+        raise ValueError(f'Cannot load {spec}: {detail}') from error
     if not callable(callback):
         raise ValueError('Not callable: ' + spec)
     return callback

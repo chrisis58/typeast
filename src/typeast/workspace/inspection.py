@@ -14,11 +14,12 @@ from .pipeline import WorkspaceEngine, initialize_workspace
 from .review import disable_review
 
 
-def _read_docs(reference, lang):
+def _read_docs(reference, lang, local_packages):
     # Extension validates the package name and relative resource path at declaration.
     package, _, path = reference.partition('::')
     try:
-        module = import_module(package)
+        namespace = local_packages.get(package.partition('.')[0])
+        module = import_module(f'{namespace}.{package}' if namespace else package)
         if not hasattr(module, '__path__'):
             raise TypeError(f'{package!r} is not a package')
         resource = resources.files(module)
@@ -57,7 +58,10 @@ def _implementation(callback):
     except (ValueError, TypeError):
         signature = None
     owner = callback if hasattr(callback, '__qualname__') else type(callback)
-    return dict(source=f'{owner.__module__}.{owner.__qualname__}',
+    module = owner.__module__
+    if module.startswith('_typeast_local_'):
+        module = module.partition('.')[2]
+    return dict(source=f'{module}.{owner.__qualname__}',
                 signature=signature)
 
 
@@ -171,7 +175,7 @@ def inspect_extensions(kind=None, *, name=None, config=None, builtins=False, com
     if name is not None:
         detail = _detail(engine, kind, name)
         if detail.get('docs'):
-            detail['docs'], detail['documentation'] = _read_docs(detail['docs'], lang)
+            detail['docs'], detail['documentation'] = _read_docs(detail['docs'], lang, engine.local_packages)
         result['detail'] = detail
         return result
     if kind in (None, 'parsers'):
