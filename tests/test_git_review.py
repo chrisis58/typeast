@@ -194,7 +194,7 @@ class GitReviewTests(unittest.TestCase):
         self.write('workspace.yml', 'source-root: manuscripts\noutput-dir: output\ndefaults: defaults.yml\n')
         self.write('defaults.yml', 'build: {pre-publish: [git-review]}\nprofiles: {draft: {build: {pre-publish: [], output-subdir: preview}}}\n')
         self.write('.gitignore', 'output/\n.typeast/locks/\n')
-        self.source = self.write('manuscripts/layout.md', '---\nparser: composable-markdown\n---\n\n- [正文](body.md)\n')
+        self.source = self.write('manuscripts/layout.md', '[正文](body.md){.compose}\n')
         self.write('manuscripts/body.md', '# 比较样例\n\n方法采用旧模型。\n\n这一段将被删除。\n')
         self.base = self.commit()
 
@@ -324,7 +324,7 @@ class GitReviewTests(unittest.TestCase):
 
     def test_automatic_review_skips_legacy_baseline_and_explicit_review_fails(self):
         current = self.source.read_text(encoding='utf-8')
-        self.source.write_text(current.replace('parser: composable-markdown', 'parser: composable-markdown\npostprocess: [git-review]'),
+        self.source.write_text('---\npostprocess: [git-review]\n---\n' + current,
                                encoding='utf-8')
         baseline = self.commit()
         self.source.write_text(current, encoding='utf-8')
@@ -347,12 +347,12 @@ class GitReviewTests(unittest.TestCase):
         defaults = self.root / 'defaults.yml'
         current = defaults.read_text(encoding='utf-8')
         defaults.write_text(current.replace('pre-publish:', 'postprocess:'), encoding='utf-8')
-        self.source.write_text('---\nparser: composable-markdown\nbuild: {preprocess: [expand, blank-compact]}\n---\n'
-                               '- [正文](body.md)\n', encoding='utf-8')
+        self.source.write_text('---\nbuild: {preprocess: [blank-compact]}\n---\n'
+                               '[正文](body.md){.compose}\n', encoding='utf-8')
         baseline = self.commit()
         defaults.write_text(current, encoding='utf-8')
-        self.source.write_text('---\nparser: composable-markdown\nbuild: {post-parse: [blank-compact]}\n---\n'
-                               '- [正文](body.md)\n', encoding='utf-8')
+        self.source.write_text('---\nbuild: {post-parse: [blank-compact]}\n---\n'
+                               '[正文](body.md){.compose}\n', encoding='utf-8')
         self.write('manuscripts/body.md', '# 比较样例\n\n方法采用新模型。\n')
         output = publish(self.source, diff_base=baseline)
         self.assertIn('新', marked(parts(output.read_bytes())['word/document.xml']))

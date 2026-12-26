@@ -84,6 +84,14 @@ Use `display-name` to rename a custom style as shown in Word while keeping the s
 Wrap sections of an assembly (or declare `layout: page-layout` in front matter) to control running headers and page numbering per section:
 
 ````markdown
+---
+docx:
+  page-size: A4
+  margin-cm: 3
+  styles:
+    Header EN: {type: paragraph, font-latin: Times New Roman, size-pt: 10}
+---
+
 ::: {layout="page-layout"}
 
 ```{.yaml .typeast-params}
@@ -96,8 +104,9 @@ page-numbering:
   start: 1
 ```
 
-- [Introduction](chapters/intro.md)
-- [Architecture](chapters/architecture.md)
+[Introduction](chapters/intro.md){.compose}
+
+[Architecture](chapters/architecture.md){.compose}
 
 :::
 ````

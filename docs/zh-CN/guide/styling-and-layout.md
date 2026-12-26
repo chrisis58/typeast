@@ -84,6 +84,14 @@ docx:
 在组合入口中用 `layout="page-layout"` Div 包裹不同章节区域（或在单模板 frontmatter 中设置 `layout: page-layout`），按节控制页眉和页码：
 
 ````markdown
+---
+docx:
+  page-size: A4
+  margin-cm: 3
+  styles:
+    Header EN: {type: paragraph, font-latin: Times New Roman, size-pt: 10}
+---
+
 ::: {layout="page-layout"}
 
 ```{.yaml .typeast-params}
@@ -96,8 +104,9 @@ page-numbering:
   start: 1
 ```
 
-- [引言](chapters/intro.md)
-- [系统架构](chapters/architecture.md)
+[引言](chapters/intro.md){.compose}
+
+[系统架构](chapters/architecture.md){.compose}
 
 :::
 ````

@@ -123,9 +123,9 @@ $$
                 observed.append(tuple(plain(blocks) for _, _, blocks in bindings))
                 bindings[0][2].append({'t': 'Para', 'c': [{'t': 'Str', 'c': '后 加 空 格。'}]})
 
-        root = self.write('root.md', '---\nparser: composable-markdown\nbuild:\n  pre-parse: [before]\n  post-parse: [blank-compact, after]\n---\n'
-                          '- [Inner](nested/inner.md)\n- [Defs](defs.md)\n')
-        self.write('nested/inner.md', '---\nparser: composable-markdown\n---\n- [Text](text.md)\n')
+        root = self.write('root.md', '---\nbuild:\n  pre-parse: [before]\n  post-parse: [blank-compact, after]\n---\n'
+                          '[Inner](nested/inner.md){.compose}\n\n[Defs](defs.md){.compose}\n')
+        self.write('nested/inner.md', '[Text](text.md){.compose}\n')
         self.write('nested/text.md', '---\nbuild:\n  pre-parse: [before]\n  post-parse: [blank-compact]\n---\n'
                    '汉 字 [中文 链接][shared] 和 [^note]。\n队 列 说明。\n')
         self.write('defs.md', '定义 说明。\n\n[shared]: https://example.invalid/a\n\n'

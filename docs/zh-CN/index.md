@@ -23,7 +23,7 @@ features:
   - title: 正文与排版分离
     details: 作者专注于纯文本 Markdown 写作；纸张页边距、中英文字体、三线表、分节页眉和页码集中维护在 YAML 与可复用样式集中。
   - title: 多文件组合与构建 Profile
-    details: 用 composable-markdown 按清单装配章节，通过 YAML include 与 provide/inject 共享配置，用 --profile 一键切换草稿、预览、交互与正式发布。
+    details: 用 .compose 链接在 Markdown 正文中插入章节，通过 YAML include 与 provide/inject 共享配置，用 --profile 一键切换草稿、预览、交互与正式发布。
   - title: 面向 Git 与 AI 协作设计
     details: 纯文本章节天然适合版本控制与人类/Agent 协作；内置 git-review 可将工作树相对任意提交的改动以批注或删除线直接呈现在 Word 中。
   - title: 可扩展的五阶段管线

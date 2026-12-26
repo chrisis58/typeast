@@ -17,7 +17,7 @@ Typeast 提供两套面向脚本、CI 流水线和 AI Coding Agent 的结构化 
 
 - `build_profile`、`timings_seconds`、`elapsed_seconds` — 选中的 profile 与各阶段耗时统计。
 - `style_sets` — 实际激活的样式集排序列表（比预检更准确，因为 `pre-render` 可能改动绑定）。
-- `parsers` — 按启动顺序记录解析器调用（`source`、`status`、`elapsed_seconds`、`report`）；联合读取记为一次 `composable-markdown`，输入数记在 `report.sources`。
+- `parsers` — 按启动顺序记录解析器调用（`source`、`status`、`elapsed_seconds`、`report`）；联合读取记为一次 `markdown`，叶模板出现次数记在 `report.sources`。
 - `hooks` — 按阶段分组记录实际执行的 Hook（重复步骤各自单独计时）。
 - `renderers` — 按文档顺序组织的渲染器调用树，以入口渲染器为根。
 - `layouts` — 按声明顺序记录执行的布局绑定，按绑定汇总覆盖的物理 Word 节与累计耗时。

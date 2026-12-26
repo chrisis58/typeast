@@ -90,8 +90,8 @@ class SectionTreeReviewTests(unittest.TestCase):
     def test_markdown_titles_survive_nested_compose_and_replay(self):
         child = self.write('---\nlayout: show\n---\n# Lead\n\n::: {renderer="leaf"}\n\n'
                            'Child\n\n:::\n\n# Tail', 'child.md')
-        self.write('---\nparser: composable-markdown\n---\n- [Child](child.md)', 'group.md')
-        source = self.write('---\nparser: composable-markdown\n---\n- [Group](group.md)')
+        self.write('[Child](child.md){.compose}', 'group.md')
+        source = self.write('[Group](group.md){.compose}')
         for path in (child, *self.sources(source)):
             with self.subTest(source=path.name):
                 self.calls.clear()

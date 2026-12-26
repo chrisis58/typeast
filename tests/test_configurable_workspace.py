@@ -126,16 +126,15 @@ docx:
         entry = self.write('manuscripts/source.md', '# Explicit config\n')
         self.assertEqual(publish(entry, config=config), self.root / 'exported/source.docx')
 
-    def test_word_update_obeys_setting_for_any_filename_and_parser(self):
+    def test_word_update_obeys_setting_for_any_filename_and_body(self):
         for filename in ('layout.md', 'layout-review.md', 'arbitrary.md'):
-            for parser in ('markdown', 'composable-markdown'):
+            for body in ('# Document', '[Child](child.md){.compose}'):
                 for enabled in (True, False):
-                    with self.subTest(filename=filename, parser=parser, enabled=enabled):
+                    with self.subTest(filename=filename, body=body, enabled=enabled):
                         self.write('manuscripts/child.md', '# Child\n')
-                        body = '- [Child](child.md)' if parser == 'composable-markdown' else '# Document'
                         queue = '[word-update]' if enabled else '[]'
                         entry = self.write('manuscripts/' + filename,
-                            f'---\nparser: {parser}\nbuild:\n  pre-publish: {queue}\n---\n{body}\n')
+                            f'---\nbuild:\n  pre-publish: {queue}\n---\n{body}\n')
                         def update(data, **kwargs):
                             return data, {'status': 'passed'}
                         with patch('typeast.workspace.word.update_with_word', side_effect=update) as word:
@@ -173,9 +172,9 @@ docx:
         self.write('manuscripts/override.yml', 'docx: {styles: {Plugin Body: {font: Arial}}}\n')
         read = self.write('manuscripts/reader.md', '---\nrenderer: style-reader\n---\n\nEarlier.\n')
         self.write('manuscripts/writer.md', '---\nrenderer: style-writer\n---\n\nWritten.\n')
-        source = self.write('manuscripts/entry.md', '---\nparser: composable-markdown\ninclude: override.yml\n'
+        source = self.write('manuscripts/entry.md', '---\ninclude: override.yml\n'
                             'docx: {styles: {Plugin Body: {line-spacing: 1.25, display-name: 测试正文}}}\n---\n\n'
-                            '- [Read](reader.md)\n- [Write](writer.md)\n')
+                            '[Read](reader.md){.compose}\n\n[Write](writer.md){.compose}\n')
         engine = WorkspaceEngine(self.root, source)
         engine.register(reader, writer)
         engine.register_styles(style, renderers={'style-writer'})

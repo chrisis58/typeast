@@ -57,7 +57,7 @@ class ExportsReviewTests(unittest.TestCase):
         child = self.entry.with_name('child.md')
         child.write_text('::: {renderer="markdown"}\n\n```{.yaml .typeast-params}\n'
                          'layout: probe\n```\n\n# Title\n:::', encoding='utf8')
-        self.entry.write_text('---\nparser: composable-markdown\n---\n- [Part](child.md)', encoding='utf8')
+        self.entry.write_text('[Part](child.md){.compose}', encoding='utf8')
         replay = self.entry.with_name('replay.md')
         for path in (child, self.entry, replay):
             with self.subTest(source=path.name):

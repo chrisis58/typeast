@@ -65,7 +65,7 @@ class HtmlTableTests(unittest.TestCase):
             child = chapter / 'text.md'
             child.write_text(HTML.replace('89.55', '[asset](asset.txt) <img src="image.png">'), encoding='utf-8')
             entry = root / 'layout.md'
-            entry.write_text('---\nparser: composable-markdown\n---\n- [Part](chapter/text.md)\n', encoding='utf-8')
+            entry.write_text('[Part](chapter/text.md){.compose}\n', encoding='utf-8')
             tree = RenderEngine().expand(entry)
             table, = list(nodes(tree, 'Table'))
             self.assertEqual([c[1]['c'] for c in table[2]], [.4, .3, .3])

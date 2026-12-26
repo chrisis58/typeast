@@ -20,28 +20,27 @@ A paragraph with **emphasis**, equations like $E = mc^2$, and relative images `!
 - Local attachment links are automatically rebased relative to each DOCX destination (including `-o` and `--keep-intermediate`), while the attachment files stay in place.
 - Images are embedded directly into the DOCX. Enable [`svg-rasterize`](/builtins/svg-rasterize) in `build.pre-render` to embed local `.svg` illustrations as crisp PNGs.
 
-## Multi-file assembly (`composable-markdown`)
+## Compose chapters in Markdown
 
-Set `parser: composable-markdown` in an entry manifest and list child templates as Markdown links:
+The default `markdown` parser expands `[Title](path.md){.compose}` in place. Each link needs a paragraph of its own, with blank lines between paragraphs. No front matter is required.
 
 ```markdown
----
-parser: composable-markdown
----
+[Introduction](chapters/intro.md){.compose #opening}
 
-- [Introduction](chapters/intro.md)
-- [Methodology](chapters/methods.md)
-- [Results](chapters/results.md)
+The following chapter describes our method.
+
+[Methodology](chapters/methods.md){.compose}
+
+[Results](chapters/results.md){.compose}
 ```
 
-Key behaviors:
-
-- **Ordered assembly**: Each list item links to a relative Markdown template; nested assemblies are supported and checked for cycles.
-- **Cross-file references & footnotes**: Nested default assemblies and ordinary Markdown leaves are read together by Pandoc so footnotes and reference link definitions (e.g. `[fig]: plot.png` in one file referenced from another) work seamlessly across files.
+- Use relative `.md` paths from the current file. An optional `#id` names a specific instance. Child templates may include other chapters. Cycles are reported.
+- Ordinary Markdown links and lists keep their meaning. Place composition links at document level or in a layout Div. Inline and list-item composition links are errors.
+- **Cross-file references & footnotes**: The entry and its nested Markdown templates are read together by Pandoc so footnotes and reference link definitions (e.g. `[fig]: plot.png` in one file referenced from another) work seamlessly across files.
 - **Repeated templates & anchors**: If a template is included multiple times, the first instance keeps explicit anchors like `#intro`; later instances automatically prefix conflicting anchors (e.g. `#part-chapter-2--intro`) and update internal links. Duplicate global IDs across distinct templates raise a clear error listing both files.
 - **Standalone child previews**: Every child chapter remains a valid Markdown template that can be rendered or published on its own for quick previews.
 
-See the full built-in help for [`composable-markdown`](/builtins/compose).
+See the full built-in help for [composition links](/builtins/compose).
 
 ## Binding custom renderers in the body
 

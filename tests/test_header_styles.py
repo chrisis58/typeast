@@ -40,7 +40,7 @@ class HeaderStyleTests(unittest.TestCase):
         return path
 
     def entry(self, body):
-        return self.write('any-name.md', {'parser': 'composable-markdown', 'docx': {
+        return self.write('any-name.md', {'docx': {
             'reference-doc': 'reference.docx', 'styles': self.styles}}, migrate_layout_groups(body, self.groups))
 
     def snapshot(self, data):
@@ -52,9 +52,9 @@ class HeaderStyleTests(unittest.TestCase):
         return result
 
     def scoped(self):
-        return self.entry('::::: outer\n:::: front\n- [Before](before.md)\n\n'
-            '::: english\n- [Inside](inside.md)\n- [More](more.md)\n:::\n\n'
-            '- [After](after.md)\n::::\n:::::')
+        return self.entry('::::: outer\n:::: front\n[Before](before.md){.compose}\n\n'
+            '::: english\n[Inside](inside.md){.compose}\n\n[More](more.md){.compose}\n:::\n\n'
+            '[After](after.md){.compose}\n::::\n:::::')
 
     def test_style_only_scope_inherits_titles_and_restores_without_restart(self):
         data = render_docx(self.scoped())
@@ -71,7 +71,7 @@ class HeaderStyleTests(unittest.TestCase):
         self.assertEqual(doc.styles['Header'].font.name, '宋体')
 
     def test_duplicate_header_content_is_rejected(self):
-        path = self.entry(':::: outer\n::: review\n- [Before](before.md)\n:::\n::::')
+        path = self.entry(':::: outer\n::: review\n[Before](before.md){.compose}\n:::\n::::')
         with self.assertRaisesRegex(ValueError, 'both write.*header.content'):
             render_docx(path)
 
@@ -80,8 +80,8 @@ class HeaderStyleTests(unittest.TestCase):
         self.groups['literal'] = {'header': {'text': 'Literal'}}
         self.groups['field'] = {'header': {'heading': '1'}}
         self.write('inside.md', {}, '# Inside')
-        path = self.entry(':::: english\n::: literal\n- [Before](before.md)\n:::\n\n'
-            '::: field\n- [Inside](inside.md)\n:::\n::::\n\n::: outer\n- [After](after.md)\n:::')
+        path = self.entry(':::: english\n::: literal\n[Before](before.md){.compose}\n:::\n\n'
+            '::: field\n[Inside](inside.md){.compose}\n:::\n::::\n\n::: outer\n[After](after.md){.compose}\n:::')
         doc = Document(BytesIO(render_docx(path)))
         self.assertEqual(doc.sections[0].header.paragraphs[0].text, 'Literal')
         self.assertTrue(doc.sections[1].header._element.xpath('.//w:fldSimple[contains(@w:instr,"STYLEREF 1")]'))
@@ -109,8 +109,8 @@ class HeaderStyleTests(unittest.TestCase):
         if static:
             self.groups['outer']['header']['right'] = 'Fixed'
         self.write('inside.md', {'header-title': 'inside', 'docx': {'header-style': 'Header EN'}}, 'Text.')
-        return self.entry(':::: outer\n::: front\n- [Before](before.md)\n'
-            '- [Inside](inside.md)\n- [More](more.md)\n- [After](after.md)\n:::\n::::')
+        return self.entry(':::: outer\n::: front\n[Before](before.md){.compose}\n\n'
+            '[Inside](inside.md){.compose}\n\n[More](more.md){.compose}\n\n[After](after.md){.compose}\n:::\n::::')
 
     def test_frontmatter_style_is_local_and_preserves_numbering(self):
         rows = self.snapshot(render_docx(self.local_entry()))
@@ -160,9 +160,9 @@ class HeaderStyleTests(unittest.TestCase):
     def test_document_default_restored_after_local_override_with_native_header(self):
         self.native_reference()
         self.write('inside.md', {'docx': {'header-style': 'Header'}}, 'Text.')
-        path = self.write('assembled.md', {'parser': 'composable-markdown', 'docx': {
+        path = self.write('assembled.md', {'docx': {
             'reference-doc': 'reference.docx', 'header-style': 'Header EN', 'styles': self.styles}},
-            '- [Before](before.md)\n- [Inside](inside.md)\n- [More](more.md)')
+            '[Before](before.md){.compose}\n\n[Inside](inside.md){.compose}\n\n[More](more.md){.compose}')
         doc = Document(BytesIO(render_docx(path)))
         self.assertEqual([s.header.paragraphs[0].style.name for s in doc.sections], ['Header EN', 'Header', 'Header EN'])
         self.assertTrue(all(s.header.paragraphs[0].text == 'Native header' for s in doc.sections))
@@ -189,9 +189,9 @@ class HeaderStyleTests(unittest.TestCase):
         header.paragraphs[0]._p.append(link)
         reference.save(self.root / 'reference.docx')
         self.write('inside.md', {'docx': {'header-style': 'Header EN'}}, 'Text.')
-        entry = self.write('native.md', {'parser': 'composable-markdown', 'docx': {
+        entry = self.write('native.md', {'docx': {
             'reference-doc': 'reference.docx', 'styles': self.styles}},
-            '- [Before](before.md)\n- [Inside](inside.md)\n- [More](more.md)')
+            '[Before](before.md){.compose}\n\n[Inside](inside.md){.compose}\n\n[More](more.md){.compose}')
         document = Document(BytesIO(render_docx(entry)))
         self.assertEqual(len(document.sections), 3)
         for section in document.sections:
@@ -209,7 +209,7 @@ class HeaderStyleTests(unittest.TestCase):
                     path = self.write('inside.md', {'docx': {'header-style': value,
                         'reference-doc': 'reference.docx', 'styles': self.styles}}, 'Text.')
                     if assembled:
-                        path = self.entry('::: outer\n- [Inside](inside.md)\n:::')
+                        path = self.entry('::: outer\n[Inside](inside.md){.compose}\n:::')
                     with self.assertRaisesRegex(ValueError, 'header.style|header-style'):
                         render_docx(path)
 

@@ -14,12 +14,13 @@ class PackageBoundaryTests(unittest.TestCase):
         distribution = metadata.distribution("typeast")
         files = {str(path).replace("\\", "/") for path in distribution.files}
         for module in ("engine/pipeline", "engine/extensions", "workspace/cli", "workspace/pipeline",
-                       "builtins/renderers/markdown", "builtins/hooks/git_review", "builtins/parsers/markdown", "builtins/parsers/composable_markdown"):
+                       "builtins/renderers/markdown", "builtins/hooks/git_review", "builtins/parsers/markdown"):
             self.assertIn(f"typeast/{module}.py", files)
         self.assertNotIn("typeast/build/pipeline.py", files)
         self.assertNotIn("typeast/engine.py", files)
         self.assertNotIn("typeast/builtins.py", files)
         self.assertNotIn("typeast/_compat.py", files)
+        self.assertNotIn("typeast/builtins/parsers/composable_markdown.py", files)
         scripts = {ep.name: ep.value for ep in distribution.entry_points if ep.group == 'console_scripts'}
         self.assertEqual(scripts, {'typeast': 'typeast.workspace.cli:main'})
         modules = {file for file in files if file.endswith('.py')}
@@ -47,7 +48,7 @@ class PackageBoundaryTests(unittest.TestCase):
         script = (
             "import sys, typeast\n"
             "engine = typeast.RenderEngine()\n"
-            "assert 'markdown' in engine.renderers and 'composable-markdown' in engine.parsers and 'expand' not in engine._hooks\n"
+            "assert 'markdown' in engine.renderers and set(engine.parsers) == {'markdown'} and 'expand' not in engine._hooks\n"
             "assert 'git-review' not in engine._hooks\n"
             "assert 'typeast.workspace' not in sys.modules\n"
         )

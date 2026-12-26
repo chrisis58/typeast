@@ -20,8 +20,7 @@ typeast inspect hooks word-update --json            # 获取 JSON 结构化详�
 
 | 扩展 | 分类 | 默认加载位置 | 简介 |
 | --- | --- | --- | --- |
-| [`markdown`](./markdown) | 解析器 & 渲染器 | `RenderEngine` | 默认 Pandoc Markdown 解析器与正文渲染器，支持 `header-title` 输出与 Div 绑定 |
-| [`composable-markdown`](./compose) | 解析器 | `RenderEngine` | 按 Markdown 列表顺序装配多份模板，支持跨文件引用与嵌套组合 |
+| [`markdown`](./markdown) | 解析器 & 渲染器 | `RenderEngine` | 默认解析器支持 Pandoc Markdown 与[组合链接](./compose)，正文渲染器支持 `header-title` 输出与 Div 绑定 |
 | [`page-layout`](./layout) | 布局 | `RenderEngine` | 按节配置页眉（固定文字、STYLEREF 标题域、左右制表对齐）与页码格式 |
 
 ## 生命周期 Hook
@@ -39,7 +38,7 @@ typeast inspect hooks word-update --json            # 获取 JSON 结构化详�
 ## 默认注册范围
 
 - **`RenderPipeline`**：极简核心管线，不预注册任何扩展，完全按调用方传入注册。
-- **`RenderEngine`**：默认加载 `RENDER_EXTENSIONS`（`markdown`、`composable-markdown`、`page-layout`、`blank-compact`、`svg-rasterize`），适合独立渲染。
+- **`RenderEngine`**：默认加载 `RENDER_EXTENSIONS`（`markdown`、`page-layout`、`blank-compact`、`svg-rasterize`），适合独立渲染。
 - **`WorkspaceEngine`**：额外加载 `WORKSPACE_EXTENSIONS`（`git-review`、`word-update`、`close-output`、`export-pdf`、`open-output`）以及 `workspace.yml` 中声明的插件。
 
 所有 Hook 注册后仅用于发现与校验，只有在入口有效 `build` 队列中显式选中时才会执行。

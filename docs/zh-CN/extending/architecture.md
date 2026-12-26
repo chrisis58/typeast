@@ -11,7 +11,7 @@ Typeast 通过五个内置构建阶段和六个可配置 Hook 队列把 Markdown
 | 阶段 | 处理内容 | 命令停止边界 |
 | --- | --- | --- |
 | **INIT** | 读取 `workspace.yml`、定位入口并检查 Pandoc。先注册内置扩展，再调用各插件的 `install(engine)` 注册解析器、渲染器、别名、布局、样式集与 Hook。 | 注册后统一校验引用 |
-| **LOAD** | 合并工作区 `defaults`、YAML `include`、入口 frontmatter 和选中的 `--profile`。解析模板别名、输出路径与有效队列。 | `parser: composable-markdown` 选中组合解析器与 `markdown` 渲染器 |
+| **LOAD** | 合并工作区 `defaults`、YAML `include`、入口 frontmatter 和选中的 `--profile`。解析模板别名、输出路径与有效队列。 | 单文件与多文件组合均默认使用 `markdown` 解析器与渲染器 |
 | **PARSE** | 入口 `Template` 经过 `pre-parse`，由选中的 `@parser` 解析（可递归装配子模板），完整 Pandoc AST 再经过 `post-parse`。 | `typeast check` 与 `typeast inspect pipeline` 在工作区 AST 准备后结束 |
 | **RENDER** | 执行 `pre-render`（如 `svg-rasterize`）。解析激活的样式集。自底向上调用 `@renderer`（先子后父），再执行 `ctx.defer()`。记录分节边界、交由 Pandoc 处理 Citeproc/嵌入资源并打包 DOCX、应用样式与物理节、执行 `@layout`，最后进入 `post-render`。 | `typeast render` 写出中间稿 DOCX |
 | **PUBLISH** | 中间稿 DOCX 字节流经过 `pre-publish`（如 `git-review`、`word-update`、Word 分页回调）。在工作区输出锁保护下写出 DOCX 与 `.build.json`，随后将实际路径传给 `post-publish`。 | `typeast publish` 完成全流程；未指定 `--keep-intermediate` 时中间字节留在内存 |

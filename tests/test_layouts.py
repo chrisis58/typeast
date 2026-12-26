@@ -51,17 +51,17 @@ class LayoutTests(unittest.TestCase):
                 ctx.section.header.paragraphs[0].text = ctx.exports['header-title']
 
         source = self.write('book.md', '''---
-parser: composable-markdown
 ---
 :::: {layout="label" name="parent"}
 
 ::: {layout="label" name="child"}
-- [A](a.md)
-- [B](b.md)
+[A](a.md){.compose}
+
+[B](b.md){.compose}
 :::
 
 ::: {layout="label" name="child"}
-- [C](c.md)
+[C](c.md){.compose}
 :::
 
 ::::
@@ -107,8 +107,8 @@ parser: composable-markdown
             if not ctx.is_first:
                 raise ValueError('second section')
 
-        entry = self.write('book.md', '---\nparser: composable-markdown\nlayout: guard\n---\n'
-                           '- [A](a.md)\n- [B](b.md)\n- [C](c.md)')
+        entry = self.write('book.md', '---\nlayout: guard\n---\n'
+                           '[A](a.md){.compose}\n\n[B](b.md){.compose}\n\n[C](c.md){.compose}')
         for name in 'abc':
             self.write(name + '.md', '---\nrenderer: chapter\n---\nText')
         engine = RenderEngine(chapter, guard)
@@ -126,10 +126,10 @@ parser: composable-markdown
 
     def test_published_report_uses_relative_source_and_preserves_inspection(self):
         config = self.write('workspace.yml', 'source-root: .\noutput-dir: out\n')
-        entry = self.write('book.md', '---\nparser: composable-markdown\n---\n- [ABC](parts/contents.md)')
+        entry = self.write('book.md', '[ABC](parts/contents.md){.compose}')
         (self.root / 'parts').mkdir()
-        self.write('parts/contents.md', '---\nparser: composable-markdown\nlayout: page-layout\n'
-                   'page-numbering: {format: upperRoman}\n---\n- [A](a.md)\n- [B](b.md)')
+        self.write('parts/contents.md', '---\nlayout: page-layout\n'
+                   'page-numbering: {format: upperRoman}\n---\n[A](a.md){.compose}\n\n[B](b.md){.compose}')
         for name in 'ab':
             self.write('parts/' + name + '.md', 'Chapter ' + name)
         binding, = inspect_pipeline(entry, config=config)['layouts']
@@ -155,7 +155,6 @@ parser: composable-markdown
 
         self.write('leaf.md', '---\nrenderer: leaf\n---\nBody')
         self.write('mid.md', '''---
-parser: composable-markdown
 provide: {outer: one, inner: 1}
 ---
 ::: {layout="demo" simple="text"}
@@ -167,16 +166,16 @@ profiles:
     options: [1, 2]
 ```
 
-- [X](leaf.md)
+[X](leaf.md){.compose}
 :::
 ''')
-        book = self.write('entry.md', '---\nparser: composable-markdown\nprofiles: {draft: {}}\n---\n- [M](mid.md)')
+        book = self.write('entry.md', '---\nprofiles: {draft: {}}\n---\n[M](mid.md){.compose}')
         engine = RenderEngine(demo, leaf)
         engine.build_profile = 'draft'
         (self.root / 'out').mkdir()
         copy = self.root / 'out/replay.md'
         copy.write_bytes(expanded_markdown(book, copy.parent, engine=engine))
-        outer = self.write('again.md', '---\nparser: composable-markdown\n---\n- [Replay](out/replay.md)')
+        outer = self.write('again.md', '[Replay](out/replay.md){.compose}')
         render_docx(book, engine=engine)
         for source in (copy, outer):
             render_docx(source, engine=RenderEngine(demo, leaf))
@@ -227,7 +226,7 @@ def label(ctx):
         entry = self.write('entry.md', '---\nrenderer: text\nlayout: note\nlabel: same\n---\nHello')
         engine = RenderEngine(text, note)
         copy = self.write('copy.md', expanded_markdown(entry, self.root, engine=engine).decode())
-        book = self.write('book.md', '---\nparser: composable-markdown\n---\n- [A](entry.md)')
+        book = self.write('book.md', '[A](entry.md){.compose}')
         div = self.write('div.md', '::: {renderer="text" layout="note" label="same"}\nHello\n:::')
         for item in (entry, copy, book, div):
             render_docx(item, engine=engine)
@@ -297,7 +296,7 @@ def label(ctx):
         self.write('copy.md', expanded_markdown(entry, self.root, engine=engine).decode())
         render_docx(entry, engine=engine)
         for child in ('source.md', 'copy.md'):
-            book = self.write('book.md', f'---\nparser: composable-markdown\n---\n- [A]({child})\n')
+            book = self.write('book.md', f'[A]({child}){{.compose}}\n')
             render_docx(book, engine=engine)
         self.assertEqual(seen, ['Override'] * 3)
 
@@ -353,7 +352,7 @@ def label(ctx):
 
         self.write('multi.md', '---\nrenderer: multi\ndocx:\n  page-numbering: {start: 6}\n---\nText')
         for wrapper in ('', 'layout: page-layout\npage-numbering: {format: upperRoman}\n'):
-            entry = self.write('entry.md', '---\nparser: composable-markdown\n' + wrapper + '---\n- [Multi](multi.md)')
+            entry = self.write('entry.md', '---\n' + wrapper + '---\n[Multi](multi.md){.compose}')
             doc = Document(BytesIO(render_docx(entry, engine=RenderEngine(multi))))
             self.assertEqual([s._sectPr.xpath('./w:pgNumType/@w:start') for s in doc.sections], [['6'], []])
 
@@ -488,8 +487,8 @@ def label(ctx):
         engine = RenderEngine(inner, outer, plain, labels)
         self.write('part.md', '---\nrenderer: outer\n---\n::: {renderer="inner"}\nBody\n:::')
         self.write('plain.md', '---\nrenderer: plain\n---\nEnd')
-        book = self.write('book.md', '---\nparser: composable-markdown\nlayout: labels\n---\n'
-                          '- [A](part.md)\n- [B](part.md)\n- [C](plain.md)')
+        book = self.write('book.md', '---\nlayout: labels\n---\n'
+                          '[A](part.md){.compose}\n\n[B](part.md){.compose}\n\n[C](plain.md){.compose}')
         expanded = expanded_markdown(book, self.root, engine=engine).decode()
         self.assertNotIn('nested', expanded)
         self.assertNotIn('value-0', expanded)
@@ -522,8 +521,8 @@ def label(ctx):
         def inner(ctx):
             self.assertEqual(ctx.exports['header-title'], 'AB'[ctx.section_index])
 
-        source = self.write('book.md', '---\nparser: composable-markdown\nlayout: outer\n---\n'
-                            '::: {layout="inner"}\n- [A](a.md)\n- [B](b.md)\n:::')
+        source = self.write('book.md', '---\nlayout: outer\n---\n'
+                            '::: {layout="inner"}\n[A](a.md){.compose}\n\n[B](b.md){.compose}\n:::')
         self.write('a.md', '---\nrenderer: chapter\n---\n# 0')
         self.write('b.md', '---\nrenderer: chapter\n---\n# 1')
         render_docx(source, engine=RenderEngine(outer, inner, chapter))

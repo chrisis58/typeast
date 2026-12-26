@@ -1,21 +1,27 @@
-# Assemble files with composable-markdown
+# Compose Markdown files
 
 **English** · [简体中文](compose.zh-CN.md)
 
-Set `parser: composable-markdown` in the entry's front matter to assemble templates in link order. The default `markdown` renderer receives the assembled content. You can select another renderer.
+The default `markdown` parser replaces each `.compose` link with the referenced template at that position. You can mix prose, headings and chapters in one file. The link label helps readers of the source. Write the actual heading in the child.
 
 ```markdown
----
-parser: composable-markdown
----
+# Annual report
 
-- [Introduction](intro.md)
-- [Results](results.md)
+[Introduction](chapters/intro.md){.compose #opening}
+
+The next chapter presents the results.
+
+[Results](chapters/results.md){.compose}
 ```
 
-Each list item must contain one relative link to a Markdown template. Paths resolve from the containing template's directory. Link labels describe the list. Write headings in the child files. Each child retains its renderer and parameters. Only the entry's effective `build` queues run after defaults and profile overrides. A child uses its own queues when built independently. Assemblies may nest but must not form cycles.
+- Give each link its own paragraph. Leave blank lines between links and surrounding text. Inline links, list items, quotes and table cells cannot host a composition.
+- Use a relative `.md` path from the containing file, without a URL scheme, query or fragment. An optional `#id` inside the braces names the instance. Keep IDs unique.
+- An ordinary `[Introduction](chapters/intro.md)` link stays clickable. A list of ordinary links stays a list. Code examples never load templates.
+- To migrate a chapter list, remove the parser declaration and list markers, add `{.compose}` after each link and separate paragraphs with blank lines.
 
-Wrap a list in a separate `::: {layout="page-layout"}` Div for nested scopes and local options. Expansion retains [layout bindings](layout.md).
+Children can compose other files. Cycles are reported with the path chain. Each child keeps its renderer and parameters. Only the entry's effective `build` queues run after defaults and profile overrides. A child uses its own queues when built independently.
+
+Use a `::: {layout="page-layout"}` Div to group paragraphs and composition links. Expansion retains nested [layout bindings](layout.md).
 
 With `provide: {theme: {ink: blue}}` on an assembly, descendants can call `ctx.inject("theme.ink", default="black")`. Profiles can override `provide`. Expansion stores intermediate providers from outer to inner in each branch's generated `typeast.context.providers`. Handwritten templates use `provide`. Replacing a mapping with `null` clears inherited fields even if a deeper scope creates another mapping. Repeated leaves have independent scopes. Replay and embedding retain these scopes. Local parameters belong to their declaring template.
 
@@ -27,9 +33,9 @@ Nested assemblies expand in place. Typeast assigns sections along the expanded r
 
 ## Parsing and replay
 
-Each `pre-parse` step takes and returns the entry `Template`. The parser then loads children recursively and detects cycles. Pandoc reads nested default assemblies and ordinary Markdown leaves together so footnotes and link definitions can span files. Other parsers produce independent subtrees. Keep cross-file definitions in a single joint read. `post-parse` sees the merged AST.
+Each `pre-parse` step takes and returns the entry `Template`. The parser then loads children recursively and detects cycles. Pandoc reads the entry and its nested Markdown templates together so footnotes and link definitions can span files. Other parsers produce independent subtrees. Keep cross-file definitions in a single joint read. `post-parse` sees the merged AST.
 
-Expanded Markdown retains resolved bindings. Replay uses `markdown` and skips consumed source and AST queues. Run `typeast inspect pipeline entry.md` for parser and template origins. The build report's `parsers` array lists actual calls. The assembly parser counts each input occurrence in `report.sources`.
+Expanded Markdown retains resolved bindings. Replay uses `markdown` and skips consumed source and AST queues. Run `typeast inspect pipeline entry.md` for parser and template origins. The build report's `parsers` array lists actual calls. The Markdown parser counts each leaf template occurrence in `report.sources`.
 
 ## Custom lists
 

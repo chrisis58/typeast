@@ -20,28 +20,27 @@ title: 系统架构说明
 - 导出时，本地附件链接会自动重算为相对于目标 DOCX 的路径（包括 `-o` 和 `--keep-intermediate`），附件源文件原地不动。
 - 图片直接嵌入 DOCX。在 `build.pre-render` 启用 [`svg-rasterize`](/zh-CN/builtins/svg-rasterize) 后，本地 `.svg` 插图会在构建时自动转为高清 PNG 嵌入。
 
-## 多文件组合（`composable-markdown`）
+## 在 Markdown 中组合章节
 
-在组合入口的 frontmatter 中声明 `parser: composable-markdown`，用 Markdown 无序列表按顺序链接各个子模板：
+默认解析器 `markdown` 会在 `[标题](路径.md){.compose}` 所在位置插入子模板。每条组合链接独立成段，段落之间留空行。入口文件可以省略 frontmatter。
 
 ```markdown
----
-parser: composable-markdown
----
+[引言](chapters/intro.md){.compose #opening}
 
-- [引言](chapters/intro.md)
-- [系统设计](chapters/design.md)
-- [实验结果](chapters/results.md)
+下一章介绍系统设计。
+
+[系统设计](chapters/design.md){.compose}
+
+[实验结果](chapters/results.md){.compose}
 ```
 
-核心特性：
-
-- **按清单顺序装配**：每个列表项放一条指向子模板的相对链接，支持多层嵌套组合并自动检测循环引用。
-- **跨文件脚注与引用定义**：使用默认渲染器的嵌套组合清单和普通 Markdown 叶模板会交给 Pandoc 联合读取，在一个文件中定义的引用链接或脚注（如 `[fig]: plot.png`）可在另一文件中直接引用。
+- 使用相对于当前文件的 `.md` 路径，可用 `#id` 为本次引用命名。子模板可以继续组合章节，引擎会检测循环引用。
+- 普通链接和列表保留原意。组合链接可放在文档顶层或布局 Div 内，放在行内或列表项中会报错。
+- **跨文件脚注与引用定义**：入口与各层 Markdown 模板会交给 Pandoc 联合读取，在一个文件中定义的引用链接或脚注（如 `[fig]: plot.png`）可在另一文件中直接引用。
 - **重复引用与锚点去重**：同一子模板被多次引用时，首次出现保留显式锚点（如 `#intro`），后续实例自动为冲突锚点加部件前缀（如 `#part-chapter-2--intro`）并更新内部链接；不同模板间若存在重复全局 ID 则报错并指出两处来源。
 - **子章节可独立预览**：每个章节本身仍是合法模板，可直接 `typeast publish chapters/design.md --profile draft` 快速预览单章。
 
-完整规则见内置文档 [`composable-markdown`](/zh-CN/builtins/compose)。
+完整规则见内置文档 [组合链接](/zh-CN/builtins/compose)。
 
 ## 在正文中绑定自定义渲染器
 

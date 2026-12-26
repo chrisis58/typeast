@@ -104,11 +104,10 @@ class SectionTests(unittest.TestCase):
         def sheet(ctx):
             return ctx.blocks
 
-        book = '---\nparser: composable-markdown\n---\n'
         self.write('Lead\n\n' + div('sheet') + '\n\nTail', 'leaf.md')
-        self.write(book + '- [Leaf](leaf.md)', 'group.md')
+        self.write('[Leaf](leaf.md){.compose}', 'group.md')
         self.write('---\nrenderer: sheet\n---\nOwn', 'own.md')
-        entry = self.write(book + '- [Group](group.md)\n- [Own](own.md)')
+        entry = self.write('[Group](group.md){.compose}\n\n[Own](own.md){.compose}')
         engine = RenderEngine(sheet)
         replay = self.write(expanded_markdown(entry, self.root, engine=engine).decode(), 'copy.md')
         for path in (entry, replay):

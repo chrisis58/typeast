@@ -29,7 +29,7 @@ my-document/
 ├── manuscript/              # [按需] 原稿、共享默认配置与章节图片
 │   ├── AGENTS.md            # 原稿写作约定
 │   ├── defaults.yml         # 共享 docx 页面设置、样式表与构建 profile
-│   ├── main.md              # 推荐主入口清单，声明章节顺序与分节布局
+│   ├── main.md              # 推荐主入口，声明章节顺序与分节布局
 │   └── chapters/
 │       ├── cover.md
 │       ├── abstract.md
@@ -43,14 +43,16 @@ my-document/
 
 ````markdown
 ---
-parser: composable-markdown
+docx:
+  page-size: A4
+  margin-cm: 3
 build:
   pre-render: [svg-rasterize]
   pre-publish: [git-review, word-update]
   output-filename: "年度技术报告"
 ---
 
-- [封面](chapters/cover.md)
+[封面](chapters/cover.md){.compose}
 
 ::: {layout="page-layout"}
 
@@ -63,7 +65,7 @@ page-numbering:
   start: 1
 ```
 
-- [摘要](chapters/abstract.md)
+[摘要](chapters/abstract.md){.compose}
 
 :::
 
@@ -78,8 +80,9 @@ page-numbering:
   start: 1
 ```
 
-- [第一章 引言](chapters/chapter-1.md)
-- [附录](chapters/appendix.md)
+[第一章 引言](chapters/chapter-1.md){.compose}
+
+[附录](chapters/appendix.md){.compose}
 
 :::
 ````
@@ -87,7 +90,7 @@ page-numbering:
 在同一个工作区里，日常写作可跳过 Word 秒出草稿，定稿时一键完整发布：
 
 ```sh
-typeast check manuscript/main.md                     # 预检组合清单、循环引用与队列
+typeast check manuscript/main.md                     # 预检组合链接、循环引用与队列
 typeast publish manuscript/main.md --profile draft   # 快速草稿（不调用 Word 或差异比对）
 typeast publish manuscript/main.md                   # 完整发布并输出构建报告
 typeast publish manuscript/main.md --no-diff         # 生成不带 Git 审阅标记的干净终稿

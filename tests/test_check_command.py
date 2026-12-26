@@ -79,12 +79,12 @@ class CheckCommandTests(unittest.TestCase):
 
     def test_detects_invalid_template_assembly_and_effective_queues(self):
         child = self.root / 'child.md'
-        compose = '---\nparser: composable-markdown\n---\n- [Child](child.md)'
+        compose = '[Child](child.md){.compose}'
         cases = [
             ('---\nrenderer: typo\n---\nText', None, r'entry\.md: Unknown renderer'),
             (compose, None, r'child\.md'),
             (compose, '---\nrenderer: typo\n---\nText', r'child\.md: Unknown renderer'),
-            (compose, '---\nparser: composable-markdown\n---\n- [Entry](entry.md)', 'Circular template reference'),
+            (compose, '[Entry](entry.md){.compose}', 'Circular template reference'),
             ('---\nbuild: {pre-parse: [typo]}\n---\nText', None, 'Unknown preprocessor'),
             ('---\nbuild: {post-render: typo}\n---\nText', None, 'post-render must be a list'),
             ('---\nbuild: {post-render: [typo]}\n---\nText', None, 'unknown postprocessor'),

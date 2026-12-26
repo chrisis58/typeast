@@ -1,8 +1,8 @@
 ---
-parser: composable-markdown
 build:
   read-only: false
 ---
 
-- [Overview](overview.md)
-- [Notes](notes.md)
+[Overview](overview.md){.compose}
+
+[Notes](notes.md){.compose}

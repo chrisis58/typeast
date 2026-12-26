@@ -131,12 +131,6 @@ class WorkspaceEngine(RenderEngine):
             if 'postprocess' in values:
                 values.setdefault('post-render', values.pop('postprocess'))
                 old_docx = True
-            # Only historical snapshots translate the retired expansion hook.
-            for key in ('preprocess', 'pre-parse'):
-                steps = values.get(key)
-                if isinstance(steps, list) and 'expand' in steps:
-                    values[key] = [item for item in steps if item != 'expand']
-                    params.setdefault('parser', 'composable-markdown')
             if 'preprocess' in values:
                 grouped = {'pre-parse': [], 'post-parse': [], 'pre-render': []}
                 for item in metadata_list(values.pop('preprocess'), f'{where}: build.preprocess'):
@@ -229,7 +223,7 @@ class WorkspaceEngine(RenderEngine):
         template = super()._load(path, child=child)
         if self.historical_queues and isinstance(template.params.get('docx'), dict):
             groups = template.params['docx'].pop('layout-groups', {})
-            if groups and template.parser == 'composable-markdown':
+            if groups and template.parser == 'markdown':
                 template.body = migrate_layout_groups(template.body, groups)
         if child:
             # Local build queues are already stripped. Still diagnose retired

@@ -18,17 +18,16 @@ page-numbering:
 
 The renderer and layout receive separate copies of the same local parameters. Each reads the fields it needs. Typeast consumes `renderer`, `layout`, `provide`, `build`, `profiles`, `render-disable-section` and `docx` before passing the parameters on.
 
-A document-level Div can declare both `renderer` and `layout`. A renderer-bound Div can also set `layout` in its first `.yaml .typeast-params` block. Composition and replay preserve the binding. A layout-only Div can contain ordinary Markdown, renderer Divs or nested layouts. In `composable-markdown`, wrap the child list. Nested nodes inside table cells or renderer Divs cannot switch physical sections. Ordinary classes retain Pandoc semantics.
+A document-level Div can declare both `renderer` and `layout`. A renderer-bound Div can also set `layout` in its first `.yaml .typeast-params` block. Composition and replay preserve the binding. A layout-only Div can contain ordinary Markdown, renderer Divs or nested layouts. It can also group [composition links](compose.md). Nested nodes inside table cells or renderer Divs cannot switch physical sections. Ordinary classes retain Pandoc semantics.
 
 ````markdown
 ---
-parser: composable-markdown
 docx:
   page-size: A4
   margin-cm: 3
 ---
 
-- [Cover](cover.md)
+[Cover](cover.md){.compose}
 
 ::: {layout="page-layout"}
 
@@ -41,8 +40,10 @@ page-numbering:
   start: 1
 ```
 
-- [First](one.md)
-- [Next](two.md)
+[First](one.md){.compose}
+
+[Next](two.md){.compose}
+
 :::
 ````
 

@@ -56,7 +56,7 @@ typeast init book-club -o .. --starter renderer --lang zh-CN --json
 ```sh
 typeast inspect
 typeast inspect --builtins --json
-typeast inspect parsers composable-markdown
+typeast inspect parsers markdown
 typeast inspect renderers markdown --lang zh-CN
 typeast inspect layouts page-layout --json
 typeast inspect hooks word-update
@@ -70,7 +70,7 @@ typeast inspect pipeline manuscript/main.md --profile draft --json
 
 | Category | Columns | Meaning |
 | --- | --- | --- |
-| `parsers` | `PARSER`, `SUMMARY` | Default `markdown` or `composable-markdown` for link lists |
+| `parsers` | `PARSER`, `SUMMARY` | Built-in `markdown` (including `.compose` links) and plugin parsers |
 | `layouts` | `LAYOUT`, `SUMMARY` | Named queries include `writes`, style dependencies, and help |
 | `renderers` | `RENDERER`, `SUMMARY` | Aliases show their target, e.g. `note -> markdown` |
 | `hooks` | `STAGE`, `HOOK`, `SUMMARY` | Registered callbacks by stage (`requires_word`, `layout`, `read_only` in details) |

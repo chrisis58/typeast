@@ -17,7 +17,7 @@ Build reports may contain local filesystem paths. Review or exclude `.build.json
 
 - `build_profile`, `timings_seconds`, `elapsed_seconds` — selected profile and timing breakdown.
 - `style_sets` — sorted, unique names of actually active style sets (more authoritative than preflight because `pre-render` hooks can alter bindings).
-- `parsers` — parser calls in start order (`source`, `status`, `elapsed_seconds`, `report`). Joint reads record one `composable-markdown` call with input count in `report.sources`.
+- `parsers` — parser calls in start order (`source`, `status`, `elapsed_seconds`, `report`). Joint reads record one `markdown` call with the number of leaf occurrences in `report.sources`.
 - `hooks` — executed hooks grouped by stage in execution order (repeated steps are timed separately).
 - `renderers` — invocation tree in document order rooted at the entry renderer.
 - `layouts` — executed layout bindings in declaration order, aggregating calls per binding across covered physical Word sections.

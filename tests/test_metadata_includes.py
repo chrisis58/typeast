@@ -99,9 +99,9 @@ class MetadataIncludeTests(unittest.TestCase):
         self.assertEqual(template.params['title'], '*Example*')
 
     def test_included_renderer_is_used_before_expansion(self):
-        self.write('assembly.yml', 'parser: composable-markdown\ntitle: Assembly')
+        self.write('assembly.yml', 'renderer: markdown\ntitle: Assembly')
         self.write('chapter.md', '# Included chapter\n\nBody')
-        source = self.write('entry.md', '---\ninclude: assembly.yml\n---\n\n- [Chapter](chapter.md)\n')
+        source = self.write('entry.md', '---\ninclude: assembly.yml\n---\n\n[Chapter](chapter.md){.compose}\n')
         tree = RenderEngine().render(source)
         self.assertIn('Included chapter', [plain(header[2]) for header in nodes(tree['blocks'], 'Header')])
         self.assertEqual(plain(tree['meta']['title']), 'Assembly')

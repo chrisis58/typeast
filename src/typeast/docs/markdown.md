@@ -14,7 +14,11 @@ renderer: markdown
 A paragraph with **emphasis**.
 ```
 
-The `markdown` parser uses Pandoc to turn one template into an AST. The renderer passes the parsed blocks through. Images resolve relative to the template. Use `parser: composable-markdown` to assemble files in order. Run `typeast inspect parsers composable-markdown` for the list syntax.
+The built-in `markdown` parser uses Pandoc to read the text. The `markdown` renderer passes the parsed blocks through. Images resolve relative to their template.
+
+## Compose multiple files
+
+Put `[Introduction](chapters/intro.md){.compose}` in its own paragraph with blank lines around it. The default parser inserts the child at that position, between paragraphs or inside a layout Div. Ordinary links and link lists stay unchanged. Use `{.compose #intro}` to name an instance. See [composition links](compose.md).
 
 ## Section output
 

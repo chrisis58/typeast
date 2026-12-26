@@ -91,7 +91,7 @@ export default defineConfig({
               text: 'Parsers, Renderers & Layouts',
               items: [
                 { text: 'markdown', link: '/builtins/markdown' },
-                { text: 'composable-markdown', link: '/builtins/compose' },
+                { text: 'Composition links', link: '/builtins/compose' },
                 { text: 'page-layout', link: '/builtins/layout' },
               ],
             },
@@ -180,7 +180,7 @@ export default defineConfig({
               text: '解析器、渲染器与布局',
               items: [
                 { text: 'markdown', link: '/zh-CN/builtins/markdown' },
-                { text: 'composable-markdown', link: '/zh-CN/builtins/compose' },
+                { text: '组合链接', link: '/zh-CN/builtins/compose' },
                 { text: 'page-layout', link: '/zh-CN/builtins/layout' },
               ],
             },

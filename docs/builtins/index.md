@@ -20,8 +20,7 @@ typeast inspect hooks word-update --json           # Machine-readable detail
 
 | Extension | Category | Loaded by | Summary |
 | --- | --- | --- | --- |
-| [`markdown`](./markdown) | Parser & Renderer | `RenderEngine` | Default Pandoc Markdown parser and body renderer with `header-title` export and Div bindings |
-| [`composable-markdown`](./compose) | Parser | `RenderEngine` | Assembles multiple Markdown templates in Markdown list order with cross-file references |
+| [`markdown`](./markdown) | Parser & Renderer | `RenderEngine` | Default parser for Pandoc Markdown and [composition links](./compose), plus a renderer with `header-title` export and Div bindings |
 | [`page-layout`](./layout) | Layout | `RenderEngine` | Section-scoped running headers (`text`, `heading`, `left`/`right`) and page numbering |
 
 ## Lifecycle Hooks
@@ -39,7 +38,7 @@ typeast inspect hooks word-update --json           # Machine-readable detail
 ## Registration scopes
 
 - **`RenderPipeline`**: Empty core pipeline—registers only the extensions you pass explicitly.
-- **`RenderEngine`**: Loads `RENDER_EXTENSIONS` (`markdown`, `composable-markdown`, `page-layout`, `blank-compact`, `svg-rasterize`) for standalone rendering.
+- **`RenderEngine`**: Loads `RENDER_EXTENSIONS` (`markdown`, `page-layout`, `blank-compact`, `svg-rasterize`) for standalone rendering.
 - **`WorkspaceEngine`**: Adds `WORKSPACE_EXTENSIONS` (`git-review`, `word-update`, `close-output`, `export-pdf`, `open-output`) plus any plugins declared in `workspace.yml`.
 
 Hooks are registered for discovery, but only run when explicitly scheduled in the entry's effective `build` queues.

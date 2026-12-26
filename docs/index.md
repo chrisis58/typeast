@@ -23,7 +23,7 @@ features:
   - title: Separation of Content & Layout
     details: Author chapters in plain Markdown while centralizing page geometry, fonts, tables, running headers, and page numbering in YAML and reusable style sets.
   - title: Multi-File Composition & Profiles
-    details: Assemble chapters in list order with composable-markdown, share configuration via YAML includes and scoped provide/inject, and switch between draft, preview, interactive, and release builds with --profile.
+    details: Insert chapters anywhere in Markdown with .compose links, share configuration via YAML includes and scoped provide/inject, and switch between draft, preview, interactive, and release builds with --profile.
   - title: Built for Collaboration & Git Review
     details: Plain-text manuscripts work seamlessly with Git and AI coding agents. Compare working-tree changes against any Git commit directly inside Word as comments or strikethroughs.
   - title: Extensible 5-Stage Pipeline

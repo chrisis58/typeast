@@ -121,20 +121,19 @@ Inner
 :::
 ''')
         self.write('middle.md', '''---
-parser: composable-markdown
 provide: {theme: {ink: blue}}
 profiles:
   draft: {provide: {theme: {ink: green}}}
 ---
-- [Here](leaf.md)
+[Here](leaf.md){.compose}
 ''')
         entry = self.write('doc.md', '''---
-parser: composable-markdown
 profiles:
   draft: {provide: {theme: {ink: black, font: serif}}}
 ---
-- [First](middle.md)
-- [Second](leaf.md)
+[First](middle.md){.compose}
+
+[Second](leaf.md){.compose}
 ''')
         seen = []
 
@@ -148,8 +147,8 @@ profiles:
         engine.build_profile = 'draft'
         engine.render(entry)
         replay = self.write('expanded.md', expanded_markdown(entry, self.root, engine=engine).decode())
-        outer = self.write('outer.md', '---\nparser: composable-markdown\nprovide: {theme: {ink: red}}\n---\n'
-                           '- [Replay](expanded.md)\n')
+        outer = self.write('outer.md', '---\nprovide: {theme: {ink: red}}\n---\n'
+                           '[Replay](expanded.md){.compose}\n')
         RenderEngine(probe).render(replay)
         RenderEngine(probe).render(outer)
         self.assertEqual(seen, [('green', 13, 'serif'), ('green', 11, 'serif'),
@@ -164,15 +163,15 @@ profiles:
             return ctx.blocks
 
         self.write('leaf.md', '---\nrenderer: probe\nprovide: {theme: {size: 10}}\n---\nText')
-        entry = self.write('doc.md', '---\nparser: composable-markdown\nprovide: {theme: {ink: old}}\n---\n'
-                           '- [Middle](middle.md)\n')
-        outer = self.write('outer.md', '---\nparser: composable-markdown\nprovide: {theme: {family: serif}}\n---\n'
-                           '- [Replay](expanded.md)\n')
+        entry = self.write('doc.md', '---\nprovide: {theme: {ink: old}}\n---\n'
+                           '[Middle](middle.md){.compose}\n')
+        outer = self.write('outer.md', '---\nprovide: {theme: {family: serif}}\n---\n'
+                           '[Replay](expanded.md){.compose}\n')
         for reset in ('null', 'false', '[one]'):
             with self.subTest(reset=reset):
                 seen.clear()
-                self.write('middle.md', '---\nparser: composable-markdown\nprovide: {theme: ' + reset + '}\n---\n'
-                           '- [Leaf](leaf.md)\n')
+                self.write('middle.md', '---\nprovide: {theme: ' + reset + '}\n---\n'
+                           '[Leaf](leaf.md){.compose}\n')
                 engine = RenderEngine(probe)
                 engine.render(entry)
                 replay = self.write('expanded.md', expanded_markdown(entry, self.root, engine=engine).decode())

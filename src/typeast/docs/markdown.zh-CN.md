@@ -14,7 +14,11 @@ renderer: markdown
 A paragraph with **emphasis**.
 ```
 
-默认的 `parser: markdown` 通过 Pandoc 将单份模板正文解析成 AST。`renderer: markdown` 是独立的内容渲染器，负责传递已经解析的块。图片路径相对于模板文件。要按指定顺序组装多个模板，使用 `parser: composable-markdown`。用 `typeast inspect parsers composable-markdown` 查看清单写法。
+内置解析器 `markdown` 用 Pandoc 读取正文，渲染器 `markdown` 传递已解析的块。图片路径相对于所在模板。
+
+## 组合多个文件
+
+将 `[引言](chapters/intro.md){.compose}` 独立成段，前后留空行。默认解析器在该处插入子模板，可以穿插正文或放进布局 Div。普通链接和链接列表保持原样。可用 `{.compose #intro}` 指定实例 ID。详见[组合链接](compose.zh-CN.md)。
 
 ## 部件输出
 

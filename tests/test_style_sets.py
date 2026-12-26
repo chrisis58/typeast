@@ -120,13 +120,13 @@ class StyleSetTests(unittest.TestCase):
 
         engine = RenderEngine(note)
         self.write('leaf.md', '---\nrenderer: note\n---\nHello')
-        source = self.write('bundle.md', '---\nparser: composable-markdown\n---\n- [Leaf](leaf.md)')
+        source = self.write('bundle.md', '[Leaf](leaf.md){.compose}')
         for name in ('bundle.md', 'replay.md', 'again.md'):
             path = self.root / name
             if path != source:
                 path.write_bytes(expanded_markdown(source, self.root, engine=engine))
                 self.assertNotIn('part-expanders', path.read_text('utf8'))
-            parent = self.write('parent.md', f'---\nparser: composable-markdown\n---\n- [Entry]({name})\n')
+            parent = self.write('parent.md', f'[Entry]({name}){{.compose}}\n')
             doc = Document(BytesIO(render_docx(parent, engine=engine)))
             self.assertEqual(engine.active_style_sets, ['demo.note'])
             self.assertEqual(doc.styles['Note'].font.size.pt, 10)
@@ -175,7 +175,7 @@ class StyleSetTests(unittest.TestCase):
 
         self.write('first.md', '---\nrenderer: reader\n---\nFirst')
         self.write('last.md', '---\nrenderer: writer\n---\nLast')
-        entry = self.write('doc.md', '---\nparser: composable-markdown\n---\n- [A](first.md)\n- [B](last.md)\n')
+        entry = self.write('doc.md', '[A](first.md){.compose}\n\n[B](last.md){.compose}\n')
         engine = RenderEngine(reader, writer)
         engine.render(entry)
         self.assertEqual(engine.active_style_sets, ['demo.note'])

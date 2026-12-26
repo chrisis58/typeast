@@ -19,7 +19,7 @@ Typeast is designed for **long-form, strictly formatted Word deliverables** wher
 
 ## Example workflow at a glance
 
-A real-world workspace typically separates shared formatting, chapter files, and entry manifests:
+A real-world workspace typically separates shared formatting, chapter files, and entry files:
 
 ```text
 my-document/
@@ -39,18 +39,20 @@ my-document/
 └── output/                  # generated DOCX, .build.json, and optional PDF
 ```
 
-An entry manifest can combine chapters and switch headers and page numbering per section:
+An entry file can combine chapters and switch headers and page numbering per section:
 
 ````markdown
 ---
-parser: composable-markdown
+docx:
+  page-size: A4
+  margin-cm: 3
 build:
   pre-render: [svg-rasterize]
   pre-publish: [git-review, word-update]
   output-filename: "Annual Report"
 ---
 
-- [Cover](chapters/cover.md)
+[Cover](chapters/cover.md){.compose}
 
 ::: {layout="page-layout"}
 
@@ -63,7 +65,7 @@ page-numbering:
   start: 1
 ```
 
-- [Executive Summary](chapters/abstract.md)
+[Executive Summary](chapters/abstract.md){.compose}
 
 :::
 
@@ -78,8 +80,9 @@ page-numbering:
   start: 1
 ```
 
-- [Chapter 1](chapters/chapter-1.md)
-- [Appendix](chapters/appendix.md)
+[Chapter 1](chapters/chapter-1.md){.compose}
+
+[Appendix](chapters/appendix.md){.compose}
 
 :::
 ````

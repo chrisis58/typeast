@@ -44,7 +44,6 @@ profiles:
       output-filename: 'Named [profile]'
 """)
         source = self.write('entry.md', """---
-parser: composable-markdown
 profiles:
   draft:
     build:
@@ -81,7 +80,7 @@ profiles:
              {'profile': 'draft'}, 'Unknown preprocessor'),
         ):
             with self.subTest(config=config):
-                source = self.write('entry.md', f'---\nparser: composable-markdown\n{config}\n---\n- [Missing](missing.md)')
+                source = self.write('entry.md', f'---\n{config}\n---\n[Missing](missing.md){{.compose}}')
                 with self.assertRaisesRegex(ValueError, expected):
                     publish(source, diff_base=None, **options)
 
@@ -158,13 +157,13 @@ profiles:
         self.write('defaults.yml', 'build:\n  post-render: [parent]\n')
         self.write('child.md', '---\nbuild:\n  post-render: [child]\n---\nChild')
         with self.plugin(child, parent), patch('typeast.workspace.word.update_with_word') as word:
-            entry = self.write('entry.md', '---\nparser: composable-markdown\n---\n- [Child](child.md)')
+            entry = self.write('entry.md', '[Child](child.md){.compose}')
             publish(entry, diff_base=None)
             self.assertEqual(events, ['parent'])
             events.clear()
             self.write('child.md', '---\nbuild:\n  post-render: [not-registered-here]\n---\nChild')
-            entry = self.write('entry.md', '---\nparser: composable-markdown\nbuild:\n  post-render: []\n'
-                               '---\n- [Child](child.md)')
+            entry = self.write('entry.md', '---\nbuild:\n  post-render: []\n'
+                               '---\n[Child](child.md){.compose}')
             publish(entry, diff_base=None)
             self.assertEqual(events, [])
             with self.assertRaisesRegex(ValueError, "unknown postprocessor 'not-registered-here'"):
@@ -320,7 +319,7 @@ Text
             self.assertEqual(Document(output).paragraphs[0].text, 'Current text.')
             with self.assertRaisesRegex(ValueError, 'Git comparison requires git-review'):
                 publish(source, diff_base='HEAD')
-            self.write('entry.md', '---\nbuild:\n  pre-publish: [git-review]\n  finalize-with-word: false\n---\n- [Missing](missing.md)')
+            self.write('entry.md', '---\nbuild:\n  pre-publish: [git-review]\n  finalize-with-word: false\n---\n[Missing](missing.md){.compose}')
             with self.assertRaisesRegex(ValueError, 'unknown option finalize-with-word'):
                 publish(source, diff_base='HEAD')
             snapshot.assert_not_called()
@@ -342,9 +341,9 @@ Text
             seen.append((plain(meta['custom']), plain(meta['docx']['page-size'])))
             return ctx.data
 
-        source = self.write('entry.md', '---\nparser: composable-markdown\nbuild: {pre-publish: [observe]}\n'
+        source = self.write('entry.md', '---\nbuild: {pre-publish: [observe]}\n'
                             'custom: base\nprofiles: {edition: {custom: override}}\n'
-                            'docx: {page-size: A4}\n---\n- [Child](child.md)')
+                            'docx: {page-size: A4}\n---\n[Child](child.md){.compose}')
         self.write('child.md', '---\ncustom: child\n---\nText.')
         plugin = SimpleNamespace(install=lambda engine: engine.register(observe))
         with patch('typeast.workspace.pipeline.load_callable', return_value=lambda *args: plugin):

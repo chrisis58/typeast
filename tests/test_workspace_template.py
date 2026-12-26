@@ -67,7 +67,7 @@ class WorkspaceTemplateTests(unittest.TestCase):
 
         (root / "manuscript/chapters/results.md").write_text("# Results\n\nSummary paragraph.\n", encoding="utf-8")
         with (root / "manuscript/main.md").open("a", encoding="utf-8") as entry:
-            entry.write("- [Results](chapters/results.md)\n")
+            entry.write("\n[Results](chapters/results.md){.compose}\n")
         self.run_cli(root, "check", "manuscript/main.md", pythonpath=root / "src")
         self.run_cli(root, "publish", "manuscript/main.md", pythonpath=root / "src")
         paragraphs = [p.text for p in Document(root / "output/main.docx").paragraphs]

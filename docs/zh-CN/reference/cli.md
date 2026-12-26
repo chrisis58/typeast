@@ -11,7 +11,7 @@
 | `typeast inspect parsers\|renderers\|layouts\|hooks [NAME]` | 单个分类或扩展 | 简介列表或完整实现与包内帮助正文 |
 | `typeast inspect styles [NAME]` | 命名样式集 | 数量与使用方，或样式键与 Python 默认定义 |
 | `typeast inspect pipeline entry.md` | 至 `post-parse` + 工作区 AST 准备 | 有效队列、部件来源、绑定信息与计划输出路径 |
-| `typeast check entry.md` | 至 `post-parse` + 工作区 AST 准备 | 校验组合清单、绑定、循环引用、渲染器与有效队列 |
+| `typeast check entry.md` | 至 `post-parse` + 工作区 AST 准备 | 校验组合链接、绑定、循环引用、渲染器与有效队列 |
 | `typeast render entry.md` | 至 `post-render` | 中间稿 DOCX（要求目标路径尚不存在） |
 | `typeast publish entry.md` | 全流程（含 `pre-publish` 与 `post-publish`） | 成品 DOCX、配套 `.build.json` 与发布后动作 |
 | `typeast verify file.docx` | 已配置的 `validator` | 对已有 DOCX 执行独立验收回调 |
@@ -56,7 +56,7 @@ typeast init book-club -o .. --starter renderer --lang zh-CN --json
 ```sh
 typeast inspect
 typeast inspect --builtins --json
-typeast inspect parsers composable-markdown
+typeast inspect parsers markdown
 typeast inspect renderers markdown --lang zh-CN
 typeast inspect layouts page-layout --json
 typeast inspect hooks word-update
@@ -70,7 +70,7 @@ typeast inspect pipeline manuscript/main.md --profile draft --json
 
 | 分类 | 列头 | 含义 |
 | --- | --- | --- |
-| `parsers` | `PARSER`、`SUMMARY` | 默认 `markdown`，或用于链接清单组装的 `composable-markdown` |
+| `parsers` | `PARSER`、`SUMMARY` | 内置 `markdown`（支持 `.compose` 链接）及插件解析器 |
 | `layouts` | `LAYOUT`、`SUMMARY` | 按名查询包含 `writes`、样式集依赖与完整帮助 |
 | `renderers` | `RENDERER`、`SUMMARY` | 别名显示目标映射，如 `note -> markdown` |
 | `hooks` | `STAGE`、`HOOK`、`SUMMARY` | 按阶段列出已注册回调（详情含 `requires_word`、`layout`、`read_only`） |

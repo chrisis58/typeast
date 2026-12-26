@@ -63,7 +63,7 @@ output.write_bytes(
 )
 ```
 
-- **`RenderEngine(progress=None)`** — 预注册 `RENDER_EXTENSIONS`（`markdown`、`composable-markdown`、`page-layout`、`blank-compact`、`svg-rasterize`）。
+- **`RenderEngine(progress=None)`** — 预注册 `RENDER_EXTENSIONS`（`markdown`、`page-layout`、`blank-compact`、`svg-rasterize`）。
 - **`RenderPipeline(...)`**（`from typeast.engine.pipeline import RenderPipeline`）— 零预注册的极简核心管线。
 - **`render_docx(source, *, engine=None, output_dir=None)`** — 返回 DOCX 字节，并将本地附件链接重算为相对 `output_dir`（默认入口所在目录）。
 - **`engine.trace`** — 渲染后的内存追踪对象，包含 `.parsers`、`.hooks`、`.renderers` 和 `.layouts`（抛出异常时保留失败位置与已收集的部分统计）。

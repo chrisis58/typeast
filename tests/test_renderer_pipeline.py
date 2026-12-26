@@ -54,7 +54,7 @@ class RendererPipelineTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, message):
                     RenderEngine().render(path)
         self.write('defaults.yml', 'build: {post-parse: [consumed]}\n')
-        root = self.write('root.md', '---\nparser: composable-markdown\n---\n- [A](leaf.md)\n')
+        root = self.write('root.md', '[A](leaf.md){.compose}\n')
         self.write('leaf.md', 'Body')
         replay = self.root / 'replay.md'
         replay.write_bytes(expanded_markdown(root, self.root))
@@ -76,10 +76,10 @@ class RendererPipelineTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'cannot run on expanded'):
             engine.render(replay)
 
-    def test_replay_preserves_renderer_instead_of_reapplying_default_profile_alias(self):
-        self.write('defaults.yml', 'profiles: {book: {parser: composable-markdown, build: {post-parse: [blank-compact], '
+    def test_replay_preserves_renderer_and_profile_without_rerunning_hooks(self):
+        self.write('defaults.yml', 'profiles: {book: {build: {post-parse: [blank-compact], '
                    'output-subdir: test}}}\n')
-        source = self.write('book.md', '- [Leaf](leaf.md)\n')
+        source = self.write('book.md', '[Leaf](leaf.md){.compose}\n')
         self.write('leaf.md', '示 例\n')
 
         def configured(path):
@@ -135,20 +135,20 @@ class RendererPipelineTests(unittest.TestCase):
 
         steps = ['leaf-step', 'inner-step', 'outer-first', 'outer-last']
         root = self.write('root.md', """---
-parser: composable-markdown
 build:
   pre-parse: [outer-first, outer-last]
 ---
 
 ::: {layout="page-layout"}
 
-- [Nested](nested/inner.md)
-- [Other](last.md)
+[Nested](nested/inner.md){.compose}
+
+[Other](last.md){.compose}
 
 :::
 """)
-        self.write('nested/inner.md', '---\nparser: composable-markdown\nbuild:\n  pre-parse: [inner-step]\n---\n'
-                   '- [A](alpha.md)\n- [B](beta.md)\n')
+        self.write('nested/inner.md', '---\nbuild:\n  pre-parse: [inner-step]\n---\n'
+                   '[A](alpha.md){.compose}\n\n[B](beta.md){.compose}\n')
         for path, label in (('nested/alpha.md', 'Alpha'), ('nested/beta.md', 'Beta'), ('last.md', 'Last')):
             self.write(path, f'---\nrenderer: leaf\nname: {label}\nbuild: {{pre-parse: [leaf-step]}}\n---\n{label}\n')
 
@@ -159,7 +159,7 @@ build:
         self.assertEqual([next(iter(r)) for r in engine.trace.hooks['pre-parse']],
                          ['outer-first', 'outer-last'])
         expected = ['Alpha', 'Beta', 'Last']
-        self.assertEqual(engine.trace.parsers[0]['composable-markdown']['report']['sources'], 3)
+        self.assertEqual(engine.trace.parsers[0]['markdown']['report']['sources'], 3)
         self.assertEqual([plain(block) for block in document['blocks']], expected)
         self.assertEqual(events, [
             ('outer-first', 'root.md'),
@@ -200,7 +200,7 @@ build:
             ctx.template.body = 'Local content.'
             return ctx.template
 
-        source = self.write('custom.md', '---\nbuild: {pre-parse: [expand]}\n---\n- [Absent](absent.md)')
+        source = self.write('custom.md', '---\nbuild: {pre-parse: [expand]}\n---\n[Absent](absent.md){.compose}')
         from typeast.builtins import markdown as parse_source
         document = RenderPipeline(parse_source, markdown, replace_source).render(source)
         self.assertEqual(plain(document['blocks']), 'Local content.')
@@ -287,15 +287,15 @@ def parse(ctx):
             ctx.blocks[0]['c'][0]['c'] = plain(ctx.blocks[0]['c'][0]).upper()
             return ctx.blocks
 
-        root = self.write('root.md', '---\ninclude: base.yml\n---\n- [Child](child.md)\n')
+        root = self.write('root.md', '---\ninclude: base.yml\n---\n[Child](child.md){.compose}\n')
         self.write('base.yml', 'renderer: markdown\nprofiles: {selected: {renderer: assembled}}\n')
         self.write('child.md', '---\nrenderer: uppercase\n---\nChild')
         engine = WorkspaceEngine(self.root, root, {})
-        engine.register(template_alias('assembled', parser='composable-markdown'), uppercase)
+        engine.register(template_alias('assembled', parser='markdown'), uppercase)
         engine.build_profile = 'selected'
         effective = engine._load(root)
         self.assertEqual(effective.renderer, 'markdown')
-        self.assertEqual(effective.parser, 'composable-markdown')
+        self.assertEqual(effective.parser, 'markdown')
         self.assertEqual([plain(block) for block in engine.render(root)['blocks']], ['CHILD'])
 
     def test_alias_registration_validates_renderer_and_parser_before_load(self):
@@ -317,8 +317,8 @@ def parse(ctx):
             engine.register(template_alias('markdown', renderer='markdown'))
 
     def test_nested_compose_reports_full_cycle(self):
-        root = self.write('outer.md', '---\nparser: composable-markdown\n---\n- [Inner](sub/inner.md)\n')
-        self.write('sub/inner.md', '---\nparser: composable-markdown\n---\n- [Outer](../outer.md)\n')
+        root = self.write('outer.md', '[Inner](sub/inner.md){.compose}\n')
+        self.write('sub/inner.md', '[Outer](../outer.md){.compose}\n')
         with self.assertRaisesRegex(ValueError, r'Circular template reference: .*outer[.]md -> .*inner[.]md -> .*outer[.]md'):
             RenderEngine().expand(root)
 

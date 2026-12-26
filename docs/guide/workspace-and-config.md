@@ -91,7 +91,6 @@ include:
   - config/common.yml
   - config/print.yml
   - metadata.yml::document.classification
-parser: composable-markdown
 ---
 ```
 
@@ -173,7 +172,6 @@ typeast publish manuscript/main.md --profile pdf
 Use `provide` to pass configuration downward through a template tree without polluting every child's local `ctx.params`:
 
 ```yaml
-parser: composable-markdown
 provide:
   theme:
     ink: black

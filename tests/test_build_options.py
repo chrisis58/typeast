@@ -54,7 +54,7 @@ class BuildOptionsTests(unittest.TestCase):
         (self.root / 'parts').mkdir()
         attachment = self.write('parts/my file.txt', 'Sample')
         self.markdown('parts/note.md', body='[File](my%20file.txt?view=1#p2) [Web](https://example.org/a)')
-        entry = self.markdown('entry.md', {'parser': 'composable-markdown'}, '- [Note](parts/note.md)')
+        entry = self.markdown('entry.md', {}, '[Note](parts/note.md){.compose}')
         intermediate = render(entry)
         output = publish(entry, output=self.root / 'other' / 'custom.docx', keep_intermediate=True)
         report = json.loads(output.with_suffix('.build.json').read_bytes())
@@ -77,14 +77,14 @@ class BuildOptionsTests(unittest.TestCase):
         for enabled in (True, False):
             with self.subTest(enabled=enabled):
                 child = self.markdown('child.md', {'build': {'pre-publish': [] if enabled else ['word-update']}})
-                entry = self.markdown('assembly.md', {'parser': 'composable-markdown',
-                    'build': {'pre-publish': ['word-update'] if enabled else []}}, '- [Child](child.md)')
+                entry = self.markdown('assembly.md', {
+                    'build': {'pre-publish': ['word-update'] if enabled else []}}, '[Child](child.md){.compose}')
                 self.assert_word_called(entry, enabled)
                 self.assert_word_called(child, not enabled)
 
     def test_child_cannot_enable_word_when_entry_has_no_build_setting(self):
         self.markdown('child.md', {'build': {'pre-publish': ['word-update']}})
-        entry = self.markdown('assembly.md', {'parser': 'composable-markdown'}, '- [Child](child.md)')
+        entry = self.markdown('assembly.md', {}, '[Child](child.md){.compose}')
         self.assert_word_called(entry, False)
 
     def test_shared_defaults_and_included_entry_override(self):
@@ -232,7 +232,7 @@ class BuildOptionsTests(unittest.TestCase):
     def test_child_filename_only_applies_when_built_independently(self):
         self.write('child.yml', 'build: {output-filename: Child edition}\n')
         child = self.markdown('child.md', {'include': 'child.yml'})
-        entry = self.markdown('assembly.md', {'parser': 'composable-markdown'}, '- [Child](child.md)')
+        entry = self.markdown('assembly.md', {}, '[Child](child.md){.compose}')
         self.assertEqual(publish(entry).name, 'assembly.docx')
         self.assertEqual(publish(child).name, 'Child edition.docx')
 
@@ -256,7 +256,7 @@ class BuildOptionsTests(unittest.TestCase):
                 with self.subTest(params=params, assembled=assembled):
                     entry = self.markdown('child.md', params)
                     if assembled:
-                        entry = self.markdown('assembly.md', {'parser': 'composable-markdown'}, '- [Child](child.md)')
+                        entry = self.markdown('assembly.md', {}, '[Child](child.md){.compose}')
                     with patch('typeast.workspace.word.update_with_word') as word:
                         if assembled:
                             self.assertTrue(publish(entry).is_file())
@@ -274,7 +274,7 @@ class BuildOptionsTests(unittest.TestCase):
                     self.write('workspace.yml', 'source-root: .\noutput-dir: output\n')
                     entry = self.markdown('entry.md', params)
                     if location == 'child':
-                        entry = self.markdown('assembly.md', {'parser': 'composable-markdown'}, '- [Child](entry.md)')
+                        entry = self.markdown('assembly.md', {}, '[Child](entry.md){.compose}')
                     elif location == 'defaults':
                         self.write('defaults.yml', yaml.safe_dump(params))
                         self.write('workspace.yml', 'source-root: .\noutput-dir: output\ndefaults: defaults.yml\n')
@@ -284,8 +284,8 @@ class BuildOptionsTests(unittest.TestCase):
 
     def test_expanded_replay_uses_entry_settings_and_validates_child_metadata(self):
         child = self.markdown('child.md', {'build': {'pre-publish': ['word-update']}})
-        entry = self.markdown('assembly.md', {'parser': 'composable-markdown',
-            'build': {'pre-publish': []}}, '- [Child](child.md)')
+        entry = self.markdown('assembly.md', {
+            'build': {'pre-publish': []}}, '[Child](child.md){.compose}')
         replay = self.root / 'expanded.md'
         replay.write_bytes(expanded_markdown(entry, self.root))
         self.assert_word_called(replay, False)

@@ -2,7 +2,7 @@
 
 [English](README.md) · **简体中文**
 
-编辑 [manuscript/chapters](manuscript/chapters/) 中的章节，按推荐主入口 [manuscript/main.md](manuscript/main.md) 的清单顺序生成一份可编辑的 Word 文档（也可自由重命名或新增入口文件）。示例无需桌面 Word。
+编辑 [manuscript/chapters](manuscript/chapters/) 中的章节，按推荐主入口 [manuscript/main.md](manuscript/main.md) 的组合链接顺序生成一份可编辑的 Word 文档（也可自由重命名或新增入口文件）。示例无需桌面 Word。
 
 ## 首次构建
 
@@ -23,7 +23,7 @@ typeast publish manuscript/main.md
 
 ## 添加章节
 
-在 `manuscript/chapters/` 下新建章节文件（例如 `manuscript/chapters/results.md`，普通 Markdown 无需写 frontmatter），在 [manuscript/main.md](manuscript/main.md) 的清单中另起一行加入 `- [结果](chapters/results.md)`，然后重新发布。也可以用 `typeast publish manuscript/chapters/results.md` 单独构建章节。共享样式在 [manuscript/defaults.yml](manuscript/defaults.yml) 中调整。
+在 `manuscript/chapters/` 下新建章节文件（例如 `manuscript/chapters/results.md`，普通 Markdown 无需写 frontmatter），在 [manuscript/main.md](manuscript/main.md) 中加入独立成段的 `[结果](chapters/results.md){.compose}`，与前后内容用空行隔开，然后重新发布。也可以用 `typeast publish manuscript/chapters/results.md` 单独构建章节。共享样式在 [manuscript/defaults.yml](manuscript/defaults.yml) 中调整。
 
 ## 自定义插件与命令
 

@@ -18,17 +18,16 @@ page-numbering:
 
 Renderer 与 Layout 读取同一个节点的局部参数，各自取用所需字段。`renderer`、`layout`、`provide`、`build`、`profiles`、`render-disable-section` 和 `docx` 不进入局部参数。引擎给两者分别传入副本，Renderer 修改参数不会改写 Layout 的输入。
 
-文档块级 Div 可以同时声明 `renderer` 和 `layout`。已经指定 `renderer` 的 Div 也可在首个 `.yaml .typeast-params` 块里设置 `layout`，组合引用与展开回放均保留该绑定。独立 Layout Div 可包住普通 Markdown、多个 Renderer Div 或其他 Layout 容器。`composable-markdown` 中用 Layout Div 包住子模板清单。表格单元格和 Renderer Div 内部的嵌套节点不能切换物理节。普通 class 仍保持 Pandoc 语义。
+文档块级 Div 可以同时声明 `renderer` 和 `layout`。已经指定 `renderer` 的 Div 也可在首个 `.yaml .typeast-params` 块里设置 `layout`，组合引用与展开回放均保留该绑定。独立 Layout Div 可包住普通 Markdown、多个 Renderer Div 或其他 Layout 容器。也可用 Layout Div 包围[组合链接](compose.zh-CN.md)。表格单元格和 Renderer Div 内部的嵌套节点不能切换物理节。普通 class 仍保持 Pandoc 语义。
 
 ````markdown
 ---
-parser: composable-markdown
 docx:
   page-size: A4
   margin-cm: 3
 ---
 
-- [Cover](cover.md)
+[Cover](cover.md){.compose}
 
 ::: {layout="page-layout"}
 
@@ -41,8 +40,10 @@ page-numbering:
   start: 1
 ```
 
-- [First](one.md)
-- [Next](two.md)
+[First](one.md){.compose}
+
+[Next](two.md){.compose}
+
 :::
 ````
 
@@ -79,7 +80,7 @@ page-numbering:
 
 ## Renderer 分节与分页
 
-先展开 `composable-markdown`，再从入口沿 Renderer 调用树自顶向下确定每个分支的归属。内容回调仍从子节点向父节点执行。Layout 容器本身不占用节。
+先展开组合链接，再从入口沿 Renderer 调用树自顶向下确定每个分支的归属。内容回调仍从子节点向父节点执行。Layout 容器本身不占用节。
 
 | `section_role` | 条件 | 写入目标 |
 | --- | --- | --- |

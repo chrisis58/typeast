@@ -114,8 +114,7 @@ Untouched
                    ':::: {renderer="frame"}\n\n> ::: {renderer="note"}\n> Nested\n> :::\n\n::::\n\n'
                    '::: {renderer="note"}\nSibling\n:::\n')
         self.write('plain.md', 'Plain\n')
-        entry = self.write('book.md', '---\nparser: composable-markdown\n---\n'
-                           '- [A](leaf.md)\n- [B](plain.md)\n- [C](leaf.md)\n')
+        entry = self.write('book.md', '[A](leaf.md){.compose}\n\n[B](plain.md){.compose}\n\n[C](leaf.md){.compose}\n')
         calls = []
 
         @renderer('chapter')
@@ -301,7 +300,7 @@ Body
 
         engine = RenderEngine(card)
         replay = self.write('replay.md', expanded_markdown(source, self.root, engine=engine).decode('utf8'))
-        parent = self.write('parent.md', '---\nparser: composable-markdown\n---\n- [Child](replay.md)\n')
+        parent = self.write('parent.md', '[Child](replay.md){.compose}\n')
         for path in (source, replay, parent):
             engine.render(path)
         self.assertEqual(seen, [('tip', ['example'], False, 'Body')] * 3)
@@ -333,7 +332,6 @@ Text
 :::
 ''')
         entry = self.write('book.md', '''---
-parser: composable-markdown
 title: Book
 profiles:
   draft:
@@ -341,8 +339,9 @@ profiles:
     provide: {edition: Draft}
     build: {post-parse: [observe]}
 ---
-- [Child](leaf.md)
-- [Again](leaf.md)
+[Child](leaf.md){.compose}
+
+[Again](leaf.md){.compose}
 ''')
         seen = []
 
@@ -495,7 +494,7 @@ typeast: {context: {source: more/file.md}}
 :::
 """)
         self.write('defs/b.md', '[x]: remote.md\n[img]: pic.png\n')
-        source = self.write('book.md', '---\nparser: composable-markdown\n---\n- [A](sub/a.md)\n- [B](defs/b.md)\n')
+        source = self.write('book.md', '[A](sub/a.md){.compose}\n\n[B](defs/b.md){.compose}\n')
         engine = RenderEngine()
         replay = self.write('replay.md', expanded_markdown(source, self.root, engine=engine).decode())
         for path in (source, replay):
@@ -538,8 +537,8 @@ typeast: {context: {source: more/file.md}}
 
     def test_part_binding_reads_final_div_attributes_without_stale_metadata(self):
         self.write('leaf.md', 'Example\n')
-        source = self.write('book.md', '---\nparser: composable-markdown\nbuild: {post-parse: [first], pre-render: [second]}\n'
-                            '---\n- [Leaf](leaf.md)\n')
+        source = self.write('book.md', '---\nbuild: {post-parse: [first], pre-render: [second]}\n'
+                            '---\n[Leaf](leaf.md){.compose}\n')
         seen = []
 
         @post_parse('first')
@@ -561,7 +560,7 @@ typeast: {context: {source: more/file.md}}
         replay.write_bytes(expanded_markdown(source, self.root, engine=engine))
         self.assertNotIn(b'before', replay.read_bytes())
         engine.render(replay)
-        nested = self.write('nested.md', '---\nparser: composable-markdown\n---\n- [Expanded](expanded.md)\n')
+        nested = self.write('nested.md', '[Expanded](expanded.md){.compose}\n')
         engine.render(nested)
         self.assertEqual(seen, ['after'] * 3)
 
@@ -587,7 +586,7 @@ typeast: {context: {source: more/file.md}}
             return ctx.blocks
 
         engine = RenderEngine(change, observe, leaf)
-        for binding, body in [('parser: composable-markdown', '- [child](leaf.md)'), ('renderer: leaf', 'Body')]:
+        for binding, body in [('parser: markdown', '[child](leaf.md){.compose}'), ('renderer: leaf', 'Body')]:
             source = self.write('root.md', f'---\n{binding}\nvalue: original\n'
                                 'build: {post-parse: [change], pre-render: [observe]}\n---\n' + body)
             engine.render(source)
@@ -597,7 +596,7 @@ typeast: {context: {source: more/file.md}}
 
     def test_invalid_replacement_parameters_fail_in_the_responsible_hook(self):
         self.write('leaf.md', 'Body')
-        source = self.write('root.md', '---\nparser: composable-markdown\nbuild: {post-parse: [invalid]}\n---\n- [child](leaf.md)')
+        source = self.write('root.md', '---\nbuild: {post-parse: [invalid]}\n---\n[child](leaf.md){.compose}')
 
         @post_parse('invalid')
         def invalid(ctx):
@@ -639,9 +638,9 @@ typeast: {context: {source: more/file.md}}
         self.write('image.svg', '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"/>')
         self.write('leaf.md', '---\nbuild: {pre-render: [svg-rasterize], post-parse: [unused]}\n---\n'
                    '![Image](image.svg)\n')
-        self.write('nested.md', '---\nparser: composable-markdown\n---\n- [leaf](leaf.md)\n')
-        root = self.write('doc.md', '---\nparser: composable-markdown\nbuild:\n  post-parse: [stamp, stamp]\n'
-                          '  pre-render: [svg-rasterize, observe]\n---\n- [a](nested.md)\n- [b](leaf.md)\n')
+        self.write('nested.md', '[leaf](leaf.md){.compose}\n')
+        root = self.write('doc.md', '---\nbuild:\n  post-parse: [stamp, stamp]\n'
+                          '  pre-render: [svg-rasterize, observe]\n---\n[a](nested.md){.compose}\n\n[b](leaf.md){.compose}\n')
         calls = []
 
         @post_parse('stamp')

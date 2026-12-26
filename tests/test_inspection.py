@@ -31,7 +31,7 @@ class InspectionTests(unittest.TestCase):
         self.source = self.root / 'entry.md'
         self.config.write_text('source-root: .\nplugins: [{factory: sample::plugin, options: {key: private}}]\n',
                                encoding='utf-8')
-        self.source.write_text('---\nparser: composable-markdown\n---\n- [Child](child.md)\n', encoding='utf-8')
+        self.source.write_text('[Child](child.md){.compose}\n', encoding='utf-8')
         self.child = self.root / 'child.md'
         self.child.write_text('Example', encoding='utf-8')
 
@@ -127,9 +127,9 @@ class InspectionTests(unittest.TestCase):
         self.assertTrue(markdown['summary'])
         self.assertTrue(all(item['summary'] for item in result['hooks']))
         self.assertEqual(result['aliases'], [])
-        detail = self.query('inspect', '--builtins', 'parsers', 'composable-markdown')['detail']
-        self.assertEqual(detail['docs'], 'typeast::docs/compose.md')
-        self.assertIn('parser: composable-markdown', detail['documentation'])
+        detail = self.query('inspect', '--builtins', 'parsers', 'markdown')['detail']
+        self.assertEqual(detail['docs'], 'typeast::docs/markdown.md')
+        self.assertIn('{.compose}', detail['documentation'])
         hook = self.query('inspect', 'hooks', 'word-update', '--builtins')['detail']
         self.assertEqual(hook['stage'], 'pre-publish')
         self.assertTrue(hook['requires_word'])
@@ -258,7 +258,7 @@ class InspectionTests(unittest.TestCase):
         self.assertFalse(any(row.split()[:2] == ['pre-parse', 'expand'] for row in hooks))
         parsers = self.catalog('parsers', *config)
         self.assertEqual(parsers[0].split(), ['PARSER', 'SUMMARY'])
-        self.assertEqual([row.split()[0] for row in parsers[1:]], ['composable-markdown', 'markdown'])
+        self.assertEqual([row.split()[0] for row in parsers[1:]], ['markdown'])
         overview = self.catalog(*config)
         self.assertEqual(overview[:-2], [*parsers, '', *renderers, '', *self.catalog('layouts', *config), '', *hooks, '', *styles])
         self.assertTrue(overview[-1].startswith('Details  '))

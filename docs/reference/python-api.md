@@ -63,7 +63,7 @@ output.write_bytes(
 )
 ```
 
-- **`RenderEngine(progress=None)`** — pre-registers `RENDER_EXTENSIONS` (`markdown`, `composable-markdown`, `page-layout`, `blank-compact`, `svg-rasterize`).
+- **`RenderEngine(progress=None)`** — pre-registers `RENDER_EXTENSIONS` (`markdown`, `page-layout`, `blank-compact`, `svg-rasterize`).
 - **`RenderPipeline(...)`** (`from typeast.engine.pipeline import RenderPipeline`) — minimal pipeline with zero pre-registered extensions.
 - **`render_docx(source, *, engine=None, output_dir=None)`** — renders DOCX bytes and rebases local attachment links relative to `output_dir` (defaults to the entry directory).
 - **`engine.trace`** — in-memory trace exposing `.parsers`, `.hooks`, `.renderers`, and `.layouts` after a render (including partial failure traces on exceptions).

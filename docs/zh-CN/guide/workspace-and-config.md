@@ -91,7 +91,6 @@ include:
   - config/common.yml
   - config/print.yml
   - metadata.yml::document.classification
-parser: composable-markdown
 ---
 ```
 
@@ -173,7 +172,6 @@ typeast publish manuscript/main.md --profile pdf
 用 `provide` 在模板树中向下传递共享配置，同时保持各节点的局部 `ctx.params` 干净独立：
 
 ```yaml
-parser: composable-markdown
 provide:
   theme:
     ink: black

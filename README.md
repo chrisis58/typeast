@@ -28,7 +28,7 @@ Typeast turns multi-chapter Markdown manuscripts into editable Microsoft Word (`
 ## Highlights
 
 - **Content and layout stay separate** — Write plain Markdown while centralizing page setup, fonts, tables, running headers, and page numbering in YAML and Python `StyleSet` definitions.
-- **Multi-file composition & profiles** — Assemble chapters with `composable-markdown`, share settings via YAML `include` and `provide`/`inject`, and switch `draft` / `preview` / `interactive` / `pdf` workflows with `--profile`.
+- **Multi-file composition & profiles** — Insert chapters with standalone `[Introduction](intro.md){.compose}` paragraphs, share settings via YAML `include` and `provide`/`inject`, and switch `draft` / `preview` / `interactive` / `pdf` workflows with `--profile`.
 - **Built for Git & AI collaboration** — Plain-text manuscripts, machine-readable `typeast check --json` diagnostics, and `git-review` diff markups directly inside Word.
 - **Extensible 5-stage pipeline** — Plug in `@parser`, `@renderer`, `@layout`, six lifecycle hook stages (`@pre_parse` … `@post_publish`), and optional Windows desktop Word automation (`typeast[word]`).
 
