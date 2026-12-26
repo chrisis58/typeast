@@ -13,8 +13,8 @@ hero:
       text: 快速开始
       link: /zh-CN/guide/getting-started
     - theme: alt
-      text: 什么是 Typeast
-      link: /zh-CN/guide/what-is-typeast
+      text: 查看实际案例
+      link: /zh-CN/guide/article-example
     - theme: alt
       text: 开发插件
       link: /zh-CN/extending/plugin-tutorial
@@ -33,3 +33,15 @@ features:
   - title: 单一 Wheel，自带双语离线文档
     details: 一个 Python 发行包即可提供渲染引擎、工作区 CLI、内置扩展以及可通过 typeast inspect 离线查阅的中英双语帮助。
 ---
+
+## 六页期刊论文示例
+
+这篇论文由 Markdown 和 CSV 生成。点开第 4 页查看编号公式，第 5 页查看曲线图和结果表。下载 DOCX 后，可以在 Word 里直接编辑公式和表格。
+
+<!-- @include: @/.vitepress/article.inc#preview -->
+
+[完整案例](./guide/article-example) · [DOCX][paper-docx] · [PDF][paper-pdf] · [全部示例][examples]
+
+复排自 [JOSS 论文](https://doi.org/10.21105/joss.07110)，沿用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。[署名与改动][notice]
+
+<!-- @include: @/.vitepress/article.inc#links -->

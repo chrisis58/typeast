@@ -108,5 +108,6 @@ One wheel (`typeast`) ships three cleanly separated subpackages:
 ## Next steps
 
 - Follow the [Quick Start](./getting-started) to install Typeast and build your first document.
+- Trace an editable Word document back to its Markdown, CSV and plugin code in the [journal article example](./article-example).
 - Read [Workspace & Configuration](./workspace-and-config) to learn `[tool.typeast]`, YAML `include`, `profiles`, and `provide`/`inject`.
 - Explore [Built-in Extensions](/builtins/) or jump straight into [Build a Plugin](/extending/plugin-tutorial).

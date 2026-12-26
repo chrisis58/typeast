@@ -1,0 +1,90 @@
+<!-- Generated from typeast-examples article-v0.1.0 (52b20e1b7149f08dbac7557f6978e76124512a9f) by scripts/sync-article.mjs -->
+
+<!-- #region sections -->
+~~~md
+[Summary](sections/summary.md){.compose #summary}
+
+[Statement of need](sections/need.md){.compose #need}
+
+[Showcases](sections/showcases.md){.compose #showcases}
+
+[Funding](sections/funding.md){.compose #funding}
+~~~
+<!-- #endregion sections -->
+
+<!-- #region equation -->
+~~~md
+::: {#eq_bos}
+
+$$
+J_{BOS} = W_1 EFF^{2} + W_2 ACC_{smoothing} + W_3 BOS
+$$
+
+:::
+~~~
+<!-- #endregion equation -->
+
+<!-- #region counts -->
+~~~csv
+Side length,Steps,Shortest routes
+1,2,2
+2,4,6
+3,6,20
+4,8,70
+~~~
+<!-- #endregion counts -->
+
+<!-- #region table -->
+~~~md
+---
+parser: csv-table
+renderer: data-table
+source: counts.csv
+anchor: tab_paths
+---
+
+Shortest routes from one corner to the opposite corner.
+~~~
+<!-- #endregion table -->
+
+<!-- #region register -->
+~~~python
+    def install(self, engine):
+        engine.register(author_index, csv_table, cross_references, local_images,
+                        section, data_table, article, self.page.apply,
+                        print_styles, self.embed_fonts, check_links, build_notes)
+~~~
+<!-- #endregion register -->
+
+<!-- #region preview -->
+<ArticlePreview base="https://raw.githubusercontent.com/chrisis58/typeast-examples/article-v0.1.0/article/preview/pages" />
+<!-- #endregion preview -->
+
+<!-- #region clone -->
+git clone --branch article-v0.1.0 --depth 1 https://github.com/chrisis58/typeast-examples.git
+cd typeast-examples/article
+<!-- #endregion clone -->
+
+<!-- #region links -->
+[workspace]: https://github.com/chrisis58/typeast-examples/tree/article-v0.1.0/article
+[examples]: https://github.com/chrisis58/typeast-examples
+[sections]: https://github.com/chrisis58/typeast-examples/blob/article-v0.1.0/article/manuscript/paper/index.md
+[equation]: https://github.com/chrisis58/typeast-examples/blob/article-v0.1.0/article/manuscript/paper/sections/showcases.md
+[counts]: https://github.com/chrisis58/typeast-examples/blob/article-v0.1.0/article/manuscript/brief/counts.csv
+[table]: https://github.com/chrisis58/typeast-examples/blob/article-v0.1.0/article/manuscript/brief/counts.md
+[register]: https://github.com/chrisis58/typeast-examples/blob/article-v0.1.0/article/src/articlekit/__init__.py
+[image]: https://github.com/chrisis58/typeast-examples/blob/article-v0.1.0/article/manuscript/paper/sections/implementation.md
+[costs]: https://github.com/chrisis58/typeast-examples/blob/article-v0.1.0/article/manuscript/paper/tables/costs.md
+[brief]: https://github.com/chrisis58/typeast-examples/blob/article-v0.1.0/article/manuscript/brief/index.md
+[issue]: https://github.com/chrisis58/typeast-examples/blob/article-v0.1.0/article/manuscript/paper/issue.yml
+[defaults]: https://github.com/chrisis58/typeast-examples/blob/article-v0.1.0/article/manuscript/defaults.yml
+[parser]: https://github.com/chrisis58/typeast-examples/blob/article-v0.1.0/article/src/articlekit/inputs.py
+[renderer]: https://github.com/chrisis58/typeast-examples/blob/article-v0.1.0/article/src/articlekit/content.py
+[layout]: https://github.com/chrisis58/typeast-examples/blob/article-v0.1.0/article/src/articlekit/layout.py
+[notice]: https://github.com/chrisis58/typeast-examples/blob/article-v0.1.0/article/NOTICE.md
+[pipeline]: https://github.com/chrisis58/typeast-examples/blob/article-v0.1.0/article/preview/MocoExtendProblem.pipeline.md
+[paper-docx]: https://raw.githubusercontent.com/chrisis58/typeast-examples/article-v0.1.0/article/preview/MocoExtendProblem.docx
+[paper-pdf]: https://raw.githubusercontent.com/chrisis58/typeast-examples/article-v0.1.0/article/preview/MocoExtendProblem.pdf
+[brief-docx]: https://raw.githubusercontent.com/chrisis58/typeast-examples/article-v0.1.0/article/preview/GridPaths.docx
+[brief-pdf]: https://raw.githubusercontent.com/chrisis58/typeast-examples/article-v0.1.0/article/preview/GridPaths.pdf
+<!-- #endregion links -->

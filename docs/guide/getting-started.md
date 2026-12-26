@@ -26,6 +26,8 @@ Open `output/main.docx` to view the generated Word document, and inspect `output
 
 Keep the root of `manuscript/` clean with only `AGENTS.md`, `main.md` (freely renameable), and shared `defaults.yml`; place chapters under `manuscript/chapters/` and link them from `manuscript/main.md`.
 
+For a complete manuscript, explore the [journal article example](./article-example). Its standalone workspace combines multiple Markdown sections, a bibliography and CSV data. You can download the result before building it yourself.
+
 ### Choosing a starter and language
 
 Passing any template argument (`project_slug`, `--starter`, `--lang`), `--no-input`, or `--json` skips interactive prompts automatically:

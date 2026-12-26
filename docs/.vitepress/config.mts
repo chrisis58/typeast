@@ -71,6 +71,7 @@ export default defineConfig({
               items: [
                 { text: 'What is Typeast?', link: '/guide/what-is-typeast' },
                 { text: 'Quick Start', link: '/guide/getting-started' },
+                { text: 'Journal Article Example', link: '/guide/article-example' },
                 { text: 'Workspace & Configuration', link: '/guide/workspace-and-config' },
               ],
             },
@@ -160,6 +161,7 @@ export default defineConfig({
               items: [
                 { text: '什么是 Typeast', link: '/zh-CN/guide/what-is-typeast' },
                 { text: '快速开始', link: '/zh-CN/guide/getting-started' },
+                { text: '期刊论文示例', link: '/zh-CN/guide/article-example' },
                 { text: '工作区与配置体系', link: '/zh-CN/guide/workspace-and-config' },
               ],
             },

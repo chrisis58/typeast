@@ -31,6 +31,20 @@ The Markdown body of this reading card is just `**Dune**`. A custom renderer add
 
 [Run this example](https://chrisis58.github.io/typeast/extending/architecture#reading-card) · [Full rendering pipeline and extension points](https://chrisis58.github.io/typeast/extending/architecture#five-stage-pipeline)
 
+## Real-world example
+
+This [six-page journal article](https://chrisis58.github.io/typeast/guide/article-example) combines Markdown sections, figures, BibTeX and CSV. Download the DOCX to edit its equations and results table in Word. The same plugin also typesets a one-page math note.
+
+<p align="center">
+  <a href="https://chrisis58.github.io/typeast/guide/article-example"><img width="31%" src="https://raw.githubusercontent.com/chrisis58/typeast-examples/article-v0.1.0/article/preview/pages/paper-1.png" alt="Title page and journal sidebar" /></a>
+  <a href="https://chrisis58.github.io/typeast/guide/article-example"><img width="31%" src="https://raw.githubusercontent.com/chrisis58/typeast-examples/article-v0.1.0/article/preview/pages/paper-4.png" alt="Three numbered equations" /></a>
+  <a href="https://chrisis58.github.io/typeast/guide/article-example"><img width="31%" src="https://raw.githubusercontent.com/chrisis58/typeast-examples/article-v0.1.0/article/preview/pages/paper-5.png" alt="Plot and results table" /></a>
+</p>
+
+[Example workspace](https://github.com/chrisis58/typeast-examples/tree/article-v0.1.0/article) · [Download DOCX](https://raw.githubusercontent.com/chrisis58/typeast-examples/article-v0.1.0/article/preview/MocoExtendProblem.docx) · [Preview PDF](https://github.com/chrisis58/typeast-examples/blob/article-v0.1.0/article/preview/MocoExtendProblem.pdf)
+
+Adapted from a [JOSS paper](https://doi.org/10.21105/joss.07110) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). [Credits and changes](https://github.com/chrisis58/typeast-examples/blob/article-v0.1.0/article/NOTICE.md)
+
 ## Highlights
 
 - **Content and layout stay separate** — Write plain Markdown while centralizing page setup, fonts, tables, running headers, and page numbering in YAML and Python `StyleSet` definitions.

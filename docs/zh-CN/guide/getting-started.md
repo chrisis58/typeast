@@ -26,6 +26,8 @@ uv run typeast publish manuscript/main.md
 
 `manuscript/` 顶层仅保留 `AGENTS.md`、推荐主入口 `main.md`（可自由重命名）与共享样式配置 `defaults.yml`，新增章节放在 `manuscript/chapters/` 下并在 `manuscript/main.md` 中添加相对链接。
 
+想看看完整稿件如何组织，可以打开[期刊论文示例](./article-example)。这个独立工作区将多份 Markdown 章节、参考文献和 CSV 数据排成六页论文，也可以直接下载成品。
+
 ### 参数选项与非交互模式
 
 传入任意模板参数（`project_slug`、`--starter`、`--lang`）、`--no-input` 或 `--json` 时，会自动跳过交互提问：

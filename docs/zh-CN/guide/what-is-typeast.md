@@ -108,5 +108,6 @@ typeast publish manuscript/main.md --no-diff         # 生成不带 Git 审阅�
 ## 下一步
 
 - 按[快速开始](./getting-started)安装 Typeast 并构建第一份文档。
+- 打开[期刊论文示例](./article-example)，从可编辑的 Word 成品追溯到 Markdown、CSV 和插件代码。
 - 阅读[工作区与配置体系](./workspace-and-config)，掌握 `[tool.typeast]`、YAML `include`、`profiles` 与 `provide`/`inject`。
 - 浏览[内置扩展](/zh-CN/builtins/)，或直接动手[从零开发插件](/zh-CN/extending/plugin-tutorial)。

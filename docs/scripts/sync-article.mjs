@@ -1,0 +1,65 @@
+// Update the bilingual walkthrough from a local clone, e.g. from docs/:
+// pnpm run sync:article ../../typeast-examples article-v0.1.0
+// Update the two repository READMEs when changing tags.
+// Commit the small include so normal builds need neither GitHub nor a second checkout.
+import { execFileSync } from 'node:child_process'
+import { writeFileSync } from 'node:fs'
+
+const [, , repo, tag] = process.argv
+if (!repo || !/^article-v[\w.-]+$/.test(tag)) {
+  throw new Error('Usage: node scripts/sync-article.mjs <examples-repo> article-v<version>')
+}
+const git = (...args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' }).trimEnd()
+const sha = git('rev-parse', '--verify', `refs/tags/${tag}^{commit}`)
+const root = 'https://github.com/chrisis58/typeast-examples'
+const raw = `https://raw.githubusercontent.com/chrisis58/typeast-examples/${tag}/article`
+const files = new Set(git('ls-tree', '-r', '--name-only', sha, 'article').split('\n'))
+const parts = [`<!-- Generated from typeast-examples ${tag} (${sha}) by scripts/sync-article.mjs -->`]
+const links = [
+  `[workspace]: ${root}/tree/${tag}/article`,
+  `[examples]: ${root}`,
+]
+function region(key, body) {
+  parts.push(`<!-- #region ${key} -->\n${body}\n<!-- #endregion ${key} -->`)
+}
+function link(key, file, download = false) {
+  if (!files.has(`article/${file}`)) throw new Error(`Missing ${file} at ${tag}`)
+  const url = download ? raw : `${root}/blob/${tag}/article`
+  links.push(`[${key}]: ${url}/${file}`)
+}
+function excerpt(key, file, lang, selection = /[\s\S]+/) {
+  link(key, file)
+  const source = git('show', `${sha}:article/${file}`)
+  const snippet = source.match(selection)?.[0]
+  if (!snippet || snippet.includes('~~~') || snippet.includes('<!--')) {
+    throw new Error(`Check the ${key} excerpt in ${file} at ${tag}`)
+  }
+  region(key, `~~~${lang}\n${snippet}\n~~~`)
+}
+
+excerpt('sections', 'manuscript/paper/index.md', 'md', /^\[Summary\][\s\S]*?^\[Funding\].*$/m)
+excerpt('equation', 'manuscript/paper/sections/showcases.md', 'md', /^::: \{#eq_bos\}[\s\S]*?^:::$/m)
+excerpt('counts', 'manuscript/brief/counts.csv', 'csv')
+excerpt('table', 'manuscript/brief/counts.md', 'md')
+excerpt('register', 'src/articlekit/__init__.py', 'python', /^    def install\([\s\S]*?build_notes\)$/m)
+link('image', 'manuscript/paper/sections/implementation.md')
+link('costs', 'manuscript/paper/tables/costs.md')
+link('brief', 'manuscript/brief/index.md')
+link('issue', 'manuscript/paper/issue.yml')
+link('defaults', 'manuscript/defaults.yml')
+link('parser', 'src/articlekit/inputs.py')
+link('renderer', 'src/articlekit/content.py')
+link('layout', 'src/articlekit/layout.py')
+link('notice', 'NOTICE.md')
+link('pipeline', 'preview/MocoExtendProblem.pipeline.md')
+link('paper-docx', 'preview/MocoExtendProblem.docx', true)
+link('paper-pdf', 'preview/MocoExtendProblem.pdf', true)
+link('brief-docx', 'preview/GridPaths.docx', true)
+link('brief-pdf', 'preview/GridPaths.pdf', true)
+for (let page = 1; page <= 6; page++) {
+  if (!files.has(`article/preview/pages/paper-${page}.png`)) throw new Error(`Missing page ${page}`)
+}
+region('preview', `<ArticlePreview base="${raw}/preview/pages" />`)
+region('clone', `git clone --branch ${tag} --depth 1 ${root}.git\ncd typeast-examples/article`)
+region('links', links.join('\n'))
+writeFileSync(new URL('../.vitepress/article.inc', import.meta.url), parts.join('\n\n') + '\n')

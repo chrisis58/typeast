@@ -13,8 +13,8 @@ hero:
       text: Quick Start
       link: /guide/getting-started
     - theme: alt
-      text: What is Typeast?
-      link: /guide/what-is-typeast
+      text: See Examples
+      link: /guide/article-example
     - theme: alt
       text: Build a Plugin
       link: /extending/plugin-tutorial
@@ -33,3 +33,15 @@ features:
   - title: Single Wheel, Packaged Help
     details: One Python package bundles the engine, workspace CLI, built-in extensions, and bilingual offline documentation accessible via typeast inspect.
 ---
+
+## A six-page journal article
+
+This article was built from Markdown and CSV. Explore the equations on page 4 and the results table on page 5, then download the DOCX to edit them in Word.
+
+<!-- @include: @/.vitepress/article.inc#preview -->
+
+[Full guide](./guide/article-example) · [DOCX][paper-docx] · [PDF][paper-pdf] · [All examples][examples]
+
+Adapted from a [JOSS paper](https://doi.org/10.21105/joss.07110) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). [Credits and changes][notice]
+
+<!-- @include: @/.vitepress/article.inc#links -->
