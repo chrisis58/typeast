@@ -1,4 +1,5 @@
 """Public rendering contracts and the default engine."""
+from .execution import ProgressEvent
 from .docx_hooks import PostRenderContext, PrePublishContext
 from .layouts import LayoutContext
 from .docx_writer import render_docx

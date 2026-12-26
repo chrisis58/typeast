@@ -2,53 +2,25 @@
 
 Typeast requires **Python 3.10 or later**. Installation automatically bundles Pandoc (`pypandoc-binary`) and the `typeast init` workspace starter (`cookiecutter`), so you can create and build your first Word document without cloning the repository.
 
-## 1. Install Typeast
+## 1. Set up uv
 
-Install Typeast from PyPI (use `--pre` while `0.2.x` is in pre-release) using your preferred Python environment manager:
+[Install uv](https://docs.astral.sh/uv/getting-started/installation/) and check that `uv --version` works. Use `uvx` for the initial command. Inside a workspace, `uv run` uses that workspace's Python environment, including its local plugins.
 
-::: code-group
+## 2. Create and publish a workspace
 
-```powershell [pip (Windows PowerShell)]
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install --pre typeast
-```
-
-```bash [pip (Linux / macOS)]
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install --pre typeast
-```
-
-```bash [uv]
-uv add --prerelease=allow typeast
-# Or install globally as a CLI tool:
-uv tool install --prerelease=allow typeast
-```
-
-```bash [Poetry]
-poetry add --allow-prereleases typeast
-```
-
-:::
-
-::: tip Choosing an environment tool & optional extras
-- **Standalone authoring**: Standard `venv` + `pip` or `uv tool install` gets you running with minimal setup—`typeast init` works out of the box with no extra install.
-- **Team / plugin workspaces**: For projects with custom plugins or strict layout reproducibility, use **`uv`** or **`Poetry`** with a lockfile (`uv.lock` / `poetry.lock`).
-- **Windows desktop Word automation**: `pip install --pre "typeast[word]"` adds `pywin32` (requires desktop Microsoft Word on Windows) for `word-update`, `close-output`, `export-pdf`, and Word pagination hooks. Basic DOCX generation works cross-platform without Word.
-:::
-
-## 2. Create and publish your first workspace (`typeast init`)
-
-Run `typeast init` interactively, or pass explicit arguments for scripts and AI agents:
+Run these commands from a directory where you want to create `my-report/`. The example uses the pre-release from PyPI.
 
 ```sh
-typeast init                                                  # Interactive prompts
-typeast init my-report                                        # Non-interactive defaults (en, markdown)
+uvx --prerelease=allow typeast init my-report
 cd my-report
-typeast check manuscript/main.md
-typeast publish manuscript/main.md
+uv sync
+uv run typeast check manuscript/main.md
+uv run typeast publish manuscript/main.md
 ```
+
+The first `uv sync` creates `.venv/` and `uv.lock`. Commit the lockfile alongside `pyproject.toml`. On another machine run `uv sync --locked`. To update the engine within the project's version range, use `uv lock --upgrade-package typeast` followed by `uv sync --locked`.
+
+On Windows with desktop Word, `uv add "typeast[word]"` enables Word automation. Basic DOCX generation works without Word.
 
 Open `output/main.docx` to view the generated Word document, and inspect `output/main.build.json` for timings and diagnostics (review local paths before sharing).
 
@@ -68,32 +40,41 @@ Passing any template argument (`project_slug`, `--starter`, `--lang`), `--no-inp
 To create a workspace with the plugin starter non-interactively:
 
 ```sh
-typeast init book-club --starter renderer --lang en
+uvx --prerelease=allow typeast init book-club --starter renderer --lang en
 cd book-club
-python -m pip install -e .
-typeast inspect renderers reading-note
-typeast publish manuscript/main.md
-python -m unittest discover -s tests -v
+uv sync
+uv run typeast inspect renderers reading-note
+uv run typeast publish manuscript/main.md
+uv run python -m unittest discover -s tests -v
 ```
 
-The scaffold places `pyproject.toml` at the root (ready for `pip install -e .`, `uv sync`, `poetry install`, and custom `[project.scripts]` commands), includes an isolated plugin test in `tests/test_plugin.py`, and generates bilingual READMEs plus scoped `AGENTS.md` files (`AGENTS.md`, `manuscript/AGENTS.md`, `src/AGENTS.md`).
+The starter includes `tests/test_plugin.py`, bilingual READMEs and scoped `AGENTS.md` files. For interactive setup, run `uvx --prerelease=allow typeast init` without a workspace name.
 
-::: tip Trying the repository sample directly
-If you are working inside a local Typeast Git checkout, you can also run `typeast check examples/pages/report.md` and `typeast publish examples/pages/report.md`.
-:::
+### Working from a Typeast checkout
+
+To try the bundled sample, run `uv sync --locked` and `uv run --locked typeast publish examples/pages/report.md` at the repository root.
+
+When testing an unreleased version, create the workspace alongside the checkout and use the same local engine for authoring. The `.compose` links in the new starter require a version newer than 0.2.0a1.
+
+```sh
+uv run --locked typeast init my-report --output-dir ..
+cd ../my-report
+uv add --editable ../typeast
+uv run typeast publish manuscript/main.md
+```
 
 ## 3. Explore built-in extensions offline
 
 Typeast bundles its own help topics inside the wheel:
 
 ```sh
-typeast inspect                                # List all parsers, renderers, layouts, hooks & styles
-typeast inspect renderers markdown             # Full English help for markdown
-typeast inspect renderers markdown --lang zh-CN  # Simplified Chinese help
-typeast inspect pipeline manuscript/main.md --json
+uv run typeast inspect                                # List all parsers, renderers, layouts, hooks & styles
+uv run typeast inspect renderers markdown             # Full English help for markdown
+uv run typeast inspect renderers markdown --lang zh-CN  # Simplified Chinese help
+uv run typeast inspect pipeline manuscript/main.md --json
 ```
 
 ## Entry points at a glance
 
-- `typeast` / `python -m typeast` / `python -m typeast.workspace` — run workspace commands (`init`, `inspect`, `check`, `render`, `publish`, `verify`, `clean`).
-- `python -m typeast.engine` — standalone low-level expansion and DOCX export without a workspace.
+- `uv run typeast` / `uv run python -m typeast` / `uv run python -m typeast.workspace` — run workspace commands (`init`, `inspect`, `check`, `render`, `publish`, `verify`, `clean`).
+- `uv run python -m typeast.engine` — standalone low-level expansion and DOCX export without a workspace.

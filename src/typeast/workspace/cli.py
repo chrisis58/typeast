@@ -14,6 +14,12 @@ def _document_arguments(command, *, config_default=None):
     command.add_argument('--profile', help='Select an entry frontmatter profile')
 
 
+def _progress_arguments(command):
+    command.add_argument('--progress', choices=('auto', 'rich', 'plain'), default='auto',
+                         help='Progress on stderr (auto uses Rich in interactive terminals)')
+    command.add_argument('--quiet', action='store_true', help='Hide progress, including --progress rich')
+
+
 def _query(args):
     if args.command == 'init':
         from .scaffold import init_workspace, normalize_language
@@ -114,7 +120,7 @@ def main(argv=None):
     _document_arguments(b)
     b.add_argument('--keep-intermediate', action='store_true',
                    help='Save the DOCX produced by post-render before publishing')
-    b.add_argument('--quiet', action='store_true', help='Hide progress on stderr')
+    _progress_arguments(b)
     b.add_argument('--no-diff', action='store_true',
                    help='Build current content without running Git comparison')
     b.add_argument('--diff-base', metavar='COMMIT',
@@ -124,6 +130,7 @@ def main(argv=None):
                    help='Show deleted text as comments (default) or ordinary red strikethrough')
     render = commands.add_parser('render', help='Render and process an intermediate DOCX without publishing')
     _document_arguments(render)
+    _progress_arguments(render)
     check = commands.add_parser('check', help='Check template assembly through post-parse')
     check.add_argument('source', type=Path)
     check.add_argument('--config', type=Path, help='Workspace YAML configuration')
@@ -153,16 +160,25 @@ def main(argv=None):
     verify = commands.add_parser('verify', help='Verify an existing DOCX using the configured validator')
     verify.add_argument('source', type=Path)
     verify.add_argument('--config', type=Path, help='Workspace YAML configuration')
-    verify.add_argument('--quiet', action='store_true', help='Hide progress on stderr')
+    _progress_arguments(verify)
     args = parser.parse_args(argv)
     if args.command == 'inspect' and args.builtins and (args.config or args.kind == 'pipeline'):
         inspect.error('--builtins cannot be combined with --config or pipeline')
     if args.command in ('init', 'check', 'inspect'):
         return _run_query(args)
+    progress = None
     try:
+        if args.command == 'clean':
+            from .clean import clean
+            output, removed = clean(args.config)
+            print(f'Removed {removed} build file(s) from {output}')
+            return
+
+        from .progress import ConsoleProgress
+        progress = ConsoleProgress(quiet=args.quiet, mode=args.progress, command=args.command,
+                                   source=args.source, profile=getattr(args, 'profile', None))
         if args.command == 'publish':
             from .api import publish
-            from .progress import ConsoleProgress
             review = {'diff_target': args.diff_target, 'diff_deletions': args.diff_deletions}
             if args.no_diff:
                 if any(value is not None for value in (args.diff_base, args.diff_target, args.diff_deletions)):
@@ -170,36 +186,39 @@ def main(argv=None):
                 review['diff_base'] = None
             elif args.diff_base is not None:
                 review['diff_base'] = args.diff_base
-            with ConsoleProgress(quiet=args.quiet) as progress:
+            with progress:
                 result = publish(args.source, output=args.output, config=args.config,
                                  progress=progress, profile=args.profile,
                                  keep_intermediate=args.keep_intermediate, **review)
             print('DOCX: ' + str(result))
         elif args.command == 'render':
             from .pipeline import render
-            result = render(args.source, output=args.output, config=args.config, profile=args.profile)
+            with progress:
+                result = render(args.source, output=args.output, config=args.config, profile=args.profile,
+                                progress=progress)
             print('DOCX: ' + str(result))
-        elif args.command == 'clean':
-            from .clean import clean
-            output, removed = clean(args.config)
-            print(f'Removed {removed} build file(s) from {output}')
         elif args.command == 'verify':
             from .config import find_root, load_config, load_callable
-            source = args.source.resolve()
-            root = args.config.resolve().parent if args.config else find_root(source)
-            config = load_config(root, args.config.resolve() if args.config else None)
-            validator = config.get('validator')
-            if not validator:
-                raise ValueError('Configure validator: module::callable to use this command')
             from .verification import verify_existing
-            from .progress import ConsoleProgress
-            with ConsoleProgress(quiet=args.quiet) as progress:
+            from typeast.engine.execution import emit_progress
+            with progress:
+                source = args.source.resolve()
+                root = args.config.resolve().parent if args.config else find_root(source)
+                config = load_config(root, args.config.resolve() if args.config else None)
+                validator = config.get('validator')
+                if not validator:
+                    raise ValueError('Configure validator: module::callable to use this command')
                 progress('Verifying DOCX: ' + str(source))
-                output, _, _ = verify_existing(source, load_callable(validator))
+                output, report, pdf = verify_existing(source, load_callable(validator))
+                for name, path in [('DOCX', output), ('Report', report), ('PDF', pdf)]:
+                    emit_progress(progress, 'output', name, path=path)
                 progress('Verification complete')
             print('Word DOCX: ' + str(output))
     except (ValueError, OSError, RuntimeError, ImportError) as error:
-        print('Error: ' + str(error), file=sys.stderr)
+        if progress is None:
+            print('Error: ' + str(error), file=sys.stderr)
+        else:
+            progress.error(error)
         raise SystemExit(1) from None
 
 

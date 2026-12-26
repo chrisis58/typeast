@@ -16,6 +16,7 @@ from time import perf_counter
 
 from typeast.engine.bindings import hook_views, is_expanded, sync_edits
 from typeast.engine.diagnostics import DiagnosticError
+from typeast.engine.execution import emit_progress
 from typeast.engine import (PostPublishContext, PostPublishResult, PostRenderContext, PrePublishContext,
                             RenderEngine, pandoc_executable)
 from typeast.engine.docx_writer import _render_docx_from_ast, rebase_docx_links
@@ -511,9 +512,9 @@ def check(source, *, config=None, profile=None):
     return engine.entry
 
 
-def render(source, *, output=None, config=None, profile=None):
+def render(source, *, output=None, config=None, profile=None, progress=None):
     """Export the RENDER-stage DOCX using the configured output or an explicit override."""
-    return _build(source, output=output, config=config, profile=profile, render_only=True)
+    return _build(source, output=output, config=config, profile=profile, render_only=True, progress=progress)
 
 
 def render_bytes(source, *, config=None, profile=None, progress=None, historical=False) -> bytes:
@@ -556,6 +557,9 @@ def _run_post_publish(engine, context, report, notify):
                             run.report.clear()
                         raise
                 executed.append(record)
+                for output in record.get('outputs', ()):
+                    path = Path(output)
+                    emit_progress(engine.trace.progress, 'output', path.suffix[1:].upper() or name, path=path)
             except Exception as error:
                 executed.append({'name': name, 'status': 'failed', 'error': str(error)})
                 detail = f'Post-publish {name!r} failed for {context.docx}: {error}'
@@ -572,6 +576,7 @@ def _build(source, *, output=None, config=None, progress=None, profile=None,
            keep_intermediate=False, in_memory=False):
     started = perf_counter()
     timings = {}
+    emit_progress(progress, 'stage', 'INIT')
 
     def notify(message):
         if progress is not None:
@@ -597,9 +602,11 @@ def _build(source, *, output=None, config=None, progress=None, profile=None,
     engine.render_only = render_only
     engine.historical_queues = historical
     engine.optional_profile = historical and in_memory
+    emit_progress(progress, 'stage', 'LOAD')
     template = measure('Load entry template', lambda: engine._load(source_path))
     if configure is not None:
         configure(engine)
+    emit_progress(progress, 'stage', 'PARSE')
     parsed = measure('Parse document', lambda: engine._parse_loaded_template(template))
     relative = source_path.relative_to(source_root)
     output_root = output_root or root
@@ -620,12 +627,15 @@ def _build(source, *, output=None, config=None, progress=None, profile=None,
             atomic_write(destination, data, replace=False, read_only=engine.output_read_only)
         except FileExistsError as error:
             raise FileExistsError(f'render output already exists: {destination}') from error
+        emit_progress(progress, 'output', 'DOCX', path=destination)
         return destination
+    emit_progress(progress, 'stage', 'PUBLISH')
     if keep_intermediate:
         path = engine.output_path(relative, root=output_root, retained=True).resolve()
         saved = measure('Keep intermediate DOCX', lambda: _retain_intermediate(
             path, rebase_docx_links(data, destination.parent, path.parent), destination,
             read_only=engine.output_read_only))
+        emit_progress(progress, 'output', 'Intermediate', path=saved)
         notify(f'Intermediate DOCX: {saved}')
 
     engine.publish_destination = destination
@@ -664,6 +674,8 @@ def _build(source, *, output=None, config=None, progress=None, profile=None,
     with publish_document(destination, data, workspace=output_root, read_only=engine.output_read_only,
                           write_report=write_report) as destination:
         context = PostPublishContext(destination, destination.with_suffix('.build.json'), output_root, profile)
+        emit_progress(progress, 'output', 'DOCX', path=destination)
+        emit_progress(progress, 'output', 'Report', path=context.build_report)
         _run_post_publish(engine, context, report, notify)
     notify(f"Complete in {perf_counter() - started:.1f}s: {destination}")
     return destination

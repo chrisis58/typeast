@@ -156,4 +156,4 @@ def render_callout(ctx):
 my_plugin = ["docs/*.md", "assets/*"]
 ```
 
-Always test your built wheel (`python -m pip wheel --no-deps . -w dist`) in a separate virtual environment and run `typeast inspect renderers <name> --json` to verify `detail.documentation`—editable installs can mask missing package data!
+Always test your built wheel (`uv build --wheel`) in a separate virtual environment and run `typeast inspect renderers <name> --json` to verify `detail.documentation`—editable installs can mask missing package data!

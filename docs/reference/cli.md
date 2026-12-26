@@ -31,7 +31,26 @@
 | `--profile NAME` | `inspect pipeline`, `check`, `render`, `publish` | Apply named overrides to front matter, queues, output path, and local parameters |
 | `-o, --output file.docx` | `inspect pipeline`, `render`, `publish` | Override final output path |
 | `--json` | `init`, `inspect`, `check` | Emit a single UTF-8 JSON object (`schema_version: 1`) to stdout |
-| `--quiet` | `publish`, `verify` | Suppress stderr progress and waiting messages (results and errors remain visible) |
+| `--progress {auto,rich,plain}` | `publish`, `render`, `verify` | Choose how to display progress on stderr |
+| `--quiet` | `publish`, `render`, `verify` | Hide progress even with `--progress rich`. Results and errors remain visible. |
+
+## Build progress
+
+```sh
+typeast publish manuscript/main.md
+typeast publish manuscript/main.md --progress plain 2> build.log
+typeast render manuscript/main.md -o preview.docx --progress rich
+typeast verify report.docx --quiet
+```
+
+The default `auto` mode uses a live Rich display when **stderr** is an interactive terminal. Redirecting stdout alone keeps the display active. The final `DOCX:` or `Word DOCX:` line goes to stdout. Progress never enters the JSON output of `init`, `inspect` or `check`.
+
+- **`plain`** prints timestamped lines and repeats the current operation every five seconds while waiting. This is also the default when stderr is redirected or `TERM` is `dumb` or `unknown`.
+- **`rich`** shows the live view in a terminal. When redirected, it writes a static summary without cursor controls. Set `NO_COLOR` to disable colors.
+
+During `publish`, the display tracks `INIT`, `LOAD`, `PARSE`, `RENDER` and `PUBLISH`. Each hook appears in execution order with its own duration, including repeated calls. `render` stops at `RENDER`. Standalone `verify` shows a single `VERIFY` stage and requires a configured validator.
+
+The bars count completed renderer calls and distinct local SVG files processed by `svg-rasterize`. For operations without a known total, such as waiting for Pandoc or Word, the display shows the current operation and elapsed time. The summary lists files and sizes. On failure, look for the failed stage or hook, diagnostic hints when available, and the reference tree for a template cycle.
 
 ## Workspace scaffolding (`init`)
 

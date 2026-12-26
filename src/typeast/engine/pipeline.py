@@ -16,7 +16,7 @@ from urllib.parse import quote, unquote, urlsplit
 from uuid import uuid4
 
 from .diagnostics import DiagnosticError
-from .execution import Execution, ExecutionTrace
+from .execution import Execution, ExecutionTrace, emit_progress
 from .extensions import HOOK_KINDS, TemplateAlias, extension_handlers, hook_registration
 from .html_blocks import normalize_col_tags, normalize_html_blocks
 from .html_images import normalize_html_images
@@ -201,6 +201,11 @@ class _AstContext(Execution):
     ast: dict
     resource_base: Path
     _plan: BindingPlan = field(repr=False)
+    _progress: Callable | None = field(default=None, kw_only=True, repr=False, compare=False)
+
+    def advance(self, name, current, total, *, path=None):
+        """Report completed work for a bounded AST operation."""
+        emit_progress(self._progress, 'work', name, current=current, total=total, path=path)
 
 
 class PostParseContext(_AstContext):
@@ -265,7 +270,7 @@ class RenderPipeline:
         self.register(*handlers)
 
     def _reset_execution(self):
-        self.trace = ExecutionTrace(self.notify)
+        self.trace = ExecutionTrace(self.notify, progress=self._progress)
         self.layout_bindings = []
         self.bindings = []
         self.parts = []
@@ -436,7 +441,9 @@ class RenderPipeline:
             if template.parser is None:
                 raise DiagnosticError('invalid_parser', 'parser must be a nonempty name',
                                       field='parser', path=template.path)
-        return self._resolve_names(template)
+        resolved = self._resolve_names(template)
+        emit_progress(self._progress, 'template', template.path.name, path=template.path)
+        return resolved
 
     def _resolve_names(self, template):
         if not isinstance(template.renderer, str) or not template.renderer.strip():
@@ -649,8 +656,7 @@ class RenderPipeline:
     def _parse_input(self, template, parents=()):
         path = template.path.resolve()
         if path in parents:
-            chain = ' -> '.join(map(str, (*parents, path)))
-            raise DiagnosticError('template_cycle', f'Circular template reference: {chain}', path=path)
+            raise DiagnosticError.template_cycle((*parents, path))
         name = self._resolve_names(template).parser
         with self.trace.parser(name, source=source_name(path, self._source.parent)) as run:
             ctx = ParserContext(template, self._profile, self._load_input,
@@ -713,7 +719,8 @@ class RenderPipeline:
         for name, prepare in steps:
             plan, _ = self._scan(root, tree)
             with self.trace.run(stage, name) as run:
-                prepare(context_type(tree, root.path.parent, plan, log=run.log, report=run.report))
+                prepare(context_type(tree, root.path.parent, plan, log=run.log, report=run.report,
+                                     _progress=self._progress))
                 if not isinstance(tree.get('meta'), dict):
                     raise ValueError(f'{root.path}: {name} must leave ast.meta as a mapping')
                 root.params = tree['meta']
@@ -730,6 +737,7 @@ class RenderPipeline:
         self._apply_ast_steps('post-parse', ast_steps['post-parse'], root, tree)
         self._after_parse(root, tree)
         if run_pre_render:
+            emit_progress(self._progress, 'stage', 'RENDER')
             self._apply_ast_steps('pre-render', ast_steps['pre-render'], root, tree)
         return self._validate_bindings(root, tree)
 
@@ -831,6 +839,8 @@ class RenderPipeline:
                     origin = f'{name!r} ({ctx.path}, invocation {node.ordinal}, div {div_id!r})'
                     node.data.include(origin, ctx.path, exports)
                     details['exports'].update(exports)
+                self._rendered += 1
+                emit_progress(self._progress, 'work', 'Renderers', current=self._rendered, total=len(plan) + 1)
                 return blocks
 
     def _call_renderer(self, name, ctx, base):
@@ -870,6 +880,8 @@ class RenderPipeline:
         styles = ResolvedStyles(meta.get('docx', {}).get('styles', {}))
         ctx = RendererContext(self._source, renderer_params(meta), tree['blocks'],
                               styles=styles, _scope=Scope(meta.pop('provide', {})))
+        self._rendered = 0
+        emit_progress(self._progress, 'work', 'Renderers', current=0, total=len(plan) + 1)
         tree['blocks'] = self._invoke_renderer(plan.root, ctx, root.path.parent, plan, containers, wrap_part)
         self.notify("Resolve references and deferred renderers")
         for callback in ctx._deferred:

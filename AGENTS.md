@@ -11,19 +11,23 @@
   - 面向扩展开发者的装饰器、上下文与辅助函数统一从 `src/typeast/__init__.py` 导出。
   - 核心渲染与基础 DOCX 导出不得依赖 Windows 或桌面 Word；Word 自动化逻辑隔离在 `requires_word=True` / `typeast[word]` 路径内。
 
-## 2. 修改 Python 源码：先重装 wheel 再跑测试
+## 2. 用 uv 管理 Python 环境与验证 wheel
 
-`tests/` 加载的是当前环境中**已安装的 `typeast` wheel**，不是直接读取 `src/`。版本号由 `setuptools-scm` 根据 Git 标签自动推导；修改 `src/typeast/` 后先清空旧 `dist/` 再重建、重装并测试：
+- 在仓库根目录运行 `uv sync --locked` 创建或同步 `.venv`。日常使用 `uv run --locked typeast …`。保留 Python 3.10+、`setuptools` 构建后端和 `setuptools-scm` 的 Git 标签版本。
+- 用 `uv add`、`uv add --dev`、`uv remove` 管理依赖。手动修改依赖后运行 `uv lock`，一起提交 `pyproject.toml` 与 `uv.lock`。用 `uv lock --check` 检查一致性。
+- 修改 `src/typeast/` 后，先确保 `dist/` 为空，再从新建的 sdist 构建 wheel。测试检查已安装的 wheel 内容，使用 `--no-sync` 避免 uv 在测试前自动切回可编辑安装。
 
 ```sh
-python -m pip install "setuptools>=77.0.3" "setuptools-scm>=8" wheel
-python -m pip wheel --no-build-isolation --no-deps --no-index . -w dist
-python -m pip install --no-index --no-deps --force-reinstall dist/typeast-*.whl
-python -m unittest discover -s tests -v
+uv sync --locked --no-install-project
+uv build --no-sources
+uv run --no-sync twine check --strict dist/*
+uv pip install --no-deps --no-index --find-links dist --reinstall typeast
+uv pip check
+uv run --no-sync python -m unittest discover -s tests -v
 ```
 
-- `test_workspace_template.py` 直接测试随包分发的 `typeast init` 脚手架（`cookiecutter` 已包含在默认依赖中）。
-- 涉及真实桌面 Microsoft Word 的导出测试默认跳过；仅在已安装桌面 Word 与 `.[word]` 的 Windows 环境中设置 `TYPEAST_TEST_WORD=1` 启用。
+测试结束后用 `uv sync --locked` 恢复可编辑安装。Windows 桌面 Word 测试需要在第一条同步命令中加 `--extra word`，并设置 `TYPEAST_TEST_WORD=1`。默认跳过真实 Word 导出测试。
+
 - 新增随包资源时同步检查 `pyproject.toml` 的 `[tool.setuptools.package-data]` 与 `MANIFEST.in`。
 
 ## 3. 内置帮助与 VitePress 文档站（SSOT）
@@ -32,9 +36,9 @@ python -m unittest discover -s tests -v
 - **内置扩展帮助契约**（受 `tests/test_inspection.py` 校验）：每个内置解析器、渲染器、布局和 Hook 都应声明 `summary` 和 `docs="typeast::docs/<topic>.md"`，并在同目录维护 `<topic>.zh-CN.md`，保留 `# 标题` 及顶部双语链接行。重建 wheel 后可用以下命令抽查：
 
 ```sh
-typeast inspect --builtins
-typeast inspect renderers markdown --builtins --lang zh-CN
-typeast inspect pipeline examples/pages/report.md --json
+uv run --no-sync typeast inspect --builtins
+uv run --no-sync typeast inspect renderers markdown --builtins --lang zh-CN
+uv run --no-sync typeast inspect pipeline examples/pages/report.md --json
 ```
 
 - **文档站独立构建**：`docs/` 仅用于 VitePress 站点（自带 `docs/package.json`），**不得打入 Python wheel**。修改文档或 `src/typeast/docs/` 后运行 `pnpm --dir docs run build` 确认同步成功且无死链；推送到 `main` 由 `.github/workflows/docs.yml` 自动部署到 GitHub Pages。
@@ -42,11 +46,11 @@ typeast inspect pipeline examples/pages/report.md --json
 
 ## 4. 内置工作区模板（`src/typeast/workspace/templates/workspace/`）
 
-修改随包分发的工作区脚手架模板或 `typeast init` 后，需确保 `starter=markdown` / `starter=renderer` 与 `language=en` / `language=zh-CN` 均可正常生成并通过 `check`、`publish` 与工作区内 `tests/test_plugin.py`（重建 wheel 后运行 `python -m unittest tests.test_workspace_template -v` 验证）。
+修改随包分发的工作区脚手架模板或 `typeast init` 后，需确保 `starter=markdown` / `starter=renderer` 与 `language=en` / `language=zh-CN` 均可正常生成并通过 `check`、`publish` 与工作区内 `tests/test_plugin.py`（重建 wheel 后运行 `uv run --no-sync python -m unittest discover -s tests -p test_workspace_template.py -v` 验证）。
 
 ## 5. 发版流程（PyPI）
 
 - 版本号由 `setuptools-scm` 从 Git 标签自动生成，无需手动修改 `pyproject.toml`。
-- 推送 `v<version>` 标签（例如 `v0.2.0a0`、`v0.2.0`）触发 `.github/workflows/release.yml`：先在 Linux 上构建 sdist + wheel、校验版本号与标签一致、执行 `twine check --strict` 与全量 `unittest`，通过后借助 `pypi` Environment 的 Trusted Publishing 发布至 PyPI 并自动创建 GitHub Release（`a`/`b`/`rc` 版本自动标为 Pre-release）。
+- 推送 `v<version>` 标签（例如 `v0.2.0a0`、`v0.2.0`）触发 `.github/workflows/release.yml`：先在 Linux 上用 uv 同步锁定依赖、构建 sdist + wheel、校验版本号与标签一致、执行 `twine check --strict` 与全量 `unittest`，通过后借助 `pypi` Environment 的 Trusted Publishing 发布至 PyPI 并自动创建 GitHub Release（`a`/`b`/`rc` 版本自动标为 Pre-release）。
 - 手动 `workflow_dispatch` 仅执行构建、元数据校验与测试，不上传 PyPI。
 

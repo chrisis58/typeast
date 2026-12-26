@@ -36,6 +36,18 @@ class WorkspaceTemplateTests(unittest.TestCase):
     def run_cli(self, cwd, *args, pythonpath=None, ok=True):
         return self.run_python(cwd, "-m", "typeast", *args, pythonpath=pythonpath, ok=ok)
 
+    def test_starters_document_uv_and_require_a_compose_capable_engine(self):
+        for starter in ("markdown", "renderer"):
+            for lang in ("en", "zh-CN"):
+                with self.subTest(starter=starter, lang=lang):
+                    root = init_workspace("sample", output_dir=self.temp_dir(), starter=starter, lang=lang)
+                    self.assertIn("typeast>=0.2.0a2.dev0,<0.3", (root / "pyproject.toml").read_text("utf-8"))
+                    self.assertNotIn("uv.lock", (root / ".gitignore").read_text("utf-8"))
+                    for name in ("README.md", "README.zh-CN.md", "AGENTS.md"):
+                        guide = (root / name).read_text("utf-8")
+                        self.assertIn("uv sync --locked", guide)
+                        self.assertIn("uv run typeast publish manuscript/main.md", guide)
+
     def test_default_init_uses_builtins_and_accepts_a_new_chapter(self):
         parent = self.temp_dir()
         result = self.run_python(parent, "-I", "-m", "typeast", "init", "--no-input", "--json")

@@ -5,4 +5,4 @@ graft src/typeast/workspace/templates
 include tests/test_*.py
 prune docs
 prune .github
-exclude AGENTS.md GEMINI.md .editorconfig .gitattributes .gitignore
+exclude uv.lock AGENTS.md GEMINI.md .editorconfig .gitattributes .gitignore

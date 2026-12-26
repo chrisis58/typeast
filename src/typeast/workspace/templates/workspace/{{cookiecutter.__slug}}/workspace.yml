@@ -5,7 +5,7 @@ defaults: manuscript/defaults.yml
 plugins:
   - factory: {{ cookiecutter.__module }}::Plugin
 {% else -%}
-# To enable the local plugin, run `python -m pip install -e .` and uncomment both lines.
+# To enable the local plugin, run `uv sync` and uncomment both lines.
 # plugins:
 #   - factory: {{ cookiecutter.__module }}::Plugin
 {% endif -%}

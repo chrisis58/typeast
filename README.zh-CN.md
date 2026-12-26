@@ -36,17 +36,19 @@ Typeast 将多章节 Markdown 原稿组合为可编辑的 Microsoft Word（`.doc
 
 ## 快速开始
 
-安装时自动附带 Pandoc 与 `typeast init` 脚手架：
+使用 [uv](https://docs.astral.sh/uv/) 从 PyPI 创建工作区。Typeast 已包含 Pandoc 和工作区模板。
 
 ```sh
-python -m pip install --pre typeast
-typeast init my-report --lang zh-CN
+uvx --prerelease=allow typeast init my-report --lang zh-CN
 cd my-report
-typeast check manuscript/main.md
-typeast publish manuscript/main.md
+uv sync
+uv run typeast check manuscript/main.md
+uv run typeast publish manuscript/main.md
 ```
 
-直接运行 `typeast init` 可进入交互模式，附加 `--starter renderer` 可启用本地插件示例。使用 `uv` 或 `Poetry` 安装请见[快速开始](https://chrisis58.github.io/typeast/zh-CN/guide/getting-started)。
+如果已克隆源码，在仓库根目录运行 `uv sync --locked` 和 `uv run --locked typeast publish examples/pages/report.zh-CN.md`。本地开发和插件模板用法见[快速开始](https://chrisis58.github.io/typeast/zh-CN/guide/getting-started)。
+
+`publish`、`render` 和 `verify` 默认在交互终端实时显示进度。使用 `--progress plain` 查看逐行日志，或用 `--quiet` 仅保留结果与错误。详见[构建进度](https://chrisis58.github.io/typeast/zh-CN/reference/cli#构建进度)。
 
 ## 文档导航
 

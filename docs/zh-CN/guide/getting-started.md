@@ -2,53 +2,25 @@
 
 Typeast 需要 **Python 3.10 或更高版本**。安装时会自动随包引入 Pandoc（`pypandoc-binary`）与 `typeast init` 工作区脚手架（`cookiecutter`），无需克隆源码仓库即可直接创建并构建你的第一份 Word 文档。
 
-## 1. 安装 Typeast
+## 1. 准备 uv
 
-可直接从 PyPI 安装（`0.2.x` 预发布阶段需加预发布参数），任选熟悉的工具：
+[安装 uv](https://docs.astral.sh/uv/getting-started/installation/) 后，用 `uv --version` 检查安装。首次创建工作区用 `uvx`。进入工作区后，用 `uv run` 调用该项目的 Python 环境和本地插件。
 
-::: code-group
+## 2. 创建并发布工作区
 
-```powershell [pip (Windows PowerShell)]
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install --pre typeast
-```
-
-```bash [pip (Linux / macOS)]
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install --pre typeast
-```
-
-```bash [uv]
-uv add --prerelease=allow typeast
-# 或直接作为全局 CLI 安装：
-uv tool install --prerelease=allow typeast
-```
-
-```bash [Poetry]
-poetry add --allow-prereleases typeast
-```
-
-:::
-
-::: tip 工具选择与可选依赖
-- **轻量写作**：标准 `venv` + `pip` 或 `uv tool install` 最简单，零额外配置——`typeast init` 开箱即用，无需另装依赖。
-- **团队 / 插件工作区**：包含自定义插件或需要长期复现排版结果时，推荐使用 **`uv`** 或 **`Poetry`** 通过锁文件（`uv.lock` / `poetry.lock`）固定依赖版本。
-- **Windows 桌面 Word 自动化**：`pip install --pre "typeast[word]"` 安装 `pywin32`（需 Windows 与桌面 Microsoft Word），用于 `word-update`、`close-output`、`export-pdf` 及 Word 分页 Hook。基础 DOCX 生成跨平台运行，无需 Word。
-:::
-
-## 2. 创建并发布第一个工作区（`typeast init`）
-
-直接交互式运行 `typeast init`，或显式传参供脚本与 AI Agent 调用：
+在准备存放 `my-report/` 的目录中执行以下命令，使用 PyPI 上的预发布版本。
 
 ```sh
-typeast init                                                  # 交互式选择目录名、语言与起步模式
-typeast init my-report --lang zh-CN                           # 非交互生成（默认 markdown 模式）
+uvx --prerelease=allow typeast init my-report --lang zh-CN
 cd my-report
-typeast check manuscript/main.md
-typeast publish manuscript/main.md
+uv sync
+uv run typeast check manuscript/main.md
+uv run typeast publish manuscript/main.md
 ```
+
+首次 `uv sync` 会创建 `.venv/` 和 `uv.lock`。将锁文件和 `pyproject.toml` 一起提交，其他机器用 `uv sync --locked` 复现环境。需要在项目允许的版本范围内更新引擎时，依次运行 `uv lock --upgrade-package typeast` 和 `uv sync --locked`。
+
+在装有桌面 Word 的 Windows 上，可用 `uv add "typeast[word]"` 启用 Word 自动化。基础 DOCX 生成无需 Word。
 
 打开 `output/main.docx` 查看成品，并在 `output/main.build.json` 查看耗时与构建记录（报告包含本地路径，分享前请检查）。
 
@@ -68,32 +40,41 @@ typeast publish manuscript/main.md
 直接体验带本地插件的起步模式：
 
 ```sh
-typeast init book-club --starter renderer --lang zh-CN
+uvx --prerelease=allow typeast init book-club --starter renderer --lang zh-CN
 cd book-club
-python -m pip install -e .
-typeast inspect renderers reading-note
-typeast publish manuscript/main.md
-python -m unittest discover -s tests -v
+uv sync
+uv run typeast inspect renderers reading-note
+uv run typeast publish manuscript/main.md
+uv run python -m unittest discover -s tests -v
 ```
 
-脚手架将 `pyproject.toml` 放在根目录（直接适配 `pip install -e .`、`uv sync`、`poetry install` 及自定义 `[project.scripts]` 命令），自带隔离插件测试 `tests/test_plugin.py`，并生成双语 README 及分域协作约定（`AGENTS.md`、`manuscript/AGENTS.md`、`src/AGENTS.md`）。
+模板包含 `tests/test_plugin.py`、双语 README 和分目录的 `AGENTS.md`。要交互式选择目录名、语言和起步模式，可运行 `uvx --prerelease=allow typeast init`。
 
-::: tip 在本地 Typeast 源码仓库中试用内置示例
-若已克隆 Typeast 仓库，也可在仓库根目录直接运行 `typeast check examples/pages/report.zh-CN.md` 和 `typeast publish examples/pages/report.zh-CN.md`。
-:::
+### 使用本地 Typeast 源码
+
+在仓库根目录运行 `uv sync --locked` 和 `uv run --locked typeast publish examples/pages/report.zh-CN.md` 可构建内置示例。
+
+试用未发布的版本时，将工作区建在源码仓库旁边，并让工作区使用同一份引擎源码。新模板使用的 `.compose` 链接需要比 0.2.0a1 更新的版本。
+
+```sh
+uv run --locked typeast init my-report --output-dir .. --lang zh-CN
+cd ../my-report
+uv add --editable ../typeast
+uv run typeast publish manuscript/main.md
+```
 
 ## 3. 离线查询内置扩展帮助
 
 Typeast 将双语帮助文档直接打进 wheel，无需联网即可查询：
 
 ```sh
-typeast inspect                                     # 浏览全部解析器、渲染器、布局、Hook 与样式集
-typeast inspect renderers markdown                  # 查看英文详细说明
-typeast inspect renderers markdown --lang zh-CN     # 查看简体中文详细说明
-typeast inspect pipeline manuscript/main.md --json
+uv run typeast inspect                                     # 浏览全部解析器、渲染器、布局、Hook 与样式集
+uv run typeast inspect renderers markdown                  # 查看英文详细说明
+uv run typeast inspect renderers markdown --lang zh-CN     # 查看简体中文详细说明
+uv run typeast inspect pipeline manuscript/main.md --json
 ```
 
 ## 常用入口速览
 
-- `typeast` / `python -m typeast` / `python -m typeast.workspace` — 运行工作区命令（`init`、`inspect`、`check`、`render`、`publish`、`verify`、`clean`）。
-- `python -m typeast.engine` — 底层独立入口，无需工作区即可展开 Markdown 或导出 DOCX。
+- `uv run typeast` / `uv run python -m typeast` / `uv run python -m typeast.workspace` — 运行工作区命令（`init`、`inspect`、`check`、`render`、`publish`、`verify`、`clean`）。
+- `uv run python -m typeast.engine` — 底层独立入口，无需工作区即可展开 Markdown 或导出 DOCX。

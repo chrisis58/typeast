@@ -99,9 +99,7 @@ class _Assembly:
         for child in refs:
             path = (template.path.parent / (child.path if isinstance(child, Template) else child)).resolve()
             if path in chain:
-                detail = " -> ".join(map(str, (*chain, path)))
-                raise DiagnosticError("template_cycle", f"Circular template reference: {detail}", path=path,
-                                      hint="Remove a circular template link or dynamic expansion.")
+                raise DiagnosticError.template_cycle((*chain, path))
             leaf = self.ctx.load_template(child, relative_to=template.path)
             nested = []
             if leaf.parser == 'markdown' and '.compose' in leaf.body and not is_expanded(leaf.params):

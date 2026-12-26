@@ -85,20 +85,24 @@ def rasterize_png(path, svg, options):
 @pre_render('svg-rasterize', docs='typeast::docs/svg-rasterize.md')
 def svg_rasterize(ctx):
     """Rasterize referenced SVG images for DOCX embedding."""
-    converted = {}
-    references = 0
+    images = {}
     for attr, _, target in nodes(ctx.ast['blocks'], 'Image'):
         path = local_svg(target[0], ctx.resource_base)
-        if path is None:
-            continue
-        references += 1
-        if path not in converted:
-            svg, options, dimensions = read_svg(path)
-            png = b64encode(rasterize_png(path, svg, options)).decode('ascii')
-            converted[path] = f'data:image/png;base64,{png}', dimensions
-        target[0], dimensions = converted[path]
-        explicit = dict(attr[2])
-        attr[2].extend([axis, value] for axis, value in dimensions if axis not in explicit)
-    ctx.report.update(references=references, converted=len(converted), cache_hits=references - len(converted))
+        if path is not None:
+            images.setdefault(path, []).append((attr, target))
+
+    references = 0
+    for index, (path, uses) in enumerate(images.items()):
+        ctx.advance('SVG', index, len(images), path=path)
+        svg, options, dimensions = read_svg(path)
+        png = b64encode(rasterize_png(path, svg, options)).decode('ascii')
+        uri = f'data:image/png;base64,{png}'
+        for attr, target in uses:
+            target[0] = uri
+            explicit = dict(attr[2])
+            attr[2].extend([axis, value] for axis, value in dimensions if axis not in explicit)
+        references += len(uses)
+    ctx.report.update(references=references, converted=len(images), cache_hits=references - len(images))
     if references:
-        ctx.log.info(f'Converted {len(converted)} SVG files for {references} references')
+        ctx.advance('SVG', len(images), len(images))
+        ctx.log.info(f'Converted {len(images)} SVG files for {references} references')

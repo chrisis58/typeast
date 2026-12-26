@@ -140,7 +140,10 @@ def review_source(source, *, diff_base, diff_target=None, config=None, progress=
     def render_baseline():
         with snapshot(repository, base_commit) as folder:
             validate_files(folder, 'base')
-            return render_bytes(folder / source_relative, config=folder / config_relative, progress=progress,
+            # The nested baseline is work inside git-review. Forward its log
+            # messages without restarting the enclosing publication's stages.
+            log = (lambda message: progress(message)) if progress is not None else None
+            return render_bytes(folder / source_relative, config=folder / config_relative, progress=log,
                                 profile=profile, historical=True)
 
     target_snapshot = snapshot(repository, target_commit) if target_is_snapshot else nullcontext(repository)

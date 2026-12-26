@@ -5,7 +5,7 @@ Build a complete Typeast 0.2 plugin from scratch that turns Markdown notes into 
 You only need Python 3.10+ and Typeast installed—every step below runs without Microsoft Word.
 
 ::: tip Prefer a pre-generated starter?
-Run `typeast init book-club --starter renderer` to generate a working workspace with a root `pyproject.toml`, local plugin, and isolated plugin test pre-wired.
+Run `uvx --prerelease=allow typeast init book-club --starter renderer` to generate a working workspace with a root `pyproject.toml`, local plugin, and isolated plugin test pre-wired.
 :::
 
 ## Part 1: Minimal plugin
@@ -28,7 +28,7 @@ note-demo/
 
 ### 1. Declare the package
 
-Save as `pyproject.toml`. Pip installs the distribution `typeast-demo-notes`, while Python and Typeast import `demo_notes`:
+Save as `pyproject.toml`. uv installs the distribution `typeast-demo-notes`, while Python and Typeast import `demo_notes`:
 
 ```toml
 [build-system]
@@ -157,28 +157,28 @@ Check that attachment links open.
 Run from `note-demo`:
 
 ```sh
-python -m pip install -e .
-typeast inspect renderers guide-note
-typeast inspect styles guide.notes
-typeast inspect hooks guide-check
-typeast inspect pipeline manuscript/chapters/checklist.md --json
-typeast check manuscript/chapters/checklist.md
-typeast publish manuscript/chapters/checklist.md
+uv sync
+uv run typeast inspect renderers guide-note
+uv run typeast inspect styles guide.notes
+uv run typeast inspect hooks guide-check
+uv run typeast inspect pipeline manuscript/chapters/checklist.md --json
+uv run typeast check manuscript/chapters/checklist.md
+uv run typeast publish manuscript/chapters/checklist.md
 ```
 
 - `output/chapters/checklist.docx` contains the bold blue titles “Reading tip” and “Before delivery”.
 - `output/chapters/checklist.build.json` records `guide-check` under `hooks.pre-publish` with `{"count": 2, "minimum": 2}`.
-- `typeast publish manuscript/chapters/checklist.md --profile draft` skips `guide-check` and writes `output/preview/chapters/checklist.docx`.
+- `uv run typeast publish manuscript/chapters/checklist.md --profile draft` skips `guide-check` and writes `output/preview/chapters/checklist.docx`.
 
 To test a single renderer file standalone without a workspace:
 
 ```sh
-python -m typeast.engine manuscript/chapters/checklist.md --extension src/demo_notes/handlers.py -o trial.docx
+uv run python -m typeast.engine manuscript/chapters/checklist.md --extension src/demo_notes/handlers.py -o trial.docx
 ```
 
 ### 6. Automated regression check
 
-Save as `verify_demo.py` and run `python verify_demo.py` to test both success and failure cases in temporary directories:
+Save as `verify_demo.py` and run `uv run python verify_demo.py` to test both success and failure cases in temporary directories:
 
 ```python
 import json
@@ -301,10 +301,10 @@ build:
 Inspect and publish:
 
 ```sh
-typeast inspect parsers guide-digest
-typeast inspect layouts guide-header
-typeast inspect pipeline manuscript/main.md --json
-typeast publish manuscript/main.md
+uv run typeast inspect parsers guide-digest
+uv run typeast inspect layouts guide-header
+uv run typeast inspect pipeline manuscript/main.md --json
+uv run typeast publish manuscript/main.md
 ```
 
 ## Where to store data in extensions
@@ -323,7 +323,7 @@ typeast publish manuscript/main.md
 | Symptom | First checks |
 | --- | --- |
 | `plugin_load_error` | Run `python -c "from demo_notes import Plugin; print(Plugin)"`. Verify the `::` separator in `factory`, and run inside the workspace or pass `--config`. |
-| Listed hook never runs | Inspect `queues` with `typeast inspect pipeline ... --profile ...`. Confirm the hook is declared on the entry (not only on a child) and not cleared by a profile. |
-| `check` passes but `publish` fails | Run `typeast render` to an unused path to separate rendering errors from `pre-publish` steps. |
+| Listed hook never runs | Inspect `queues` with `uv run typeast inspect pipeline ... --profile ...`. Confirm the hook is declared on the entry (not only on a child) and not cleared by a profile. |
+| `check` passes but `publish` fails | Run `uv run typeast render` to an unused path to separate rendering errors from `pre-publish` steps. |
 | `layout_conflict` or `missing_section` | Check declared `writes`, parent/child `section=True` ownership, and guard reusable containers with `if ctx.section is not None`. |
 | Missing help after wheel install | Check `[tool.setuptools.package-data]`, `docs="pkg::path.md"` syntax, and inspect the archive with `python -m zipfile -l file.whl`. |

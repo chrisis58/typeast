@@ -6,7 +6,8 @@ build-backend = "setuptools.build_meta"
 name = "typeast-{{ cookiecutter.__slug }}"
 version = "0.1.0"
 requires-python = ">=3.10"
-dependencies = ["typeast>=0.2.0a0,<0.3"]
+# This starter uses .compose links, introduced after 0.2.0a1.
+dependencies = ["typeast>=0.2.0a2.dev0,<0.3"]
 
 # Optional: register workspace-specific CLI commands here.
 # [project.scripts]

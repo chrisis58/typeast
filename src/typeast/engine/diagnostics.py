@@ -8,7 +8,16 @@ class DiagnosticError(ValueError):
         self.path = str(path) if path is not None else None
         self.field = field
         self.hint = hint
+        self.cycle = ()
         super().__init__(message)
+
+    @classmethod
+    def template_cycle(cls, paths):
+        chain = ' -> '.join(map(str, paths))
+        error = cls('template_cycle', f'Circular template reference: {chain}', path=paths[-1],
+                    hint='Remove a circular template link or dynamic expansion.')
+        error.cycle = paths
+        return error
 
     def __str__(self):
         if self.path and not self.message.startswith(self.path):

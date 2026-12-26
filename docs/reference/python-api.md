@@ -104,4 +104,29 @@ from typeast.engine.metadata import (
 
 ## Progress callbacks & logging
 
-Both `publish(..., progress=callback)` and `RenderEngine(progress=callback)` accept a synchronous `callback(message: str)`. Every extension context provides a standard-library `logging.Logger` via `ctx.log` (e.g. `ctx.log.info("Processed %d items", count)`) that forwards formatted messages through the progress callback without modifying Python's root logger.
+`publish`, `render`, `render_bytes` and `RenderEngine` accept a synchronous `progress` callback. A function such as `messages.append` receives only strings. Each extension can use `ctx.log`, a standard `logging.Logger` that forwards formatted messages without changing the root logger.
+
+To collect structured events as well, implement `on_progress_event` on the callable. This works independently of the CLI display.
+
+```python
+import sys
+
+from typeast import ProgressEvent
+from typeast.workspace import publish
+
+
+class BuildLog:
+    def __call__(self, message: str):
+        print(message, file=sys.stderr)
+
+    def on_progress_event(self, event: ProgressEvent):
+        if event.kind == "hook" and event.status == "completed":
+            print(event.queue, event.name, event.elapsed, file=sys.stderr)
+
+
+publish("manuscript/main.md", progress=BuildLog())
+```
+
+Each `ProgressEvent` has a `kind` and `name`. A workspace build emits `stage` transitions, `template` loads, `hook` calls, `work` counts, `warning` messages and `output` paths as applicable. Hook events include `queue` and `status` (`running`, `completed` or `failed`). The final event for each hook includes `elapsed` in seconds.
+
+In a `post-parse` or `pre-render` hook, call `ctx.advance("Figures", current, total, path=path)` to report a known amount of work. Use the number of completed items for `current`, starting at zero and ending at `total`. The optional `path` identifies the item being processed.

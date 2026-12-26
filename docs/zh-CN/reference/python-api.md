@@ -104,4 +104,29 @@ from typeast.engine.metadata import (
 
 ## 进度回调与日志
 
-`publish(..., progress=callback)` 与 `RenderEngine(progress=callback)` 接受同步消息回调 `callback(message: str)`。每个扩展上下文均提供标准库 `logging.Logger` 实例 `ctx.log`（如 `ctx.log.info("Processed %d items", count)`），日志会自动转发到进度回调且不污染 Python 根 Logger。
+`publish`、`render`、`render_bytes` 和 `RenderEngine` 均接受同步的 `progress` 回调。传入 `messages.append` 这样的函数时，只会收到字符串。扩展可通过标准库的 `ctx.log` 记录日志，格式化后的消息会转发给回调，不会修改 Python 的根日志器。
+
+如果还需要结构化事件，可在可调用对象上实现 `on_progress_event`。此接口独立于命令行的展示方式。
+
+```python
+import sys
+
+from typeast import ProgressEvent
+from typeast.workspace import publish
+
+
+class BuildLog:
+    def __call__(self, message: str):
+        print(message, file=sys.stderr)
+
+    def on_progress_event(self, event: ProgressEvent):
+        if event.kind == "hook" and event.status == "completed":
+            print(event.queue, event.name, event.elapsed, file=sys.stderr)
+
+
+publish("manuscript/main.md", progress=BuildLog())
+```
+
+每个 `ProgressEvent` 都有 `kind` 和 `name`。工作区构建按实际情况发出阶段切换 `stage`、模板加载 `template`、Hook 调用 `hook`、工作计数 `work`、警告 `warning` 和产物路径 `output` 事件。Hook 事件带有队列名 `queue` 和状态 `status`，状态可为 `running`、`completed` 或 `failed`。每次 Hook 调用结束时，`elapsed` 记录本次耗时，单位为秒。
+
+在 `post-parse` 或 `pre-render` Hook 中，如果已知工作总量，可调用 `ctx.advance("Figures", current, total, path=path)`。`current` 表示已完成数量，从零开始，全部完成时等于 `total`。可选参数 `path` 指明正在处理的文件。

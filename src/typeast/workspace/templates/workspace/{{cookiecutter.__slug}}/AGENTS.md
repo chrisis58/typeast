@@ -9,9 +9,9 @@
 
 ## 验证与交接
 
-1. 首次运行或在插件结构变更后执行 `python -m pip install -e .`（或 `uv sync` / `poetry install`）。
-2. 运行 `typeast check manuscript/main.md` 检查配置、组合链接和绑定；运行 `typeast publish manuscript/main.md` 核对 `output/main.docx` 与 `output/main.build.json`。
-3. 改动插件后运行 `python -m unittest discover -s tests -v`。
+1. 首次运行或修改 `pyproject.toml` 后执行 `uv sync`，将 `uv.lock` 纳入版本控制。已有锁文件时用 `uv sync --locked` 复现环境。
+2. 运行 `uv run typeast check manuscript/main.md` 检查配置、组合链接和绑定；运行 `uv run typeast publish manuscript/main.md` 核对 `output/main.docx` 与 `output/main.build.json`。
+3. 改动插件后运行 `uv run python -m unittest discover -s tests -v`。
 4. 交接时说明修改了哪些源文件、执行了哪些检查及未在 Word 中实机查看的项目。
 {% else -%}
 # {{ cookiecutter.__slug }} workspace guidelines
@@ -24,8 +24,8 @@ Run commands from the workspace root and review `workspace.yml`, `manuscript/def
 
 ## Verification and handoff
 
-1. Run `python -m pip install -e .` (or `uv sync` / `poetry install`) on first setup or after changing `pyproject.toml`.
-2. Run `typeast check manuscript/main.md` to validate configuration, composition links and bindings, then `typeast publish manuscript/main.md` to verify `output/main.docx` and `output/main.build.json`.
-3. Run `python -m unittest discover -s tests -v` after editing plugin code.
+1. Run `uv sync` and track `uv.lock` in version control on first setup or after changing `pyproject.toml`. Use `uv sync --locked` to reproduce a checked-in environment.
+2. Run `uv run typeast check manuscript/main.md` to validate configuration, composition links and bindings, then `uv run typeast publish manuscript/main.md` to verify `output/main.docx` and `output/main.build.json`.
+3. Run `uv run python -m unittest discover -s tests -v` after editing plugin code.
 4. Report changed files, commands run, and whether the rendered layout was inspected in Word.
 {% endif -%}

@@ -9,6 +9,7 @@ Typeast 推荐一套统一目录结构：将 `pyproject.toml` 放在根目录，
 ```text
 my-project/
 ├── pyproject.toml         # 依赖管理、打包（where = ["src"]）与可选 [project.scripts] 自定义命令
+├── uv.lock                # uv sync 生成的依赖锁文件
 ├── workspace.yml          # [按需] source-root、output-dir、defaults、plugins 与 validator
 ├── src/<package>/         # [按需] 插件代码、assets/ 固定排版素材、docs/ 离线帮助
 ├── manuscript/            # [按需] 原稿目录（顶层仅放 AGENTS.md、defaults.yml 与 main.md，其余放子目录）
@@ -21,7 +22,7 @@ my-project/
 
 - **纯写文档的工作区**（仅用内置功能或已安装的外部插件）：保留 `pyproject.toml` + `workspace.yml` + `manuscript/`（无需 `src/` 或 `tests/`）。
 - **可复用插件 / 规范套件仓库**：保留 `pyproject.toml` + `src/<package>/` + `tests/`（用虚构测试夹具验证，不存放真实业务原稿）。
-- **原稿 + 本地插件一体化工作区**：`manuscript/` 与 `src/<package>/` 共存，执行 `pip install -e .`（或 `uv sync` / `poetry install`）一步到位；在 `pyproject.toml` 中将 `[tool.setuptools.packages.find]` 设为 `where = ["src"]` 隔离原稿，并可通过 `[project.scripts]` 注册项目专属 CLI 命令。
+- **原稿 + 本地插件一体化工作区**：`manuscript/` 与 `src/<package>/` 共存，运行 `uv sync` 安装项目与插件依赖；在 `pyproject.toml` 中将 `[tool.setuptools.packages.find]` 设为 `where = ["src"]` 隔离原稿，并可通过 `[project.scripts]` 注册项目专属 CLI 命令。
 - **入口与子目录约定**：推荐在 `manuscript/` 顶层只保留 `AGENTS.md`、`defaults.yml` 与 `main.md`，将各章节与资源放入 `manuscript/chapters/`（及按需扩展 `figures/`、`appendices/` 等子目录）。这仅为推荐约定，不限制具体文件名，命令行可显式传入任意入口路径。
 - **AI 协作约定拆分**：同时包含原稿与插件代码的工作区，可在根目录放简短总览 `AGENTS.md`，并分别在 `manuscript/AGENTS.md`（写作规范）和 `src/AGENTS.md`（插件与测试规范）维护各自规则。
 

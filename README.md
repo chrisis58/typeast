@@ -36,17 +36,19 @@ Typeast turns multi-chapter Markdown manuscripts into editable Microsoft Word (`
 
 ## Quick start
 
-Installation bundles Pandoc and the `typeast init` starter automatically:
+Use [uv](https://docs.astral.sh/uv/) to create a workspace from PyPI. Typeast includes Pandoc and the workspace starter.
 
 ```sh
-python -m pip install --pre typeast
-typeast init my-report
+uvx --prerelease=allow typeast init my-report
 cd my-report
-typeast check manuscript/main.md
-typeast publish manuscript/main.md
+uv sync
+uv run typeast check manuscript/main.md
+uv run typeast publish manuscript/main.md
 ```
 
-Run `typeast init` with no arguments for interactive prompts, or add `--starter renderer --lang zh-CN` to enable the local plugin starter. See [Quick Start](https://chrisis58.github.io/typeast/guide/getting-started) for `uv` and `Poetry` setup.
+For a local checkout, run `uv sync --locked` and `uv run --locked typeast publish examples/pages/report.md` at the repository root. See [Quick Start](https://chrisis58.github.io/typeast/guide/getting-started) for local development and the plugin starter.
+
+`publish`, `render` and `verify` show live progress on an interactive terminal. Use `--progress plain` for line-by-line logs or `--quiet` to keep only results and errors. See [Build progress](https://chrisis58.github.io/typeast/reference/cli#build-progress).
 
 ## Documentation
 

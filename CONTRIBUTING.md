@@ -4,31 +4,32 @@
 
 Thank you for your interest in contributing to Typeast. Keep the repository generic—domain-specific templates, private paths, and organization-specific rules belong in downstream plugins rather than this repository.
 
-## Local setup, build, and test
+## Local development with uv
 
-Typeast requires Python 3.10+. The `tests/` suite loads the **installed `typeast` wheel** rather than importing directly from `src/`, and versions are derived automatically from Git tags via `setuptools-scm`.
-
-After editing Python sources under `src/typeast/`, rebuild and reinstall the wheel before running tests:
-
-```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install "setuptools>=77.0.3" "setuptools-scm>=8" wheel
-python -m pip install -e . --no-build-isolation
-```
-
-To run the full regression test suite against a freshly built wheel:
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and Git. Typeast supports Python 3.10+. From the repository root, create the local `.venv` and try the example without activating the environment.
 
 ```sh
-python -m pip wheel --no-build-isolation --no-deps --no-index . -w dist
-python -m pip install --no-index --no-deps --force-reinstall dist/typeast-*.whl
-python -m unittest discover -s tests -v
+uv sync --locked
+uv run --locked typeast check examples/pages/report.md
+uv run --locked typeast publish examples/pages/report.md
 ```
 
-- On Linux and macOS, activate the virtual environment with `source .venv/bin/activate`.
-- Clear stale wheels in `dist/` before rebuilding so `dist/typeast-*.whl` matches the latest build.
-- Git review tests require `git` on `PATH`.
-- Desktop Microsoft Word export tests are opt-in and skipped by default. On Windows with Microsoft Word and `.[word]` installed, set `TYPEAST_TEST_WORD=1` to run them.
+Use `uv add` or `uv remove` to change dependencies and `uv add --dev` for development tools. After manual dependency edits, run `uv lock`. Commit `pyproject.toml` and `uv.lock` together. Check for drift with `uv lock --check`. Git tags supply the version through `setuptools-scm`.
+
+### Test the distribution
+
+Start with an empty `dist/`. The suite checks packaged files, so build the wheel from the sdist and install it over the locked dependencies. Keep `--no-sync` on test commands to avoid restoring the editable checkout before the tests run.
+
+```sh
+uv sync --locked --no-install-project
+uv build --no-sources
+uv run --no-sync twine check --strict dist/*
+uv pip install --no-deps --no-index --find-links dist --reinstall typeast
+uv pip check
+uv run --no-sync python -m unittest discover -s tests -v
+```
+
+Run `uv sync --locked` afterward to resume editable development. To include desktop Word export tests on Windows, add `--extra word` to the first sync command and set `TYPEAST_TEST_WORD=1` on a machine with Microsoft Word installed.
 
 ## Documentation and built-in help
 
@@ -45,9 +46,9 @@ pnpm --dir docs build  # Sync src/typeast/docs/ and check for dead links
 - After rebuilding the wheel, you can also spot-check packaged offline help:
 
 ```sh
-typeast inspect --builtins
-typeast inspect renderers markdown --builtins --lang zh-CN
-typeast inspect pipeline examples/pages/report.md --json
+uv run --no-sync typeast inspect --builtins
+uv run --no-sync typeast inspect renderers markdown --builtins --lang zh-CN
+uv run --no-sync typeast inspect pipeline examples/pages/report.md --json
 ```
 
 ## Architecture boundaries

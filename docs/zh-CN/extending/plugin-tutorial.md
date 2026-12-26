@@ -5,7 +5,7 @@
 全程只需 Python 3.10+ 和已安装的 Typeast，无需 Microsoft Word。
 
 ::: tip 想从现成脚手架开始？
-直接运行 `typeast init book-club --starter renderer --lang zh-CN`，即可生成包含根目录 `pyproject.toml`、本地插件与隔离测试的完整工作区。
+直接运行 `uvx --prerelease=allow typeast init book-club --starter renderer --lang zh-CN`，即可生成包含根目录 `pyproject.toml`、本地插件与隔离测试的完整工作区。
 :::
 
 ## 第一部分：最小可用插件
@@ -28,7 +28,7 @@ note-demo/
 
 ### 1. 声明插件包
 
-保存为 `pyproject.toml`。Pip 安装发行包 `typeast-demo-notes`，Python 和工作区导入 `demo_notes`：
+保存为 `pyproject.toml`。uv 安装发行包 `typeast-demo-notes`，Python 和工作区导入 `demo_notes`：
 
 ```toml
 [build-system]
@@ -157,28 +157,28 @@ profiles:
 在 `note-demo` 目录下执行：
 
 ```sh
-python -m pip install -e .
-typeast inspect renderers guide-note
-typeast inspect styles guide.notes
-typeast inspect hooks guide-check
-typeast inspect pipeline manuscript/chapters/checklist.md --json
-typeast check manuscript/chapters/checklist.md
-typeast publish manuscript/chapters/checklist.md
+uv sync
+uv run typeast inspect renderers guide-note
+uv run typeast inspect styles guide.notes
+uv run typeast inspect hooks guide-check
+uv run typeast inspect pipeline manuscript/chapters/checklist.md --json
+uv run typeast check manuscript/chapters/checklist.md
+uv run typeast publish manuscript/chapters/checklist.md
 ```
 
 - `output/chapters/checklist.docx` 中将出现加粗蓝色的“阅读提示”与“交付前核对”标题。
 - `output/chapters/checklist.build.json` 的 `hooks.pre-publish` 下会记录 `guide-check` 及其 `{"count": 2, "minimum": 2}`。
-- 运行 `typeast publish manuscript/chapters/checklist.md --profile draft` 会跳过 `guide-check` 并输出到 `output/preview/chapters/checklist.docx`。
+- 运行 `uv run typeast publish manuscript/chapters/checklist.md --profile draft` 会跳过 `guide-check` 并输出到 `output/preview/chapters/checklist.docx`。
 
 仅需单独测试单个渲染器文件时，也可用底层命令绕过工作区直接导出：
 
 ```sh
-python -m typeast.engine manuscript/chapters/checklist.md --extension src/demo_notes/handlers.py -o trial.docx
+uv run python -m typeast.engine manuscript/chapters/checklist.md --extension src/demo_notes/handlers.py -o trial.docx
 ```
 
 ### 6. 自动化回归脚本
 
-保存为 `verify_demo.py` 并运行 `python verify_demo.py`，在临时目录中同时验证通过和拦截分支：
+保存为 `verify_demo.py` 并运行 `uv run python verify_demo.py`，在临时目录中同时验证通过和拦截分支：
 
 ```python
 import json
@@ -301,10 +301,10 @@ build:
 查询并发布：
 
 ```sh
-typeast inspect parsers guide-digest
-typeast inspect layouts guide-header
-typeast inspect pipeline manuscript/main.md --json
-typeast publish manuscript/main.md
+uv run typeast inspect parsers guide-digest
+uv run typeast inspect layouts guide-header
+uv run typeast inspect pipeline manuscript/main.md --json
+uv run typeast publish manuscript/main.md
 ```
 
 ## 扩展中的数据存放位置速查
@@ -323,7 +323,7 @@ typeast publish manuscript/main.md
 | 现象 | 优先检查 |
 | --- | --- |
 | `plugin_load_error` | 运行 `python -c "from demo_notes import Plugin; print(Plugin)"`；核对 `factory` 是否使用双冒号 `::`，确认在工作区根目录运行或传入 `--config`。 |
-| 配置了 Hook 但从未执行 | 用 `typeast inspect pipeline ... --profile ...` 检查 `queues`，确认声明在入口而非子模板，且未被 profile 清空。 |
-| `check` 通过但 `publish` 失败 | 先运行 `typeast render` 到新路径，区分渲染期错误与 `pre-publish` 阶段错误。 |
+| 配置了 Hook 但从未执行 | 用 `uv run typeast inspect pipeline ... --profile ...` 检查 `queues`，确认声明在入口而非子模板，且未被 profile 清空。 |
+| `check` 通过但 `publish` 失败 | 先运行 `uv run typeast render` 到新路径，区分渲染期错误与 `pre-publish` 阶段错误。 |
 | `layout_conflict` 或 `missing_section` | 检查布局 `writes` 是否重叠、父子 `section=True` 归属，并对可复用容器加 `if ctx.section is not None` 保护。 |
 | 打成 wheel 安装后查不到帮助 | 检查 `[tool.setuptools.package-data]`、`docs="包名::路径.md"` 格式，并用 `python -m zipfile -l file.whl` 核对包内文件。 |

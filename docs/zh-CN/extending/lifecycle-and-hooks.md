@@ -156,4 +156,4 @@ def render_callout(ctx):
 my_plugin = ["docs/*.md", "assets/*"]
 ```
 
-发布前务必打包成 wheel（`python -m pip wheel --no-deps . -w dist`），在独立虚拟环境中安装并用 `typeast inspect renderers <名称> --json` 检查 `detail.documentation`，防止 editable 安装掩盖遗漏的包内文件。
+发布前务必打包成 wheel（`uv build --wheel`），在独立虚拟环境中安装并用 `typeast inspect renderers <名称> --json` 检查 `detail.documentation`，防止 editable 安装掩盖遗漏的包内文件。

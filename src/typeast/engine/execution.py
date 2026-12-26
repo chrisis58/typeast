@@ -2,26 +2,52 @@
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 import logging
+from pathlib import Path
 from time import perf_counter
+
+
+@dataclass(frozen=True)
+class ProgressEvent:
+    """Structured details for observers that opt in alongside string messages."""
+
+    kind: str
+    name: str
+    status: str = 'running'
+    queue: str | None = None
+    elapsed: float | None = None
+    current: int | None = None
+    total: int | None = None
+    path: Path | None = None
+
+
+def emit_progress(progress, kind, name, **details):
+    """Keep existing callbacks string-only, including callbacks used as log sinks."""
+    observer = getattr(progress, 'on_progress_event', None)
+    if callable(observer):
+        observer(ProgressEvent(kind, name, **details))
 
 
 class _ProgressHandler(logging.Handler):
     """Forward records to the caller without configuring the application's root logger."""
 
-    def __init__(self, notify):
+    def __init__(self, notify, progress):
         super().__init__()
         self.notify = notify
+        self.progress = progress
         self.setFormatter(logging.Formatter('[%(name)s] %(levelname)s: %(message)s'))
 
     def emit(self, record):
-        self.notify(self.format(record))
+        message = self.format(record)
+        self.notify(message)
+        if record.levelno >= logging.WARNING:
+            emit_progress(self.progress, 'warning', message)
 
 
-def extension_logger(notify=None, label='typeast'):
+def extension_logger(notify=None, label='typeast', *, progress=None):
     # Each invocation has its own sink, even for concurrent renders of the same file.
     logger = logging.Logger(label, level=logging.DEBUG)
     logger.propagate = False
-    logger.addHandler(_ProgressHandler(notify) if notify is not None else logging.NullHandler())
+    logger.addHandler(_ProgressHandler(notify, progress) if notify is not None else logging.NullHandler())
     return logger
 
 
@@ -34,8 +60,9 @@ class Execution:
 class ExecutionTrace:
     """Keep duplicate queue entries distinct, including nested template calls."""
 
-    def __init__(self, notify):
+    def __init__(self, notify, *, progress=None):
         self.notify = notify
+        self.progress = progress
         self.hooks = {}
         self.parsers = []
         self.renderers = []
@@ -49,8 +76,13 @@ class ExecutionTrace:
     @contextmanager
     def run(self, stage, name, **details):
         self.hooks.setdefault(stage, []).append({name: details})
-        with self._measure(stage, name, details) as run:
-            yield run
+        emit_progress(self.progress, 'hook', name, queue=stage)
+        try:
+            with self._measure(stage, name, details) as run:
+                yield run
+        finally:
+            emit_progress(self.progress, 'hook', name, queue=stage,
+                          status=details.get('status', 'failed'), elapsed=details.get('elapsed_seconds'))
 
     @property
     def layouts(self):
@@ -100,7 +132,7 @@ class ExecutionTrace:
 
     @contextmanager
     def _measure(self, stage, name, record):
-        run = Execution(log=extension_logger(self.notify, f'{stage} {name}'))
+        run = Execution(log=extension_logger(self.notify, f'{stage} {name}', progress=self.progress))
         record['report'] = run.report
         start = perf_counter()
         try:
