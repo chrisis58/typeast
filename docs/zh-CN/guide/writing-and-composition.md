@@ -112,6 +112,19 @@ collapsible: true
 
 Typeast 会在渲染器分派前将 HTML `<table>` 转为原生 Pandoc `Table` 块，保留单元格内的 Markdown、引用、公式、脚注、链接与相对图片；代码块中的 HTML 示例保持原样。
 
+## 文献引用与自动排序
+
+Typeast 在生成 DOCX 时内置执行 Pandoc `--citeproc`。在入口 frontmatter（或 `manuscript/defaults.yml`）中声明文献库与样式文件，即可在正文用 `[@key]` 引用：
+
+```yaml
+bibliography: references.bib
+csl: style.csl
+link-citations: true
+```
+
+- **类 LaTeX 自动排序与编号**：选用著者-年制 CSL 自动按作者排序，或换用顺序编码制 CSL（如 IEEE、GB/T 7714）按首次引用顺序自动编号（`[1], [2]`）；调整章节顺序时正文引用与文末参考文献自动重排，也可通过 `--profile` 切换期刊样式。
+- **超越 CSL 的插件扩展**：遇到机构定制需求（如中英文文献分组排序、缺失/未引用条目严格校验或自定义引用样式）时，可在 `@post_parse` Hook 中处理 AST 里的 `Cite` 节点，并配合自定义 `@renderer` 控制参考文献输出。
+
 ## 中英文混排空格整理（`blank-compact`）
 
 中英文混排文稿可在 `build.post-parse` 中启用 [`blank-compact`](/zh-CN/builtins/blank-compact)：

@@ -27,13 +27,22 @@ function link(key, file, download = false) {
   const url = download ? raw : `${root}/blob/${tag}/article`
   links.push(`[${key}]: ${url}/${file}`)
 }
+function dedent(text) {
+  const lines = text.split('\n')
+  const indents = lines
+    .filter((line) => line.trim())
+    .map((line) => line.match(/^[ \t]*/)[0].length)
+  const minIndent = indents.length ? Math.min(...indents) : 0
+  return minIndent ? lines.map((line) => line.slice(minIndent)).join('\n') : text
+}
 function excerpt(key, file, lang, selection = /[\s\S]+/) {
   link(key, file)
   const source = git('show', `${sha}:article/${file}`)
-  const snippet = source.match(selection)?.[0]
-  if (!snippet || snippet.includes('~~~') || snippet.includes('<!--')) {
+  const match = source.match(selection)?.[0]
+  if (!match || match.includes('~~~') || match.includes('<!--')) {
     throw new Error(`Check the ${key} excerpt in ${file} at ${tag}`)
   }
+  const snippet = dedent(match)
   region(key, `~~~${lang}\n${snippet}\n~~~`)
 }
 

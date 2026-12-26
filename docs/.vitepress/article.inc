@@ -49,10 +49,10 @@ Shortest routes from one corner to the opposite corner.
 
 <!-- #region register -->
 ~~~python
-    def install(self, engine):
-        engine.register(author_index, csv_table, cross_references, local_images,
-                        section, data_table, article, self.page.apply,
-                        print_styles, self.embed_fonts, check_links, build_notes)
+def install(self, engine):
+    engine.register(author_index, csv_table, cross_references, local_images,
+                    section, data_table, article, self.page.apply,
+                    print_styles, self.embed_fonts, check_links, build_notes)
 ~~~
 <!-- #endregion register -->
 

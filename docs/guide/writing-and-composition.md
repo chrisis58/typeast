@@ -112,6 +112,19 @@ Complex tables with merged cells or explicit column widths can be written as raw
 
 Typeast converts HTML `<table>` elements into native Pandoc `Table` blocks before renderer dispatch while preserving Markdown syntax, citations, math, footnotes, links, and relative images inside cells. Code block examples containing HTML remain untouched.
 
+## Citations & automatic bibliography sorting
+
+Typeast runs Pandoc `--citeproc` during DOCX generation. Declare your BibTeX/CSL files in the entry front matter (or `manuscript/defaults.yml`) and cite entries in Markdown with `[@key]`:
+
+```yaml
+bibliography: references.bib
+csl: style.csl
+link-citations: true
+```
+
+- **LaTeX-style automatic sorting & numbering**: Choose an author-year CSL for alphabetical sorting or a numeric CSL (such as IEEE or GB/T 7714) for citation-order numbering (`[1], [2]`)—reordering chapters updates every citation and reference automatically, and you can switch styles per `--profile`.
+- **Extensible beyond CSL**: For institution-specific rules (such as bilingual reference grouping, strict missing/unused citation checks, or custom citation formatting), inspect or transform `Cite` nodes in a `@post_parse` hook and output custom bibliography blocks with a `@renderer`.
+
 ## Chinese/English spacing (`blank-compact`)
 
 For mixed Chinese and English manuscripts, enable [`blank-compact`](/builtins/blank-compact) in `build.post-parse`:
