@@ -3,7 +3,7 @@
 Typeast emits two structured JSON formats designed for CI pipelines, scripts, and AI coding agents:
 
 1. **`.build.json`** written beside every published DOCX by `typeast publish`.
-2. **`--json` stdout payloads** emitted by `typeast init --json`, `typeast check --json`, and `typeast inspect ... --json`.
+2. **`--json` stdout payloads** emitted by `typeast init . --json`, `typeast check --json`, and `typeast inspect ... --json`.
 
 ## Build report (`.build.json`)
 
@@ -87,7 +87,7 @@ for name, record in renderer_calls(data["renderers"]):
 
 ## Structured diagnostics (`--json`)
 
-`typeast init --json`, `typeast check --json`, and all `typeast inspect ... --json` queries print a single UTF-8 JSON object to stdout (plugin `print()` calls are redirected to stderr):
+`typeast init . --json`, `typeast check --json`, and all `typeast inspect ... --json` queries print a single UTF-8 JSON object to stdout (plugin `print()` calls are redirected to stderr):
 
 ```json
 {
@@ -110,7 +110,8 @@ for name, record in renderer_calls(data["renderers"]):
 
 | Code | What to check |
 | --- | --- |
-| `output_exists`, `invalid_option`, `scaffold_error` | Target directory already exists (pass `--overwrite`), invalid `init` option, or workspace scaffolding failure |
+| `output_exists`, `invalid_option`, `scaffold_error` | An existing directory, conflicting starter path, invalid `init` option or workspace generation failure |
+| `missing_entry` | Pass a Markdown file or set `entry` under `[tool.typeast]` |
 | `workspace_not_found`, `invalid_workspace`, `invalid_toml` | Check the `pyproject.toml` path, TOML syntax, `[tool.typeast]` and field types |
 | `invalid_template` | Check the reported template error, including YAML syntax in `defaults.yml`, included files or Markdown front matter |
 | `invalid_renderer_params` | `.typeast-params` mapping structure, key types, and Div attribute conflicts |

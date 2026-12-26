@@ -8,7 +8,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 from typeast.engine.diagnostics import DiagnosticError
-from .config import find_root, resolve_workspace
+from .config import find_root, resolve_entry, resolve_workspace
 
 
 def git(directory, *args, input=None):
@@ -120,8 +120,12 @@ class Review:
 def review_source(source, *, diff_base, diff_target=None, config=None, progress=None,
                   diff_deletions='comments', profile=None):
     from .pipeline import render_bytes
-    source = Path(source).resolve()
     current = resolve_workspace(source, config)
+    # Compare the same repository path even if a snapshot declares another default.
+    if source is None:
+        source, _ = resolve_entry(current, source)
+    else:
+        source = Path(source).resolve()
     config_path = current.path
     root = config_path.parent
     repository = Path(git(root, 'rev-parse', '--show-toplevel').decode('utf-8').strip()).resolve()

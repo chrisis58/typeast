@@ -59,15 +59,17 @@ def print_workspace(console, result):
     manuscript.add(Text('main.md', style=ACCENT))
     manuscript.add('defaults.yml')
     manuscript.add('chapters/')
-    module = 'typeast_' + root.name.replace('-', '_') + '_plugin'
+    module = 'typeast_' + result['project_slug'].replace('-', '_') + '_plugin'
     project.add(f'src/{module}/renderers.py')
     project.add('AGENTS.md')
     console.print(project)
     console.print(Text('Next steps', style='bold'))
-    console.print(Text(f'  cd "{display_path(root)}"\n'
-                       '  uv sync\n'
-                       '  uv run typeast check manuscript/main.md\n'
-                       '  uv run typeast publish manuscript/main.md', style=ACCENT))
+    if root != Path.cwd().resolve():
+        console.print(Text(f'  cd "{display_path(root)}"', style=ACCENT))
+    if result['starter'] == 'renderer':
+        console.print(Text('  Install the local plugin first (see README.md).', style='dim'))
+    console.print(Text('  Run in the project environment', style='dim'))
+    console.print(Text('  typeast check\n  typeast publish', style=ACCENT))
 
 
 def print_check(console, result):

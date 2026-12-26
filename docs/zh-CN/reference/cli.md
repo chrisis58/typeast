@@ -10,12 +10,14 @@
 | `typeast inspect` | 已注册扩展 | 解析器、渲染器、别名、布局、Hook 与样式集总览表 |
 | `typeast inspect parsers\|renderers\|layouts\|hooks [NAME]` | 单个分类或扩展 | 简介列表或完整实现与包内帮助正文 |
 | `typeast inspect styles [NAME]` | 命名样式集 | 数量与使用方，或样式键与 Python 默认定义 |
-| `typeast inspect pipeline entry.md` | 至 `post-parse` + 工作区 AST 准备 | 有效队列、部件来源、绑定信息与计划输出路径 |
-| `typeast check entry.md` | 至 `post-parse` + 工作区 AST 准备 | 校验组合链接、绑定、循环引用、渲染器与有效队列 |
-| `typeast render entry.md` | 至 `post-render` | 中间稿 DOCX（要求目标路径尚不存在） |
-| `typeast publish entry.md` | 全流程（含 `pre-publish` 与 `post-publish`） | 成品 DOCX、配套 `.build.json` 与发布后动作 |
+| `typeast inspect pipeline [entry.md]` | 至 `post-parse` + 工作区 AST 准备 | 有效队列、部件来源、绑定信息与计划输出路径 |
+| `typeast check [entry.md]` | 至 `post-parse` + 工作区 AST 准备 | 校验组合链接、绑定、循环引用、渲染器与有效队列 |
+| `typeast render [entry.md]` | 至 `post-render` | 中间稿 DOCX（要求目标路径尚不存在） |
+| `typeast publish [entry.md]` | 全流程（含 `pre-publish` 与 `post-publish`） | 成品 DOCX、配套 `.build.json` 与发布后动作 |
 | `typeast verify file.docx` | 已配置的 `validator` | 对已有 DOCX 执行独立验收回调 |
 | `typeast clean` | 工作区 `output-dir` | 清理构建产物与空子目录，保留根目录 |
+
+在 `pyproject.toml` 的 `[tool.typeast]` 中设置 `entry = "manuscript/main.md"` 后，上表中的 `[entry.md]` 可以省略。直接传入文件可覆盖默认入口。未传文件时从当前目录向上查找配置，`--config` 可指定其他 TOML 文件。详见[默认入口与查找顺序](../guide/workspace-and-config#默认入口与查找顺序)。
 
 ### 退出码
 
@@ -79,20 +81,25 @@ typeast verify report.docx --quiet
 ## 初始化工作区（`init`）
 
 ```sh
-typeast init                                                  # 交互式引导创建
-typeast init my-report                                        # 非交互默认生成
-typeast init book-club -o .. --starter renderer --lang zh-CN --json
+typeast init .                                      # 初始化当前目录
+typeast init . --starter renderer --lang zh-CN --json
+typeast init my-report                              # 可选，在子目录中创建
+typeast init                                        # 可选，交互式选择
 ```
 
 | 选项 | 行为 |
 | --- | --- |
-| `project_slug` | 可选位置参数，目标目录名（传入后自动进入非交互模式） |
-| `-o, --output-dir DIR` | 创建工作区的父目录（默认 `.`） |
+| `project_slug` | 目标目录名或 `.`，传入后进入非交互模式 |
+| `-o, --output-dir DIR` | 默认使用当前目录。传入名称时指定父目录，使用 `init .` 时指定工作区本身 |
 | `--starter {markdown,renderer}` | 仅内置功能或启用本地插件（传入后自动进入非交互模式） |
 | `--lang {en,zh-CN,zh}` | 示例语言（`zh` 自动规范化为 `zh-CN`；传入后自动进入非交互模式） |
 | `--no-input` | 跳过交互提问，未指定项采用默认值 |
-| `--overwrite` | 覆盖已存在的目标目录（否则返回 `output_exists` 错误） |
+| `--overwrite` | 允许替换与模板同名的文件，已有配置文件会被整体替换 |
 | `--json` | 以标准 JSON 信封输出 `{path, entry, project_slug, starter, lang}`（自动启用 `--no-input`） |
+
+`typeast init .` 直接使用当前目录，保留 `.venv/`、`.git/` 和其他无关文件。它会先检查全部模板路径，默认遇到同名文件就返回 `output_exists`，不会留下部分模板。即使传入 `--overwrite`，原地初始化也拒绝通过链接写入或用文件替换目录。JSON 中的 `path` 是实际目录，`project_slug` 是从目录名规范化得到的项目名。
+
+也可以使用 `typeast init my-report` 创建子目录，默认拒绝已存在的同名目录。`init` 只写入模板文件。推荐使用 `uvx typeast init .`，也可选择 Conda、venv 或 Poetry。各环境的完整命令见[快速开始](../guide/getting-started)。
 
 ## 扩展发现与管线查询（`inspect`）
 

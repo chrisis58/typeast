@@ -47,6 +47,13 @@ class ProgressTests(unittest.TestCase):
                 self.addCleanup(os.environ.pop, key, None)
             os.environ[key] = value
 
+    def test_rich_header_shows_the_resolved_default_entry(self):
+        config = self.root / 'pyproject.toml'
+        config.write_text('[tool.typeast]\nentry = "entry.md"\n', encoding='utf-8')
+        _, err = self.cli('publish', '--config', str(config), '-o', str(self.root / 'result.docx'),
+                          '--progress', 'rich')
+        self.assertIn('entry.md', err)
+
     def cli(self, *args, failure=False):
         out, err = StringIO(), StringIO()
         with redirect_stdout(out), redirect_stderr(err):

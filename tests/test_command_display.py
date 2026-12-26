@@ -212,18 +212,77 @@ class CommandDisplayTests(unittest.TestCase):
         self.assertTrue(err.startswith('Error: '))
         self.assertNotIn('Check failed', err)
 
+    def test_document_commands_share_default_entry_from_a_parent_workspace(self):
+        self.config.write_text('[tool.typeast]\nsource-root = "pages"\nentry = "pages/start.md"\n',
+                               encoding='utf-8')
+        pages = self.root / 'pages'
+        pages.mkdir()
+        entry = pages / 'start.md'
+        entry.write_text('# Default\n', encoding='utf-8')
+        folder = self.root / 'other'
+        folder.mkdir()
+        (folder / 'pyproject.toml').write_text('[tool.other]\n', encoding='utf-8')
+        self.addCleanup(os.chdir, Path.cwd())
+        os.chdir(folder)
+        for args in (('check',), ('inspect', 'pipeline')):
+            out, _ = self.run_cli(*args, '--json')
+            self.assertEqual(json.loads(out)['source'], str(entry))
+        for command in ('render', 'publish'):
+            out, _ = self.run_cli(command, '--quiet')
+            self.assertIn('start.docx', out)
+        self.assertTrue((self.root / 'output/start.docx').is_file())
+        self.assertTrue((self.root / 'output/intermediate/start.docx').is_file())
+
+    def test_explicit_config_anchors_default_entry_and_explicit_source_wins(self):
+        self.config.write_text('[tool.typeast]\nentry = "missing.md"\n', encoding='utf-8')
+        custom = self.root / 'custom.toml'
+        custom.write_text('[tool.typeast]\nentry = "report.md"\noutput-dir = "custom"\n', encoding='utf-8')
+        out, _ = self.run_cli('inspect', '--config', custom, 'pipeline', '--json')
+        plan = json.loads(out)
+        self.assertEqual(plan['config'], str(custom))
+        self.assertEqual(plan['output'], str(self.root / 'custom/report.docx'))
+        out, _ = self.run_cli('check', self.source, '--json')
+        self.assertEqual(json.loads(out)['source'], str(self.source))
+        out, _ = self.run_cli('publish', self.source, '--quiet')
+        self.assertIn('report.docx', out)
+
+    def test_entry_diagnostics_identify_the_configuration_and_field(self):
+        (self.root / 'pages').mkdir()
+        (self.root / 'pages/file.txt').touch()
+        for setting in ('', 'entry = 1', 'entry = "  "', 'entry = "report.md"', 'entry = "pages/file.txt"',
+                        'entry = "pages/missing.md"', 'entry = "/pages/report.md"', 'entry = "C:/report.md"'):
+            with self.subTest(setting=setting):
+                self.config.write_text('[tool.typeast]\nsource-root = "pages"\n' + setting, encoding='utf-8')
+                out, _ = self.run_cli('check', '--config', self.config, '--json', status=1)
+                error = json.loads(out)['diagnostics'][0]
+                self.assertEqual(error['code'], 'invalid_workspace' if setting else 'missing_entry')
+                self.assertEqual(error['field'], 'entry')
+                self.assertEqual(error['path'], str(self.config))
+        self.assertFalse((self.root / 'output').exists())
+
     def test_init_tree_next_commands_and_json(self):
         args = ('init', 'Book Club', '--starter', 'renderer', '--lang', 'zh', '-o', self.root)
         out, err = self.run_cli(*args, '--format', 'rich')
         self.assertEqual(err, '')
         for part in ('Workspace created', 'book-club', 'pyproject.toml', '[tool.typeast]', 'manuscript/', 'defaults.yml',
-                     'src/typeast_book_club_plugin/renderers.py', 'AGENTS.md', 'uv sync',
-                     'uv run typeast check manuscript/main.md', 'uv run typeast publish manuscript/main.md'):
+                     'src/typeast_book_club_plugin/renderers.py', 'AGENTS.md', 'Install the local plugin',
+                     'typeast check', 'typeast publish'):
             self.assertIn(part, out)
         _, err = self.run_cli(*args, '--format', 'rich', status=1)
         self.assertIn('output_exists', err)
         out, _ = self.run_cli('init', 'demo', '-o', self.root, '--format', 'rich', '--json', out=Terminal)
         self.assertEqual(json.loads(out)['project_slug'], 'demo')
+
+    def test_in_place_init_shows_normalized_package_and_environment_neutral_commands(self):
+        folder = self.root / 'Book Club'
+        folder.mkdir()
+        self.addCleanup(os.chdir, Path.cwd())
+        os.chdir(folder)
+        out, _ = self.run_cli('init', '.', '--format', 'rich')
+        self.assertIn('src/typeast_book_club_plugin/renderers.py', out)
+        self.assertIn('typeast publish', out)
+        for part in ('cd "', 'uv ', 'pip ', 'conda ', 'Install the local plugin'):
+            self.assertNotIn(part, out)
 
     def test_clean_reports_skipped_publications_on_stderr(self):
         folder = self.root / 'output'

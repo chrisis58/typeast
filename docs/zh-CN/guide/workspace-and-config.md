@@ -9,7 +9,7 @@ Typeast 推荐一套统一目录结构：将 `pyproject.toml` 放在根目录，
 ```text
 my-project/
 ├── pyproject.toml         # 依赖、打包配置与 [tool.typeast] 工作区设置
-├── uv.lock                # uv sync 生成的依赖锁文件
+├── uv.lock 或 poetry.lock # 按所选工具生成的锁文件（可选）
 ├── src/<package>/         # [按需] 插件代码、assets/ 固定排版素材、docs/ 离线帮助
 ├── manuscript/            # [按需] 原稿目录（顶层仅放 AGENTS.md、defaults.yml 与 main.md，其余放子目录）
 │   ├── AGENTS.md
@@ -21,17 +21,18 @@ my-project/
 
 - **纯写文档的工作区**（仅用内置功能或已安装的外部插件）：保留 `pyproject.toml` + `manuscript/`（无需 `src/` 或 `tests/`）。
 - **可复用插件 / 规范套件仓库**：保留 `pyproject.toml` + `src/<package>/` + `tests/`（用虚构测试夹具验证，不存放真实业务原稿）。
-- **原稿 + 本地插件一体化工作区**：`manuscript/` 与 `src/<package>/` 共存，运行 `uv sync` 安装项目与插件依赖；在 `pyproject.toml` 中将 `[tool.setuptools.packages.find]` 设为 `where = ["src"]` 隔离原稿，并可通过 `[project.scripts]` 注册项目专属 CLI 命令。
+- **原稿 + 本地插件一体化工作区**：`manuscript/` 与 `src/<package>/` 共存，按[所选环境的安装步骤](./getting-started#local-plugins)在 uv、Conda、venv 或 Poetry 中安装项目和插件依赖。在 `pyproject.toml` 中将 `[tool.setuptools.packages.find]` 设为 `where = ["src"]` 隔离原稿，并可通过 `[project.scripts]` 注册项目专属 CLI 命令。
 - **入口与子目录约定**：推荐在 `manuscript/` 顶层只保留 `AGENTS.md`、`defaults.yml` 与 `main.md`，将各章节与资源放入 `manuscript/chapters/`（及按需扩展 `figures/`、`appendices/` 等子目录）。这仅为推荐约定，不限制具体文件名，命令行可显式传入任意入口路径。
 - **AI 协作约定拆分**：同时包含原稿与插件代码的工作区，可在根目录放简短总览 `AGENTS.md`，并分别在 `manuscript/AGENTS.md`（写作规范）和 `src/AGENTS.md`（插件与测试规范）维护各自规则。
 
 ## `pyproject.toml` 中的 `[tool.typeast]`
 
-在管理依赖的 `pyproject.toml` 中加入一个空的 `[tool.typeast]` 表，即可按内置默认值启用工作区。下面的完整示例假设已安装 `my_plugin`。仅使用内置功能时，保留前三个字段即可，省略 `validator` 和插件配置。
+在管理依赖的 `pyproject.toml` 中加入一个空的 `[tool.typeast]` 表，即可按内置默认值启用工作区。下面的完整示例假设已安装 `my_plugin`。仅使用内置功能时，保留前四个字段即可，省略 `validator` 和插件配置。
 
 ```toml
 [tool.typeast]
 source-root = "manuscript"
+entry = "manuscript/main.md"
 output-dir = "output"
 defaults = "manuscript/defaults.yml"
 validator = "my_plugin.verify::check_docx"
@@ -46,6 +47,7 @@ strict = true
 | 字段 | 默认值 | 用途 |
 | --- | --- | --- |
 | `source-root` | `"."` | 用于计算各入口相对输出路径的原稿根目录 |
+| `entry` | 未设置 | 省略输入文件时使用的默认 Markdown 入口，相对于 TOML 所在目录 |
 | `output-dir` | `"output"` | 正式成品与中间文件的输出目录 |
 | `defaults` | 未设置 | 共享 YAML 配置路径，在入口的 `include` 之前加载 |
 | `validator` | 未设置 | `typeast verify` 调用的 `模块::可调用对象` |
@@ -53,7 +55,13 @@ strict = true
 
 工作区字段写在第一个插件表之前。`[tool.typeast.plugins.options]` 为紧邻的上一个插件工厂提供参数。工作区内的相对路径均以 TOML 文件所在目录为基准。
 
-命令从输入文件所在目录向上查找，`clean` 和扩展列表查询从当前目录开始。Typeast 选取最近的、包含 `[tool.typeast]` 的 `pyproject.toml`，跳过没有该表的项目。使用 `--config path/to/pyproject.toml` 可指定包含同一配置表的 TOML 文件，此时只读取指定文件。
+### 默认入口与查找顺序
+
+`typeast check`、`typeast inspect pipeline`、`typeast render` 和 `typeast publish` 共用可选的 `entry`。上例中的 `entry` 写作 `manuscript/main.md`，路径以 TOML 所在目录为基准，必须指向 `source-root` 内已有的 Markdown 文件。设置 `source-root` 后，`entry` 仍需包含 `manuscript/` 这一段。
+
+- 显式传入文件时，命令行路径相对于当前目录解析，优先于 `entry`。例如 `typeast publish manuscript/chapters/next-steps.md` 仅发布该章。
+- 指定 `--config path/to/project.toml` 后只读取该文件。否则从输入文件所在目录向上查找最近的、包含 `[tool.typeast]` 的 `pyproject.toml`，跳过没有该表的项目。省略输入文件、执行 `clean` 或查询扩展列表时从当前目录开始查找。
+- 已有工作区可以继续显式传入 Markdown 路径。既未传入文件又未设置 `entry` 时会报告 `missing_entry`。使用 Git 审阅时，Typeast 按当前配置选定入口，在两个版本中比较同一仓库相对路径。
 
 ### 迁移已有工作区
 

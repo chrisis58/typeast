@@ -1,30 +1,108 @@
 # 快速开始
 
-Typeast 需要 **Python 3.10 或更高版本**。安装时会自动随包引入 Pandoc（`pypandoc-binary`）与 `typeast init` 工作区脚手架（`cookiecutter`），无需克隆源码仓库即可直接创建并构建你的第一份 Word 文档。
+Typeast 需要 **Python 3.10+**，已包含 Pandoc。先进入新项目目录，选择下方任意一种环境，执行一次 `typeast init .` 在当前目录生成工作区。
 
-## 1. 准备 uv
+## 1. 创建工作区并发布
 
-[安装 uv](https://docs.astral.sh/uv/getting-started/installation/) 后，用 `uv --version` 检查安装。首次创建工作区用 `uvx`。进入工作区后，用 `uv run` 调用该项目的 Python 环境和本地插件。
-
-## 2. 创建并发布工作区
-
-在准备存放 `my-report/` 的目录中执行以下命令，使用 PyPI 上的预发布版本。
+如果已有空的项目目录，在终端中进入该目录即可。也可以新建一个目录。
 
 ```sh
-uvx --prerelease=allow typeast init my-report --lang zh-CN
+mkdir my-report
 cd my-report
-uv sync
-uv run typeast check manuscript/main.md
-uv run typeast publish manuscript/main.md
 ```
 
-首次 `uv sync` 会创建 `.venv/` 和 `uv.lock`。将锁文件和 `pyproject.toml` 一起提交，其他机器用 `uv sync --locked` 复现环境。需要在项目允许的版本范围内更新引擎时，依次运行 `uv lock --upgrade-package typeast` 和 `uv sync --locked`。
+**推荐使用 uv**，初始化和发布只需两条命令。点击下方标签，执行所选环境的这一组命令即可。`init .` 和默认入口需要 Typeast 0.2.0a3 或对应的开发版。如果软件源提供的仍是 0.2.0a2，请[使用本地源码](#local-checkout)。
 
-在装有桌面 Word 的 Windows 上，可用 `uv add "typeast[word]"` 启用 Word 自动化。基础 DOCX 生成无需 Word。
+::: code-group
 
-打开 `output/main.docx` 查看成品，并在 `output/main.build.json` 查看耗时与构建记录（报告包含本地路径，分享前请检查）。
+```sh [uv（推荐）]
+uvx typeast init . --lang zh-CN
+uv run typeast publish
+```
 
-`manuscript/` 顶层仅保留 `AGENTS.md`、推荐主入口 `main.md`（可自由重命名）与共享样式配置 `defaults.yml`，新增章节放在 `manuscript/chapters/` 下并在 `manuscript/main.md` 中用独立成段的 `.compose` 链接引入。
+```sh [Conda]
+conda create -n my-report python=3.12 pip
+conda activate my-report
+python -m pip install --pre typeast
+typeast init . --lang zh-CN
+typeast publish
+```
+
+```bash [venv · Bash / Zsh]
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install --pre typeast
+typeast init . --lang zh-CN
+typeast publish
+```
+
+```powershell [venv · PowerShell]
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --pre typeast
+typeast init . --lang zh-CN
+typeast publish
+```
+
+```sh [Poetry 2]
+pipx run --pip-args=--pre typeast init . --lang zh-CN
+poetry install --no-root
+poetry run typeast publish
+```
+
+:::
+
+打开 `output/main.docx` 查看成品。后续构建只需重复所选标签中的最后一条命令。
+
+- **[uv](https://docs.astral.sh/uv/getting-started/installation/)** 通过 `uvx` 在隔离的工具环境中完成初始化。首次执行 `uv run` 会创建并同步项目的 `.venv`，生成 `uv.lock`。将锁文件纳入版本控制，其他机器可用 `uv sync --locked` 复现环境。需要更新引擎时依次运行 `uv lock --upgrade-package typeast` 和 `uv sync --locked`。
+- **[Conda](https://docs.conda.io/projects/conda/en/stable/user-guide/tasks/manage-environments.html) 和 [venv](https://docs.python.org/3/library/venv.html)** 在同一个环境中完成初始化和发布。如果已激活包含 Python 和 pip 的项目环境，从 `python -m pip install` 开始执行即可。
+- **[Poetry 2](https://python-poetry.org/docs/cli/#install)** 读取 Typeast 生成的 `pyproject.toml`。首次用 [pipx](https://pipx.pypa.io/) 运行初始化命令，已有 Typeast 命令时可直接运行 `typeast init . --lang zh-CN`。跳过 `poetry init`，避免同名文件冲突。`--no-root` 安装包含 Typeast 在内的项目依赖。请将 `poetry.lock` 纳入版本控制。
+
+`init .` 保留 `.git/`、`.venv/` 和其他无关文件。遇到与模板同名的文件，例如已有的 `pyproject.toml`，默认会在写入前停止。克隆已有 Typeast 工作区时，跳过 `init`，按下表安装即可。要在已有 Python 项目中接入 Typeast，可以直接[配置工作区](./workspace-and-config)。
+
+### 已有工作区与本地插件 {#local-plugins}
+
+选择 `renderer` 模板、使用本地插件或运行 `tests/test_plugin.py` 时，在初始化后、首次发布前安装当前项目。刚克隆的工作区也适用以下命令。
+
+| 环境 | 在工作区根目录安装 | 发布 |
+| --- | --- | --- |
+| uv | 仓库含 `uv.lock` 时用 `uv sync --locked`，否则用 `uv sync`。直接执行 `uv run` 也会自动同步。 | `uv run typeast publish` |
+| Conda 或 venv | 激活环境后运行 `python -m pip install -e .` | `typeast publish` |
+| Poetry 2 | 依次运行 `poetry install --no-root` 和 `poetry run python -m pip install --no-deps -e .` | `poetry run typeast publish` |
+
+模板通过 setuptools 查找本地 Python 包。使用 Poetry 时，以可编辑方式安装当前项目即可加载插件，`--no-deps` 让 Poetry 继续负责解析依赖。后续示例中的 `uv run` 在 Poetry 环境中换成 `poetry run`，在已激活的 Conda 或 venv 环境中省略。
+
+### 使用本地源码 {#local-checkout}
+
+假设引擎源码位于 `../typeast`，在新项目目录执行以下命令。
+
+```sh
+uv run --project ../typeast typeast init . --lang zh-CN
+uv add --editable ../typeast
+uv run typeast publish
+```
+
+使用 Conda 或 venv 时，将所选标签中从 PyPI 安装的命令替换为 `python -m pip install -e ../typeast`。使用 Poetry 时，先执行 `pipx run --spec ../typeast typeast init . --lang zh-CN`，在生成的 `pyproject.toml` 中补充以下本地依赖配置，再运行 `poetry install --no-root`。
+
+```toml
+[tool.poetry.dependencies]
+typeast = { path = "../typeast", develop = true }
+```
+
+## 2. 构建和编辑原稿
+
+在 `output/main.build.json` 查看耗时与构建记录，分享前请检查其中的本地路径。基础 DOCX 生成无需 Word。在装有桌面 Word 的 Windows 上，可用 `uv add "typeast[word]"`、`poetry add "typeast[word]"` 或 `python -m pip install --pre "typeast[word]"` 启用 Word 自动化。
+
+工作区模板在 `pyproject.toml` 的 `[tool.typeast]` 下设置 `entry = "manuscript/main.md"`。入口更名时同步更新这个字段。共享配置保留在 `manuscript/defaults.yml`，章节放在 `manuscript/chapters/` 中，由 `main.md` 通过独立成段的 `.compose` 链接引入。
+
+```sh
+uv run typeast check
+uv run typeast inspect pipeline
+uv run typeast render
+uv run typeast publish manuscript/chapters/next-steps.md
+```
+
+最后一条命令只发布指定章节。路径解析规则见[工作区与配置](./workspace-and-config)，完整参数见 [CLI 参考](../reference/cli)。
 
 想看看完整稿件如何组织，可以打开[期刊论文示例](./article-example)。这个独立工作区将多份 Markdown 章节、参考文献和 CSV 数据排成六页论文，也可以直接下载成品。
 
@@ -32,25 +110,23 @@ uv run typeast publish manuscript/main.md
 
 传入任意模板参数（`project_slug`、`--starter`、`--lang`）、`--no-input` 或 `--json` 时，会自动跳过交互提问：
 
-- `project_slug` — 目标目录名（默认 `my-report`）
+- `project_slug` — 目标目录名（默认 `my-report`），传入 `.` 时在当前目录初始化
 - `--lang` — 示例语言（`en` 或 `zh-CN`，简写 `zh`）
 - `--starter` — `markdown`（仅启用内置功能，保留随时可开启的本地插件示例）或 `renderer`（默认启用本地插件与带样式的 `reading-note` 提示块）
-- `-o` / `--output-dir` — 生成目标的父目录（默认当前目录 `.`）
-- `--overwrite` — 覆盖已存在的目标目录
+- `-o` / `--output-dir` — 目标的父目录，使用 `init .` 时直接指定目标目录
+- `--overwrite` — 替换与模板同名的文件。`init .` 会保留 `.venv/`、`.git/` 和其他无关文件，默认遇到冲突时在写入前停止
 - `--json` — 输出结构化 JSON（`schema_version: 1`）
 
-直接体验带本地插件的起步模式：
+要体验本地渲染器，另选一个**新的空目录**，在初始化命令中添加 `--starter renderer`。使用 uv 时运行以下命令。
 
 ```sh
-uvx --prerelease=allow typeast init book-club --starter renderer --lang zh-CN
-cd book-club
-uv sync
+uvx typeast init . --starter renderer --lang zh-CN
 uv run typeast inspect renderers reading-note
-uv run typeast publish manuscript/main.md
+uv run typeast publish
 uv run python -m unittest discover -s tests -v
 ```
 
-模板包含 `tests/test_plugin.py`、双语 README 和分目录的 `AGENTS.md`。要交互式选择目录名、语言和起步模式，可运行 `uvx --prerelease=allow typeast init`。
+模板包含 `tests/test_plugin.py`、双语 README 和分目录的 `AGENTS.md`。要交互式选择目录名、语言和起步模式，可运行 `uvx typeast init`。
 
 ## 3. 离线查询内置扩展帮助
 
@@ -60,8 +136,8 @@ Typeast 将双语帮助文档直接打进 wheel，无需联网即可查询：
 uv run typeast inspect                                     # 浏览全部解析器、渲染器、布局、Hook 与样式集
 uv run typeast inspect renderers markdown                  # 查看英文详细说明
 uv run typeast inspect renderers markdown --lang zh-CN     # 查看简体中文详细说明
-uv run typeast inspect pipeline manuscript/main.md
-uv run typeast inspect pipeline manuscript/main.md --json
+uv run typeast inspect pipeline
+uv run typeast inspect pipeline --json
 ```
 
 用 `inspect pipeline` 核对文档顺序和发布时安排的 Hook。终端会分开展示已完成的检查和计划执行的步骤。重定向后默认输出纯文本，手动指定格式的方法见[结果展示](../reference/cli#结果展示)。

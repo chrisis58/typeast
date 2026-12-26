@@ -38,11 +38,15 @@ Typeast 先将 **Markdown** 解析为 **Pandoc 抽象语法树（AST）**，再�
 
 用一份 Markdown 文件制作读书卡片。`renderer` 工作区模板自带一个本地插件，用于在书名前添加提示语。插件提供的渲染器和内置的解析器、布局都通过 `engine.register(...)` 注册。
 
+在名为 `book-club` 的新目录中初始化，目录名决定下文使用的插件包名。
+
 ```sh
-uvx --prerelease=allow typeast init book-club --starter renderer --lang zh-CN
+mkdir book-club
 cd book-club
-uv sync
+uvx typeast init . --starter renderer --lang zh-CN
 ```
+
+使用 Conda、venv 或 Poetry 时，按[快速开始](../guide/getting-started)选择环境，给 `init .` 加上 `--starter renderer`，然后[安装本地插件](../guide/getting-started#local-plugins)。后续命令中的 `uv run` 在 Poetry 中换成 `poetry run`，在已激活的 Conda 或 venv 环境中省略。
 
 新建 `manuscript/chapters/card.md`。图左侧只展示 Markdown 正文。解析器默认使用 `markdown`，文件开头的 YAML 配置选用插件提供的渲染器 `reading-note` 和内置布局 `page-layout`。
 

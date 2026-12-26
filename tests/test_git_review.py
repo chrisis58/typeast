@@ -310,6 +310,17 @@ class GitReviewTests(unittest.TestCase):
         rels = parts(output.read_bytes())['word/_rels/document.xml.rels']
         self.assertIn('../manuscripts/manual.txt', [r.get('Target') for r in rels])
 
+    def test_default_entry_selects_one_path_for_both_revisions(self):
+        project = self.root / 'pyproject.toml'
+        current = project.read_text(encoding='utf-8')
+        self.write('pyproject.toml', current + 'entry = "manuscripts/body.md"\n')
+        self.write('manuscripts/body.md', 'Revised text\n')
+        target = self.commit()
+        self.write('pyproject.toml', current + 'entry = "manuscripts/layout.md"\n')
+        result = publish(config=project, diff_base=self.base, diff_target=target)
+        self.assertEqual(result, self.root / 'output/layout.docx')
+        self.assertIn('Revised text', [p.text for p in Document(result).paragraphs])
+
     def test_two_commits_ignore_later_working_edits_and_cli_works(self):
         self.write('manuscripts/body.md', '# 比较样例\n\n方法采用新模型。\n')
         target = self.commit()

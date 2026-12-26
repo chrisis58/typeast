@@ -54,21 +54,69 @@ Adapted from a [JOSS paper](https://doi.org/10.21105/joss.07110) under [CC BY 4.
 
 ## Quick start
 
-Use [uv](https://docs.astral.sh/uv/) to create a workspace from PyPI. Typeast includes Pandoc, the workspace CLI, built-in extensions, offline help, and a starter project.
+In a new project directory, use [uv](https://docs.astral.sh/uv/) to create the workspace and publish your first Word document. Typeast includes Pandoc. These commands require Typeast 0.2.0a3 or a development build. See [Quick Start](https://chrisis58.github.io/typeast/guide/getting-started) to run from a local checkout or enable a local plugin.
 
 ```sh
-uvx --prerelease=allow typeast init my-report
-cd my-report
-uv sync
-uv run typeast check manuscript/main.md
-uv run typeast publish manuscript/main.md
+uvx typeast init .
+uv run typeast publish
 ```
 
-The starter stores workspace paths and plugins in `[tool.typeast]` in `pyproject.toml`. Shared styles and build profiles stay in `manuscript/defaults.yml`.
+You can also choose one of these setups.
 
-See [Quick Start](https://chrisis58.github.io/typeast/guide/getting-started) for starter options, interactive setup, and the plugin starter.
+<details>
+<summary>Conda</summary>
 
-Run `uv run typeast inspect pipeline manuscript/main.md` to see the document order and scheduled hooks before publishing. `inspect`, `check`, `init` and `clean` use Rich on terminals and plain text in pipes. See [Result formatting](https://chrisis58.github.io/typeast/reference/cli#result-formatting) for `--format` and `--json`.
+```sh
+conda create -n my-report python=3.12 pip
+conda activate my-report
+python -m pip install --pre typeast
+typeast init .
+typeast publish
+```
+
+</details>
+
+<details>
+<summary>venv + pip</summary>
+
+**Bash / Zsh**
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install --pre typeast
+typeast init .
+typeast publish
+```
+
+**PowerShell**
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --pre typeast
+typeast init .
+typeast publish
+```
+
+</details>
+
+<details>
+<summary>Poetry 2</summary>
+
+Use [pipx](https://pipx.pypa.io/) once to create `pyproject.toml` for Poetry. If Typeast is already available, use `typeast init .` for the first command.
+
+```sh
+pipx run --pip-args=--pre typeast init .
+poetry install --no-root
+poetry run typeast publish
+```
+
+</details>
+
+The starter sets `entry = "manuscript/main.md"` under `[tool.typeast]` in `pyproject.toml`. Open `output/main.docx` to see the result. Pass another Markdown file to build a single chapter. Shared styles and profiles live in `manuscript/defaults.yml`.
+
+Run `uv run typeast inspect pipeline` to see the document order and scheduled hooks before publishing. `inspect`, `check`, `init` and `clean` use Rich on terminals and plain text in pipes. See [Result formatting](https://chrisis58.github.io/typeast/reference/cli#result-formatting) for `--format` and `--json`.
 
 `publish`, `render` and `verify` show live progress on an interactive terminal. Use `--progress plain` for line-by-line logs or `--quiet` to keep only results and errors. See [Build progress](https://chrisis58.github.io/typeast/reference/cli#build-progress).
 

@@ -12,7 +12,7 @@ from docx import Document
 from docx.oxml.ns import qn
 from typeast import RenderEngine, StyleSpec, plain, render_docx, renderer
 from typeast.engine import nodes
-from typeast.workspace import publish, configure_pandoc, WorkspaceEngine
+from typeast.workspace import check, configure_pandoc, inspect_pipeline, publish, render, render_bytes, WorkspaceEngine
 from typeast.workspace.config import find_root
 
 
@@ -34,6 +34,17 @@ class ConfigurableWorkspaceTests(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding='utf-8')
         return path
+
+    def test_default_entry_uses_selected_project_even_inside_another_workspace(self):
+        config = self.write('custom.toml', '[tool.typeast]\nsource-root = "pages"\n'
+                                           'entry = "pages/draft.md"\noutput-dir = "results"\n')
+        self.write('pages/pyproject.toml', '[tool.typeast]\nentry = "different.md"\n')
+        entry = self.write('pages/draft.md', 'Default entry\n')
+        self.assertEqual(check(config=config), entry)
+        self.assertEqual(inspect_pipeline(config=config)['source'], str(entry))
+        self.assertEqual(Document(BytesIO(render_bytes(config=config))).paragraphs[0].text, 'Default entry')
+        self.assertEqual(render(config=config), self.root / 'results/intermediate/draft.docx')
+        self.assertEqual(publish(config=config), self.root / 'results/draft.docx')
 
     def test_custom_directories_build_without_plugin_or_identity_files(self):
         entry = self.write('manuscripts/nested/anything.md', '# Portable document\n')

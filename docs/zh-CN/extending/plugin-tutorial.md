@@ -5,7 +5,7 @@
 全程只需 Python 3.10+ 和已安装的 Typeast，无需 Microsoft Word。
 
 ::: tip 想从现成脚手架开始？
-直接运行 `uvx --prerelease=allow typeast init book-club --starter renderer --lang zh-CN`，即可生成包含根目录 `pyproject.toml`、本地插件与隔离测试的完整工作区。
+在新项目目录运行 `uvx typeast init . --starter renderer --lang zh-CN`，即可生成包含 `pyproject.toml`、本地插件与隔离测试的完整工作区。使用 Conda、venv 或 Poetry 时，按[快速开始](../guide/getting-started)选择环境，并在 `init .` 后加上 `--starter renderer`。
 :::
 
 ## 第一部分：最小可用插件
@@ -38,7 +38,7 @@ build-backend = "setuptools.build_meta"
 name = "typeast-demo-notes"
 version = "0.1.0"
 requires-python = ">=3.10"
-dependencies = ["typeast>=0.2.0a2,<0.3", "python-docx>=1.1,<2"]
+dependencies = ["typeast>=0.2.0a3.dev0,<0.3", "python-docx>=1.1,<2"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -118,6 +118,7 @@ class Plugin:
 ```toml
 [tool.typeast]
 source-root = "manuscript"
+entry = "manuscript/chapters/checklist.md"
 output-dir = "output"
 
 [[tool.typeast.plugins]]
@@ -156,21 +157,20 @@ profiles:
 
 ### 5. 安装与验证
 
-在 `note-demo` 目录下执行：
+在 `note-demo` 目录中执行以下命令。首次执行 `uv run` 会自动安装本地插件。使用 Conda、venv 或 Poetry 时，先[安装本地插件](../guide/getting-started#local-plugins)。后续命令中的 `uv run` 在已激活的 Conda 或 venv 环境中省略，在 Poetry 中替换为 `poetry run`。
 
 ```sh
-uv sync
 uv run typeast inspect renderers guide-note
 uv run typeast inspect styles guide.notes
 uv run typeast inspect hooks guide-check
-uv run typeast inspect pipeline manuscript/chapters/checklist.md --json
-uv run typeast check manuscript/chapters/checklist.md
-uv run typeast publish manuscript/chapters/checklist.md
+uv run typeast inspect pipeline --json
+uv run typeast check
+uv run typeast publish
 ```
 
 - `output/chapters/checklist.docx` 中将出现加粗蓝色的“阅读提示”与“交付前核对”标题。
 - `output/chapters/checklist.build.json` 的 `hooks.pre-publish` 下会记录 `guide-check` 及其 `{"count": 2, "minimum": 2}`。
-- 运行 `uv run typeast publish manuscript/chapters/checklist.md --profile draft` 会跳过 `guide-check` 并输出到 `output/preview/chapters/checklist.docx`。
+- 运行 `uv run typeast publish --profile draft` 会跳过 `guide-check` 并输出到 `output/preview/chapters/checklist.docx`。
 
 仅需单独测试单个渲染器文件时，也可用底层命令绕过工作区直接导出：
 

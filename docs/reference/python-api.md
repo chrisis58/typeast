@@ -15,37 +15,39 @@ from typeast.workspace import (
     render_bytes,
 )
 
-# Scaffold a new workspace programmatically
-workspace_dir = init_workspace("book-club", output_dir=".", starter="renderer", lang="zh-CN")
+# Run once in an empty project directory
+workspace_dir = init_workspace(".")
+config = workspace_dir / "pyproject.toml"
 
 # Preflight validation
-check("manuscript/main.md", profile="draft")
+check(config=config)
 
 # Pipeline plan without rendering
-plan = inspect_pipeline("manuscript/main.md", profile="draft")
+plan = inspect_pipeline(config=config)
 
 # Catalog / packaged help inspection
-detail = inspect_extensions("renderers", name="markdown", lang="zh-CN")
+detail = inspect_extensions("renderers", name="markdown", lang="zh-CN", config=config)
 
 # Render post-render DOCX bytes in memory (no files or build report written)
-docx_bytes = render_bytes("manuscript/main.md", profile="draft")
+docx_bytes = render_bytes(config=config)
 
 # Full publication with synchronous progress callback
 output_path = publish(
-    "manuscript/main.md",
-    profile="interactive",
+    config=config,
     progress=lambda message: print(message),
 )
 ```
 
 ### Key functions
 
+`init_workspace(".")` initializes the current directory or `output_dir` if supplied. The function returns the workspace path and leaves the caller's working directory unchanged. The example passes `config` to select the new project. With `source=None`, document functions read `entry` from the selected `[tool.typeast]` table, searching upward from the current directory if `config` is also omitted. An explicit source takes precedence.
+
 - **`init_workspace(project_slug=None, *, output_dir=".", starter=None, lang=None, no_input=None, overwrite=False)`** — creates a new standalone workspace from the bundled Cookiecutter starter and returns its resolved `Path`.
-- **`publish(source, *, config=None, profile=None, output=None, progress=None, ...)`** — runs the complete publication pipeline, writes the DOCX and `.build.json`, runs `post-publish` hooks, and returns the actual output `Path`.
-- **`render(source, *, config=None, profile=None, output=None, progress=None)`** — runs through `post-render` and writes an intermediate DOCX to an unused path.
-- **`render_bytes(source, *, config=None, profile=None, progress=None, historical=False)`** — returns post-render DOCX `bytes` in memory without writing files or reports. `historical=True` enables fallback to historical defaults for Git baseline comparison.
-- **`check(source, *, config=None, profile=None)`** — runs workspace preflight through `post-parse` and workspace AST preparation.
-- **`inspect_pipeline(source, *, config=None, profile=None, ...)`** — returns the structured pipeline plan dictionary.
+- **`publish(source=None, *, config=None, profile=None, output=None, progress=None, ...)`** — runs the complete publication pipeline, writes the DOCX and `.build.json`, runs `post-publish` hooks, and returns the actual output `Path`.
+- **`render(source=None, *, config=None, profile=None, output=None, progress=None)`** — runs through `post-render` and writes an intermediate DOCX to an unused path.
+- **`render_bytes(source=None, *, config=None, profile=None, progress=None, historical=False)`** — returns post-render DOCX `bytes` in memory without writing files or reports. `historical=True` enables fallback to historical defaults for Git baseline comparison.
+- **`check(source=None, *, config=None, profile=None)`** — runs workspace preflight through `post-parse` and workspace AST preparation.
+- **`inspect_pipeline(source=None, *, config=None, profile=None, ...)`** — returns the structured pipeline plan dictionary.
 - **`inspect_extensions(kind=None, *, name=None, config=None, builtins=False, lang="en")`** — queries registered extension metadata and packaged help.
 
 ## Standalone Engine API (`typeast` & `typeast.engine`)

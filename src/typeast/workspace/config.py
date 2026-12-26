@@ -49,7 +49,7 @@ def validate_workspace(data, path):
 
     if 'validator' in data:
         callable_ref(data['validator'], 'validator')
-    for key in ('source-root', 'output-dir', 'defaults'):
+    for key in ('source-root', 'output-dir', 'defaults', 'entry'):
         if key in data and (not isinstance(data[key], str) or not data[key].strip()):
             invalid(key, 'a nonempty string')
     plugins = data.get('plugins', [])
@@ -166,7 +166,7 @@ def resolve_workspace(source, config=None):
                                   field='tool.typeast', hint='Add [tool.typeast] to the selected file.')
         return project
 
-    path = Path(source).resolve()
+    path = Path.cwd() if source is None else Path(source).resolve()
     start = path if path.is_dir() else path.parent
     for folder in (start, *start.parents):
         candidate = folder / PROJECT_FILE
@@ -204,6 +204,27 @@ def resolve_source(root, source, config=None):
     if not source_path.is_file() or source_path.suffix.lower() != '.md' or not source_path.is_relative_to(source_root):
         raise ValueError('Select a Markdown file inside configured source-root: ' + str(source_root))
     return source_path, source_root
+
+
+def resolve_entry(project, source):
+    """Use a CLI path as given or resolve the default relative to the selected TOML."""
+    root, settings = project.path.parent, project.settings
+    if source is not None:
+        return resolve_source(root, source, settings)
+
+    entry = settings.get('entry')
+    hint = 'For example, set entry = "manuscript/main.md" under [tool.typeast].'
+    if entry is None:
+        raise DiagnosticError('missing_entry', 'Pass a Markdown file or set entry in [tool.typeast].',
+                              path=project.path, field='entry', hint=hint)
+    if PureWindowsPath(entry).anchor:
+        raise DiagnosticError('invalid_workspace', 'entry must be relative to the workspace TOML file',
+                              path=project.path, field='entry', hint=hint)
+    try:
+        return resolve_source(root, root / entry, settings)
+    except ValueError as error:
+        raise DiagnosticError('invalid_workspace', f'Invalid entry {entry!r}. {error}',
+                              path=project.path, field='entry', hint=hint) from error
 
 
 def load_callable(spec):

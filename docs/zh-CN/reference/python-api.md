@@ -15,37 +15,39 @@ from typeast.workspace import (
     render_bytes,
 )
 
-# 以编程方式初始化新工作区
-workspace_dir = init_workspace("book-club", output_dir=".", starter="renderer", lang="zh-CN")
+# 在空的项目目录中运行一次
+workspace_dir = init_workspace(".", lang="zh-CN")
+config = workspace_dir / "pyproject.toml"
 
 # 预检配置、绑定与队列
-check("manuscript/main.md", profile="draft")
+check(config=config)
 
 # 获取管线执行计划（不生成 DOCX）
-plan = inspect_pipeline("manuscript/main.md", profile="draft")
+plan = inspect_pipeline(config=config)
 
 # 查询扩展元数据与包内双语帮助
-detail = inspect_extensions("renderers", name="markdown", lang="zh-CN")
+detail = inspect_extensions("renderers", name="markdown", lang="zh-CN", config=config)
 
 # 在内存中渲染到 post-render（不写文件与报告）
-docx_bytes = render_bytes("manuscript/main.md", profile="draft")
+docx_bytes = render_bytes(config=config)
 
 # 完整发布并接收同步进度消息
 output_path = publish(
-    "manuscript/main.md",
-    profile="interactive",
+    config=config,
     progress=lambda message: print(message),
 )
 ```
 
 ### 核心函数
 
+`init_workspace(".")` 在当前目录初始化。传入 `output_dir` 时，`.` 就代表该目录。`init_workspace` 返回工作区路径，调用进程的当前目录保持不变。上例用 `config` 指向新项目。`source=None` 时从所选配置的 `[tool.typeast]` 读取 `entry`，同时省略 `config` 时从当前目录向上查找配置。显式传入的源文件优先。
+
 - **`init_workspace(project_slug=None, *, output_dir=".", starter=None, lang=None, no_input=None, overwrite=False)`** — 使用随包分发的 Cookiecutter 模板创建独立工作区，并返回绝对 `Path`。
-- **`publish(source, *, config=None, profile=None, output=None, progress=None, ...)`** — 执行完整发布管线，写出 DOCX 与 `.build.json`，运行 `post-publish` 动作，并返回实际输出的 `Path`。
-- **`render(source, *, config=None, profile=None, output=None, progress=None)`** — 执行到 `post-render`，写出中间稿 DOCX 到尚不存在的路径。
-- **`render_bytes(source, *, config=None, profile=None, progress=None, historical=False)`** — 在内存中返回 `post-render` 后的 DOCX `bytes`，不落盘也不写报告；`historical=True` 用于 Git 历史基准渲染（允许缺失 profile 回退默认并跳过输出队列校验）。
-- **`check(source, *, config=None, profile=None)`** — 执行工作区预检（至 `post-parse` 及工作区 AST 准备）。
-- **`inspect_pipeline(source, *, config=None, profile=None, ...)`** — 返回结构化管线计划字典。
+- **`publish(source=None, *, config=None, profile=None, output=None, progress=None, ...)`** — 执行完整发布管线，写出 DOCX 与 `.build.json`，运行 `post-publish` 动作，并返回实际输出的 `Path`。
+- **`render(source=None, *, config=None, profile=None, output=None, progress=None)`** — 执行到 `post-render`，写出中间稿 DOCX 到尚不存在的路径。
+- **`render_bytes(source=None, *, config=None, profile=None, progress=None, historical=False)`** — 在内存中返回 `post-render` 后的 DOCX `bytes`，不落盘也不写报告；`historical=True` 用于 Git 历史基准渲染（允许缺失 profile 回退默认并跳过输出队列校验）。
+- **`check(source=None, *, config=None, profile=None)`** — 执行工作区预检（至 `post-parse` 及工作区 AST 准备）。
+- **`inspect_pipeline(source=None, *, config=None, profile=None, ...)`** — 返回结构化管线计划字典。
 - **`inspect_extensions(kind=None, *, name=None, config=None, builtins=False, lang="en")`** — 查询扩展目录和包内帮助。
 
 ## 独立引擎 API（`typeast` 与 `typeast.engine`）

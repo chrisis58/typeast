@@ -86,13 +86,13 @@ page-numbering:
 :::
 ````
 
-在同一个工作区里，日常写作可跳过 Word 秒出草稿，定稿时一键完整发布：
+在 `pyproject.toml` 的 `[tool.typeast]` 中设置 `entry = "manuscript/main.md"` 后，可直接构建默认入口。若工作区定义了 `draft` 配置，还可以单独生成草稿。
 
 ```sh
-typeast check manuscript/main.md                     # 预检组合链接、循环引用与队列
-typeast publish manuscript/main.md --profile draft   # 快速草稿（不调用 Word 或差异比对）
-typeast publish manuscript/main.md                   # 完整发布并输出构建报告
-typeast publish manuscript/main.md --no-diff         # 生成不带 Git 审阅标记的干净终稿
+typeast check                      # 预检组合链接、循环引用与队列
+typeast publish --profile draft    # 快速草稿（不调用 Word 或差异比对）
+typeast publish                    # 完整发布并输出构建报告
+typeast publish --no-diff          # 生成不带 Git 审阅标记的干净终稿
 ```
 
 ## 子包结构

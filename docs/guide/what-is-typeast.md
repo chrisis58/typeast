@@ -86,13 +86,13 @@ page-numbering:
 :::
 ````
 
-From the same workspace, authors run fast drafts without Word and full publications when ready:
+Set `entry = "manuscript/main.md"` in `[tool.typeast]` in `pyproject.toml` to build the default manuscript. A workspace with a `draft` profile can also produce previews.
 
 ```sh
-typeast check manuscript/main.md                     # Preflight bindings, cycles & queues
-typeast publish manuscript/main.md --profile draft   # Fast preview without Word/diff
-typeast publish manuscript/main.md                   # Full publication + build report
-typeast publish manuscript/main.md --no-diff         # Clean final copy without Git markup
+typeast check                      # Preflight bindings, cycles & queues
+typeast publish --profile draft    # Fast preview without Word/diff
+typeast publish                    # Full publication + build report
+typeast publish --no-diff          # Clean final copy without Git markup
 ```
 
 ## Package overview

@@ -152,14 +152,29 @@ function cleanMarkdown(raw, currentPage, localePrefix) {
   let fenceChar = null
   let fenceLen = 0
   let inContainer = false
+  let inCodeGroup = false
 
   for (const line of lines) {
+    // Keep each tab's environment name attached to its commands in copied Markdown.
+    if (!fenceChar && line.trim() === '::: code-group') {
+      inCodeGroup = true
+      continue
+    }
+    if (inCodeGroup && !fenceChar && line.trim() === ':::') {
+      inCodeGroup = false
+      continue
+    }
     const fenceMatch = line.match(/^(`{3,}|~{3,})/)
     if (fenceMatch) {
       const marker = fenceMatch[1]
       if (!fenceChar) {
         fenceChar = marker[0]
         fenceLen = marker.length
+        const tab = inCodeGroup && line.match(/^(\S+)\s+\[([^\]]+)\]\s*$/)
+        if (tab) {
+          out.push('**' + tab[2] + '**', '', tab[1])
+          continue
+        }
       } else if (marker[0] === fenceChar && marker.length >= fenceLen && line.trim() === marker) {
         fenceChar = null
         fenceLen = 0

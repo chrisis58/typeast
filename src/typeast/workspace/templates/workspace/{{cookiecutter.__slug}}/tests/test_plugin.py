@@ -15,6 +15,7 @@ class LocalPluginTests(unittest.TestCase):
             root = Path(directory)
             (root / "pyproject.toml").write_text(
                 '[tool.typeast]\n'
+                'entry = "main.md"\n'
                 '[[tool.typeast.plugins]]\n'
                 'factory = "{{ cookiecutter.__module }}::Plugin"\n',
                 encoding="utf-8",
@@ -26,7 +27,7 @@ class LocalPluginTests(unittest.TestCase):
                 ":::\n",
                 encoding="utf-8",
             )
-            output = publish(entry, output=root / "output" / "main.docx")
+            output = publish(config=root / "pyproject.toml")
             doc = Document(output)
             labels = [p.text for p in doc.paragraphs if p.style.name == "Reading Note Label"]
             self.assertEqual(labels, ["Check"])

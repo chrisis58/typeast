@@ -11,8 +11,13 @@ from ._terminal import console_for, use_rich
 CONFIG_HELP = 'TOML file with [tool.typeast] (default: search upward for pyproject.toml)'
 
 
+def _source_argument(command):
+    command.add_argument('source', nargs='?', type=Path,
+                         help='Markdown file (default: entry in [tool.typeast])')
+
+
 def _document_arguments(command, *, config_default=None):
-    command.add_argument('source', type=Path)
+    _source_argument(command)
     command.add_argument('-o', '--output', type=Path, help='Override the configured DOCX path')
     command.add_argument('--config', type=Path, default=config_default, help=CONFIG_HELP)
     command.add_argument('--profile', help='Select an entry frontmatter profile')
@@ -59,9 +64,9 @@ def _run_clean(args):
 
 def _query(args):
     if args.command == 'init':
-        from .scaffold import init_workspace, normalize_language
+        from .scaffold import _create_workspace, normalize_language
         no_input = True if (args.json or args.no_input) else None
-        created = init_workspace(
+        created, slug = _create_workspace(
             args.project_slug,
             output_dir=args.output_dir,
             starter=args.starter,
@@ -72,7 +77,7 @@ def _query(args):
         return dict(
             path=str(created),
             entry=str(created / 'manuscript' / 'main.md'),
-            project_slug=created.name,
+            project_slug=slug,
             starter=args.starter or 'markdown',
             lang=normalize_language(args.lang) or 'en',
         )
@@ -155,9 +160,10 @@ def main(argv=None):
     commands = parser.add_subparsers(dest='command', required=True)
     init = commands.add_parser('init', help='Create a new workspace from the bundled starter template')
     _format_argument(init)
-    init.add_argument('project_slug', nargs='?', help='Target workspace directory name (implies non-interactive)')
+    init.add_argument('project_slug', nargs='?',
+                      help='Workspace name or . to initialize in place (implies non-interactive)')
     init.add_argument('-o', '--output-dir', type=Path, default=Path('.'),
-                      help='Parent directory in which to create the workspace (default: current directory)')
+                      help='Parent directory, or the workspace itself for init . (default: current directory)')
     init.add_argument('--starter', choices=('markdown', 'renderer'),
                       help='Starter mode: markdown (built-ins) or renderer (local plugin enabled)')
     init.add_argument('--lang', choices=('en', 'zh-CN', 'zh'),
@@ -165,7 +171,7 @@ def main(argv=None):
     init.add_argument('--no-input', action='store_true',
                       help='Skip interactive prompts and use defaults for unspecified options')
     init.add_argument('--overwrite', action='store_true',
-                      help='Overwrite an existing target directory')
+                      help='Replace conflicting starter files in an existing workspace')
     init.add_argument('--json', action='store_true',
                       help='Emit structured JSON output (implies --no-input)')
     b = commands.add_parser('publish', help='Render, publish and run the configured post-publish actions')
@@ -185,7 +191,7 @@ def main(argv=None):
     _progress_arguments(render)
     check = commands.add_parser('check', help='Check template assembly through post-parse')
     _format_argument(check)
-    check.add_argument('source', type=Path)
+    _source_argument(check)
     check.add_argument('--config', type=Path, help=CONFIG_HELP)
     check.add_argument('--profile', help='Select an entry frontmatter profile')
     check.add_argument('--json', action='store_true', help='Emit structured diagnostics')

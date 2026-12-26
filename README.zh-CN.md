@@ -54,21 +54,69 @@ Typeast 将 Markdown 转为可编辑的 Word 文档。你可以用 `@parser` 自
 
 ## 快速开始
 
-使用 [uv](https://docs.astral.sh/uv/) 从 PyPI 创建工作区。Typeast 提供 Pandoc、工作区 CLI、内置扩展、离线帮助和工作区模板。
+进入新项目目录后，推荐使用 [uv](https://docs.astral.sh/uv/) 初始化工作区并生成第一份 Word 文档。Typeast 已包含 Pandoc。以下命令需要 Typeast 0.2.0a3 或对应的开发版。通过本地源码运行或启用本地插件的步骤见[快速开始](https://chrisis58.github.io/typeast/zh-CN/guide/getting-started)。
 
 ```sh
-uvx --prerelease=allow typeast init my-report --lang zh-CN
-cd my-report
-uv sync
-uv run typeast check manuscript/main.md
-uv run typeast publish manuscript/main.md
+uvx typeast init . --lang zh-CN
+uv run typeast publish
 ```
 
-工作区模板将路径和插件写入 `pyproject.toml` 的 `[tool.typeast]`，共享样式和构建配置保留在 `manuscript/defaults.yml`。
+也可以选择以下任一方式。
 
-更多模板选项、交互式初始化和插件起步模式见[快速开始](https://chrisis58.github.io/typeast/zh-CN/guide/getting-started)。
+<details>
+<summary>Conda</summary>
 
-发布前，运行 `uv run typeast inspect pipeline manuscript/main.md` 可查看文档顺序和计划执行的 Hook。`inspect`、`check`、`init` 和 `clean` 在交互终端使用 Rich，在管道中默认输出纯文本。`--format` 和 `--json` 的用法见[结果展示](https://chrisis58.github.io/typeast/zh-CN/reference/cli#结果展示)。
+```sh
+conda create -n my-report python=3.12 pip
+conda activate my-report
+python -m pip install --pre typeast
+typeast init . --lang zh-CN
+typeast publish
+```
+
+</details>
+
+<details>
+<summary>venv + pip</summary>
+
+**Bash / Zsh**
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install --pre typeast
+typeast init . --lang zh-CN
+typeast publish
+```
+
+**PowerShell**
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --pre typeast
+typeast init . --lang zh-CN
+typeast publish
+```
+
+</details>
+
+<details>
+<summary>Poetry 2</summary>
+
+用 [pipx](https://pipx.pypa.io/) 运行一次初始化命令，让 Poetry 读取模板生成的 `pyproject.toml`。已有 Typeast 命令时可直接运行 `typeast init . --lang zh-CN`。
+
+```sh
+pipx run --pip-args=--pre typeast init . --lang zh-CN
+poetry install --no-root
+poetry run typeast publish
+```
+
+</details>
+
+工作区模板在 `pyproject.toml` 的 `[tool.typeast]` 中设置 `entry = "manuscript/main.md"`。打开 `output/main.docx` 即可查看成品。单独构建某一章时直接传入对应的 Markdown 文件。共享样式和构建配置保留在 `manuscript/defaults.yml`。
+
+发布前，运行 `uv run typeast inspect pipeline` 可查看文档顺序和计划执行的 Hook。`inspect`、`check`、`init` 和 `clean` 在交互终端使用 Rich，在管道中默认输出纯文本。`--format` 和 `--json` 的用法见[结果展示](https://chrisis58.github.io/typeast/zh-CN/reference/cli#结果展示)。
 
 `publish`、`render` 和 `verify` 默认在交互终端实时显示进度。使用 `--progress plain` 查看逐行日志，或用 `--quiet` 仅保留结果与错误。详见[构建进度](https://chrisis58.github.io/typeast/zh-CN/reference/cli#构建进度)。
 

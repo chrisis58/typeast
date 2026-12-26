@@ -59,6 +59,7 @@ class RichDisplay:
         self.heading.append(f'  {command}', style='bold')
         if profile:
             self.heading.append(f' / {profile}', style=ACCENT)
+        self.source = source
         if source:
             self.heading.append(f'  {_short(source)}', style='dim')
         self.heading.no_wrap = True
@@ -121,6 +122,8 @@ class RichDisplay:
                     hook = self.current.hooks[-1]
                     hook.status, hook.elapsed = event.status, event.elapsed or 0
             elif event.kind == 'template':
+                if not self.source and not self.templates:
+                    self.heading.append(f'  {event.name}', style='dim')
                 self.templates += 1
                 self.steps['PARSE'].count = f'{self.templates} template' + ('s' if self.templates != 1 else '')
             elif event.kind == 'work':

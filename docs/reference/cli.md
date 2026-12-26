@@ -10,12 +10,14 @@
 | `typeast inspect` | Registered extensions | Overview tables of parsers, renderers, aliases, layouts, hooks, and style sets |
 | `typeast inspect parsers\|renderers\|layouts\|hooks [NAME]` | One category or item | Summary table or full implementation & Markdown help |
 | `typeast inspect styles [NAME]` | Named style sets | Counts & users, or style keys & Python default definitions |
-| `typeast inspect pipeline entry.md` | Through `post-parse` + AST prep | Effective queues, part sources, bindings, and planned output |
-| `typeast check entry.md` | Through `post-parse` + AST prep | Validates assembly, bindings, cycles, renderers, and effective queues |
-| `typeast render entry.md` | Through `post-render` | Intermediate DOCX (requires an unused path) |
-| `typeast publish entry.md` | Full pipeline (`pre-publish` + `post-publish`) | Final DOCX, matching `.build.json`, and post-publish actions |
+| `typeast inspect pipeline [entry.md]` | Through `post-parse` + AST prep | Effective queues, part sources, bindings, and planned output |
+| `typeast check [entry.md]` | Through `post-parse` + AST prep | Validates assembly, bindings, cycles, renderers, and effective queues |
+| `typeast render [entry.md]` | Through `post-render` | Intermediate DOCX (requires an unused path) |
+| `typeast publish [entry.md]` | Full pipeline (`pre-publish` + `post-publish`) | Final DOCX, matching `.build.json`, and post-publish actions |
 | `typeast verify file.docx` | Configured `validator` | Runs standalone validation callback on an existing DOCX |
 | `typeast clean` | Workspace `output-dir` | Removes build artifacts and empty subdirectories, preserving the root |
+
+Set `entry = "manuscript/main.md"` under `[tool.typeast]` in `pyproject.toml` to omit `[entry.md]` above. An explicit file overrides the default. With no file, lookup starts in the current directory. Use `--config` to select another TOML file. See [Default entry and lookup order](../guide/workspace-and-config#default-entry-and-lookup-order).
 
 ### Exit codes
 
@@ -79,20 +81,25 @@ The bars count completed renderer calls and distinct local SVG files processed b
 ## Workspace scaffolding (`init`)
 
 ```sh
-typeast init                                                  # Interactive prompts
-typeast init my-report                                        # Non-interactive defaults
-typeast init book-club -o .. --starter renderer --lang zh-CN --json
+typeast init .                                      # Initialize the current directory
+typeast init . --starter renderer --lang zh-CN --json
+typeast init my-report                              # Optional subdirectory
+typeast init                                        # Optional interactive prompts
 ```
 
 | Option | Behavior |
 | --- | --- |
-| `project_slug` | Optional positional directory name (implies non-interactive) |
-| `-o, --output-dir DIR` | Parent directory for the new workspace (default `.`) |
+| `project_slug` | Directory name or `.` (implies non-interactive) |
+| `-o, --output-dir DIR` | Parent directory, or the workspace itself for `init .` (default `.`) |
 | `--starter {markdown,renderer}` | Built-ins only or active local plugin (implies non-interactive) |
 | `--lang {en,zh-CN,zh}` | Sample language (`zh` normalizes to `zh-CN`; implies non-interactive) |
 | `--no-input` | Skip interactive prompts and use defaults for omitted options |
-| `--overwrite` | Overwrite an existing target directory (otherwise fails with `output_exists`) |
+| `--overwrite` | Replace conflicting starter files, including whole configuration files |
 | `--json` | Emit `{path, entry, project_slug, starter, lang}` in the standard JSON envelope (implies `--no-input`) |
+
+`typeast init .` uses the current directory and preserves `.venv/`, `.git/` and unrelated files. It checks all template paths first. By default, any conflicting file yields `output_exists` before the first write. Even with `--overwrite`, in-place setup refuses to write through links or replace a directory with a file. JSON reports the actual directory as `path` and its normalized name as `project_slug`.
+
+You can also create a subdirectory with `typeast init my-report`. An existing directory with that name is rejected by default. `init` only writes starter files. We recommend `uvx typeast init .`. See [Quick Start](../guide/getting-started) for the full commands for uv, Conda, venv and Poetry.
 
 ## Extension discovery (`inspect`)
 

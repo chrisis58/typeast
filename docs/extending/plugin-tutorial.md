@@ -5,7 +5,7 @@ Build a complete Typeast 0.2 plugin from scratch that turns Markdown notes into 
 You only need Python 3.10+ and Typeast installed—every step below runs without Microsoft Word.
 
 ::: tip Prefer a pre-generated starter?
-Run `uvx --prerelease=allow typeast init book-club --starter renderer` to generate a working workspace with a root `pyproject.toml`, local plugin, and isolated plugin test pre-wired.
+Run `uvx typeast init . --starter renderer` in a new project directory to generate `pyproject.toml`, a local plugin and an isolated plugin test. With Conda, venv or Poetry, choose your environment in [Quick Start](../guide/getting-started) and add `--starter renderer` to `init .`.
 :::
 
 ## Part 1: Minimal plugin
@@ -38,7 +38,7 @@ build-backend = "setuptools.build_meta"
 name = "typeast-demo-notes"
 version = "0.1.0"
 requires-python = ">=3.10"
-dependencies = ["typeast>=0.2.0a2,<0.3", "python-docx>=1.1,<2"]
+dependencies = ["typeast>=0.2.0a3.dev0,<0.3", "python-docx>=1.1,<2"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -118,6 +118,7 @@ Append these settings to the same `pyproject.toml` at the workspace root.
 ```toml
 [tool.typeast]
 source-root = "manuscript"
+entry = "manuscript/chapters/checklist.md"
 output-dir = "output"
 
 [[tool.typeast.plugins]]
@@ -156,21 +157,20 @@ Check that attachment links open.
 
 ### 5. Install and verify
 
-Run from `note-demo`:
+Run the commands below in `note-demo`. The first `uv run` installs the local plugin. With Conda, venv or Poetry, [install the local plugin](../guide/getting-started#local-plugins) first. Omit `uv run` from the examples for an active Conda or venv environment, or replace it with `poetry run` for Poetry.
 
 ```sh
-uv sync
 uv run typeast inspect renderers guide-note
 uv run typeast inspect styles guide.notes
 uv run typeast inspect hooks guide-check
-uv run typeast inspect pipeline manuscript/chapters/checklist.md --json
-uv run typeast check manuscript/chapters/checklist.md
-uv run typeast publish manuscript/chapters/checklist.md
+uv run typeast inspect pipeline --json
+uv run typeast check
+uv run typeast publish
 ```
 
 - `output/chapters/checklist.docx` contains the bold blue titles “Reading tip” and “Before delivery”.
 - `output/chapters/checklist.build.json` records `guide-check` under `hooks.pre-publish` with `{"count": 2, "minimum": 2}`.
-- `uv run typeast publish manuscript/chapters/checklist.md --profile draft` skips `guide-check` and writes `output/preview/chapters/checklist.docx`.
+- `uv run typeast publish --profile draft` skips `guide-check` and writes `output/preview/chapters/checklist.docx`.
 
 To test a single renderer file standalone without a workspace:
 

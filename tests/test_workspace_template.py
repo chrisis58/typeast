@@ -36,23 +36,35 @@ class WorkspaceTemplateTests(unittest.TestCase):
     def run_cli(self, cwd, *args, pythonpath=None, ok=True):
         return self.run_python(cwd, "-m", "typeast", *args, pythonpath=pythonpath, ok=ok)
 
-    def test_starters_document_uv_and_require_a_compose_capable_engine(self):
+    def test_all_starters_support_default_entry_and_document_environment_choices(self):
         for starter in ("markdown", "renderer"):
             for lang in ("en", "zh-CN"):
                 with self.subTest(starter=starter, lang=lang):
-                    root = init_workspace("sample", output_dir=self.temp_dir(), starter=starter, lang=lang)
-                    self.assertIn("typeast>=0.2.0a2.dev0,<0.3", (root / "pyproject.toml").read_text("utf-8"))
+                    root = init_workspace(".", output_dir=self.temp_dir() / "sample", starter=starter, lang=lang)
+                    self.assertIn("typeast>=0.2.0a3.dev0,<0.3", (root / "pyproject.toml").read_text("utf-8"))
                     self.assertFalse((root / "workspace.yml").exists())
                     settings = load_config(root)
+                    self.assertEqual(settings["entry"], "manuscript/main.md")
                     self.assertEqual(settings["defaults"], "manuscript/defaults.yml")
                     self.assertEqual(settings.get("plugins", []), (
                         [{"factory": "typeast_sample_plugin::Plugin"}] if starter == "renderer" else []
                     ))
                     self.assertNotIn("uv.lock", (root / ".gitignore").read_text("utf-8"))
+                    # Cookiecutter can misclassify UTF-8 Markdown as binary and copy it verbatim.
+                    for path in root.rglob("*.md"):
+                        self.assertNotIn("cookiecutter.", path.read_text("utf-8"), path.relative_to(root))
+                    heading = "工作区协作约定" if lang == "zh-CN" else "workspace guidelines"
+                    self.assertTrue((root / "AGENTS.md").read_text("utf-8").startswith(f"# sample {heading}"))
                     for name in ("README.md", "README.zh-CN.md", "AGENTS.md"):
                         guide = (root / name).read_text("utf-8")
                         self.assertIn("uv sync --locked", guide)
-                        self.assertIn("uv run typeast publish manuscript/main.md", guide)
+                        self.assertIn("uv run typeast publish", guide)
+                        self.assertIn("python -m pip install -e .", guide)
+                        self.assertIn("Conda", guide)
+                    self.run_cli(root, "check", pythonpath=root / "src")
+                    self.run_cli(root, "publish", "--quiet", pythonpath=root / "src")
+                    self.assertTrue((root / "output/main.docx").is_file())
+                    self.run_python(root, "-m", "unittest", "discover", "-s", "tests", pythonpath=root / "src")
 
     def test_default_init_uses_builtins_and_accepts_a_new_chapter(self):
         parent = self.temp_dir()
@@ -125,6 +137,67 @@ class WorkspaceTemplateTests(unittest.TestCase):
         report = json.loads((root / "output/main.build.json").read_bytes())
         self.assertIn("reading.notes", report["style_sets"])
         self.run_python(root, "-m", "unittest", "discover", "-s", "tests", "-v", pythonpath=root / "src")
+
+    def test_init_dot_preserves_environment_and_uses_the_current_directory(self):
+        root = self.temp_dir() / "Book Club"
+        existing = (".venv/pyvenv.cfg", ".git/HEAD", "notes.txt", "manuscript/chapters/mine.md")
+        for name in existing:
+            path = root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("keep", encoding="utf-8")
+        result = self.run_cli(root, "init", ".", "--starter", "renderer", "--lang", "zh", "--json")
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["path"], str(root))
+        self.assertEqual(payload["project_slug"], "book-club")
+        self.assertEqual(payload["entry"], str(root / "manuscript/main.md"))
+        self.assertEqual(payload["lang"], "zh-CN")
+        self.assertEqual(load_config(root)["plugins"], [{"factory": "typeast_book_club_plugin::Plugin"}])
+        self.assertTrue((root / "src/typeast_book_club_plugin/renderers.py").is_file())
+        self.assertFalse((root / "book-club").exists())
+        self.assertFalse((root / "uv.lock").exists())
+        for name in existing:
+            self.assertEqual((root / name).read_text("utf-8"), "keep")
+
+    def test_init_dot_checks_all_conflicts_before_writing_and_overwrites_only_starter_files(self):
+        root = self.temp_dir()
+        for name in ("pyproject.toml", "custom.txt"):
+            (root / name).write_text("original", encoding="utf-8")
+        error = json.loads(self.run_cli(root, "init", ".", "--json", ok=False).stdout)["diagnostics"][0]
+        self.assertEqual(error["code"], "output_exists")
+        self.assertEqual(error["path"], str(root / "pyproject.toml"))
+        self.assertEqual(sorted(p.name for p in root.iterdir()), ["custom.txt", "pyproject.toml"])
+        self.assertEqual((root / "pyproject.toml").read_text("utf-8"), "original")
+        self.assertEqual(init_workspace(".", output_dir=root, overwrite=True), root)
+        self.assertEqual(load_config(root)["entry"], "manuscript/main.md")
+        self.assertEqual((root / "custom.txt").read_text("utf-8"), "original")
+
+    def test_init_dot_rejects_a_file_blocking_a_subdirectory_even_with_overwrite(self):
+        root = self.temp_dir()
+        (root / "manuscript").touch()
+        with self.assertRaisesRegex(ValueError, "manuscript"):
+            init_workspace(".", output_dir=root, overwrite=True)
+        self.assertEqual(list(root.iterdir()), [root / "manuscript"])
+
+    def test_init_dot_keeps_unrelated_files_even_when_hard_linked(self):
+        root = self.temp_dir()
+        original = root / "notes.txt"
+        original.write_text("keep", encoding="utf-8")
+        (root / "README.md").hardlink_to(original)
+        with self.assertRaisesRegex(ValueError, "README.md"):
+            init_workspace(".", output_dir=root, overwrite=True)
+        self.assertEqual(original.read_text("utf-8"), "keep")
+        self.assertFalse((root / "pyproject.toml").exists())
+
+    def test_init_dot_does_not_write_through_links(self):
+        root, other = self.temp_dir(), self.temp_dir()
+        try:
+            (root / "manuscript").symlink_to(other, target_is_directory=True)
+        except OSError:
+            self.skipTest("Directory symlinks unavailable")
+        with self.assertRaisesRegex(ValueError, "manuscript"):
+            init_workspace(".", output_dir=root, overwrite=True)
+        self.assertEqual(list(other.iterdir()), [])
+        self.assertFalse((root / "pyproject.toml").exists())
 
     def test_init_rejects_existing_directory_until_overwrite_is_passed(self):
         parent = self.temp_dir()

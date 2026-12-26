@@ -36,6 +36,29 @@ def normalize_starter(value):
     return value
 
 
+def _install_in_place(staged, root, overwrite):
+    # Check the entire template before writing anything into a user's directory.
+    files = []
+    for item in sorted(staged.rglob('*')):
+        target = root / item.relative_to(staged)
+        if target.is_symlink() or target.resolve() != target or (target.is_file() and target.stat().st_nlink > 1):
+            raise DiagnosticError('output_exists', 'Cannot install through a link', path=target,
+                                  hint='Move the link or choose a different workspace.')
+        if target.exists():
+            if item.is_dir() and target.is_dir():
+                continue
+            if not (overwrite and item.is_file() and target.is_file()):
+                raise DiagnosticError('output_exists', 'Starter path already exists', path=target,
+                                      hint='Move the conflicting path or use --overwrite to replace files.')
+        if item.is_file():
+            files.append((item, target))
+
+    for item, target in files:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with target.open('wb' if overwrite else 'xb') as stream:
+            stream.write(item.read_bytes())
+
+
 def init_workspace(
     project_slug=None,
     *,
@@ -45,7 +68,14 @@ def init_workspace(
     no_input=None,
     overwrite=False,
 ):
-    """Create a standalone workspace directory from the bundled Cookiecutter starter."""
+    """Create a workspace, using "." to populate output_dir itself."""
+    path, _ = _create_workspace(project_slug, output_dir=output_dir, starter=starter, lang=lang,
+                                no_input=no_input, overwrite=overwrite)
+    return path
+
+
+def _create_workspace(project_slug, *, output_dir, starter, lang, no_input, overwrite):
+    """Return both the actual directory and the normalized starter package slug."""
     from cookiecutter.exceptions import CookiecutterException, OutputDirExistsException
     from cookiecutter.main import cookiecutter
 
@@ -69,6 +99,9 @@ def init_workspace(
     effective_no_input = bool(extra_context) if no_input is None else bool(no_input)
     target_root = Path(output_dir).resolve()
     target_root.mkdir(parents=True, exist_ok=True)
+    in_place = extra_context.get('project_slug') == '.'
+    if in_place:
+        extra_context['project_slug'] = target_root.name or 'my-report'
 
     template_ref = resources.files('typeast.workspace').joinpath('templates', 'workspace')
     with resources.as_file(template_ref) as template_path, TemporaryDirectory(prefix='typeast-init-') as replay_dir:
@@ -77,7 +110,7 @@ def init_workspace(
                 str(template_path),
                 no_input=effective_no_input,
                 extra_context=extra_context or None,
-                output_dir=str(target_root),
+                output_dir=str(Path(replay_dir) / 'workspace' if in_place else target_root),
                 overwrite_if_exists=overwrite,
                 default_config={'replay_dir': replay_dir},
                 accept_hooks=False,
@@ -96,4 +129,8 @@ def init_workspace(
                 path=target_root,
                 hint='Check target directory permissions and options.',
             ) from None
-    return Path(created).resolve()
+        created = Path(created).resolve()
+        if in_place:
+            _install_in_place(created, target_root, overwrite)
+            return target_root, created.name
+        return created, created.name

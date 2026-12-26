@@ -2,26 +2,59 @@
 
 [English](README.md) · **简体中文**
 
-编辑 [manuscript/chapters](manuscript/chapters/) 中的章节，按推荐主入口 [manuscript/main.md](manuscript/main.md) 的组合链接顺序生成一份可编辑的 Word 文档（也可自由重命名或新增入口文件）。示例无需桌面 Word。
+编辑 [manuscript/chapters](manuscript/chapters/) 中的章节，在 [manuscript/main.md](manuscript/main.md) 中调整章节顺序。[pyproject.toml](pyproject.toml) 的 `[tool.typeast]` 已配置默认入口 `entry = "manuscript/main.md"`。重命名入口时请同步更新 `entry`。
 
 ## 首次构建
 
-在工作区根目录使用 [uv](https://docs.astral.sh/uv/) 和 Python 3.10+。如果工作区由未发布的源码生成，先运行 `uv add --editable ../typeast`，将路径换成对应的源码目录。
+在工作区根目录使用 Python 3.10+。示例无需桌面 Word。
+
+### uv（推荐）
 
 ```sh
-uv sync
 {% if cookiecutter.starter == 'renderer' -%}
 uv run typeast inspect renderers reading-note
 {% endif -%}
-uv run typeast check manuscript/main.md
-uv run typeast publish manuscript/main.md
+uv run typeast check
+uv run typeast publish
 ```
 
-在 [pyproject.toml](pyproject.toml) 的 `[tool.typeast]` 中设置工作区路径和插件，在 [manuscript/defaults.yml](manuscript/defaults.yml) 中维护共享样式和构建配置。
+首次执行 `uv run` 时会自动安装当前项目及其依赖。使用 uv 时，请将 `uv.lock` 纳入版本控制，其他机器可用 `uv sync --locked` 复现环境。如果使用未发布的 Typeast 源码，先运行 `uv add --editable ../typeast`，按实际位置调整源码路径。
 
-将 `uv.lock` 与 `pyproject.toml` 一同提交。其他机器可用 `uv sync --locked` 复现环境。
+### Conda 或 venv + pip
 
-打开 `output/main.docx` 查看成品。配套的 `output/main.build.json` 记录了构建过程，可能含有本地路径。这两个文件均由构建器生成。
+沿用运行 `typeast init .` 时的环境。克隆已有工作区时，选择一种环境即可，跳过初始化。
+
+- **Conda** — 运行 `conda create -n {{ cookiecutter.__slug }} python=3.12 pip` 和 `conda activate {{ cookiecutter.__slug }}`。
+- **venv** — 运行 `python -m venv .venv`，在 PowerShell 中用 `.\.venv\Scripts\Activate.ps1` 激活，在 Bash 或 Zsh 中用 `source .venv/bin/activate` 激活。
+
+```sh
+python -m pip install -e .
+typeast check
+typeast publish
+```
+
+{% if cookiecutter.starter == 'markdown' -%}
+如果已安装 Typeast，可以直接发布内置 Markdown 示例，等到启用本地插件或运行测试时再安装当前项目。
+
+{% endif -%}
+### Poetry 2
+
+直接使用现有的 `pyproject.toml`。Poetry 负责安装依赖，再通过 setuptools 以可编辑方式安装本地插件。
+
+```sh
+poetry install --no-root
+poetry run python -m pip install --no-deps -e .
+poetry run typeast check
+poetry run typeast publish
+```
+
+{% if cookiecutter.starter == 'markdown' -%}
+仅使用内置 Markdown 示例时，可以跳过第二条安装本地插件的命令。
+
+{% endif -%}
+后续示例中的 `uv run` 在 Poetry 环境中替换为 `poetry run`，在已激活的 Conda 或 venv 环境中省略。
+
+打开 `output/main.docx` 查看成品。配套的 `output/main.build.json` 记录了构建过程，分享前请检查其中的本地路径。
 
 ## 添加章节
 
@@ -30,7 +63,7 @@ uv run typeast publish manuscript/main.md
 ## 自定义插件与命令
 
 {% if cookiecutter.starter == 'markdown' -%}
-当前示例仅使用内置 Markdown 渲染器。启用本地插件时，在根目录运行 `uv sync`，取消 [pyproject.toml](pyproject.toml) 中 `[[tool.typeast.plugins]]` 和 `factory` 两行的注释，再把下面的提示段加入 [next-steps.md](manuscript/chapters/next-steps.md)。
+当前示例仅使用内置 Markdown 渲染器。启用本地插件时，按上文安装当前项目，取消 [pyproject.toml](pyproject.toml) 中 `[[tool.typeast.plugins]]` 和 `factory` 两行的注释，再把下面的提示段加入 [next-steps.md](manuscript/chapters/next-steps.md)。
 {% else -%}
 [后续计划](manuscript/chapters/next-steps.md) 已使用本地插件。可以尝试修改提示标题或块内的 Markdown。
 {% endif %}
