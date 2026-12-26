@@ -81,6 +81,7 @@ uv run typeast publish manuscript/main.md
 - [内置扩展](https://chrisis58.github.io/typeast/zh-CN/builtins/)（亦可本地离线运行 `typeast inspect renderers markdown --lang zh-CN` 查阅）
 - [渲染管线与架构](https://chrisis58.github.io/typeast/zh-CN/extending/architecture) · [从零开发插件](https://chrisis58.github.io/typeast/zh-CN/extending/plugin-tutorial) · [生命周期 Hook 与打包](https://chrisis58.github.io/typeast/zh-CN/extending/lifecycle-and-hooks)
 - [CLI 命令行参考](https://chrisis58.github.io/typeast/zh-CN/reference/cli) · [构建报告与诊断码](https://chrisis58.github.io/typeast/zh-CN/reference/build-report) · [DOCX 样式速查](https://chrisis58.github.io/typeast/zh-CN/reference/docx-options) · [Python API](https://chrisis58.github.io/typeast/zh-CN/reference/python-api)
+- **面向 AI Agent**：[llms.txt](https://chrisis58.github.io/typeast/zh-CN/llms.txt)（精简索引）· [llms-full.txt](https://chrisis58.github.io/typeast/zh-CN/llms-full.txt)（完整纯 Markdown 文档包）
 
 ## 参与贡献
 

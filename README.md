@@ -81,6 +81,7 @@ Full searchable bilingual documentation lives at **[chrisis58.github.io/typeast]
 - [Built-in Extensions](https://chrisis58.github.io/typeast/builtins/) (also readable offline via `typeast inspect renderers markdown`, or with `--lang zh-CN` for Chinese)
 - [Rendering Pipeline](https://chrisis58.github.io/typeast/extending/architecture) · [Build a Plugin](https://chrisis58.github.io/typeast/extending/plugin-tutorial) · [Lifecycle Hooks & Packaging](https://chrisis58.github.io/typeast/extending/lifecycle-and-hooks)
 - [CLI Reference](https://chrisis58.github.io/typeast/reference/cli) · [Build Report & Diagnostics](https://chrisis58.github.io/typeast/reference/build-report) · [DOCX Style Options](https://chrisis58.github.io/typeast/reference/docx-options) · [Python API](https://chrisis58.github.io/typeast/reference/python-api)
+- **For AI agents**: [llms.txt](https://chrisis58.github.io/typeast/llms.txt) (index) · [llms-full.txt](https://chrisis58.github.io/typeast/llms-full.txt) (complete plain-Markdown bundle)
 
 ## Contributing
 

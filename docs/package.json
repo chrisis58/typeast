@@ -3,10 +3,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "sync": "node scripts/sync-builtins.mjs",
+    "sync": "node scripts/sync-builtins.mjs && node scripts/generate-llms.mjs",
     "sync:article": "node scripts/sync-article.mjs",
-    "dev": "node scripts/sync-builtins.mjs && vitepress dev",
-    "build": "node scripts/sync-builtins.mjs && vitepress build",
+    "dev": "pnpm run sync && vitepress dev",
+    "build": "pnpm run sync && vitepress build",
     "preview": "vitepress preview"
   },
   "devDependencies": {

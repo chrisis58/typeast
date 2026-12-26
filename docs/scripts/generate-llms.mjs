@@ -1,0 +1,338 @@
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join, posix, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const __dirname = dirname(fileURLToPath(import.meta.url))
+const docsRoot = resolve(__dirname, '..')
+const publicRoot = join(docsRoot, 'public')
+const siteOrigin = 'https://chrisis58.github.io'
+const rawBase = process.env.VITEPRESS_BASE || '/typeast/'
+const siteBase = rawBase.endsWith('/') ? rawBase : `${rawBase}/`
+const siteUrl = `${siteOrigin}${siteBase}`
+
+const SECTIONS = [
+  {
+    en: 'Guide',
+    zh: '使用指南',
+    pages: [
+      'guide/what-is-typeast',
+      'guide/getting-started',
+      'guide/article-example',
+      'guide/workspace-and-config',
+      'guide/writing-and-composition',
+      'guide/styling-and-layout',
+    ],
+  },
+  {
+    en: 'Built-in Extensions',
+    zh: '内置扩展',
+    pages: [
+      'builtins/index',
+      'builtins/markdown',
+      'builtins/compose',
+      'builtins/layout',
+      'builtins/blank-compact',
+      'builtins/svg-rasterize',
+      'builtins/git-review',
+      'builtins/word-update',
+      'builtins/export-pdf',
+      'builtins/output',
+    ],
+  },
+  {
+    en: 'Extending',
+    zh: '扩展开发',
+    pages: [
+      'extending/architecture',
+      'extending/plugin-tutorial',
+      'extending/lifecycle-and-hooks',
+      'extending/word-and-postprocess',
+    ],
+  },
+  {
+    en: 'Reference',
+    zh: '参考手册',
+    pages: [
+      'reference/cli',
+      'reference/build-report',
+      'reference/docx-options',
+      'reference/python-api',
+    ],
+  },
+]
+
+const includeCache = new Map()
+
+function readIncludeRegion(spec) {
+  const [rawPath, region] = spec.trim().split('#')
+  const filePath = rawPath.startsWith('@/')
+    ? join(docsRoot, rawPath.slice(2))
+    : resolve(docsRoot, rawPath)
+  if (!includeCache.has(filePath)) {
+    includeCache.set(filePath, readFileSync(filePath, 'utf-8').replace(/\r\n/g, '\n'))
+  }
+  const source = includeCache.get(filePath)
+  if (!region) return source
+  const pattern = new RegExp(
+    `<!-- #region ${region} -->\\n([\\s\\S]*?)\\n<!-- #endregion ${region} -->`,
+  )
+  const match = source.match(pattern)
+  if (!match) {
+    throw new Error(`Missing include region #${region} in ${filePath}`)
+  }
+  return match[1]
+}
+
+function splitFrontmatter(raw) {
+  const text = raw.replace(/\r\n/g, '\n')
+  const match = text.match(/^---\n([\s\S]*?)\n---\n+/)
+  if (!match) return { meta: {}, body: text }
+  const meta = {}
+  for (const line of match[1].split('\n')) {
+    const pair = line.match(/^([A-Za-z0-9_-]+):\s*(.+?)\s*$/)
+    if (pair) meta[pair[1]] = pair[2].replace(/^['"]|['"]$/g, '')
+  }
+  return { meta, body: text.slice(match[0].length) }
+}
+
+function routePath(page, localePrefix) {
+  const clean = page.endsWith('/index') ? `${page.slice(0, -'index'.length)}` : page
+  return `${localePrefix}${clean}`
+}
+
+function pageUrl(page, localePrefix) {
+  return `${siteUrl}${routePath(page, localePrefix)}`
+}
+
+function resolveDocLink(target, currentPage, localePrefix) {
+  if (/^(?:https?:|mailto:|#)/.test(target)) return target
+  const [rawPath, hash] = target.split('#')
+  const suffix = hash ? `#${hash}` : ''
+  if (rawPath.startsWith('/')) {
+    return `${siteUrl}${rawPath.replace(/^\/+/, '').replace(/\.md$/, '')}${suffix}`
+  }
+  const baseDir = posix.dirname(routePath(currentPage, localePrefix))
+  const joined = posix.normalize(posix.join(baseDir === '.' ? '' : baseDir, rawPath))
+  const normalized = joined.replace(/\.md$/, '').replace(/(^|\/)index$/, '$1')
+  return `${siteUrl}${normalized.replace(/^\/+/, '')}${suffix}`
+}
+
+function cleanMarkdown(raw, currentPage, localePrefix) {
+  const { meta, body } = splitFrontmatter(raw)
+
+  // Expand VitePress @include directives first (some sit inside fenced blocks).
+  let text = body.replace(/<!--\s*@include:\s*([^>\s]+)\s*-->/g, (_, spec) => readIncludeRegion(spec))
+  // Strip auto-sync comments and Vue interactive components.
+  text = text.replace(/^<!-- Auto-synced from [^>]+ -->\n+/m, '')
+  text = text.replace(/^<ArticlePreview\b[^>]*\/>\n?/gm, '')
+
+  const lines = text.split('\n')
+  const out = []
+  let fenceChar = null
+  let fenceLen = 0
+  let inContainer = false
+
+  for (const line of lines) {
+    const fenceMatch = line.match(/^(`{3,}|~{3,})/)
+    if (fenceMatch) {
+      const marker = fenceMatch[1]
+      if (!fenceChar) {
+        fenceChar = marker[0]
+        fenceLen = marker.length
+      } else if (marker[0] === fenceChar && marker.length >= fenceLen && line.trim() === marker) {
+        fenceChar = null
+        fenceLen = 0
+      }
+      out.push(line)
+      continue
+    }
+
+    if (fenceChar) {
+      out.push(line)
+      continue
+    }
+
+    const containerStart = line.match(/^:::\s+(tip|info|warning|danger|details)(?:\s+(.*))?$/)
+    if (containerStart) {
+      inContainer = true
+      const kind = containerStart[1].toUpperCase()
+      const label = (containerStart[2] || '').trim()
+      out.push(label ? `> **${kind}: ${label}**` : `> **${kind}**`)
+      continue
+    }
+
+    if (inContainer && line.trim() === ':::') {
+      inContainer = false
+      continue
+    }
+
+    let cleaned = line
+    // Remove VitePress custom heading anchor syntax such as `{#reading-card}`.
+    if (/^#{1,6}\s/.test(cleaned)) {
+      cleaned = cleaned.replace(/\s+\{#[A-Za-z0-9_-]+\}\s*$/, '')
+    }
+    // Rewrite relative doc links to canonical URLs while leaving reference-style definitions intact.
+    cleaned = cleaned.replace(/(!?\[[^\]]*\]\()([^)\s]+)(\))/g, (_, pre, target, post) => {
+      return `${pre}${resolveDocLink(target, currentPage, localePrefix)}${post}`
+    })
+
+    if (inContainer) {
+      out.push(cleaned ? `> ${cleaned}` : '>')
+    } else {
+      out.push(cleaned)
+    }
+  }
+
+  const normalized = out.join('\n').replace(/\n{3,}/g, '\n\n').trim()
+  return { meta, body: normalized }
+}
+
+function extractTitleAndSummary(cleaned, fallbackTitle) {
+  const titleMatch = cleaned.body.match(/^#\s+(.+)$/m)
+  const title = (titleMatch ? titleMatch[1] : fallbackTitle).trim()
+  if (cleaned.meta.description) {
+    return { title, summary: cleaned.meta.description }
+  }
+  const paragraphs = cleaned.body.split(/\n\n+/)
+  for (const para of paragraphs) {
+    const trimmed = para.trim()
+    if (!trimmed) continue
+    if (
+      trimmed.startsWith('#') ||
+      trimmed.startsWith('>') ||
+      trimmed.startsWith('!') ||
+      trimmed.startsWith('```') ||
+      trimmed.startsWith('~~~') ||
+      trimmed.startsWith('|') ||
+      trimmed.startsWith('[') && /\b·\b/.test(trimmed)
+    ) {
+      continue
+    }
+    const singleLine = trimmed
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+      .replace(/\[([^\]]+)\]\[[^\]]+\]/g, '$1')
+      .replace(/\*\*([^*]+)\*\*/g, '$1')
+      .replace(/\s+/g, ' ')
+      .replace(/[:：]\s*$/, '')
+      .trim()
+    if (singleLine) {
+      return { title, summary: singleLine }
+    }
+  }
+  return { title, summary: '' }
+}
+
+function verifyAllPagesCovered(localeDir) {
+  const expected = new Set(SECTIONS.flatMap((section) => section.pages))
+  const found = []
+  for (const dir of ['guide', 'builtins', 'extending', 'reference']) {
+    const fullDir = join(localeDir, dir)
+    for (const file of readdirSync(fullDir)) {
+      if (!file.endsWith('.md')) continue
+      const key = `${dir}/${file.slice(0, -'.md'.length)}`
+      found.push(key)
+    }
+  }
+  const missing = found.filter((key) => !expected.has(key))
+  if (missing.length > 0) {
+    throw new Error(`Pages missing from scripts/generate-llms.mjs (${localeDir}): ${missing.join(', ')}`)
+  }
+}
+
+function buildLocale({ localePrefix, localeDir, isZh }) {
+  verifyAllPagesCovered(localeDir)
+
+  const indexLines = []
+  const fullChunks = []
+
+  if (isZh) {
+    indexLines.push(
+      '# Typeast',
+      '',
+      '> 可扩展的 Markdown 文档渲染与可配置 Word（`.docx`）构建引擎，基于 Pandoc AST、YAML/`StyleSet` 样式体系与 Python 插件扩展。',
+      '',
+      '给 AI Agent 的使用建议：',
+      '- 如当前处于已配置的 Typeast 工作区中，优先使用离线 CLI 获取与已装版本和插件完全一致的精确信息：`uv run typeast inspect --json`、`uv run typeast inspect pipeline <entry.md> --json`、`uv run typeast check <entry.md> --json`。',
+      `- 如需一次性读取全部中文纯 Markdown 文档，请直接获取：[llms-full.txt](${siteUrl}zh-CN/llms-full.txt)。`,
+      '- 工作区配置位于根目录 `pyproject.toml` 的 `[tool.typeast]`，共享样式与构建配置位于 `manuscript/defaults.yml`，章节通过独立成段的 `[标题](路径.md){.compose}` 组合。',
+      '',
+    )
+    fullChunks.push(
+      '# Typeast 完整文档（简体中文）',
+      '',
+      `> 自动生成自 Typeast 文档源文件。精简索引见 ${siteUrl}zh-CN/llms.txt，英文完整版见 ${siteUrl}llms-full.txt。`,
+    )
+  } else {
+    indexLines.push(
+      '# Typeast',
+      '',
+      '> Extensible Markdown rendering and configurable Word (`.docx`) document build engine powered by Pandoc AST, declarative YAML/`StyleSet` styling, and Python plugins.',
+      '',
+      'Guidance for AI agents:',
+      '- Inside an existing Typeast workspace, prefer the offline CLI for exact version- and plugin-aware schemas: `uv run typeast inspect --json`, `uv run typeast inspect pipeline <entry.md> --json`, and `uv run typeast check <entry.md> --json`.',
+      `- For the complete plain-Markdown documentation bundle in one fetch, read [llms-full.txt](${siteUrl}llms-full.txt).`,
+      '- Workspaces are configured under `[tool.typeast]` in root `pyproject.toml`, shared styles/profiles live in `manuscript/defaults.yml`, and chapters are composed via standalone `[Title](path.md){.compose}` paragraphs.',
+      '',
+    )
+    fullChunks.push(
+      '# Typeast Complete Documentation',
+      '',
+      `> Auto-generated from Typeast documentation sources. Concise index: ${siteUrl}llms.txt · Simplified Chinese bundle: ${siteUrl}zh-CN/llms-full.txt`,
+    )
+  }
+
+  let pageCount = 0
+  for (const section of SECTIONS) {
+    indexLines.push(`## ${isZh ? section.zh : section.en}`, '')
+    for (const page of section.pages) {
+      const filePath = join(localeDir, `${page}.md`)
+      const raw = readFileSync(filePath, 'utf-8')
+      const cleaned = cleanMarkdown(raw, page, localePrefix)
+      const { title, summary } = extractTitleAndSummary(cleaned, page)
+      const url = pageUrl(page, localePrefix)
+      indexLines.push(summary ? `- [${title}](${url}): ${summary}` : `- [${title}](${url})`)
+      fullChunks.push(`\n---\n\nSource: ${url}\n\n${cleaned.body}`)
+      pageCount += 1
+    }
+    indexLines.push('')
+  }
+
+  if (isZh) {
+    indexLines.push(
+      '## 可选资源',
+      '',
+      `- [完整纯 Markdown 文档包](${siteUrl}zh-CN/llms-full.txt): 全部指南、内置扩展与参考手册的单文件合并版`,
+      `- [English llms.txt](${siteUrl}llms.txt): 英文精简索引与完整文档入口`,
+      '- [GitHub 仓库](https://github.com/chrisis58/typeast): 源码、Issue 与发布记录',
+      '- [示例工作区仓库](https://github.com/chrisis58/typeast-examples): 六页期刊论文与数学短稿完整示例',
+      '- [PyPI 发行包](https://pypi.org/project/typeast/): Python 发行包页面',
+      '',
+    )
+  } else {
+    indexLines.push(
+      '## Optional',
+      '',
+      `- [Complete plain-Markdown bundle](${siteUrl}llms-full.txt): All guides, built-in extension docs, and references in a single file`,
+      `- [简体中文 llms.txt](${siteUrl}zh-CN/llms.txt): Simplified Chinese index and full bundle`,
+      '- [GitHub repository](https://github.com/chrisis58/typeast): Source code, issues, and releases',
+      '- [Examples repository](https://github.com/chrisis58/typeast-examples): Reproducible six-page journal article and math note workspace',
+      '- [PyPI package](https://pypi.org/project/typeast/): Published Python distributions',
+      '',
+    )
+  }
+
+  const outDir = localePrefix ? join(publicRoot, localePrefix.replace(/\/$/, '')) : publicRoot
+  mkdirSync(outDir, { recursive: true })
+  writeFileSync(join(outDir, 'llms.txt'), `${indexLines.join('\n')}`, 'utf-8')
+  writeFileSync(join(outDir, 'llms-full.txt'), `${fullChunks.join('\n')}\n`, 'utf-8')
+  return pageCount
+}
+
+const enPages = buildLocale({ localePrefix: '', localeDir: docsRoot, isZh: false })
+const zhPages = buildLocale({
+  localePrefix: 'zh-CN/',
+  localeDir: join(docsRoot, 'zh-CN'),
+  isZh: true,
+})
+
+console.log(`Generated llms.txt and llms-full.txt for en (${enPages} pages) and zh-CN (${zhPages} pages).`)

@@ -21,7 +21,10 @@ export default defineConfig({
   cleanUrls: true,
   lastUpdated: true,
 
-  head: [['link', { rel: 'icon', type: 'image/svg+xml', href: '/typeast/logo.svg' }]],
+  head: [
+    ['link', { rel: 'icon', type: 'image/svg+xml', href: '/typeast/logo.svg' }],
+    ['link', { rel: 'alternate', type: 'text/plain', title: 'LLMs.txt', href: '/typeast/llms.txt' }],
+  ],
 
   themeConfig: {
     logo: '/logo.svg',
@@ -136,7 +139,8 @@ export default defineConfig({
           text: 'Edit this page on GitHub',
         },
         footer: {
-          message: 'Released under the Apache 2.0 License.',
+          message:
+            'Released under the Apache 2.0 License · For AI agents: <a href="/typeast/llms.txt">llms.txt</a> · <a href="/typeast/llms-full.txt">llms-full.txt</a>',
           copyright: 'Copyright © 2026 Typeast Contributors',
         },
       },
@@ -239,7 +243,8 @@ export default defineConfig({
         sidebarMenuLabel: '菜单',
         darkModeSwitchLabel: '主题',
         footer: {
-          message: '基于 Apache 2.0 许可证发布',
+          message:
+            '基于 Apache 2.0 许可证发布 · 面向 AI Agent：<a href="/typeast/zh-CN/llms.txt">llms.txt</a> · <a href="/typeast/zh-CN/llms-full.txt">llms-full.txt</a>',
           copyright: 'Copyright © 2026 Typeast Contributors',
         },
       },
