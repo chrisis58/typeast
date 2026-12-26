@@ -10,14 +10,14 @@
 | `typeast inspect` | 已注册扩展 | 解析器、渲染器、别名、布局、Hook 与样式集总览表 |
 | `typeast inspect parsers\|renderers\|layouts\|hooks [NAME]` | 单个分类或扩展 | 简介列表或完整实现与包内帮助正文 |
 | `typeast inspect styles [NAME]` | 命名样式集 | 数量与使用方，或样式键与 Python 默认定义 |
-| `typeast inspect pipeline [entry.md]` | 至 `post-parse` + 工作区 AST 准备 | 有效队列、部件来源、绑定信息与计划输出路径 |
-| `typeast check [entry.md]` | 至 `post-parse` + 工作区 AST 准备 | 校验组合链接、绑定、循环引用、渲染器与有效队列 |
-| `typeast render [entry.md]` | 至 `post-render` | 中间稿 DOCX（要求目标路径尚不存在） |
-| `typeast publish [entry.md]` | 全流程（含 `pre-publish` 与 `post-publish`） | 成品 DOCX、配套 `.build.json` 与发布后动作 |
+| `typeast inspect pipeline entry.md` | 至 `post-parse` + 工作区 AST 准备 | 有效队列、部件来源、绑定信息与计划输出路径 |
+| `typeast check entry.md` | 至 `post-parse` + 工作区 AST 准备 | 校验组合链接、绑定、循环引用、渲染器与有效队列 |
+| `typeast render entry.md` | 至 `post-render` | 中间稿 DOCX（要求目标路径尚不存在） |
+| `typeast publish entry.md` | 全流程（含 `pre-publish` 与 `post-publish`） | 成品 DOCX、配套 `.build.json` 与发布后动作 |
 | `typeast verify file.docx` | 已配置的 `validator` | 对已有 DOCX 执行独立验收回调 |
 | `typeast clean` | 工作区 `output-dir` | 清理构建产物与空子目录，保留根目录 |
 
-在 `pyproject.toml` 的 `[tool.typeast]` 中设置 `entry = "manuscript/main.md"` 后，上表中的 `[entry.md]` 可以省略。直接传入文件可覆盖默认入口。未传文件时从当前目录向上查找配置，`--config` 可指定其他 TOML 文件。详见[默认入口与查找顺序](../guide/workspace-and-config#默认入口与查找顺序)。
+`entry.md` 代表必填的 Markdown 模板路径，例如 `manuscript/main.md`。`--config` 只选择工作区配置。省略模板时命令以退出码 `2` 结束。详见[指定目标模板](../guide/workspace-and-config#template-path)。
 
 ### 退出码
 
@@ -145,7 +145,7 @@ typeast inspect pipeline manuscript/main.md --profile draft --json
 - **PLANNED** 从 `pre-render` 开始。查询不会渲染 DOCX、调用 Word 或发布文件。输出路径和 Word 标记描述的是发布计划。
 - **DOCUMENT ORDER** 按顺序列出部件、实例 ID 和渲染器。工作区内的路径相对于工作区根目录。能对应上的模板和绑定会合并展示，额外的 Div 绑定、布局写入目标和渲染器别名仍会列出。
 
-### `inspect pipeline --json` 核心字段
+### `inspect pipeline` 的 JSON 字段
 
 | 字段 | 含义 |
 | --- | --- |

@@ -16,6 +16,35 @@ uv run --locked typeast publish examples/pages/report.md
 
 Use `uv add` or `uv remove` to change dependencies and `uv add --dev` for development tools. After manual dependency edits, run `uv lock`. Commit `pyproject.toml` and `uv.lock` together. Check for drift with `uv lock --check`. Git tags supply the version through `setuptools-scm`.
 
+### Test a new workspace against a local checkout
+
+To try unreleased changes, create an empty directory alongside the engine checkout. Run one of the following sets of commands there, assuming the checkout is at `../typeast`.
+
+**uv**
+
+```sh
+uv run --project ../typeast typeast init .
+uv add --editable ../typeast
+uv run typeast publish manuscript/main.md
+```
+
+**Poetry 2**
+
+```sh
+poetry init -n
+poetry add ../typeast
+poetry run typeast init .
+poetry run typeast publish manuscript/main.md
+```
+
+**Active Conda or venv environment**
+
+```sh
+python -m pip install -e ../typeast
+typeast init .
+typeast publish manuscript/main.md
+```
+
 ### Test the distribution
 
 Start with an empty `dist/`. The suite checks packaged files, so build the wheel from the sdist and install it over the locked dependencies. Keep `--no-sync` on test commands to avoid restoring the editable checkout before the tests run.

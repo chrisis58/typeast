@@ -12,8 +12,7 @@ CONFIG_HELP = 'TOML file with [tool.typeast] (default: search upward for pyproje
 
 
 def _source_argument(command):
-    command.add_argument('source', nargs='?', type=Path,
-                         help='Markdown file (default: entry in [tool.typeast])')
+    command.add_argument('source', type=Path, help='Path to the Markdown template to process')
 
 
 def _document_arguments(command, *, config_default=None):

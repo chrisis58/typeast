@@ -16,6 +16,35 @@ uv run --locked typeast publish examples/pages/report.zh-CN.md
 
 用 `uv add` 和 `uv remove` 管理依赖，用 `uv add --dev` 添加开发工具。手动修改依赖后运行 `uv lock`，将 `pyproject.toml` 和 `uv.lock` 一起提交。用 `uv lock --check` 检查一致性。版本号由 `setuptools-scm` 根据 Git 标签推导。
 
+### 用本地引擎验证新工作区
+
+要测试尚未发布的改动，请在引擎仓库旁新建一个空目录，进入该目录后选择一种环境。以下命令假设引擎仓库位于 `../typeast`。
+
+**uv**
+
+```sh
+uv run --project ../typeast typeast init . --lang zh-CN
+uv add --editable ../typeast
+uv run typeast publish manuscript/main.md
+```
+
+**Poetry 2**
+
+```sh
+poetry init -n
+poetry add ../typeast
+poetry run typeast init . --lang zh-CN
+poetry run typeast publish manuscript/main.md
+```
+
+**已激活的 Conda 或 venv 环境**
+
+```sh
+python -m pip install -e ../typeast
+typeast init . --lang zh-CN
+typeast publish manuscript/main.md
+```
+
 ### 验证发行包
 
 先确保 `dist/` 为空。测试会检查实际打包的文件，因此要从 sdist 构建 wheel，再将它装入已同步锁定依赖的环境。测试命令保留 `--no-sync`，避免 uv 提前切回可编辑安装。

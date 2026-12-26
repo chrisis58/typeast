@@ -27,7 +27,7 @@ def inspect_size(ctx: PostRenderContext) -> bytes:
 
 ## Windows 桌面 Word 自动化（`requires_word=True`）
 
-桌面 Word Hook 需要 Windows、Microsoft Word 以及 `typeast[word]`（`pywin32`）。
+桌面 Word Hook 需要 Windows、Microsoft Word 以及 `typeast[word]`（`pywin32`）。按项目环境选择 `uv add "typeast[word]"`、`poetry add "typeast[word]"` 或 `python -m pip install --pre "typeast[word]"` 安装可选依赖。
 
 ### 常规 Word 动作
 

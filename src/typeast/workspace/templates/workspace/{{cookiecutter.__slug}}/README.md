@@ -6,7 +6,7 @@ Edit the chapters in [manuscript/chapters](manuscript/chapters/) and publish the
 
 ## First build
 
-Run commands from the workspace root with Python 3.10+. The default `entry = "manuscript/main.md"` lives under `[tool.typeast]` in [pyproject.toml](pyproject.toml). Update `entry` if you rename the file. Keep shared styles and profiles in [manuscript/defaults.yml](manuscript/defaults.yml).
+Run commands from the workspace root with Python 3.10+. Pass the Markdown template to each document command. Keep shared styles and profiles in [manuscript/defaults.yml](manuscript/defaults.yml).
 
 ### uv (recommended)
 
@@ -14,8 +14,8 @@ Run commands from the workspace root with Python 3.10+. The default `entry = "ma
 {% if cookiecutter.starter == 'renderer' -%}
 uv run typeast inspect renderers reading-note
 {% endif -%}
-uv run typeast check
-uv run typeast publish
+uv run typeast check manuscript/main.md
+uv run typeast publish manuscript/main.md
 ```
 
 `uv run` syncs project dependencies on first use. Commit `uv.lock` if you use uv. Run `uv sync --locked` to reproduce that environment on another machine. For an unreleased Typeast checkout, run `uv add --editable ../typeast` first, adjusting the path to your checkout.
@@ -30,8 +30,8 @@ Reuse the environment where you ran `typeast init .`. For a fresh clone, choose 
 If the environment already includes Typeast, run the commands below. For a clone that uses the template's packaging settings, `python -m pip install -e .` installs the project and its dependencies.
 
 ```sh
-typeast check
-typeast publish
+typeast check manuscript/main.md
+typeast publish manuscript/main.md
 ```
 
 ### Poetry 2
@@ -40,8 +40,8 @@ Skip the first command if you just added Typeast with Poetry. In a fresh clone i
 
 ```sh
 poetry install --no-root
-poetry run typeast check
-poetry run typeast publish
+poetry run typeast check manuscript/main.md
+poetry run typeast publish manuscript/main.md
 ```
 
 For the examples below, replace `uv run` with `poetry run` for Poetry or omit it in an active Conda or venv environment.

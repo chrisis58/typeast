@@ -118,7 +118,6 @@ Append these settings to the same `pyproject.toml` at the workspace root.
 ```toml
 [tool.typeast]
 source-root = "manuscript"
-entry = "manuscript/chapters/checklist.md"
 output-dir = "output"
 
 [[tool.typeast.plugins]]
@@ -164,14 +163,14 @@ Run these commands in `note-demo`. With Poetry, install dependencies using `poet
 uv run typeast inspect renderers guide-note
 uv run typeast inspect styles guide.notes
 uv run typeast inspect hooks guide-check
-uv run typeast inspect pipeline --json
-uv run typeast check
-uv run typeast publish
+uv run typeast inspect pipeline manuscript/chapters/checklist.md --json
+uv run typeast check manuscript/chapters/checklist.md
+uv run typeast publish manuscript/chapters/checklist.md
 ```
 
 - `output/chapters/checklist.docx` contains the bold blue titles “Reading tip” and “Before delivery”.
 - `output/chapters/checklist.build.json` records `guide-check` under `hooks.pre-publish` with `{"count": 2, "minimum": 2}`.
-- `uv run typeast publish --profile draft` skips `guide-check` and writes `output/preview/chapters/checklist.docx`.
+- `uv run typeast publish manuscript/chapters/checklist.md --profile draft` skips `guide-check` and writes `output/preview/chapters/checklist.docx`.
 
 To test a single renderer file standalone without a workspace:
 
@@ -329,6 +328,6 @@ uv run typeast publish manuscript/main.md
 | --- | --- |
 | `plugin_load_error` | Check `path = "src"`, `src/demo_notes/__init__.py` and the `::` separator in `factory`. Run `uv run typeast inspect renderers` to see what the workspace loads. |
 | Listed hook never runs | Inspect `queues` with `uv run typeast inspect pipeline ... --profile ...`. Confirm the hook is declared on the entry (not only on a child) and not cleared by a profile. |
-| `check` passes but `publish` fails | Run `uv run typeast render` to an unused path to separate rendering errors from `pre-publish` steps. |
+| `check` passes but `publish` fails | Run `uv run typeast render manuscript/chapters/checklist.md -o preview.docx` to an unused path to separate rendering errors from `pre-publish` steps. |
 | `layout_conflict` or `missing_section` | Check declared `writes`, parent/child `section=True` ownership, and guard reusable containers with `if ctx.section is not None`. |
 | Missing help after wheel install | Check `[tool.setuptools.package-data]`, `docs="pkg::path.md"` syntax, and inspect the archive with `python -m zipfile -l file.whl`. |

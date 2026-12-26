@@ -118,7 +118,6 @@ class Plugin:
 ```toml
 [tool.typeast]
 source-root = "manuscript"
-entry = "manuscript/chapters/checklist.md"
 output-dir = "output"
 
 [[tool.typeast.plugins]]
@@ -164,14 +163,14 @@ profiles:
 uv run typeast inspect renderers guide-note
 uv run typeast inspect styles guide.notes
 uv run typeast inspect hooks guide-check
-uv run typeast inspect pipeline --json
-uv run typeast check
-uv run typeast publish
+uv run typeast inspect pipeline manuscript/chapters/checklist.md --json
+uv run typeast check manuscript/chapters/checklist.md
+uv run typeast publish manuscript/chapters/checklist.md
 ```
 
 - `output/chapters/checklist.docx` 中将出现加粗蓝色的“阅读提示”与“交付前核对”标题。
 - `output/chapters/checklist.build.json` 的 `hooks.pre-publish` 下会记录 `guide-check` 及其 `{"count": 2, "minimum": 2}`。
-- 运行 `uv run typeast publish --profile draft` 会跳过 `guide-check` 并输出到 `output/preview/chapters/checklist.docx`。
+- 运行 `uv run typeast publish manuscript/chapters/checklist.md --profile draft` 会跳过 `guide-check` 并输出到 `output/preview/chapters/checklist.docx`。
 
 仅需单独测试单个渲染器文件时，也可用底层命令绕过工作区直接导出：
 
@@ -329,6 +328,6 @@ uv run typeast publish manuscript/main.md
 | --- | --- |
 | `plugin_load_error` | 检查 `path = "src"`、`src/demo_notes/__init__.py` 和 `factory` 的双冒号。用 `uv run typeast inspect renderers` 检查工作区实际加载的扩展。 |
 | 配置了 Hook 但从未执行 | 用 `uv run typeast inspect pipeline ... --profile ...` 检查 `queues`，确认声明在入口而非子模板，且未被 profile 清空。 |
-| `check` 通过但 `publish` 失败 | 先运行 `uv run typeast render` 到新路径，区分渲染期错误与 `pre-publish` 阶段错误。 |
+| `check` 通过但 `publish` 失败 | 先运行 `uv run typeast render manuscript/chapters/checklist.md -o preview.docx` 到新路径，区分渲染期错误与 `pre-publish` 阶段错误。 |
 | `layout_conflict` 或 `missing_section` | 检查布局 `writes` 是否重叠、父子 `section=True` 归属，并对可复用容器加 `if ctx.section is not None` 保护。 |
 | 打成 wheel 安装后查不到帮助 | 检查 `[tool.setuptools.package-data]`、`docs="包名::路径.md"` 格式，并用 `python -m zipfile -l file.whl` 核对包内文件。 |

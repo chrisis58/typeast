@@ -49,16 +49,16 @@ Adapted from a [JOSS paper](https://doi.org/10.21105/joss.07110) under [CC BY 4.
 
 - **Content and layout stay separate** — Write plain Markdown while centralizing page setup, fonts, tables, running headers, and page numbering in YAML and Python `StyleSet` definitions.
 - **Multi-file composition & profiles** — Insert chapters with standalone `[Introduction](intro.md){.compose}` paragraphs, share settings via YAML `include` and `provide`/`inject`, and switch `draft` / `preview` / `interactive` / `pdf` workflows with `--profile`.
-- **Built for Git & AI collaboration** — Track Markdown in Git, automate checks with `typeast check --json`, and review changes in Word with `git-review`. Typeast writes a `.build.json` report alongside each published document.
+- **Built for Git & AI collaboration** — Track Markdown in Git, automate checks with `typeast check manuscript/main.md --json`, and review changes in Word with `git-review`. Typeast writes a `.build.json` report alongside each published document.
 - **Extensible rendering** — Add parsers, renderers, layouts, and hooks in Python. Install `typeast[word]` for optional desktop Word automation on Windows.
 
 ## Quick start
 
-In a new project directory, use [uv](https://docs.astral.sh/uv/) to create the workspace and publish your first Word document. Typeast includes Pandoc. These commands require Typeast 0.2.0a3 or a development build. See [Quick Start](https://chrisis58.github.io/typeast/guide/getting-started) to run from a local checkout or enable a local plugin.
+Use [uv](https://docs.astral.sh/uv/) in an empty directory to create a workspace and publish your first Word document. You’ll need Python 3.10+ and Typeast 0.2.0a3 or later.
 
 ```sh
 uvx typeast init .
-uv run typeast publish
+uv run typeast publish manuscript/main.md
 ```
 
 You can also choose one of these setups.
@@ -71,7 +71,7 @@ conda create -n my-report python=3.12 pip
 conda activate my-report
 python -m pip install --pre typeast
 typeast init .
-typeast publish
+typeast publish manuscript/main.md
 ```
 
 </details>
@@ -86,7 +86,7 @@ python -m venv .venv
 source .venv/bin/activate
 python -m pip install --pre typeast
 typeast init .
-typeast publish
+typeast publish manuscript/main.md
 ```
 
 **PowerShell**
@@ -96,7 +96,7 @@ python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --pre typeast
 typeast init .
-typeast publish
+typeast publish manuscript/main.md
 ```
 
 </details>
@@ -110,18 +110,12 @@ Skip `poetry init -n` if the project already has a `pyproject.toml`. If Typeast 
 poetry init -n
 poetry add typeast --allow-prereleases
 poetry run typeast init .
-poetry run typeast publish
+poetry run typeast publish manuscript/main.md
 ```
-
-`init .` appends `[tool.typeast]` to an existing `pyproject.toml`, preserving dependencies, comments and packaging settings. Add `--starter renderer` to the Typeast initialization command to try a local renderer. Typeast loads it from `src/` without installing the workspace package.
 
 </details>
 
-The starter sets `entry = "manuscript/main.md"` under `[tool.typeast]` in `pyproject.toml`. Open `output/main.docx` to see the result. Pass another Markdown file to build a single chapter. Shared styles and profiles live in `manuscript/defaults.yml`.
-
-Run `uv run typeast inspect pipeline` to see the document order and scheduled hooks before publishing. `inspect`, `check`, `init` and `clean` use Rich on terminals and plain text in pipes. See [Result formatting](https://chrisis58.github.io/typeast/reference/cli#result-formatting) for `--format` and `--json`.
-
-`publish`, `render` and `verify` show live progress on an interactive terminal. Use `--progress plain` for line-by-line logs or `--quiet` to keep only results and errors. See [Build progress](https://chrisis58.github.io/typeast/reference/cli#build-progress).
+Open `output/main.docx` to see the result. Edit `manuscript/chapters/overview.md` and repeat the publish command to update the document. [Preview the workspace and try your first edit](https://chrisis58.github.io/typeast/guide/getting-started).
 
 ## Documentation
 

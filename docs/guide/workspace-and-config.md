@@ -21,18 +21,56 @@ my-project/
 
 - **Manuscript-only workspace** (built-ins or externally installed plugins): keep `pyproject.toml` + `manuscript/` (no `src/` or `tests/` needed).
 - **Reusable plugin / kit repository**: keep `pyproject.toml` + `src/<package>/` + `tests/` (with synthetic test fixtures, no real manuscripts under `manuscript/`).
-- **Combined workspace** keeps manuscripts in `manuscript/` and a local plugin in `src/<package>/`. Use `--starter renderer` during [setup](./getting-started#local-plugins) to enable the sample renderer.
+- **Combined workspace** keeps manuscripts in `manuscript/` and a local plugin in `src/<package>/`. Use `--starter renderer` during [setup](./getting-started) to enable the sample renderer.
 - **Entry & chapter layout**: Typeast recommends keeping `manuscript/` root clean with only `AGENTS.md`, `main.md`, and `defaults.yml`, while placing chapters and assets in subdirectories (such as `manuscript/chapters/`, `figures/`, `appendices/`). Naming is a recommendation only—pass any entry path to `typeast check` / `typeast publish`.
 - **AI agent guides**: For workspaces combining authoring and plugin code, place a concise hub `AGENTS.md` at the root pointing to `manuscript/AGENTS.md` (authoring rules) and `src/AGENTS.md` (plugin & test rules).
 
+## Use Typeast in an existing project
+
+### Add a workspace to a Python project
+
+If you have a `pyproject.toml`, add Typeast with your package manager and run `init .` once. Skip initialization if `[tool.typeast]` is already present.
+
+::: code-group
+
+```sh [uv]
+uv add "typeast>=0.2.0a3.dev0,<0.3"
+uv run typeast init .
+```
+
+```sh [Poetry 2]
+poetry add typeast --allow-prereleases
+poetry run typeast init .
+```
+
+```sh [Conda / venv]
+python -m pip install --pre typeast
+typeast init .
+```
+
+:::
+
+`init .` appends `[tool.typeast]` to `pyproject.toml` and preserves comments, dependencies, build settings and package discovery. Conflicting manuscripts or plugin files stop initialization before any writes. See the [CLI reference](../reference/cli).
+
+### Build a cloned workspace
+
+Install dependencies and publish from the workspace root. If you use uv or Poetry, commit the corresponding lockfile.
+
+| Environment | Install dependencies | Publish |
+| --- | --- | --- |
+| uv | `uv sync --locked` with a checked-in `uv.lock` or `uv sync` otherwise | `uv run typeast publish manuscript/main.md` |
+| Conda or venv | `python -m pip install -e .` in the active environment for projects using the template's packaging settings | `typeast publish manuscript/main.md` |
+| Poetry 2 | `poetry install --no-root` | `poetry run typeast publish manuscript/main.md` |
+
+The first `uv run` syncs the environment and creates `uv.lock`. To update Typeast with uv, run `uv lock --upgrade-package typeast` followed by `uv sync --locked`.
+
 ## `[tool.typeast]` in `pyproject.toml`
 
-An empty `[tool.typeast]` table marks a workspace and uses the built-in defaults. Add the settings you need to the same `pyproject.toml` that declares your dependencies. The example below assumes you have installed `my_plugin`. For a manuscript that only uses built-ins, keep the first four settings and omit the validator and plugin tables.
+An empty `[tool.typeast]` table marks a workspace and uses the built-in defaults. Add the settings you need to the same `pyproject.toml` that declares your dependencies. The example below assumes you have installed `my_plugin`. For a manuscript that only uses built-ins, keep the first three settings and omit the validator and plugin tables.
 
 ```toml
 [tool.typeast]
 source-root = "manuscript"
-entry = "manuscript/main.md"
 output-dir = "output"
 defaults = "manuscript/defaults.yml"
 validator = "my_plugin.verify::check_docx"
@@ -47,7 +85,6 @@ strict = true
 | Key | Default | Purpose |
 | --- | --- | --- |
 | `source-root` | `"."` | Base directory for computing each entry’s relative output path |
-| `entry` | Unset | Default Markdown file when no input is supplied, relative to the TOML directory |
 | `output-dir` | `"output"` | Directory for published files and intermediate outputs |
 | `defaults` | Unset | Path to shared YAML settings applied before entry includes |
 | `validator` | Unset | `module::callable` used by `typeast verify` |
@@ -69,13 +106,20 @@ path = "src"
 
 `init .` leaves existing dependency and package discovery settings intact. Local rendering and tests work without installing the workspace package. To distribute the plugin or register `[project.scripts]` commands, configure package discovery for your build backend and install the project. A `validator` must also be importable in the active Python environment.
 
-### Default entry and lookup order
+### Select a template {#template-path}
 
-`typeast check`, `typeast inspect pipeline`, `typeast render` and `typeast publish` share the optional `entry`. It must point to an existing Markdown file inside `source-root`. The path is relative to the TOML directory, so the example uses `manuscript/main.md` even with `source-root = "manuscript"`.
+Typeast treats all Markdown templates equally. Each time you run `check`, `inspect pipeline`, `render` or `publish`, the template you pass is the entry for that run.
 
-- An explicit file takes precedence over `entry`. Resolve command-line paths from your current directory. For example, `typeast publish manuscript/chapters/next-steps.md` builds just that chapter.
-- `--config path/to/project.toml` selects one file. Otherwise Typeast searches upward from the input file for the nearest `pyproject.toml` with `[tool.typeast]`, skipping projects without that table. With no input, and for `clean` and extension listings, the search starts in the current directory.
-- Existing workspaces can keep passing paths. Omitting both the path and `entry` produces `missing_entry`. For Git review, Typeast selects the entry using the current configuration and compares the same repository-relative file in both revisions.
+In the sample workspace, `main.md` combines two chapters using [`.compose` links](./writing-and-composition), so the first command publishes the full document. The second publishes `next-steps.md` on its own.
+
+```sh
+typeast publish manuscript/main.md
+typeast publish manuscript/chapters/next-steps.md
+```
+
+Template paths resolve from the current directory and must point to a file inside `source-root`. Typeast searches upward from the template for the nearest `pyproject.toml` containing `[tool.typeast]`. Use `--config` to select a different TOML file. `clean` and extension listings search from the working directory. Git review compares the same repository-relative path in both revisions.
+
+In existing workspaces, remove `entry` from `[tool.typeast]` and pass the template path in scripts and CI commands.
 
 ### Migrating an existing workspace
 

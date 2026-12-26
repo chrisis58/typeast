@@ -10,14 +10,14 @@
 | `typeast inspect` | Registered extensions | Overview tables of parsers, renderers, aliases, layouts, hooks, and style sets |
 | `typeast inspect parsers\|renderers\|layouts\|hooks [NAME]` | One category or item | Summary table or full implementation & Markdown help |
 | `typeast inspect styles [NAME]` | Named style sets | Counts & users, or style keys & Python default definitions |
-| `typeast inspect pipeline [entry.md]` | Through `post-parse` + AST prep | Effective queues, part sources, bindings, and planned output |
-| `typeast check [entry.md]` | Through `post-parse` + AST prep | Validates assembly, bindings, cycles, renderers, and effective queues |
-| `typeast render [entry.md]` | Through `post-render` | Intermediate DOCX (requires an unused path) |
-| `typeast publish [entry.md]` | Full pipeline (`pre-publish` + `post-publish`) | Final DOCX, matching `.build.json`, and post-publish actions |
+| `typeast inspect pipeline entry.md` | Through `post-parse` + AST prep | Effective queues, part sources, bindings, and planned output |
+| `typeast check entry.md` | Through `post-parse` + AST prep | Validates assembly, bindings, cycles, renderers, and effective queues |
+| `typeast render entry.md` | Through `post-render` | Intermediate DOCX (requires an unused path) |
+| `typeast publish entry.md` | Full pipeline (`pre-publish` + `post-publish`) | Final DOCX, matching `.build.json`, and post-publish actions |
 | `typeast verify file.docx` | Configured `validator` | Runs standalone validation callback on an existing DOCX |
 | `typeast clean` | Workspace `output-dir` | Removes build artifacts and empty subdirectories, preserving the root |
 
-Set `entry = "manuscript/main.md"` under `[tool.typeast]` in `pyproject.toml` to omit `[entry.md]` above. An explicit file overrides the default. With no file, lookup starts in the current directory. Use `--config` to select another TOML file. See [Default entry and lookup order](../guide/workspace-and-config#default-entry-and-lookup-order).
+Replace `entry.md` with the required Markdown template path, such as `manuscript/main.md`. `--config` selects only the workspace configuration. Omitting the template gives exit code `2`. See [Select a template](../guide/workspace-and-config#template-path).
 
 ### Exit codes
 

@@ -15,7 +15,7 @@ Typeast 尤其适合**篇幅较长、格式规范严格、需要反复审阅和�
 
 - **学位论文与研究报告**：前置摘要与目录使用罗马数字页码、正文使用阿拉伯数字页码、各节动态页眉读取部件标题、严格的引用与交叉引用校验、盲审脱敏变体，以及基于桌面 Word 的自动目录刷新与跨页续表排版。
 - **技术规格书与工程文档**：多章节组合、构建时将本地 SVG 图表自动栅格化为高清 PNG、统一三线表与提示块样式，并自动导出配套 PDF。
-- **多人协作与 AI 辅助写作**：章节和样式全是纯文本，人类作者与 AI Coding Agent 可以分工编辑正文，运行 `typeast check --json` 快速定位配置和绑定错误，并通过 `git-review` 在 Word 里直观审阅相对历史提交的增删改。
+- **多人协作与 AI 辅助写作**：章节和样式全是纯文本，人类作者与 AI Coding Agent 可以分工编辑正文，运行 `typeast check manuscript/main.md --json` 快速定位配置和绑定错误，并通过 `git-review` 在 Word 里直观审阅相对历史提交的增删改。
 
 ## 典型工作区一览
 
@@ -86,13 +86,13 @@ page-numbering:
 :::
 ````
 
-在 `pyproject.toml` 的 `[tool.typeast]` 中设置 `entry = "manuscript/main.md"` 后，可直接构建默认入口。若工作区定义了 `draft` 配置，还可以单独生成草稿。
+在工作区根目录指定要处理的 Markdown 模板。若工作区定义了 `draft` 配置，还可以单独生成草稿。
 
 ```sh
-typeast check                      # 预检组合链接、循环引用与队列
-typeast publish --profile draft    # 快速草稿（不调用 Word 或差异比对）
-typeast publish                    # 完整发布并输出构建报告
-typeast publish --no-diff          # 生成不带 Git 审阅标记的干净终稿
+typeast check manuscript/main.md                      # 预检组合链接、循环引用与队列
+typeast publish manuscript/main.md --profile draft    # 快速草稿（不调用 Word 或差异比对）
+typeast publish manuscript/main.md                    # 完整发布并输出构建报告
+typeast publish manuscript/main.md --no-diff          # 生成不带 Git 审阅标记的干净终稿
 ```
 
 ## 子包结构

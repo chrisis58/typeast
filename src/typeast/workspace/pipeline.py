@@ -25,7 +25,7 @@ from typeast.builtins import WORKSPACE_EXTENSIONS
 from .locking import publish_lock
 from .config import (
     PROJECT_FILE, WorkspaceConfig, build_options, default_output_path, entry_metadata, load_callable,
-    load_config, local_namespace, queue_names, resolve_entry, resolve_workspace,
+    load_config, local_namespace, queue_names, resolve_source, resolve_workspace,
 )
 
 
@@ -514,7 +514,7 @@ def initialize_workspace(source, config_path=None, *, profile=None, progress=Non
         progress('Read workspace configuration')
     project = config_path if isinstance(config_path, WorkspaceConfig) else resolve_workspace(source, config_path)
     root, settings = project.path.parent, project.settings
-    source_path, source_root = resolve_entry(project, source)
+    source_path, source_root = resolve_source(root, source, settings)
     version = configure_pandoc() if measure is None else measure('Check Pandoc', configure_pandoc)
     engine = (engine_type or WorkspaceEngine)(root, source_path, settings, progress=progress,
                                                config_path=project.path, plugin_root=project.plugin_root)
@@ -522,19 +522,19 @@ def initialize_workspace(source, config_path=None, *, profile=None, progress=Non
     return engine, source_root, version
 
 
-def check(source=None, *, config=None, profile=None):
+def check(source, *, config=None, profile=None):
     """Check the entry with the same configuration as a default build."""
     engine, _, _ = initialize_workspace(source, config, profile=profile)
     engine.check_assembly()
     return engine.entry
 
 
-def render(source=None, *, output=None, config=None, profile=None, progress=None):
+def render(source, *, output=None, config=None, profile=None, progress=None):
     """Export the RENDER-stage DOCX using the configured output or an explicit override."""
     return _build(source, output=output, config=config, profile=profile, render_only=True, progress=progress)
 
 
-def render_bytes(source=None, *, config=None, profile=None, progress=None, historical=False) -> bytes:
+def render_bytes(source, *, config=None, profile=None, progress=None, historical=False) -> bytes:
     """Return post-render bytes without publishing or resolving publication hooks.
 
     Historical inputs may predate the profile or publication safeguards. Their

@@ -332,14 +332,14 @@ class GitReviewTests(unittest.TestCase):
         rels = parts(output.read_bytes())['word/_rels/document.xml.rels']
         self.assertIn('../manuscripts/manual.txt', [r.get('Target') for r in rels])
 
-    def test_default_entry_selects_one_path_for_both_revisions(self):
+    def test_review_uses_explicit_source_even_when_snapshot_has_an_entry_setting(self):
         project = self.root / 'pyproject.toml'
         current = project.read_text(encoding='utf-8')
         self.write('pyproject.toml', current + 'entry = "manuscripts/body.md"\n')
         self.write('manuscripts/body.md', 'Revised text\n')
         target = self.commit()
-        self.write('pyproject.toml', current + 'entry = "manuscripts/layout.md"\n')
-        result = publish(config=project, diff_base=self.base, diff_target=target)
+        self.write('pyproject.toml', current)
+        result = publish(self.source, config=project, diff_base=self.base, diff_target=target)
         self.assertEqual(result, self.root / 'output/layout.docx')
         self.assertIn('Revised text', [p.text for p in Document(result).paragraphs])
 

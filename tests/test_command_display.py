@@ -212,8 +212,8 @@ class CommandDisplayTests(unittest.TestCase):
         self.assertTrue(err.startswith('Error: '))
         self.assertNotIn('Check failed', err)
 
-    def test_document_commands_share_default_entry_from_a_parent_workspace(self):
-        self.config.write_text('[tool.typeast]\nsource-root = "pages"\nentry = "pages/start.md"\n',
+    def test_document_commands_resolve_an_explicit_path_from_a_subdirectory(self):
+        self.config.write_text('[tool.typeast]\nsource-root = "pages"\n',
                                encoding='utf-8')
         pages = self.root / 'pages'
         pages.mkdir()
@@ -224,40 +224,34 @@ class CommandDisplayTests(unittest.TestCase):
         (folder / 'pyproject.toml').write_text('[tool.other]\n', encoding='utf-8')
         self.addCleanup(os.chdir, Path.cwd())
         os.chdir(folder)
+        relative = Path('../pages/start.md')
         for args in (('check',), ('inspect', 'pipeline')):
-            out, _ = self.run_cli(*args, '--json')
+            out, _ = self.run_cli(*args, relative, '--json')
             self.assertEqual(json.loads(out)['source'], str(entry))
         for command in ('render', 'publish'):
-            out, _ = self.run_cli(command, '--quiet')
+            out, _ = self.run_cli(command, relative, '--quiet')
             self.assertIn('start.docx', out)
         self.assertTrue((self.root / 'output/start.docx').is_file())
         self.assertTrue((self.root / 'output/intermediate/start.docx').is_file())
 
-    def test_explicit_config_anchors_default_entry_and_explicit_source_wins(self):
-        self.config.write_text('[tool.typeast]\nentry = "missing.md"\n', encoding='utf-8')
+    def test_explicit_config_selects_workspace_for_the_given_template(self):
         custom = self.root / 'custom.toml'
-        custom.write_text('[tool.typeast]\nentry = "report.md"\noutput-dir = "custom"\n', encoding='utf-8')
-        out, _ = self.run_cli('inspect', '--config', custom, 'pipeline', '--json')
+        custom.write_text('[tool.typeast]\noutput-dir = "custom"\n', encoding='utf-8')
+        out, _ = self.run_cli('inspect', '--config', custom, 'pipeline', self.source, '--json')
         plan = json.loads(out)
         self.assertEqual(plan['config'], str(custom))
         self.assertEqual(plan['output'], str(self.root / 'custom/report.docx'))
-        out, _ = self.run_cli('check', self.source, '--json')
-        self.assertEqual(json.loads(out)['source'], str(self.source))
-        out, _ = self.run_cli('publish', self.source, '--quiet')
-        self.assertIn('report.docx', out)
 
-    def test_entry_diagnostics_identify_the_configuration_and_field(self):
-        (self.root / 'pages').mkdir()
-        (self.root / 'pages/file.txt').touch()
-        for setting in ('', 'entry = 1', 'entry = "  "', 'entry = "report.md"', 'entry = "pages/file.txt"',
-                        'entry = "pages/missing.md"', 'entry = "/pages/report.md"', 'entry = "C:/report.md"'):
-            with self.subTest(setting=setting):
-                self.config.write_text('[tool.typeast]\nsource-root = "pages"\n' + setting, encoding='utf-8')
-                out, _ = self.run_cli('check', '--config', self.config, '--json', status=1)
-                error = json.loads(out)['diagnostics'][0]
-                self.assertEqual(error['code'], 'invalid_workspace' if setting else 'missing_entry')
-                self.assertEqual(error['field'], 'entry')
-                self.assertEqual(error['path'], str(self.config))
+    def test_document_commands_require_source_even_with_an_old_entry_setting(self):
+        self.config.write_text('[tool.typeast]\nentry = "report.md"\n', encoding='utf-8')
+        self.addCleanup(os.chdir, Path.cwd())
+        os.chdir(self.root)
+        for args in (('check',), ('inspect', 'pipeline'), ('render',), ('publish',)):
+            for options in ((), ('--config', self.config)):
+                with self.subTest(command=args, options=options):
+                    out, err = self.run_cli(*args, *options, status=2)
+                    self.assertEqual(out, '')
+                    self.assertIn('source', err)
         self.assertFalse((self.root / 'output').exists())
 
     def test_init_tree_next_commands_and_json(self):
@@ -266,7 +260,7 @@ class CommandDisplayTests(unittest.TestCase):
         self.assertEqual(err, '')
         for part in ('Workspace created', 'book-club', 'pyproject.toml', '[tool.typeast]', 'manuscript/', 'defaults.yml',
                      'src/typeast_book_club_plugin/renderers.py', 'AGENTS.md', 'The local plugin is loaded from src/',
-                     'typeast check', 'typeast publish'):
+                     'typeast check manuscript/main.md', 'typeast publish manuscript/main.md'):
             self.assertIn(part, out)
         _, err = self.run_cli(*args, '--format', 'rich', status=1)
         self.assertIn('output_exists', err)
@@ -280,7 +274,7 @@ class CommandDisplayTests(unittest.TestCase):
         os.chdir(folder)
         out, _ = self.run_cli('init', '.', '--format', 'rich')
         self.assertIn('src/typeast_book_club_plugin/renderers.py', out)
-        self.assertIn('typeast publish', out)
+        self.assertIn('typeast publish manuscript/main.md', out)
         for part in ('cd "', 'uv ', 'pip ', 'conda ', 'The local plugin is loaded from src/'):
             self.assertNotIn(part, out)
 

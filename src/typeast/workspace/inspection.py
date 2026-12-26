@@ -239,7 +239,7 @@ class _PlanEngine(WorkspaceEngine):
         return result
 
 
-def inspect_pipeline(source=None, *, config=None, profile=None, output=None, no_diff=False):
+def inspect_pipeline(source, *, config=None, profile=None, output=None, no_diff=False):
     """Execute check through post-parse and return a JSON-compatible plan for publication."""
     plan, _ = _pipeline_plan(source, config=config, profile=profile, output=output, no_diff=no_diff)
     return plan

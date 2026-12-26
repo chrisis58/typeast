@@ -35,7 +35,7 @@ class WorkspaceTemplateTests(unittest.TestCase):
     def run_cli(self, cwd, *args, ok=True):
         return self.run_python(cwd, "-m", "typeast", *args, ok=ok)
 
-    def test_all_starters_support_default_entry_and_document_environment_choices(self):
+    def test_all_starters_use_explicit_templates_and_document_environment_choices(self):
         for starter in ("markdown", "renderer"):
             for lang in ("en", "zh-CN"):
                 with self.subTest(starter=starter, lang=lang):
@@ -43,7 +43,7 @@ class WorkspaceTemplateTests(unittest.TestCase):
                     self.assertIn("typeast>=0.2.0a3.dev0,<0.3", (root / "pyproject.toml").read_text("utf-8"))
                     self.assertFalse((root / "workspace.yml").exists())
                     settings = load_config(root)
-                    self.assertEqual(settings["entry"], "manuscript/main.md")
+                    self.assertNotIn("entry", settings)
                     self.assertEqual(settings["defaults"], "manuscript/defaults.yml")
                     self.assertEqual(settings.get("plugins", []), (
                         [{"factory": "typeast_sample_plugin::Plugin", "path": "src"}] if starter == "renderer" else []
@@ -57,14 +57,14 @@ class WorkspaceTemplateTests(unittest.TestCase):
                     for name in ("README.md", "README.zh-CN.md", "AGENTS.md"):
                         guide = (root / name).read_text("utf-8")
                         self.assertIn("uv sync --locked", guide)
-                        self.assertIn("uv run typeast publish", guide)
+                        self.assertIn("uv run typeast publish manuscript/main.md", guide)
                         self.assertIn("python -m pip install -e .", guide)
                         self.assertIn("Conda", guide)
                         self.assertIn("poetry install --no-root", guide)
-                        self.assertIn("poetry run typeast publish", guide)
+                        self.assertIn("poetry run typeast publish manuscript/main.md", guide)
                         self.assertNotIn("pipx", guide)
-                    self.run_cli(root, "check")
-                    self.run_cli(root, "publish", "--quiet")
+                    self.run_cli(root, "check", "manuscript/main.md")
+                    self.run_cli(root, "publish", "manuscript/main.md", "--quiet")
                     self.assertTrue((root / "output/main.docx").is_file())
                     self.run_python(root, "-m", "unittest", "discover", "-s", "tests")
 
@@ -188,8 +188,8 @@ class WorkspaceTemplateTests(unittest.TestCase):
         for name in keep:
             self.assertEqual((root / name).read_bytes(), b"# existing\n")
         self.run_cli(root, "inspect", "renderers", "reading-note")
-        self.run_cli(root, "check")
-        self.run_cli(root, "publish", "--quiet")
+        self.run_cli(root, "check", "manuscript/main.md")
+        self.run_cli(root, "publish", "manuscript/main.md", "--quiet")
         self.assertTrue((root / "output/main.docx").is_file())
         self.run_python(root, "-m", "unittest", "discover", "-s", "tests", "-v")
 
@@ -239,7 +239,7 @@ class WorkspaceTemplateTests(unittest.TestCase):
         self.assertEqual(project.read_bytes(), original)
         self.assertEqual(conflict.read_bytes(), b"original")
         self.assertEqual(init_workspace(".", output_dir=root, overwrite=True), root)
-        self.assertEqual(load_config(root)["entry"], "manuscript/main.md")
+        self.assertNotIn("entry", load_config(root))
         self.assertTrue(project.read_bytes().startswith(original))
         self.assertNotEqual(conflict.read_bytes(), b"original")
 

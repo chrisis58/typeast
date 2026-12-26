@@ -27,7 +27,7 @@ def inspect_size(ctx: PostRenderContext) -> bytes:
 
 ## Windows Word automation (`requires_word=True`)
 
-Desktop Word hooks require Windows, Microsoft Word, and `typeast[word]` (`pywin32`).
+Desktop Word hooks require Windows, Microsoft Word, and `typeast[word]` (`pywin32`). Install the optional dependencies with `uv add "typeast[word]"`, `poetry add "typeast[word]"` or `python -m pip install --pre "typeast[word]"`, depending on your environment.
 
 ### Ordinary Word actions
 

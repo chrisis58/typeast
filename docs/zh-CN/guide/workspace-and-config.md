@@ -21,18 +21,56 @@ my-project/
 
 - **纯写文档的工作区**（仅用内置功能或已安装的外部插件）：保留 `pyproject.toml` + `manuscript/`（无需 `src/` 或 `tests/`）。
 - **可复用插件 / 规范套件仓库**：保留 `pyproject.toml` + `src/<package>/` + `tests/`（用虚构测试夹具验证，不存放真实业务原稿）。
-- **原稿与本地插件**可在同一个项目中维护。将原稿放在 `manuscript/`，插件放在 `src/<package>/`。[初始化](./getting-started#local-plugins)时可传入 `--starter renderer` 启用本地渲染器。
+- **原稿与本地插件**可在同一个项目中维护。将原稿放在 `manuscript/`，插件放在 `src/<package>/`。[初始化](./getting-started)时可传入 `--starter renderer` 启用本地渲染器。
 - **入口与子目录约定**：推荐在 `manuscript/` 顶层只保留 `AGENTS.md`、`defaults.yml` 与 `main.md`，将各章节与资源放入 `manuscript/chapters/`（及按需扩展 `figures/`、`appendices/` 等子目录）。这仅为推荐约定，不限制具体文件名，命令行可显式传入任意入口路径。
 - **AI 协作约定拆分**：同时包含原稿与插件代码的工作区，可在根目录放简短总览 `AGENTS.md`，并分别在 `manuscript/AGENTS.md`（写作规范）和 `src/AGENTS.md`（插件与测试规范）维护各自规则。
 
+## 在已有项目中使用 Typeast
+
+### 为 Python 项目添加工作区
+
+已有 `pyproject.toml` 时，先用项目的包管理工具添加 Typeast，再执行一次 `init .`。已有 `[tool.typeast]` 时跳过初始化。
+
+::: code-group
+
+```sh [uv]
+uv add "typeast>=0.2.0a3.dev0,<0.3"
+uv run typeast init . --lang zh-CN
+```
+
+```sh [Poetry 2]
+poetry add typeast --allow-prereleases
+poetry run typeast init . --lang zh-CN
+```
+
+```sh [Conda / venv]
+python -m pip install --pre typeast
+typeast init . --lang zh-CN
+```
+
+:::
+
+`init .` 会在 `pyproject.toml` 末尾追加 `[tool.typeast]`，保留原有注释、依赖、构建后端和包发现设置。如果原稿或插件文件与模板冲突，初始化会在写入前停止。详见 [CLI 参考](../reference/cli)。
+
+### 克隆已有工作区
+
+在根目录安装依赖后直接发布。使用 uv 或 Poetry 时，请把对应的锁文件提交到仓库。
+
+| 环境 | 安装依赖 | 发布 |
+| --- | --- | --- |
+| uv | 已有 `uv.lock` 时使用 `uv sync --locked`，否则使用 `uv sync` | `uv run typeast publish manuscript/main.md` |
+| Conda 或 venv | 使用模板默认打包配置时，激活环境并运行 `python -m pip install -e .` | `typeast publish manuscript/main.md` |
+| Poetry 2 | `poetry install --no-root` | `poetry run typeast publish manuscript/main.md` |
+
+使用 uv 时，第一次运行 `uv run` 会同步环境并生成 `uv.lock`。要更新 Typeast，依次运行 `uv lock --upgrade-package typeast` 和 `uv sync --locked`。
+
 ## `pyproject.toml` 中的 `[tool.typeast]`
 
-在管理依赖的 `pyproject.toml` 中加入一个空的 `[tool.typeast]` 表，即可按内置默认值启用工作区。下面的完整示例假设已安装 `my_plugin`。仅使用内置功能时，保留前四个字段即可，省略 `validator` 和插件配置。
+在管理依赖的 `pyproject.toml` 中加入一个空的 `[tool.typeast]` 表，即可按内置默认值启用工作区。下面的完整示例假设已安装 `my_plugin`。仅使用内置功能时，保留前三个字段即可，省略 `validator` 和插件配置。
 
 ```toml
 [tool.typeast]
 source-root = "manuscript"
-entry = "manuscript/main.md"
 output-dir = "output"
 defaults = "manuscript/defaults.yml"
 validator = "my_plugin.verify::check_docx"
@@ -47,7 +85,6 @@ strict = true
 | 字段 | 默认值 | 用途 |
 | --- | --- | --- |
 | `source-root` | `"."` | 用于计算各入口相对输出路径的原稿根目录 |
-| `entry` | 未设置 | 省略输入文件时使用的默认 Markdown 入口，相对于 TOML 所在目录 |
 | `output-dir` | `"output"` | 正式成品与中间文件的输出目录 |
 | `defaults` | 未设置 | 共享 YAML 配置路径，在入口的 `include` 之前加载 |
 | `validator` | 未设置 | `typeast verify` 调用的 `模块::可调用对象` |
@@ -69,13 +106,20 @@ path = "src"
 
 `init .` 不改动已有的依赖和包发现配置。本地渲染和测试无需安装工作区包。若要分发插件或注册 `[project.scripts]` 命令，请按照构建后端的要求配置包发现并安装项目。`validator` 也需要能从当前 Python 环境导入。
 
-### 默认入口与查找顺序
+### 指定目标模板 {#template-path}
 
-`typeast check`、`typeast inspect pipeline`、`typeast render` 和 `typeast publish` 共用可选的 `entry`。上例中的 `entry` 写作 `manuscript/main.md`，路径以 TOML 所在目录为基准，必须指向 `source-root` 内已有的 Markdown 文件。设置 `source-root` 后，`entry` 仍需包含 `manuscript/` 这一段。
+对渲染引擎而言，所有 Markdown 模板的地位相同。每次运行 `check`、`inspect pipeline`、`render` 或 `publish` 时，你指定的模板就是本次处理的入口。
 
-- 显式传入文件时，命令行路径相对于当前目录解析，优先于 `entry`。例如 `typeast publish manuscript/chapters/next-steps.md` 仅发布该章。
-- 指定 `--config path/to/project.toml` 后只读取该文件。否则从输入文件所在目录向上查找最近的、包含 `[tool.typeast]` 的 `pyproject.toml`，跳过没有该表的项目。省略输入文件、执行 `clean` 或查询扩展列表时从当前目录开始查找。
-- 已有工作区可以继续显式传入 Markdown 路径。既未传入文件又未设置 `entry` 时会报告 `missing_entry`。使用 Git 审阅时，Typeast 按当前配置选定入口，在两个版本中比较同一仓库相对路径。
+在示例工作区中，`main.md` 通过 [`.compose` 链接](./writing-and-composition)组合两章，因此第一条命令生成全文。第二条命令直接处理 `next-steps.md`，只生成该章。
+
+```sh
+typeast publish manuscript/main.md
+typeast publish manuscript/chapters/next-steps.md
+```
+
+模板路径相对于当前目录解析，文件必须位于 `source-root` 内。Typeast 从模板所在目录向上查找最近的、包含 `[tool.typeast]` 的 `pyproject.toml`。也可以用 `--config` 指定配置文件。`clean` 和扩展列表查询从当前目录查找配置。Git 审阅在两个版本中使用同一个仓库相对路径。
+
+已有工作区可以删除 `[tool.typeast]` 下的 `entry`，并在脚本和 CI 命令中写明模板路径。
 
 ### 迁移已有工作区
 

@@ -35,16 +35,23 @@ class ConfigurableWorkspaceTests(unittest.TestCase):
         path.write_text(text, encoding='utf-8')
         return path
 
-    def test_default_entry_uses_selected_project_even_inside_another_workspace(self):
-        config = self.write('custom.toml', '[tool.typeast]\nsource-root = "pages"\n'
-                                           'entry = "pages/draft.md"\noutput-dir = "results"\n')
-        self.write('pages/pyproject.toml', '[tool.typeast]\nentry = "different.md"\n')
-        entry = self.write('pages/draft.md', 'Default entry\n')
-        self.assertEqual(check(config=config), entry)
-        self.assertEqual(inspect_pipeline(config=config)['source'], str(entry))
-        self.assertEqual(Document(BytesIO(render_bytes(config=config))).paragraphs[0].text, 'Default entry')
-        self.assertEqual(render(config=config), self.root / 'results/intermediate/draft.docx')
-        self.assertEqual(publish(config=config), self.root / 'results/draft.docx')
+    def test_document_api_requires_a_template_even_with_config(self):
+        config = self.write('custom.toml', '[tool.typeast]\nentry = "pages/draft.md"\n')
+        self.write('pages/draft.md', 'Draft\n')
+        for command in (check, inspect_pipeline, render_bytes, render, publish):
+            with self.subTest(command=command.__name__), self.assertRaisesRegex(TypeError, 'source'):
+                command(config=config)
+        self.assertFalse((self.root / 'output').exists())
+
+    def test_explicit_template_uses_selected_project_even_inside_another_workspace(self):
+        config = self.write('custom.toml', '[tool.typeast]\nsource-root = "pages"\noutput-dir = "results"\n')
+        self.write('pages/pyproject.toml', '[tool.typeast]\nsource-root = "different"\n')
+        entry = self.write('pages/draft.md', 'Draft\n')
+        self.assertEqual(check(entry, config=config), entry)
+        self.assertEqual(inspect_pipeline(entry, config=config)['source'], str(entry))
+        self.assertEqual(Document(BytesIO(render_bytes(entry, config=config))).paragraphs[0].text, 'Draft')
+        self.assertEqual(render(entry, config=config), self.root / 'results/intermediate/draft.docx')
+        self.assertEqual(publish(entry, config=config), self.root / 'results/draft.docx')
 
     def test_custom_directories_build_without_plugin_or_identity_files(self):
         entry = self.write('manuscripts/nested/anything.md', '# Portable document\n')

@@ -1,4 +1,3 @@
 [tool.typeast]
 source-root = "pages"
-entry = "pages/report.md"
 output-dir = "output"

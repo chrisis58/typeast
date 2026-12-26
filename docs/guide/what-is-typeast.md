@@ -15,7 +15,7 @@ Typeast is designed for **long-form, strictly formatted Word deliverables** wher
 
 - **Academic theses and dissertations**: Front matter with Roman page numbers, main chapters with Arabic page numbers, running headers derived from each section title, strict citation/cross-reference validation, blind-review variants, and Word-driven table-of-contents and split-table continuation passes.
 - **Technical specifications and engineering reports**: Multi-chapter assemblies with embedded SVG diagrams rasterized to PNG at build time, consistent three-line tables, reusable callout blocks, and automated PDF export.
-- **Collaborative and AI-assisted authoring**: Because chapters, styles, and build rules are plain text, multiple authors—and AI coding agents—can edit chapters, run `typeast check --json` to pinpoint configuration issues, and review diffs against Git history using `git-review` directly in Word.
+- **Collaborative and AI-assisted authoring**: Because chapters, styles, and build rules are plain text, multiple authors—and AI coding agents—can edit chapters, run `typeast check manuscript/main.md --json` to pinpoint configuration issues, and review diffs against Git history using `git-review` directly in Word.
 
 ## Example workflow at a glance
 
@@ -86,13 +86,13 @@ page-numbering:
 :::
 ````
 
-Set `entry = "manuscript/main.md"` in `[tool.typeast]` in `pyproject.toml` to build the default manuscript. A workspace with a `draft` profile can also produce previews.
+From the workspace root, pass the Markdown template to each command. If your workspace defines a `draft` profile, you can also produce a preview.
 
 ```sh
-typeast check                      # Preflight bindings, cycles & queues
-typeast publish --profile draft    # Fast preview without Word/diff
-typeast publish                    # Full publication + build report
-typeast publish --no-diff          # Clean final copy without Git markup
+typeast check manuscript/main.md                      # Preflight bindings, cycles & queues
+typeast publish manuscript/main.md --profile draft    # Fast preview without Word/diff
+typeast publish manuscript/main.md                    # Full publication + build report
+typeast publish manuscript/main.md --no-diff          # Clean final copy without Git markup
 ```
 
 ## Package overview

@@ -3,7 +3,7 @@
 Typeast 提供两套面向脚本、CI 流水线和 AI Coding Agent 的结构化 JSON 输出：
 
 1. **`.build.json`**：由 `typeast publish` 写出在与实际成品 DOCX 同目录的同名报告。
-2. **`--json` 标准输出**：由 `typeast init . --json`、`typeast check --json` 与所有 `typeast inspect ... --json` 输出到 stdout。
+2. **`--json` 标准输出**：由 `typeast init . --json`、`typeast check manuscript/main.md --json` 与所有 `typeast inspect ... --json` 输出到 stdout。
 
 ## 构建报告（`.build.json`）
 
@@ -87,7 +87,7 @@ for name, record in renderer_calls(data["renderers"]):
 
 ## 结构化诊断（`--json`）
 
-`typeast init . --json`、`typeast check --json` 和所有 `typeast inspect ... --json` 均向 stdout 输出单个 UTF-8 JSON 对象（插件自身的 `print()` 会重定向到 stderr）：
+`typeast init . --json`、`typeast check manuscript/main.md --json` 和所有 `typeast inspect ... --json` 均向 stdout 输出单个 UTF-8 JSON 对象（插件自身的 `print()` 会重定向到 stderr）：
 
 ```json
 {
@@ -111,7 +111,6 @@ for name, record in renderer_calls(data["renderers"]):
 | 错误码 | 排查方向 |
 | --- | --- |
 | `output_exists`、`invalid_option`、`scaffold_error` | 已有 `[tool.typeast]`、目标目录或模板路径冲突、`init` 参数无效或工作区生成失败 |
-| `missing_entry` | 显式传入 Markdown 路径，或在 `[tool.typeast]` 设置 `entry` |
 | `workspace_not_found`、`invalid_workspace`、`invalid_toml` | 检查 `pyproject.toml` 路径、TOML 语法、`[tool.typeast]` 和字段类型 |
 | `invalid_template` | 按提示检查模板错误，包括 `defaults.yml`、引用文件或 Markdown frontmatter 中的 YAML 语法 |
 | `invalid_renderer_params` | `.typeast-params` 顶层映射结构、键名类型或与 Div 属性重名 |

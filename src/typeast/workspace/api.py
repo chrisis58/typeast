@@ -6,7 +6,7 @@ from .review import configure_review, disable_review, review_source
 _AUTO_DIFF = object()
 
 
-def publish(source=None, *, output=None, config=None, progress=None, profile=None,
+def publish(source, *, output=None, config=None, progress=None, profile=None,
             diff_base=_AUTO_DIFF, diff_target=None, diff_deletions=None, keep_intermediate=False):
     """Publish with the configured hooks. An explicit diff_base=None disables review."""
     from .pipeline import _build

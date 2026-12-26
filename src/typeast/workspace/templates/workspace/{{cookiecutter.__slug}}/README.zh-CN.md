@@ -2,7 +2,7 @@
 
 [English](README.md) · **简体中文**
 
-编辑 [manuscript/chapters](manuscript/chapters/) 中的章节，在 [manuscript/main.md](manuscript/main.md) 中调整章节顺序。[pyproject.toml](pyproject.toml) 的 `[tool.typeast]` 已配置默认入口 `entry = "manuscript/main.md"`。重命名入口时请同步更新 `entry`。
+编辑 [manuscript/chapters](manuscript/chapters/) 中的章节，在 [manuscript/main.md](manuscript/main.md) 中调整章节顺序。运行文档命令时，请指定要处理的 Markdown 模板。
 
 ## 首次构建
 
@@ -14,8 +14,8 @@
 {% if cookiecutter.starter == 'renderer' -%}
 uv run typeast inspect renderers reading-note
 {% endif -%}
-uv run typeast check
-uv run typeast publish
+uv run typeast check manuscript/main.md
+uv run typeast publish manuscript/main.md
 ```
 
 首次执行 `uv run` 时会自动同步项目依赖。使用 uv 时，请将 `uv.lock` 纳入版本控制，其他机器可用 `uv sync --locked` 复现环境。如果使用未发布的 Typeast 源码，先运行 `uv add --editable ../typeast`，按实际位置调整源码路径。
@@ -30,8 +30,8 @@ uv run typeast publish
 如果环境中已有 Typeast，直接运行以下命令。克隆使用模板默认打包配置的工作区后，可用 `python -m pip install -e .` 安装项目依赖。
 
 ```sh
-typeast check
-typeast publish
+typeast check manuscript/main.md
+typeast publish manuscript/main.md
 ```
 
 ### Poetry 2
@@ -40,8 +40,8 @@ typeast publish
 
 ```sh
 poetry install --no-root
-poetry run typeast check
-poetry run typeast publish
+poetry run typeast check manuscript/main.md
+poetry run typeast publish manuscript/main.md
 ```
 
 后续示例中的 `uv run` 在 Poetry 环境中替换为 `poetry run`，在已激活的 Conda 或 venv 环境中省略。

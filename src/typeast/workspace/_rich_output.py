@@ -69,7 +69,7 @@ def print_workspace(console, result):
     if result['starter'] == 'renderer':
         console.print(Text('  The local plugin is loaded from src/.', style='dim'))
     console.print(Text('  Run in the project environment', style='dim'))
-    console.print(Text('  typeast check\n  typeast publish', style=ACCENT))
+    console.print(Text('  typeast check manuscript/main.md\n  typeast publish manuscript/main.md', style=ACCENT))
 
 
 def print_check(console, result):
