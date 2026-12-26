@@ -66,6 +66,10 @@ uv run typeast inspect pipeline manuscript/main.md --json
 
 用 `inspect pipeline` 核对文档顺序和发布时安排的 Hook。终端会分开展示已完成的检查和计划执行的步骤。重定向后默认输出纯文本，手动指定格式的方法见[结果展示](../reference/cli#结果展示)。
 
+::: tip 配合 AI Coding Agent 使用
+在已有工作区中，优先让 Agent 运行 `uv run typeast inspect --json`、`inspect pipeline --json` 和 `check --json`，直接获取与当前版本及本地插件一致的离线结构。查阅在线文档时，可点击任意页顶部的**复制 Markdown**按钮，或直接提供 [`llms.txt`](https://chrisis58.github.io/typeast/zh-CN/llms.txt)（单页直达 `.md`）与 [`llms-full.txt`](https://chrisis58.github.io/typeast/zh-CN/llms-full.txt)。
+:::
+
 ## 常用入口速览
 
 - `uv run typeast` / `uv run python -m typeast` / `uv run python -m typeast.workspace` — 运行工作区命令（`init`、`inspect`、`check`、`render`、`publish`、`verify`、`clean`）。

@@ -66,6 +66,10 @@ uv run typeast inspect pipeline manuscript/main.md --json
 
 Use `inspect pipeline` to check the document order and preview the hooks scheduled for publication. The terminal marks the boundary between the completed checks and the planned steps. Redirecting the result selects plain text. See [Result formatting](../reference/cli#result-formatting) to choose a format explicitly.
 
+::: tip Using Typeast with AI coding agents
+Inside an existing workspace, let your agent run `uv run typeast inspect --json`, `inspect pipeline --json`, and `check --json` for exact version- and plugin-aware schemas. For online docs, use the **Copy Markdown** button on any page or point your agent to [`llms.txt`](https://chrisis58.github.io/typeast/llms.txt) (per-page `.md` links) or [`llms-full.txt`](https://chrisis58.github.io/typeast/llms-full.txt).
+:::
+
 ## Entry points at a glance
 
 - `uv run typeast` / `uv run python -m typeast` / `uv run python -m typeast.workspace` — run workspace commands (`init`, `inspect`, `check`, `render`, `publish`, `verify`, `clean`).

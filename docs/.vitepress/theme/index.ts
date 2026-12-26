@@ -1,10 +1,17 @@
+import { h } from 'vue'
 import { inBrowser, type Theme } from 'vitepress'
 import DefaultTheme from 'vitepress/theme'
 import ArticlePreview from './ArticlePreview.vue'
+import CopyMarkdown from './CopyMarkdown.vue'
 import './custom.css'
 
 export default {
   extends: DefaultTheme,
+  Layout() {
+    return h(DefaultTheme.Layout, null, {
+      'doc-before': () => h(CopyMarkdown),
+    })
+  },
   enhanceApp({ app, router }) {
     app.component('ArticlePreview', ArticlePreview)
 
