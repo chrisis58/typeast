@@ -8,14 +8,14 @@ Typeast 先将 **Markdown** 解析为 **Pandoc 抽象语法树（AST）**，再�
 
 无框图元表示数据，**实线框**表示构建阶段，绿色文字标出扩展接口。四个**虚线框**按处理对象归纳了[六个 Hook 队列](./lifecycle-and-hooks#六阶段生命周期-hook)。每个队列只运行入口有效 `build` 配置中选定的步骤。
 
-- **语法树处理**中的两个队列都能修改完整的 AST。`check` 和 `inspect pipeline` 在 `post-parse` 和工作区的 AST 准备完成后结束，不进入 `pre-render`。
+- **语法树处理**中的两个队列都能修改完整的 AST。`check` 和 `inspect pipeline` 在 `post-parse` 和绑定校验完成后结束，不进入 `pre-render`。
 - **文档处理**中的两个队列都能修改渲染出的 DOCX。`render` 在 `post-render` 后写出中间稿，只有 `publish` 会继续执行 `pre-publish`。
 
 | 阶段 | 处理内容 | 命令停止边界 |
 | --- | --- | --- |
 | **INIT** | 读取 `[tool.typeast]`、定位入口并检查 Pandoc。先注册内置扩展，再调用各插件的 `install(engine)` 注册解析器、渲染器、别名、布局、样式集与 Hook。 | 注册后统一校验引用 |
-| **LOAD** | 合并工作区 `defaults`、YAML `include`、入口 frontmatter 和选中的 `--profile`。解析模板别名、输出路径与有效队列。 | 单文件与多文件组合均默认使用 `markdown` 解析器与渲染器 |
-| **PARSE** | 入口 `Template` 经过 `pre-parse`，由选中的 `@parser` 解析。解析器可调用 `ctx.parse(child)` 递归解析子模板。完整的 Pandoc AST 再经过 `post-parse`。 | `typeast check` 与 `typeast inspect pipeline` 在工作区 AST 准备后结束 |
+| **LOAD** | 合并工作区 `defaults`、YAML `include`、入口 frontmatter 和选中的 profile，最后应用命令行或 API 覆盖值。解析模板别名、输出路径与有效队列。 | 单文件与多文件组合均默认使用 `markdown` 解析器与渲染器 |
+| **PARSE** | 入口 `Template` 经过 `pre-parse`，由选中的 `@parser` 解析。解析器可调用 `ctx.parse(child)` 递归解析子模板。完整的 Pandoc AST 再经过 `post-parse`。 | `typeast check` 与 `typeast inspect pipeline` 在 `post-parse` 和绑定校验后结束 |
 | **RENDER** | 执行 `pre-render`（如 `svg-rasterize`）。解析激活的样式集。自底向上调用 `@renderer`（先子后父），再执行 `ctx.defer()`。记录分节边界、交由 Pandoc 处理 Citeproc/嵌入资源并打包 DOCX、应用样式与物理节、执行 `@layout`，最后进入 `post-render`。 | `typeast render` 写出中间稿 DOCX |
 | **PUBLISH** | 中间稿 DOCX 字节流经过 `pre-publish`（如 `git-review`、`word-update`、Word 分页回调）。在工作区输出锁保护下写出 DOCX 与 `.build.json`，随后将实际路径传给 `post-publish`。 | `typeast publish` 完成全流程；未指定 `--keep-intermediate` 时中间字节留在内存 |
 
@@ -84,29 +84,24 @@ uv run typeast publish manuscript/chapters/card.md
 
 要自定义提示语，修改 `src/typeast_book_club_plugin/renderers.py` 中的 `render_note` 函数。插件在同目录的 `__init__.py` 中通过 `engine.register(render_note)` 注册它。
 
-## 展开 Markdown 与回放
+## Parser 输出与 Markdown 导出 {#parser-output}
 
-使用底层 CLI 可将单文件或多文件组合稿展开为一份自包含的 Markdown：
+展开由 Parser 负责。`pre-parse` 执行后，Markdown 解析器从 Pandoc 块中识别独立成段的 `.compose` 链接，建立有向图。沿当前路径检测环路，按原文顺序保留每次引用。同一章节可以插入多次，各自拥有独立的锚点和配置作用域。
+
+Pandoc 联合读取这些 Markdown 实例，支持跨文件使用脚注和链接定义。其他解析器独立生成子树。Markdown 解析器把子树插入各自的链接位置，返回一棵完整 AST。入口的 `post-parse` Hook 可以处理整篇文档。
+
+`RenderEngine.expand()` 返回 Parser 输出的 Pandoc JSON，`expanded_markdown()` 把同一阶段的内容转换为 Markdown 字节。两者都停在 **`post-parse` 和 `pre-render` 之前**。正常的 DOCX 构建在内存中继续。
+
+假设入口定义了 `draft`，可以用独立命令导出文件，再将它作为普通原稿构建。两个输出路径应为新文件。
 
 ```sh
-python -m typeast.engine entry.md -o expanded.md
+python -m typeast.engine entry.md --profile draft -o combined.md
+python -m typeast.engine combined.md -o combined.docx
 ```
 
-展开稿的特性：
+导出文件包含已解析的入口参数、渲染器和布局绑定、来源路径、继承的配置及待执行队列。导出时省去源解析器和已执行的 `pre-parse` 队列，不记录 profile 选择或构建阶段。再次构建仍需提供外部资源和所需扩展。
 
-- 将每个装配部件转换为显式 `::: {renderer="..."}` Div，并在首个 `{.yaml .typeast-params}` 块中保留有效局部参数、`typeast.context.source` 和 `provide` 作用域。
-- 保留布局绑定、`docx` 配置与 `part-style-defaults` 标记，使回放仅激活实际留存的渲染器和布局所需样式集。
-- 用 `typeast.expanded` 标明这是展开稿，并记录展开时使用的 profile。
-
-### 回放规则
-
-对展开稿再次执行渲染或发布时：
-
-- 省略 `--profile`，或传入与 `typeast.expanded` 中一致的 profile 名。
-- 回放固定使用 `markdown` 解析器，跳过已消费的源码与 AST 队列，并忽略工作区默认配置中的 `parser`、`renderer`、`provide`、`pre-parse`、`post-parse` 和 `pre-render`。
-- 若展开稿中显式声明了非空的源码或 AST 队列，会触发 `replay_queue_conflict`。
-- 发布队列（`post-render`、`pre-publish`、`post-publish`）仍遵循入口配置。
-- 修改源码阶段步骤或 profile 后，请从原始入口重新生成展开稿。
+将导出文件当作入口时，工作区默认配置和其中的 `pre-parse` Hook 会照常生效。可以选择新工作区中定义的 profile。独立命令只加载入口、引入的 YAML 和显式指定的扩展。需要本地插件和默认配置时请参阅[工作区导出示例](../reference/python-api#workspace-expansion)。
 
 ## 子包分层
 

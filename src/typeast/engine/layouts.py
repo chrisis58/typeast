@@ -51,7 +51,7 @@ class Boundary:
 
 
 def mark_flow(parsed, engine):
-    """Plan implicit Markdown in layout flows identically for inspection, replay and DOCX."""
+    """Plan implicit Markdown in layout flows identically for inspection and DOCX."""
     root, tree, plan, containers = parsed
     if not containers or (len(containers) == 1 and None in containers and not any(b.outer for b in plan.values())):
         return parsed

@@ -14,7 +14,8 @@ class PackageBoundaryTests(unittest.TestCase):
         distribution = metadata.distribution("typeast")
         files = {str(path).replace("\\", "/") for path in distribution.files}
         for module in ("engine/pipeline", "engine/extensions", "workspace/cli", "workspace/pipeline",
-                       "builtins/renderers/markdown", "builtins/hooks/git_review", "builtins/parsers/markdown"):
+                       "builtins/renderers/markdown", "builtins/hooks/git_review", "builtins/parsers/markdown",
+                       "builtins/parsers/composition", "builtins/parsers/assembly"):
             self.assertIn(f"typeast/{module}.py", files)
         self.assertNotIn("typeast/build/pipeline.py", files)
         self.assertNotIn("typeast/engine.py", files)

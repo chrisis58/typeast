@@ -88,12 +88,12 @@ class HeaderStyleTests(unittest.TestCase):
         self.assertEqual(doc.sections[-1].header.paragraphs[0].text, 'Institution\tafter')
         self.assertTrue(all(s.header.paragraphs[0].style.name == 'Header EN' for s in doc.sections))
 
-    def test_expanded_replay_retains_style_scopes(self):
+    def test_markdown_export_retains_style_scopes(self):
         entry = self.scoped()
         expected = self.snapshot(render_docx(entry))
-        replay = self.root / 'replay.md'
-        replay.write_bytes(expanded_markdown(entry, self.root))
-        self.assertEqual(self.snapshot(render_docx(replay)), expected)
+        copy_path = self.root / 'exported.md'
+        copy_path.write_bytes(expanded_markdown(entry, self.root))
+        self.assertEqual(self.snapshot(render_docx(copy_path)), expected)
 
     def test_invalid_styles_and_conflicting_modes_fail_clearly(self):
         self.styles['Character Only'] = {'type': 'character', 'bold': True}
@@ -125,12 +125,12 @@ class HeaderStyleTests(unittest.TestCase):
             ('Institution\tFixed', 'Header EN'), ('Institution\tFixed', 'Header'), ('Institution\tFixed', 'Header')])
         self.assertTrue(all('upperRoman' in r[2].values() for r in rows))
 
-    def test_frontmatter_style_survives_expanded_replay(self):
+    def test_frontmatter_style_survives_markdown_export(self):
         entry = self.local_entry()
         expected = self.snapshot(render_docx(entry))
-        replay = self.root / 'expanded.md'
-        replay.write_bytes(expanded_markdown(entry, self.root))
-        self.assertEqual(self.snapshot(render_docx(replay)), expected)
+        copy_path = self.root / 'expanded.md'
+        copy_path.write_bytes(expanded_markdown(entry, self.root))
+        self.assertEqual(self.snapshot(render_docx(copy_path)), expected)
 
     def native_reference(self):
         from docx.oxml import OxmlElement

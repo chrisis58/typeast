@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 
 from typeast.engine.diagnostics import DiagnosticError
+from typeast.engine.metadata import parse_overrides
 from ._terminal import console_for, use_rich
 from .scaffold import STARTERS, _create_workspace
 
@@ -16,11 +17,17 @@ def _source_argument(command):
     command.add_argument('source', type=Path, help='Path to the Markdown template to process')
 
 
+def _entry_options(command):
+    command.add_argument('--profile', help='Select an entry profile instead of build.profile')
+    command.add_argument('--set', dest='overrides', action='append', default=[], metavar='KEY=VALUE',
+                         help='Override an entry parameter with a YAML value (dotted key, repeatable)')
+
+
 def _document_arguments(command, *, config_default=None):
     _source_argument(command)
     command.add_argument('-o', '--output', type=Path, help='Override the configured DOCX path')
     command.add_argument('--config', type=Path, default=config_default, help=CONFIG_HELP)
-    command.add_argument('--profile', help='Select an entry frontmatter profile')
+    _entry_options(command)
 
 
 def _progress_arguments(command):
@@ -74,12 +81,14 @@ def _query(args):
             overwrite=args.overwrite,
         )
     if args.command == 'check':
-        from .pipeline import check
-        path = check(args.source, config=args.config, profile=args.profile)
-        return dict(source=str(path), profile=args.profile)
+        from .pipeline import _checked_entry
+        path, profile = _checked_entry(args.source, config=args.config, profile=args.profile,
+                                       overrides=parse_overrides(args.overrides))
+        return dict(source=str(path), profile=profile)
     from .inspection import _pipeline_plan, inspect_extensions
     if args.kind == 'pipeline':
         plan, word_steps = _pipeline_plan(args.source, config=args.config, profile=args.profile,
+                                          overrides=parse_overrides(args.overrides),
                                           output=args.output, no_diff=args.no_diff)
         if not args.json:
             plan['word_steps'] = word_steps
@@ -187,7 +196,7 @@ def main(argv=None):
     _format_argument(check)
     _source_argument(check)
     check.add_argument('--config', type=Path, help=CONFIG_HELP)
-    check.add_argument('--profile', help='Select an entry frontmatter profile')
+    _entry_options(check)
     check.add_argument('--json', action='store_true', help='Emit structured diagnostics')
     inspect = commands.add_parser('inspect', help='List extensions or preview a publication pipeline')
     _format_argument(inspect)
@@ -229,7 +238,7 @@ def main(argv=None):
     try:
         from .progress import ConsoleProgress
         progress = ConsoleProgress(quiet=args.quiet, mode=args.progress, command=args.command,
-                                   source=args.source, profile=getattr(args, 'profile', None))
+                                   source=args.source)
         if args.command == 'publish':
             from .api import publish
             review = {'diff_target': args.diff_target, 'diff_deletions': args.diff_deletions}
@@ -241,14 +250,14 @@ def main(argv=None):
                 review['diff_base'] = args.diff_base
             with progress:
                 result = publish(args.source, output=args.output, config=args.config,
-                                 progress=progress, profile=args.profile,
+                                 progress=progress, profile=args.profile, overrides=parse_overrides(args.overrides),
                                  keep_intermediate=args.keep_intermediate, **review)
             print('DOCX: ' + str(result))
         elif args.command == 'render':
             from .pipeline import render
             with progress:
                 result = render(args.source, output=args.output, config=args.config, profile=args.profile,
-                                progress=progress)
+                                overrides=parse_overrides(args.overrides), progress=progress)
             print('DOCX: ' + str(result))
         elif args.command == 'verify':
             from .config import load_callable, resolve_workspace

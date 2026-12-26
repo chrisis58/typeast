@@ -48,7 +48,7 @@ class StyleSetTests(unittest.TestCase):
             with self.assertRaisesRegex(TypeError, 'StyleSet'):
                 renderer('bad', styles=invalid)
 
-    def test_shared_reference_nested_div_alias_replay_and_reuse(self):
+    def test_shared_reference_nested_div_alias_export_and_reuse(self):
         calls = []
 
         @renderer('note', styles=(self.group, self.group))
@@ -66,9 +66,9 @@ class StyleSetTests(unittest.TestCase):
         engine.register(Box, template_alias('panel', renderer='box'))
         doc = self.write('nested.md', '---\ndocx: {styles: {Note: {size-pt: 13}}}\n---\n'
                          ':::: {renderer="box"}\n\n::: {renderer="note"}\nNested\n:::\n\n::::\n')
-        replay = self.root / 'expanded.md'
-        replay.write_bytes(expanded_markdown(doc, self.root, engine=engine))
-        for path in (doc, replay):
+        copy_path = self.root / 'expanded.md'
+        copy_path.write_bytes(expanded_markdown(doc, self.root, engine=engine))
+        for path in (doc, copy_path):
             result = Document(BytesIO(render_docx(path, engine=engine)))
             self.assertEqual(result.paragraphs[0].style.name, 'Note')
             self.assertEqual(result.styles['Note'].font.size.pt, 13)
@@ -80,7 +80,7 @@ class StyleSetTests(unittest.TestCase):
         self.assertNotIn('docx', engine.render(self.write('plain.md', 'Plain'))['meta'])
         self.assertEqual(engine.active_style_sets, [])
 
-    def test_replay_does_not_activate_unrelated_sets_via_materialized_defaults(self):
+    def test_export_does_not_materialize_unrelated_style_defaults(self):
         spaced = StyleSpec('Note  Title', 'paragraph')
         group = StyleSet('alpha.style', (self.note, spaced))
         other = StyleSet('other', (self.note, spaced, StyleSpec('Normal', 'paragraph', options={'size-pt': 38})))
@@ -113,7 +113,7 @@ class StyleSetTests(unittest.TestCase):
         self.assertEqual(doc.styles['Normal'].font.size.pt, 38)
         self.assertEqual(doc.styles['Note'].font.size.pt, 12)
 
-    def test_replay_preserves_leaf_styles_across_nested_assemblies(self):
+    def test_export_preserves_leaf_styles_across_nested_assemblies(self):
         @renderer('note', styles=(self.group,))
         def note(ctx):
             return ctx.blocks
@@ -121,7 +121,7 @@ class StyleSetTests(unittest.TestCase):
         engine = RenderEngine(note)
         self.write('leaf.md', '---\nrenderer: note\n---\nHello')
         source = self.write('bundle.md', '[Leaf](leaf.md){.compose}')
-        for name in ('bundle.md', 'replay.md', 'again.md'):
+        for name in ('bundle.md', 'exported.md', 'again.md'):
             path = self.root / name
             if path != source:
                 path.write_bytes(expanded_markdown(source, self.root, engine=engine))
@@ -130,7 +130,7 @@ class StyleSetTests(unittest.TestCase):
             doc = Document(BytesIO(render_docx(parent, engine=engine)))
             self.assertEqual(engine.active_style_sets, ['demo.note'])
             self.assertEqual(doc.styles['Note'].font.size.pt, 10)
-            if name == 'replay.md':
+            if name == 'exported.md':
                 source = parent
 
     def test_auto_registration_is_atomic_for_set_and_key_collisions(self):

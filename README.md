@@ -48,7 +48,7 @@ Adapted from a [JOSS paper](https://doi.org/10.21105/joss.07110) under [CC BY 4.
 ## Highlights
 
 - **Content and layout stay separate** — Write plain Markdown while centralizing page setup, fonts, tables, running headers, and page numbering in YAML and Python `StyleSet` definitions.
-- **Multi-file composition & profiles** — Insert chapters with standalone `[Introduction](intro.md){.compose}` paragraphs, share settings via YAML `include` and `provide`/`inject`, and switch `draft` / `preview` / `interactive` / `pdf` workflows with `--profile`.
+- **Multi-file composition & profiles** — Insert chapters with standalone `[Introduction](intro.md){.compose}` paragraphs. Share settings via YAML `include` and `provide`/`inject`. Choose a default with `build.profile`, switch with `--profile` and override individual settings with `--set build.read-only=false`.
 - **Built for Git & AI collaboration** — Track Markdown in Git, automate checks with `typeast check manuscript/main.md --json`, and review changes in Word with `git-review`. Typeast writes a `.build.json` report alongside each published document.
 - **Extensible rendering** — Add parsers, renderers, layouts, and hooks in Python. Install `typeast[word]` for optional desktop Word automation on Windows.
 

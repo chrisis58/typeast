@@ -44,12 +44,40 @@ output_path = publish(
 `init_workspace(".")` 在当前目录或指定的 `output_dir` 中创建工作区，返回工作区路径。处理文档的函数都要求传入 `source`，如 `workspace_dir / "manuscript/main.md"`。可用 `config` 指定 TOML 配置。`inspect_extensions` 只查询扩展，无需模板。
 
 - **`init_workspace(project_slug=None, *, output_dir=".", starter=None, lang=None, no_input=None, overwrite=False)`** — 使用随包分发的 Cookiecutter 模板初始化工作区，并返回绝对 `Path`。传入 `"."` 时，已有 `pyproject.toml` 会保留原配置并追加 `[tool.typeast]`。已有该表时即使指定 `overwrite=True` 也会报错。`starter` 可选 `"manuscript"`（默认）、`"plugin"` 和 `"combined"`。独立插件不生成原稿，可用 `inspect_extensions` 查看注册结果。
-- **`publish(source, *, config=None, profile=None, output=None, progress=None, ...)`** — 执行完整发布管线，写出 DOCX 与 `.build.json`，运行 `post-publish` 动作，并返回实际输出的 `Path`。
-- **`render(source, *, config=None, profile=None, output=None, progress=None)`** — 执行到 `post-render`，写出中间稿 DOCX 到尚不存在的路径。
-- **`render_bytes(source, *, config=None, profile=None, progress=None, historical=False)`** — 在内存中返回 `post-render` 后的 DOCX `bytes`，不落盘也不写报告；`historical=True` 用于 Git 历史基准渲染（允许缺失 profile 回退默认并跳过输出队列校验）。
-- **`check(source, *, config=None, profile=None)`** — 执行工作区预检（至 `post-parse` 及工作区 AST 准备）。
-- **`inspect_pipeline(source, *, config=None, profile=None, ...)`** — 返回结构化管线计划字典。
+- **`publish(source, *, config=None, profile=None, overrides=None, output=None, progress=None, ...)`** — 执行完整发布管线，写出 DOCX 与 `.build.json`，运行 `post-publish` 动作，并返回实际输出的 `Path`。
+- **`render(source, *, config=None, profile=None, overrides=None, output=None, progress=None)`** — 执行到 `post-render`，写出中间稿 DOCX 到尚不存在的路径。
+- **`render_bytes(source, *, config=None, profile=None, overrides=None, progress=None, historical=False)`** — 在内存中返回 `post-render` 后的 DOCX `bytes`，不落盘也不写报告；`historical=True` 用于 Git 历史基准渲染（允许缺失 profile 回退默认并跳过输出队列校验）。
+- **`check(source, *, config=None, profile=None, overrides=None)`** — 完成 `post-parse` 和绑定校验后返回入口路径。
+- **`inspect_pipeline(source, *, config=None, profile=None, overrides=None, ...)`** — 返回结构化管线计划字典。
 - **`inspect_extensions(kind=None, *, name=None, config=None, builtins=False, lang="en")`** — 查询扩展目录和包内帮助。
+
+### 使用工作区配置展开入口 {#workspace-expansion}
+
+在定义了 `draft` 的工作区根目录运行此示例。`manuscript/expanded.md` 应为新文件，传入 `expanded_markdown` 的目录决定资源相对路径的基准。
+
+```python
+from pathlib import Path
+
+from typeast import expanded_markdown
+from typeast.workspace import WorkspaceEngine, inspect_pipeline
+
+source = Path("manuscript/main.md").resolve()
+target = source.with_name("expanded.md")
+engine = WorkspaceEngine(Path.cwd(), source)
+options = {"build": {"read-only": False}, "title": "Review copy"}
+data = expanded_markdown(source, target.parent, engine=engine, profile="draft", overrides=options)
+with target.open("xb") as stream:
+    stream.write(data)
+
+assert engine.effective_profile == "draft"
+plan = inspect_pipeline(source, profile="draft", overrides=options)
+assert plan["profile"] == "draft"
+assert plan["output_read_only"] is False
+```
+
+`overrides` 接受嵌套字典，遵循与 `--set` 相同的[合并规则](../guide/workspace-and-config#entry-overrides)。`profile=` 优先于 `build.profile`。省略 `profile=` 时，可通过 `engine.build_profile` 指定引擎请求的名称。`engine.effective_profile` 表示本次实际选择，未选择时为 `None`。
+
+`RenderEngine.expand()`、`RenderEngine.render()`、`render_docx()` 和 `expanded_markdown()` 同样接受 `profile=` 和 `overrides=`，仅对本次调用生效。展开停在 Parser 返回 AST 的位置。[导出的 Markdown](../extending/architecture#parser-output) 是普通原稿，不保存 profile 选择。
 
 ## 独立引擎 API（`typeast` 与 `typeast.engine`）
 
@@ -130,6 +158,6 @@ class BuildLog:
 publish("manuscript/main.md", progress=BuildLog())
 ```
 
-每个 `ProgressEvent` 都有 `kind` 和 `name`。工作区构建按实际情况发出阶段切换 `stage`、模板加载 `template`、Hook 调用 `hook`、工作计数 `work`、警告 `warning` 和产物路径 `output` 事件。Hook 事件带有队列名 `queue` 和状态 `status`，状态可为 `running`、`completed` 或 `failed`。每次 Hook 调用结束时，`elapsed` 记录本次耗时，单位为秒。
+每个 `ProgressEvent` 都有 `kind` 和 `name`。工作区构建按实际情况发出阶段切换 `stage`、具名配置选择 `profile`、模板加载 `template`、Hook 调用 `hook`、工作计数 `work`、警告 `warning` 和产物路径 `output` 事件。Hook 事件带有队列名 `queue` 和状态 `status`，状态可为 `running`、`completed` 或 `failed`。每次 Hook 调用结束时，`elapsed` 记录本次耗时，单位为秒。
 
 在 `post-parse` 或 `pre-render` Hook 中，如果已知工作总量，可调用 `ctx.advance("Figures", current, total, path=path)`。`current` 表示已完成数量，从零开始，全部完成时等于 `total`。可选参数 `path` 指明正在处理的文件。

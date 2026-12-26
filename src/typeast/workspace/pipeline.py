@@ -14,18 +14,17 @@ import warnings
 from tempfile import NamedTemporaryFile
 from time import perf_counter
 
-from typeast.engine.bindings import hook_views, is_expanded, sync_edits
 from typeast.engine.diagnostics import DiagnosticError
 from typeast.engine.execution import emit_progress
 from typeast.engine import (PostPublishContext, PostPublishResult, PostRenderContext, PrePublishContext,
                             RenderEngine, pandoc_executable)
 from typeast.engine.docx_writer import _render_docx_from_ast, rebase_docx_links
-from typeast.engine.metadata import apply_profile, build_metadata, metadata_list, metadata_text
+from typeast.engine.metadata import build_metadata, metadata_list, metadata_text
 from typeast.builtins import WORKSPACE_EXTENSIONS
 from .locking import publish_lock
 from .config import (
-    PROJECT_FILE, WorkspaceConfig, build_options, default_output_path, entry_metadata, load_callable,
-    load_config, local_namespace, queue_names, resolve_source, resolve_workspace,
+    PROJECT_FILE, WorkspaceConfig, build_options, default_output_path, load_callable,
+    load_config, local_namespace, merge_entry_defaults, queue_names, resolve_source, resolve_workspace,
 )
 
 
@@ -79,9 +78,8 @@ class WorkspaceEngine(RenderEngine):
         self.historical_queues = False
         self._legacy_svg = False
         self.optional_profile = False
-        self.entry_metadata = {}
         self.render_only = False
-        self.build_profile = None
+        self.no_diff = False
         self.register(*WORKSPACE_EXTENSIONS)
         self.alias_sources = {name: 'typeast.builtins' for name in self._aliases}
         for index, declaration in enumerate(self.config.get('plugins', [])):
@@ -117,6 +115,10 @@ class WorkspaceEngine(RenderEngine):
                                       hint='Check the plugin factory signature and options.') from error
             self.plugins.append(plugin)
         self._validate_extensions()
+
+    def _reset_execution(self):
+        super()._reset_execution()
+        self.entry_metadata = {}
 
     def _hook_queue(self, params, where, stage, *, field=None):
         field = field or stage
@@ -193,29 +195,28 @@ class WorkspaceEngine(RenderEngine):
                     self._migrate_historical_queues(value, f'{where}: profiles.{key}',
                                                     old_ast=old_ast, old_docx=old_docx)
 
-    def _resolve_template(self, template, *, child=False):
+    def _resolve_template(self, template, *, child=False, overrides=None, profile=None):
         if child or template.path.resolve() != self.entry:
             if self.historical_queues:
                 self._migrate_historical_queues(template.params, template.path)
-            return super()._resolve_template(template, child=child)
-        params = entry_metadata(template.params, self.root, self.config)
-        params.pop('parser', None)  # The source, not workspace defaults, chooses the input format.
+            return super()._resolve_template(template, child=child, overrides=overrides, profile=profile)
+        params = merge_entry_defaults(template.params, self.root, self.config)
+        # Defaults can provide profiles, but only the entry or its selected profile
+        # chooses the structural fields.
+        params.pop('parser', None)
+        params.pop('renderer', None)
         if self.historical_queues:
             self._migrate_historical_queues(params, template.path)
-        params.pop('renderer', None)  # Workspace defaults do not select the entry renderer.
-        profile = self.build_profile
-        template.params = apply_profile(params, template.path, profile,
-                                        required=profile is not None and not self.optional_profile)
-        if self.optional_profile and profile is not None and profile not in params.get('profiles', {}):
-            self.notify(f"Historical entry has no profile {profile!r}; using its default configuration")
+        template.params = params
+        template = super()._resolve_template(template, optional_profile=self.optional_profile,
+                                             overrides=overrides, profile=profile)
+        if self.optional_profile and self.build_profile is not None and self.effective_profile is None:
+            self.notify(f"Historical entry has no profile {self.build_profile!r}; using its default configuration")
         self._legacy_svg = False
         self._check_legacy_svg = (
-            self.historical_queues and not is_expanded(template.params)
+            self.historical_queues
             and 'pre-render' not in build_metadata(template.params, template.path)
         )
-        renderer = template.params.pop('renderer', None)
-        if renderer is not None:
-            template.renderer = metadata_text(renderer, f'{template.path}: renderer', nonempty=True)
         return template
 
     def _child_parameters(self, params, path):
@@ -237,8 +238,8 @@ class WorkspaceEngine(RenderEngine):
             ast_steps['pre-render'].append((step.name, step.callback))
         return super()._finish_parse(root, tree, ast_steps, run_pre_render=run_pre_render)
 
-    def _load(self, path, *, child=False):
-        template = super()._load(path, child=child)
+    def _load(self, path, *, child=False, overrides=None, profile=None):
+        template = super()._load(path, child=child, overrides=overrides, profile=profile)
         if self.historical_queues and isinstance(template.params.get('docx'), dict):
             groups = template.params['docx'].pop('layout-groups', {})
             if groups and template.parser == 'markdown':
@@ -255,15 +256,17 @@ class WorkspaceEngine(RenderEngine):
         where = str(template.path)
         options = build_options(template.params, where)
         if template.path.resolve() == self.entry:
-            # Later stages consume queue and layout fields from the mutable AST.
-            # Preserve the effective entry for DOCX callbacks, including on replay.
-            self.entry_metadata = deepcopy(template.params)
             self.output_subdir = options['output-subdir']
             self.post_render = self._hook_queue(template.params, where, 'post-render')
             self.output_filename = options['output-filename']
             self.output_read_only = options['read-only']
             if self.render_only:
                 return
+            if self.no_diff:
+                build = build_metadata(template.params, where)
+                for key in ('pre-publish', 'pre-publish-append'):
+                    if isinstance(build.get(key), list):
+                        build[key] = [name for name in build[key] if name != 'git-review']
             self.pre_publish = self._hook_queue(template.params, where, 'pre-publish')
             appended = self._hook_queue(template.params, where, 'pre-publish', field='pre-publish-append')
             self.pre_publish += tuple(step for step in appended if step not in self.pre_publish)
@@ -276,19 +279,16 @@ class WorkspaceEngine(RenderEngine):
         return default_output_path(root if root is not None else self.root, self.config, relative,
                                    subdir=subdir, filename=self.output_filename)
 
-    def check_assembly(self):
+    def check_assembly(self, *, overrides=None):
         """Resolve the assembly and validate its effective template configuration."""
-        self._expand(self.entry, run_pre_render=False)
+        self._parse_document(self.entry, run_pre_render=False, overrides=overrides)
 
-    def _after_parse(self, root, tree):
-        for plugin in self.plugins:
-            prepare = getattr(plugin, 'prepare_markdown', None)
-            if prepare is not None:
-                plan, _ = self._scan(root, tree)
-                parts, edits = hook_views(root.renderer, tree, plan.values())
-                prepare(parts, self)
-                for edit in edits:
-                    sync_edits(*edit)
+    def _render_metadata(self, tree):
+        # Freeze the effective content after AST hooks and style resolution, before
+        # renderer dispatch consumes providers or converts values to Pandoc metadata.
+        meta = super()._render_metadata(tree)
+        self.entry_metadata = deepcopy(meta)
+        return meta
 
     def finish_docx(self, data, *, measure=None):
         """Run the entry's post-render queue, stopping at the render boundary."""
@@ -305,7 +305,7 @@ def _docx_context(step, data, engine, run, *, document=None):
     if step.stage == 'post-render':
         return PostRenderContext(data=data, log=run.log, report=run.report)
     return PrePublishContext(data=data, log=run.log, report=run.report, entry=engine.entry,
-                             entry_metadata=deepcopy(engine.entry_metadata), profile=engine.build_profile,
+                             entry_metadata=deepcopy(engine.entry_metadata), profile=engine.effective_profile,
                              destination=engine.publish_destination, config_path=engine.config_path,
                              writers=tuple(s.name for s in engine.pre_publish if not s.read_only),
                              document=document)
@@ -522,25 +522,31 @@ def initialize_workspace(source, config_path=None, *, profile=None, progress=Non
     return engine, source_root, version
 
 
-def check(source, *, config=None, profile=None):
-    """Check the entry with the same configuration as a default build."""
+def _checked_entry(source, *, config=None, profile=None, overrides=None):
     engine, _, _ = initialize_workspace(source, config, profile=profile)
-    engine.check_assembly()
-    return engine.entry
+    engine.check_assembly(overrides=overrides)
+    return engine.entry, engine.effective_profile
 
 
-def render(source, *, output=None, config=None, profile=None, progress=None):
+def check(source, *, config=None, profile=None, overrides=None):
+    """Check the entry with the same configuration as a default build."""
+    entry, _ = _checked_entry(source, config=config, profile=profile, overrides=overrides)
+    return entry
+
+
+def render(source, *, output=None, config=None, profile=None, overrides=None, progress=None):
     """Export the RENDER-stage DOCX using the configured output or an explicit override."""
-    return _build(source, output=output, config=config, profile=profile, render_only=True, progress=progress)
+    return _build(source, output=output, config=config, profile=profile, overrides=overrides,
+                  render_only=True, progress=progress)
 
 
-def render_bytes(source, *, config=None, profile=None, progress=None, historical=False) -> bytes:
+def render_bytes(source, *, config=None, profile=None, overrides=None, progress=None, historical=False) -> bytes:
     """Return post-render bytes without publishing or resolving publication hooks.
 
     Historical inputs may predate the profile or publication safeguards. Their
     output is for comparisons only and does not receive output validation.
     """
-    return _build(source, config=config, profile=profile, progress=progress,
+    return _build(source, config=config, profile=profile, overrides=overrides, progress=progress,
                   historical=historical, render_only=True, in_memory=True)
 
 
@@ -588,7 +594,7 @@ def _run_post_publish(engine, context, report, notify):
         atomic_write(context.build_report, json.dumps(report, ensure_ascii=False, indent=2).encode())
 
 
-def _build(source, *, output=None, config=None, progress=None, profile=None,
+def _build(source, *, output=None, config=None, progress=None, profile=None, overrides=None, no_diff=False,
            configure=None, output_root=None, historical=False, render_only=False,
            keep_intermediate=False, in_memory=False):
     started = perf_counter()
@@ -616,10 +622,13 @@ def _build(source, *, output=None, config=None, progress=None, profile=None,
         source, config, profile=profile, progress=progress, measure=measure)
     root, source_path = engine.root, engine.entry
     engine.render_only = render_only
+    engine.no_diff = no_diff
     engine.historical_queues = historical
     engine.optional_profile = historical and in_memory
     emit_progress(progress, 'stage', 'LOAD')
-    template = measure('Load entry template', lambda: engine._load(source_path))
+    template = measure('Load entry template', lambda: engine._load(source_path, overrides=overrides))
+    if engine.effective_profile is not None:
+        emit_progress(progress, 'profile', engine.effective_profile)
     if configure is not None:
         configure(engine)
     emit_progress(progress, 'stage', 'PARSE')
@@ -678,7 +687,7 @@ def _build(source, *, output=None, config=None, progress=None, profile=None,
             'output': str(destination), 'output_read_only': engine.output_read_only,
             'output_sha256': sha256(data).hexdigest(), 'pandoc': pandoc_version, 'bytes': len(data),
             'generated_utc': datetime.now(timezone.utc).isoformat(),
-            'build_profile': profile, 'timings_seconds': timings,
+            'build_profile': engine.effective_profile, 'timings_seconds': timings,
             'elapsed_seconds': round(perf_counter() - started, 3),
             'word_toc_update': word_report['status'], 'word_export': word_report,
             'word_navigation': 'pending' if has_indices else 'not-applicable',
@@ -689,7 +698,7 @@ def _build(source, *, output=None, config=None, progress=None, profile=None,
     before = perf_counter()
     with publish_document(destination, data, workspace=output_root, read_only=engine.output_read_only,
                           write_report=write_report) as destination:
-        context = PostPublishContext(destination, destination.with_suffix('.build.json'), output_root, profile)
+        context = PostPublishContext(destination, destination.with_suffix('.build.json'), output_root, engine.effective_profile)
         emit_progress(progress, 'output', 'DOCX', path=destination)
         emit_progress(progress, 'output', 'Report', path=context.build_report)
         _run_post_publish(engine, context, report, notify)

@@ -63,7 +63,8 @@ $$
 $$
 """)
         original = source.read_bytes()
-        tree = RenderEngine().expand(source)
+        self.assertIn('汉 字', plain(RenderEngine().expand(source)['blocks']))
+        tree = RenderEngine().render(source)
         self.assertIn('汉字', plain(tree['blocks']))
         self.assertIn('模型Demo Model示意', plain(tree['blocks']))
         self.assertEqual([plain(value) for value in tree['meta']['keywords']['c']], ['模型ABC', 'Demo Model'])
@@ -103,7 +104,7 @@ $$
             with self.subTest(kind=kind, source=source):
                 before = parse_markdown(source, self.root)
                 entry = self.write('structure.md', '---\nbuild:\n  post-parse: [blank-compact]\n---\n' + source)
-                after = RenderEngine().expand(entry)
+                after = RenderEngine().render(entry)
                 self.assertEqual(len(list(nodes(before, kind))), 1)
                 self.assertEqual(len(list(nodes(after, kind))), 1)
                 self.assertIn(text, plain(after['blocks']))
@@ -149,4 +150,4 @@ $$
 
         entry = self.write('invalid.md', '---\nbuild:\n  post-parse: [blank-compact, rewrite]\n---\n文 字')
         with self.assertRaisesRegex(ValueError, "preprocessor 'rewrite' belongs in build.pre-parse"):
-            RenderEngine(rewrite).expand(entry)
+            RenderEngine(rewrite).render(entry)

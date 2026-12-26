@@ -16,7 +16,6 @@ else:
 
 from typeast.engine.diagnostics import DiagnosticError
 from typeast.engine import parse_yaml_metadata
-from typeast.engine.bindings import is_expanded
 from typeast.engine.metadata import build_metadata, merge_metadata as merge
 from typeast.engine.metadata import metadata_bool, metadata_list, metadata_text, resolve_metadata_includes
 
@@ -116,29 +115,11 @@ def queue_names(params, where, key):
                  for number, node in enumerate(metadata_list(build[key], field), 1))
 
 
-def entry_metadata(params, root, config):
+def merge_entry_defaults(params, root, config):
     if not config.get('defaults'):
         return params
     location = (root / config['defaults']).resolve()
     defaults = resolve_metadata_includes(parse_yaml_metadata(location), location)
-    if is_expanded(params):
-        # Expanded Markdown has consumed its source/AST queues. Filter defaults
-        # before merging so explicit entry and profile queues are still validated.
-        layers = [defaults]
-        profiles = defaults.get('profiles', {})
-        if isinstance(profiles, dict):
-            layers.extend(value for value in profiles.values() if isinstance(value, dict))
-        for layer in layers:
-            # The serialized document already chose its renderer. A default
-            # profile alias would schedule expansion again.
-            layer.pop('renderer', None)
-            layer.pop('parser', None)
-            # The expanded entry already captured its selected provider scope.
-            layer.pop('provide', None)
-            build = layer.get('build', {})
-            if isinstance(build, dict):
-                for stage in ('pre-parse', 'post-parse', 'pre-render'):
-                    build.pop(stage, None)
     return merge(defaults, params)
 
 

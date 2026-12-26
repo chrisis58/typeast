@@ -47,27 +47,62 @@ Python 装饰器使用下划线（`@pre_parse`），YAML 队列名使用连字�
 
 | 装饰器 | YAML 队列 | 上下文与返回值契约 | 触发命令 |
 | --- | --- | --- | --- |
-| `@pre_parse(name)` | `build.pre-parse` | `PreParseContext`（`template`、`log`、`report`）→ 返回当前或新 `Template` | `check`、`render`、`publish` |
-| `@post_parse(name)` | `build.post-parse` | `PostParseContext`（`ast`、`resource_base`、`log`、`report`、`advance`）→ 就地修改完整 AST | `check`、`render`、`publish` |
+| `@pre_parse(name)` | `build.pre-parse` | `PreParseContext`（`template`、`log`、`report`）→ 返回当前或新 `Template` | `check`、`inspect pipeline`、`render`、`publish` |
+| `@post_parse(name)` | `build.post-parse` | `PostParseContext`（`ast`、`resource_base`、`log`、`report`、`advance`）→ 就地修改完整 AST | `check`、`inspect pipeline`、`render`、`publish` |
 | `@pre_render(name)` | `build.pre-render` | `PreRenderContext`（`ast`、`resource_base`、`log`、`report`、`advance`）→ 渲染前准备 AST 与资源 | `render`、`publish` |
 | `@post_render(name)` | `build.post-render` | `PostRenderContext`（`data`、`log`、`report`）→ 返回 DOCX `bytes` | `render`、`publish` |
 | `@pre_publish(name, requires_word=False, layout=False, read_only=False)` | `build.pre-publish` | `PrePublishContext` → 返回 DOCX `bytes`、就地编辑 `ctx.document` 或返回 Word 分页回调 | `publish` |
 | `@post_publish(name, requires_word=False)` | `build.post-publish` | `PostPublishContext`（`workspace`、`profile`、`docx`、`build_report`、`log`、`report`）→ 返回 `None` 或 `PostPublishResult` | `publish` |
 
+### 入口配置和 Hook 的修改范围
+
+Typeast 在加载时确定 profile、输出选项和 Hook 队列。`pre-parse` 可返回新的 `Template` 来替换正文、解析器、渲染器或内容参数。切换解析器和渲染器时，请设置 `Template.parser` 和 `Template.renderer` 属性。解析器和 AST Hook 可以修改内容元数据，包括 `provide` 和 `docx`。
+
+整体替换元数据时，请保留剩余的 `build` 配置。扩展若修改这些值、补回已消费的队列、重新声明 `profiles` 或 `include`，会触发 `frozen_entry_config`。错误信息会指出回调名称和字段。请在构建前通过入口或 profile 确定这些配置。
+
 ### 在 AST Hook 中编辑顶层绑定
 
-`ctx.ast["blocks"]` 包含带绑定的 Div 和 `.typeast-params` 参数块。在 `post-parse` 或 `pre-render` 中编辑顶层绑定时，推荐使用 `edit_bindings`：
+`ctx.ast["blocks"]` 包含带绑定的 Div 和 `.typeast-params` 参数块。在 `post-parse` 或 `pre-render` 中可以通过 `edit_bindings` 查看和修改顶层绑定。
+
+已移除隐式调用的 `Plugin.prepare_markdown(parts, engine)`。请把变换逻辑迁入具名 `@post_parse`，在 `install` 中注册，并在原稿入口或 `defaults.yml` 中启用。下面的插件统一清理顶层笔记绑定标签两端的空白。
 
 ```python
 from typeast import edit_bindings, post_parse
 
 
-@post_parse("inspect-bindings")
-def inspect_bindings(ctx):
+@post_parse("trim-labels")
+def trim_labels(ctx):
     with edit_bindings(ctx) as bindings:
         for renderer_name, params, blocks in bindings:
-            ...
+            if renderer_name == "reading-note" and isinstance(params.get("label"), str):
+                params["label"] = params["label"].strip()
+
+
+class Plugin:
+    def __init__(self, root, options):
+        pass
+
+    def install(self, engine):
+        engine.register(trim_labels)
 ```
+
+```yaml
+build:
+  post-parse: [trim-labels]
+```
+
+在 `combined` 工作区的入口顶层加入以下 Div 即可试验。使用 YAML 参数块和引号保留标签两端的空格，供 Hook 处理。导出 Markdown 会保留空格。渲染入口时，`post-parse` 将标签值修剪为 `Check`。
+
+````md
+::: {renderer="reading-note"}
+
+```{.yaml .typeast-params}
+label: "  Check  "
+```
+
+Text
+:::
+````
 
 正常退出上下文时自动写回修改。更深层嵌套的 Div 请直接通过 `ctx.ast["blocks"]` 编辑，避免同一步骤里同时通过两种视图改同一字段。
 

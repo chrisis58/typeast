@@ -19,8 +19,10 @@ def inspect_size(ctx: PostRenderContext) -> bytes:
 | 阶段 | 可用上下文字段 |
 | --- | --- |
 | `post-render` | `ctx.data`（DOCX `bytes`）、`ctx.log`、`ctx.report` |
-| `pre-publish` | `ctx.data`、`ctx.entry`（入口 `Path`）、`ctx.entry_metadata`（入口合并元数据只读副本）、`ctx.profile`、`ctx.destination`（计划输出 `Path`）、`ctx.config_path`、`ctx.writers`（按顺序记录非只读写入者名称的元组）、`ctx.document`（常规 Word 步骤为已打开 COM 文档，其余为 `None`）、`ctx.log`、`ctx.report` |
+| `pre-publish` | `ctx.data`、`ctx.entry`（入口 `Path`）、`ctx.entry_metadata`（入口有效元数据的独立副本）、`ctx.profile`、`ctx.destination`（计划输出 `Path`）、`ctx.config_path`、`ctx.writers`（按顺序记录非只读写入者名称的元组）、`ctx.document`（常规 Word 步骤为已打开 COM 文档，其余为 `None`）、`ctx.log`、`ctx.report` |
 | `post-publish` | `ctx.workspace`、`ctx.profile`、`ctx.docx`（实际发布的 `Path`）、`ctx.build_report`（实际 `.build.json` 路径）、`ctx.log`、`ctx.report` |
+
+Typeast 在 `pre-render` 和样式解析完成后、渲染器回调开始前生成 `ctx.entry_metadata` 快照。它保留源码和 AST 步骤的修改、`provide`、`docx` 及剩余的 `build` 设置，省去已消费的队列和 profile 定义。每个 `pre-publish` 回调收到独立的深拷贝。请通过 `ctx.profile` 获取有效 profile。
 
 - 只读校验或外部动作（如 `close-output`）可声明 `@pre_publish("name", read_only=True)`；若返回了修改后的字节流会导致发布失败（不可与 `requires_word=True` 共用）。
 - 执行顺序完全由入口 `build.pre-publish` 列表决定，与插件注册顺序无关。

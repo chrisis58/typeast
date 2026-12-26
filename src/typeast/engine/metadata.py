@@ -86,6 +86,17 @@ def metadata_text(node, where, *, nonempty=False):
     return str(node)
 
 
+def same_value(left, right):
+    """Python equality alone would discard YAML edits such as 1 -> true."""
+    if type(left) is not type(right):
+        return False
+    if isinstance(left, dict):
+        return left.keys() == right.keys() and all(same_value(v, right[k]) for k, v in left.items())
+    if isinstance(left, list):
+        return len(left) == len(right) and all(same_value(a, b) for a, b in zip(left, right))
+    return left == right
+
+
 def merge_metadata(defaults, overrides, *, path=()):
     """Merge the metadata layers, including alternative units for Word styles."""
     result = deepcopy(defaults)
@@ -130,37 +141,75 @@ def build_metadata(params, where):
     if 'preprocess' in build or 'postprocess' in build:
         raise LegacyBuildQueueError(f'{where}: use the named build lifecycle queues for processing steps')
     unknown = build.keys() - {'pre-parse', 'post-parse', 'pre-render', 'post-render', 'pre-publish', 'post-publish',
-                              'pre-publish-append', 'output-subdir', 'output-filename', 'read-only'}
+                              'profile', 'pre-publish-append', 'output-subdir', 'output-filename', 'read-only'}
     if unknown:
         raise DiagnosticError('unknown_build_option', f'build: unknown option {", ".join(sorted(unknown))}',
                               path=where, field='build.' + sorted(unknown)[0], hint='Check the supported build keys.')
     return build
 
 
-def expanded_profile(params):
-    options = metadata_mapping(params.get('typeast', {}), 'typeast')
-    info = metadata_mapping(options.get('expanded', {}), 'typeast.expanded', {'profile'})
-    if 'profile' in info and (not isinstance(info['profile'], str) or not info['profile'].strip()):
-        raise ValueError('typeast.expanded.profile must be a nonempty name')
-    return info.get('profile')
+def _check_profile(body, where, key):
+    location = f'{where}: profiles.{key}'
+    values = metadata_mapping(body, location)
+    if {'profiles', 'include'} & values.keys():
+        raise ValueError(f'{location}: profiles and include are not allowed inside a profile')
+    if 'profile' in build_metadata(values, location):
+        raise DiagnosticError('invalid_profile', 'A profile cannot select another profile',
+                              path=where, field=f'profiles.{key}.build.profile')
 
 
-def apply_profile(params, where, name=None, *, required=False):
-    build_metadata(params, where)
-    effective = {key: node for key, node in params.items() if key != 'profiles'}
+def _override_tree(value, field='overrides'):
+    """Copy only data that could have been written as frontmatter."""
+    if isinstance(value, Mapping):
+        result = {}
+        for key, child in value.items():
+            if not isinstance(key, str) or not key.strip():
+                raise DiagnosticError('invalid_override', 'Override keys must be nonempty strings', field=field)
+            result[key] = _override_tree(child, f'{field}.{key}')
+        return result
+    if isinstance(value, list):
+        return [_override_tree(item, f'{field}[{i}]') for i, item in enumerate(value)]
+    if value is None or type(value) in (str, int, float, bool):
+        return value
+    raise DiagnosticError('invalid_override', 'Expected a YAML parameter value', field=field)
+
+
+def resolve_profile(params, where, requested=None, *, overrides=None, optional=False):
+    """Choose once, then apply per-run entry values over the selected overlay."""
+    if overrides is not None and not isinstance(overrides, Mapping):
+        raise DiagnosticError('invalid_override', 'overrides must be a mapping', path=where, field='overrides')
+    extra = _override_tree(overrides or {})
+    if 'include' in extra:
+        extra = resolve_metadata_includes(extra, where)
+    build = build_metadata(params, where)
+    override_build = build_metadata(extra, where)
     profiles = metadata_mapping(params.get('profiles', {}), f'{where}: profiles')
+    if 'profiles' in extra:
+        profiles = merge_metadata(profiles, metadata_mapping(extra.pop('profiles'), f'{where}: profiles'))
     for key, node in profiles.items():
-        location = f'{where}: profiles.{key}'
-        values = metadata_mapping(node, location)
-        if {'profiles', 'include'} & values.keys():
-            raise ValueError(f'{location}: profiles and include are not allowed inside a profile')
-        build_metadata(values, location)
-    if name in profiles:
-        effective = merge_metadata(effective, profiles[name])
-    elif required and name != expanded_profile(params):
-        raise DiagnosticError('unknown_profile', f'unknown build profile {name!r}', path=where, field='profiles',
-                              hint='Choose a configured profile: ' + (', '.join(sorted(profiles)) or 'omit --profile'))
-    return effective
+        _check_profile(node, where, key)
+    for layer in (build, override_build):
+        if 'profile' in layer and (not isinstance(layer['profile'], str) or not layer['profile'].strip()):
+            raise DiagnosticError('invalid_profile', 'build.profile must be a nonempty name',
+                                  path=where, field='build.profile')
+    if requested is not None and (not isinstance(requested, str) or not requested.strip()):
+        raise DiagnosticError('invalid_profile', 'Expected a nonempty profile name', path=where, field='profiles')
+    selected = requested if requested is not None else override_build.get('profile', build.get('profile'))
+    effective = {key: node for key, node in params.items() if key != 'profiles'}
+    if selected is not None:
+        if selected in profiles:
+            effective = merge_metadata(effective, profiles[selected])
+        elif optional and requested is not None:
+            selected = None
+        else:
+            raise DiagnosticError('unknown_profile', f'unknown build profile {selected!r}', path=where,
+                                  field='profiles' if requested is not None else 'build.profile',
+                                  hint='Choose a configured profile: ' + (', '.join(sorted(profiles)) or 'omit the selection'))
+    effective = merge_metadata(effective, extra)
+    # A selector is consumed here, before any queue or child can see it.
+    if 'build' in effective:
+        effective['build'].pop('profile', None)
+    return effective, selected
 
 
 class _ParamsLoader(yaml.SafeLoader):
@@ -200,6 +249,24 @@ _ParamsLoader.yaml_implicit_resolvers = {
 }
 _ParamsLoader.add_implicit_resolver('tag:yaml.org,2002:bool',
                                     re.compile(r'^(?:true|True|TRUE|false|False|FALSE)$'), list('tTfF'))
+
+
+def parse_overrides(options):
+    """Parse repeated CLI paths with the frontmatter loader, in command-line order."""
+    result = {}
+    for item in options:
+        name, sep, raw = item.partition('=')
+        keys = name.split('.')
+        if not sep or any(not key.strip() or key != key.strip() for key in keys):
+            raise DiagnosticError('invalid_override', 'Expected --set key.subkey=value', field=name or '--set')
+        try:
+            value = yaml.load(raw, Loader=_ParamsLoader)
+        except (yaml.YAMLError, ValueError, RecursionError, KeyError, TypeError, OverflowError) as exc:
+            raise DiagnosticError('invalid_override', f'Invalid YAML for --set {name}: {exc}', field=name) from exc
+        for key in reversed(keys):
+            value = {key: value}
+        result = merge_metadata(result, value)
+    return result
 
 
 def yaml_mapping(text, owner):
@@ -265,8 +332,8 @@ def local_parameters(values, profile, path):
     profiles = metadata_mapping(params.pop('profiles', {}), f'{path}: profiles')
     for key, overlay in profiles.items():
         where = f'{path}: profiles.{key}'
-        metadata_mapping(overlay, where)
-        if overlay.keys() & {'profiles', 'include', 'renderer', 'parser'}:
+        _check_profile(overlay, path, key)
+        if overlay.keys() & {'renderer', 'parser'}:
             raise ValueError(f'{where}: local profiles cannot change profiles, include, renderer or parser')
         if key == profile:
             params = merge_metadata(params, {k: v for k, v in overlay.items() if k != 'build'})

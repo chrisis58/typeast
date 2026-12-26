@@ -45,38 +45,26 @@ class RendererPipelineTests(unittest.TestCase):
             self.assertEqual([plain(b) for b in engine.render(root)['blocks']], ['Body', 'Body'])
         self.assertEqual(child.params, {'build': {'post-parse': ['suffix']}})
 
-    def test_replay_rejects_explicit_queues_and_skips_defaults(self):
-        for stage, name, message in [('pre-parse', 'expand', 'Unknown preprocessor'),
-                                     ('post-parse', 'blank-compact', 'cannot run'),
-                                     ('pre-render', 'oops', 'oops')]:
-            with self.subTest(stage=stage):
-                path = self.write('replay.md', f'---\ntypeast: {{expanded: {{}}}}\nbuild: {{{stage}: [{name}]}}\n---\nBody')
-                with self.assertRaisesRegex(ValueError, message):
-                    RenderEngine().render(path)
-        self.write('defaults.yml', 'build: {post-parse: [consumed]}\n')
+    def test_metadata_cannot_suppress_composition_or_the_entry_queue(self):
+        self.write('defaults.yml', 'build: {post-parse: [blank-compact]}\n')
+        self.write('leaf.md', '示 例')
+        root = self.write('root.md', '---\ntypeast: {expanded: {profile: other}}\n---\n'
+                          '[A](leaf.md){.compose}\n')
+        engine = WorkspaceEngine(self.root, root, {'defaults': 'defaults.yml'})
+        self.assertEqual(plain(engine.render(root)['blocks']), '示例')
+        self.assertIsNone(engine.effective_profile)
+
+    def test_exported_markdown_uses_current_workspace_defaults(self):
         root = self.write('root.md', '[A](leaf.md){.compose}\n')
-        self.write('leaf.md', 'Body')
-        replay = self.root / 'replay.md'
-        replay.write_bytes(expanded_markdown(root, self.root))
-        engine = WorkspaceEngine(self.root, replay, {'defaults': 'defaults.yml'})
-        self.assertEqual([plain(b) for b in engine.render(replay)['blocks']], ['Body'])
+        self.write('leaf.md', '示 例')
+        target = self.root / 'copy.md'
+        target.write_bytes(expanded_markdown(root, self.root))
+        self.write('defaults.yml', 'build: {post-parse: [blank-compact]}\n')
+        engine = WorkspaceEngine(self.root, target, {'defaults': 'defaults.yml'})
+        self.assertEqual(plain(engine.render(target)['blocks']), '示例')
+        self.assertEqual([*engine.trace.hooks], ['post-parse'])
 
-    def test_replay_ignores_default_profile_source_steps_but_validates_local_overrides(self):
-        self.write('defaults.yml', 'profiles:\n  draft:\n    build:\n      pre-parse: [expand]\n'
-                   '      post-parse: [blank-compact]\n      pre-render: [svg-rasterize]\n'
-                   '      output-subdir: preview\n')
-        replay = self.write('expanded.md', '---\ntypeast: {expanded: {}}\n---\n::: {#part-a}\n保 留\n:::\n')
-        engine = WorkspaceEngine(self.root, replay, {'defaults': 'defaults.yml'})
-        engine.build_profile = 'draft'
-        self.assertEqual(plain(engine.render(replay)['blocks']), '保 留')
-        self.assertEqual(engine.output_subdir, Path('preview'))
-        self.assertFalse(engine.trace.hooks)
-        self.write('expanded.md', '---\ntypeast: {expanded: {}}\nprofiles:\n  draft:\n'
-                   '    build: {post-parse: [blank-compact]}\n---\n::: {#part-a}\nBody\n:::\n')
-        with self.assertRaisesRegex(ValueError, 'cannot run on expanded'):
-            engine.render(replay)
-
-    def test_replay_preserves_renderer_and_profile_without_rerunning_hooks(self):
+    def test_export_preserves_pending_queue_and_accepts_a_workspace_profile(self):
         self.write('defaults.yml', 'profiles: {book: {build: {post-parse: [blank-compact], '
                    'output-subdir: test}}}\n')
         source = self.write('book.md', '[Leaf](leaf.md){.compose}\n')
@@ -87,12 +75,12 @@ class RendererPipelineTests(unittest.TestCase):
             engine.build_profile = 'book'
             return engine
 
-        replay = self.root / 'expanded.md'
-        replay.write_bytes(expanded_markdown(source, self.root, engine=configured(source)))
-        engine = configured(replay)
-        self.assertEqual(plain(engine.render(replay)['blocks']), '示例')
+        copy_path = self.root / 'expanded.md'
+        copy_path.write_bytes(expanded_markdown(source, self.root, engine=configured(source)))
+        engine = configured(copy_path)
+        self.assertEqual(plain(engine.render(copy_path)['blocks']), '示例')
         self.assertEqual(engine.output_subdir, Path('test'))
-        self.assertFalse(engine.trace.hooks)
+        self.assertEqual(len(engine.trace.hooks['post-parse']), 1)
 
     def test_each_renderer_receives_its_own_context(self):
         calls = []
@@ -168,12 +156,12 @@ build:
             ('render', 'Last', False),
         ])
         events.clear()
-        replay = self.root / 'replay.md'
-        replay.write_bytes(expanded_markdown(root, self.root, engine=engine))
+        copy_path = self.root / 'exported.md'
+        copy_path.write_bytes(expanded_markdown(root, self.root, engine=engine))
         self.assertEqual([event[0] for event in events].count('outer-first'), 1)
         events.clear()
         direct = RenderEngine(LeafRenderer, *(recorder(name) for name in steps))
-        self.assertEqual([plain(block) for block in direct.render(replay)['blocks']], expected)
+        self.assertEqual([plain(block) for block in direct.render(copy_path)['blocks']], expected)
         self.assertEqual([event[0] for event in events], ['render', 'render', 'render'])
 
     def test_custom_parser_can_assemble_generated_templates(self):
@@ -322,14 +310,14 @@ def parse(ctx):
         with self.assertRaisesRegex(ValueError, r'Circular template reference: .*outer[.]md -> .*inner[.]md -> .*outer[.]md'):
             RenderEngine().expand(root)
 
-    def test_replay_preserves_dash_placeholders_in_tables_and_paragraphs(self):
+    def test_export_preserves_dash_placeholders_in_tables_and_paragraphs(self):
         path = self.write('dash.md', '—\n\n| a | b |\n|---|---|\n|—|—|\n')
-        replay = self.write('expanded.md', expanded_markdown(path, self.root).decode())
-        tree = RenderEngine().render(replay)
+        copy_path = self.write('expanded.md', expanded_markdown(path, self.root).decode())
+        tree = RenderEngine().render(copy_path)
         self.assertEqual([block['t'] for block in tree['blocks']], ['Para', 'Table'])
         self.assertEqual(plain(tree['blocks']).count('—'), 3)
 
-    def test_standalone_markdown_replay_skips_consumed_queue(self):
+    def test_export_omits_consumed_source_queue(self):
         @pre_parse('append-tail')
         def append_tail(ctx):
             ctx.template.body = ctx.template.body.rstrip() + ' tail'
@@ -337,9 +325,9 @@ def parse(ctx):
 
         root = self.write('standalone.md', '---\nbuild:\n  pre-parse: [append-tail]\n---\nStandalone')
         engine = RenderEngine(append_tail)
-        replay = self.root / 'standalone-replay.md'
-        replay.write_bytes(expanded_markdown(root, self.root, engine=engine))
-        self.assertEqual([plain(block) for block in RenderEngine().render(replay)['blocks']], ['Standalone tail'])
+        copy_path = self.root / 'standalone-exported.md'
+        copy_path.write_bytes(expanded_markdown(root, self.root, engine=engine))
+        self.assertEqual([plain(block) for block in RenderEngine().render(copy_path)['blocks']], ['Standalone tail'])
 
     def test_malformed_preprocessing_reports_template_path(self):
         for value, error in (('bad', r'build[.]pre-parse must be a list'), ('[missing]', r"build[.]pre-parse: Unknown preprocessor: 'missing'")):

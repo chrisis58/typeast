@@ -8,7 +8,7 @@ from ._terminal import interactive, use_rich
 
 class ConsoleProgress:
     def __init__(self, *, quiet=False, stream=None, interval=5, mode='auto',
-                 command='publish', source=None, profile=None):
+                 command='publish', source=None):
         self.quiet = quiet
         self.stream = stream if stream is not None else sys.stderr
         self.interval = interval
@@ -20,11 +20,13 @@ class ConsoleProgress:
         self.display = None
         if not quiet and use_rich(mode, self.stream):
             from ._rich_progress import RichDisplay
-            self.display = RichDisplay(self.stream, interactive(self.stream), command, source, profile)
+            self.display = RichDisplay(self.stream, interactive(self.stream), command, source)
 
     def on_progress_event(self, event):
         if self.display:
             self.display.event(event)
+        elif event.kind == 'profile':
+            self(f'Profile: {event.name}')
 
     def error(self, error):
         if self.display:

@@ -15,7 +15,7 @@ Typeast 提供两套面向脚本、CI 流水线和 AI Coding Agent 的结构化 
 
 ### 主要顶层字段
 
-- `build_profile`、`timings_seconds`、`elapsed_seconds` — 选中的 profile 与各阶段耗时统计。
+- `build_profile`、`timings_seconds`、`elapsed_seconds` — 实际生效的 profile 与各阶段耗时统计。未选择 profile 时为 `null`。
 - `style_sets` — 实际激活的样式集排序列表（比预检更准确，因为 `pre-render` 可能改动绑定）。
 - `parsers` — 按启动顺序记录解析器调用（`source`、`status`、`elapsed_seconds`、`report`）；联合读取记为一次 `markdown`，叶模板出现次数记在 `report.sources`。
 - `hooks` — 按阶段分组记录实际执行的 Hook（重复步骤各自单独计时）。
@@ -118,5 +118,8 @@ for name, record in renderer_calls(data["renderers"]):
 | `documentation_error` | 包名、`docs` 资源路径及 UTF-8 编码 |
 | `unknown_parser`、`unknown_renderer`、`unknown_layout`、`unknown_hook`、`wrong_hook_stage`、`unknown_style_set` | 同配置下的扩展目录及 Hook 所属阶段 |
 | `unknown_profile`、`unknown_build_option`、`invalid_queue` | Profile 名称、`build` 键名与队列列表类型 |
-| `template_cycle`、`replay_queue_conflict` | 模板/include 循环引用或过期的展开稿 |
+| `template_cycle` | 模板组合或 YAML 引入出现循环 |
+| `invalid_profile` | profile 名称无效，或在 profile 内再次指定 `build.profile` |
+| `invalid_override` | `--set` 键路径、YAML 值或 API 覆盖映射无效 |
+| `frozen_entry_config` | 回调在加载后改写入口保留字段，请检查诊断中指出的回调和字段 |
 | `layout_conflict`、`invalid_page_boundary`、`missing_section` | 布局写入目标冲突、单元格/脚注内分页，或在无节容器中调用 `ctx.section.export` |

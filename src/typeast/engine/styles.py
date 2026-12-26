@@ -83,13 +83,13 @@ class StyleSet:
         object.__setattr__(self, 'styles', specs)
 
 
-def explicit_style_keys(meta, *, part=False, generated=(), defaults=None):
+def explicit_style_keys(meta, *, part=False, defaults=None):
     """Collect direct style references and explicit document overrides."""
     docx = metadata_mapping(meta.get('docx', {}), 'docx')
     if defaults:
         yield from defaults.style_keys(docx, part=part)
     if not part:
-        yield from metadata_mapping(docx.get('styles', {}), 'docx.styles').keys() - generated
+        yield from metadata_mapping(docx.get('styles', {}), 'docx.styles').keys()
 
 
 class ResolvedStyles(Mapping):

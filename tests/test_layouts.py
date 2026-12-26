@@ -71,6 +71,8 @@ class LayoutTests(unittest.TestCase):
         engine = RenderEngine(label, chapter)
         engine.expand(source)
         self.assertEqual(calls, [])
+        self.assertEqual(engine.active_style_sets, [])
+        engine._parse_document(source, run_pre_render=False)
         self.assertEqual(engine.active_style_sets, ['demo.layout'])
         data = render_docx(source, engine=engine)
         self.assertEqual(calls, [
@@ -141,7 +143,7 @@ class LayoutTests(unittest.TestCase):
         self.assertGreaterEqual(record.pop('elapsed_seconds'), 0)
         self.assertEqual(record, {'source': 'parts/contents.md', 'sections': [0, 1], 'report': {}})
 
-    def test_providers_profiles_and_relocated_replay(self):
+    def test_providers_profiles_and_relocated_export(self):
         seen = []
 
         @layout('demo')
@@ -173,9 +175,9 @@ profiles:
         engine = RenderEngine(demo, leaf)
         engine.build_profile = 'draft'
         (self.root / 'out').mkdir()
-        copy = self.root / 'out/replay.md'
+        copy = self.root / 'out/exported.md'
         copy.write_bytes(expanded_markdown(book, copy.parent, engine=engine))
-        outer = self.write('again.md', '[Replay](out/replay.md){.compose}')
+        outer = self.write('again.md', '[Export](out/exported.md){.compose}')
         render_docx(book, engine=engine)
         for source in (copy, outer):
             render_docx(source, engine=RenderEngine(demo, leaf))
@@ -196,7 +198,7 @@ def label(ctx):
         for attr, error in [('layout="absent"', 'unknown_layout'),
                             ('layout="page-layout" header="yes"', 'invalid_layout_params')]:
             with self.subTest(attr=attr), self.assertRaises(ValueError) as caught:
-                engine.expand(self.write('bad.md', '::: {' + attr + '}\nText\n:::'))
+                engine.render(self.write('bad.md', '::: {' + attr + '}\nText\n:::'))
             self.assertEqual(caught.exception.code, error)
 
     def test_layout_cannot_return_replacement(self):
@@ -210,7 +212,7 @@ def label(ctx):
             render_docx(entry, engine=engine)
         self.assertEqual(engine.trace.layouts[0]['bad']['status'], 'failed')
 
-    def test_same_node_reads_shared_local_params_and_preserves_layout_on_replay(self):
+    def test_same_node_reads_shared_local_params_and_preserves_layout_on_export(self):
         seen = []
 
         @renderer('text')
@@ -281,10 +283,10 @@ def label(ctx):
             self.assertEqual(error.exception.code, 'layout_conflict')
         source = self.write('ok.md', ':::: {layout="a"}\n::: {layout="b" area="footer"}\nText\n:::\n::::\n\n'
                             '::: {layout="b" area="header"}\nText\n:::')
-        engine.expand(source)
+        engine._parse_document(source, run_pre_render=False)
         self.assertEqual([item['writes'] for item in engine.layout_bindings], [['header'], ['footer'], ['header']])
 
-    def test_implicit_markdown_layout_inside_compose_and_replay(self):
+    def test_implicit_markdown_layout_inside_compose_and_export(self):
         seen = []
 
         @layout('probe')
@@ -394,7 +396,7 @@ def label(ctx):
             pass
 
         with self.assertRaisesRegex(ValueError, 'target') as caught:
-            RenderEngine(custom).expand(self.write('bad.md', '---\nlayout: custom\n---\nBody'))
+            RenderEngine(custom).render(self.write('bad.md', '---\nlayout: custom\n---\nBody'))
         self.assertEqual(caught.exception.code, 'invalid_layout_params')
 
     def test_exports_are_a_frozen_snapshot_for_each_physical_section(self):
@@ -461,7 +463,7 @@ def label(ctx):
             self.assertEqual(record['status'], 'failed')
             self.assertEqual(record['exports'], {})
 
-    def test_descendant_exports_are_shared_and_recomputed_on_replay(self):
+    def test_descendant_exports_are_shared_and_recomputed_on_export(self):
         seen = []
 
         @renderer('inner')
@@ -492,8 +494,8 @@ def label(ctx):
         expanded = expanded_markdown(book, self.root, engine=engine).decode()
         self.assertNotIn('nested', expanded)
         self.assertNotIn('value-0', expanded)
-        replay = self.write('replay.md', expanded)
-        for path in (book, replay):
+        copy_path = self.write('exported.md', expanded)
+        for path in (book, copy_path):
             seen.clear()
             render_docx(path, engine=engine)
             self.assertEqual(seen, [{'label': 'value-0', 'note': 'nested'}, {'label': 'value-1', 'note': 'nested'}, {}])

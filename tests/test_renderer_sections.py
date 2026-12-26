@@ -92,14 +92,14 @@ class SectionTests(unittest.TestCase):
         for child in (div('sheet', attrs=' render-disable-section=true'),
                       div('sheet', '```{.yaml .typeast-params}\nrender-disable-section: true\n```\n\nBody')):
             path = self.write(body % child)
-            replay = self.write(expanded_markdown(path, self.root, engine=engine).decode(), 'replay.md')
-            for entry in (path, replay):
+            copy_path = self.write(expanded_markdown(path, self.root, engine=engine).decode(), 'exported.md')
+            for entry in (path, copy_path):
                 doc = Document(BytesIO(render_docx(entry, engine=engine)))
                 self.assertEqual(len(doc.sections), 2)
                 self.assertEqual([b['section'] for b in engine.bindings], [True, False, True])
                 self.assertFalse(any(p.paragraph_format.page_break_before for p in doc.paragraphs))
 
-    def test_nested_compose_and_inline_document_renderer_survive_replay(self):
+    def test_nested_compose_and_inline_document_renderer_survive_export(self):
         @renderer('sheet', section=True)
         def sheet(ctx):
             return ctx.blocks
@@ -109,8 +109,8 @@ class SectionTests(unittest.TestCase):
         self.write('---\nrenderer: sheet\n---\nOwn', 'own.md')
         entry = self.write('[Group](group.md){.compose}\n\n[Own](own.md){.compose}')
         engine = RenderEngine(sheet)
-        replay = self.write(expanded_markdown(entry, self.root, engine=engine).decode(), 'copy.md')
-        for path in (entry, replay):
+        copy_path = self.write(expanded_markdown(entry, self.root, engine=engine).decode(), 'copy.md')
+        for path in (entry, copy_path):
             doc = Document(BytesIO(render_docx(path, engine=engine)))
             self.assertEqual(len(doc.sections), 4)
 
@@ -196,7 +196,7 @@ class SectionTests(unittest.TestCase):
                 '\n\n' + div('leaf', attrs=' value=C') + '\n\n::::\n\n::::::')
         engine = RenderEngine(box, leaf, chapter, show)
         path = self.write(body)
-        engine.expand(path)
+        engine._parse_document(path, run_pre_render=False)
         self.assertEqual(calls, [])
         self.assertEqual([(b['section_role'], b['section_id']) for b in engine.bindings], [
             ('container', None), ('explicit', 0), ('inherited', 0), ('inherited', 0),

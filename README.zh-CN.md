@@ -48,7 +48,7 @@ Typeast 将 Markdown 转为可编辑的 Word 文档。你可以用 `@parser` 自
 ## 核心特性
 
 - **正文与排版分离** — 作者专注纯文本 Markdown 写作，纸张页边距、字体、三线表、分节页眉与页码集中维护在 YAML 与 Python `StyleSet` 中。
-- **多文件组合与构建 Profile** — 用独立成段的 `[引言](intro.md){.compose}` 在正文中插入章节，通过 YAML `include` 和 `provide`/`inject` 共享配置，用 `--profile` 一键切换 `draft` / `preview` / `interactive` / `pdf`。
+- **多文件组合与构建 Profile** — 用独立成段的 `[引言](intro.md){.compose}` 插入章节，通过 YAML `include` 和 `provide`/`inject` 共享配置。用 `build.profile` 选择默认方案，`--profile` 切换方案，`--set build.read-only=false` 临时覆盖单项设置。
 - **面向 Git 与 AI 协作** — 用 Git 管理 Markdown 源稿，用 `typeast check manuscript/main.md --json` 自动检查，并通过 `git-review` 在 Word 中审阅变更。发布时同步生成 `.build.json` 构建报告。
 - **可扩展的渲染流程** — 用 Python 编写解析器、渲染器、布局和 Hook。在 Windows 上可安装 `typeast[word]` 启用桌面 Word 自动化。
 

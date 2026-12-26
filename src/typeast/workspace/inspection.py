@@ -6,12 +6,10 @@ import unicodedata
 from importlib import import_module, resources
 from pathlib import Path
 
-from typeast.engine.bindings import is_expanded
 from typeast.engine.diagnostics import DiagnosticError
 from typeast.engine.extensions import HOOK_KINDS
 from .config import resolve_workspace
 from .pipeline import WorkspaceEngine, initialize_workspace
-from .review import disable_review
 
 
 def _read_docs(reference, lang, local_packages):
@@ -204,28 +202,21 @@ class _PlanEngine(WorkspaceEngine):
         self.templates = []
         self.parts = []
         self.ast_schedule = {}
-        self.no_diff = False
         super().__init__(*args, **kwargs)
 
     def resolve_template(self, template):
         requested, requested_parser = template.renderer, template.params.get("parser", template.parser)
         template = super().resolve_template(template)
-        replay = is_expanded(template.params)
         queues = {stage: [] for stage in ('pre-parse', 'post-parse', 'pre-render')}
         self.templates.append(dict(path=str(template.path), requested_renderer=requested,
-                                   requested_parser=requested_parser, parser='markdown' if replay else template.parser,
-                                   renderer=template.renderer, replay=replay, queues=queues))
+                                   requested_parser=requested_parser, parser=template.parser,
+                                   renderer=template.renderer, queues=queues))
         return template
 
-    def _apply_build_options(self, template):
-        super()._apply_build_options(template)
-        if self.no_diff and template.path == self.entry:
-            disable_review(self)
-
     def _parse_queue(self, build, stage):
-        # Record the entry queues before parsing the template.
+        # Only the entry owns queues, even after the parser has loaded children.
         steps = super()._parse_queue(build, stage)
-        self.templates[-1]['queues'][stage] = [name for name, _ in steps]
+        self.templates[0]['queues'][stage] = [name for name, _ in steps]
         return steps
 
     def _finish_parse(self, root, tree, ast_steps, *, run_pre_render):
@@ -239,17 +230,18 @@ class _PlanEngine(WorkspaceEngine):
         return result
 
 
-def inspect_pipeline(source, *, config=None, profile=None, output=None, no_diff=False):
+def inspect_pipeline(source, *, config=None, profile=None, overrides=None, output=None, no_diff=False):
     """Execute check through post-parse and return a JSON-compatible plan for publication."""
-    plan, _ = _pipeline_plan(source, config=config, profile=profile, output=output, no_diff=no_diff)
+    plan, _ = _pipeline_plan(source, config=config, profile=profile, overrides=overrides,
+                             output=output, no_diff=no_diff)
     return plan
 
 
-def _pipeline_plan(source, *, config, profile, output, no_diff):
+def _pipeline_plan(source, *, config, profile, output, no_diff, overrides=None):
     """Collect per-hook Word requirements in the same pass, outside the public plan."""
     engine, source_root, version = initialize_workspace(source, config, profile=profile, engine_type=_PlanEngine)
     engine.no_diff = no_diff
-    engine.check_assembly()
+    engine.check_assembly(overrides=overrides)
     relative = engine.entry.relative_to(source_root)
     destination = (Path(output) if output else engine.output_path(relative)).resolve()
     if destination.suffix.lower() != '.docx':
@@ -260,7 +252,7 @@ def _pipeline_plan(source, *, config, profile, output, no_diff):
               'pre-publish': [step.name for step in engine.pre_publish],
               'post-publish': [step.name for step in engine.post_publish]}
     word_steps = {step.name for step in (*engine.pre_publish, *engine.post_publish) if step.requires_word}
-    plan = dict(source=str(engine.entry), config=str(engine.config_path), profile=profile,
+    plan = dict(source=str(engine.entry), config=str(engine.config_path), profile=engine.effective_profile,
                 parser=entry['parser'], requested_parser=entry['requested_parser'],
                 requested_renderer=entry['requested_renderer'], renderer=entry['renderer'],
                 queues=queues, style_sets=engine.active_style_sets,

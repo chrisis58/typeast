@@ -46,7 +46,7 @@ class ExportsReviewTests(unittest.TestCase):
                 self.assertEqual(root['exports'], {})
                 self.assertEqual(root['children'][0]['child']['exports'], {'label': 'child'})
 
-    def test_layout_in_renderer_parameter_block_survives_compose_and_replay(self):
+    def test_layout_in_renderer_parameter_block_survives_compose_and_export(self):
         seen = []
 
         @layout('probe')
@@ -58,11 +58,11 @@ class ExportsReviewTests(unittest.TestCase):
         child.write_text('::: {renderer="markdown"}\n\n```{.yaml .typeast-params}\n'
                          'layout: probe\n```\n\n# Title\n:::', encoding='utf8')
         self.entry.write_text('[Part](child.md){.compose}', encoding='utf8')
-        replay = self.entry.with_name('replay.md')
-        for path in (child, self.entry, replay):
+        copy_path = self.entry.with_name('exported.md')
+        for path in (child, self.entry, copy_path):
             with self.subTest(source=path.name):
                 seen.clear()
-                if path == replay:
-                    replay.write_bytes(expanded_markdown(self.entry, replay.parent, engine=engine))
+                if path == copy_path:
+                    copy_path.write_bytes(expanded_markdown(self.entry, copy_path.parent, engine=engine))
                 render_docx(path, engine=engine)
                 self.assertEqual(seen, ['Title'])

@@ -44,12 +44,40 @@ output_path = publish(
 `init_workspace(".")` creates a workspace in the current directory or in `output_dir` and returns its path. Document operations require a `source` such as `workspace_dir / "manuscript/main.md"`. Use `config` to select a TOML file. `inspect_extensions` queries the registry without a template.
 
 - **`init_workspace(project_slug=None, *, output_dir=".", starter=None, lang=None, no_input=None, overwrite=False)`** — initializes a workspace from the bundled Cookiecutter starter and returns its resolved `Path`. With `"."` it appends `[tool.typeast]` to an existing `pyproject.toml`, preserving prior settings. An existing Typeast table raises an error even with `overwrite=True`. Choose `"manuscript"` (default), `"plugin"` or `"combined"` for `starter`. A standalone plugin has no manuscript. Use `inspect_extensions` to check registration.
-- **`publish(source, *, config=None, profile=None, output=None, progress=None, ...)`** — runs the complete publication pipeline, writes the DOCX and `.build.json`, runs `post-publish` hooks, and returns the actual output `Path`.
-- **`render(source, *, config=None, profile=None, output=None, progress=None)`** — runs through `post-render` and writes an intermediate DOCX to an unused path.
-- **`render_bytes(source, *, config=None, profile=None, progress=None, historical=False)`** — returns post-render DOCX `bytes` in memory without writing files or reports. `historical=True` enables fallback to historical defaults for Git baseline comparison.
-- **`check(source, *, config=None, profile=None)`** — runs workspace preflight through `post-parse` and workspace AST preparation.
-- **`inspect_pipeline(source, *, config=None, profile=None, ...)`** — returns the structured pipeline plan dictionary.
+- **`publish(source, *, config=None, profile=None, overrides=None, output=None, progress=None, ...)`** — runs the complete publication pipeline, writes the DOCX and `.build.json`, runs `post-publish` hooks, and returns the actual output `Path`.
+- **`render(source, *, config=None, profile=None, overrides=None, output=None, progress=None)`** — runs through `post-render` and writes an intermediate DOCX to an unused path.
+- **`render_bytes(source, *, config=None, profile=None, overrides=None, progress=None, historical=False)`** — returns post-render DOCX `bytes` in memory without writing files or reports. `historical=True` enables fallback to historical defaults for Git baseline comparison.
+- **`check(source, *, config=None, profile=None, overrides=None)`** — runs through `post-parse`, validates bindings and returns the entry path.
+- **`inspect_pipeline(source, *, config=None, profile=None, overrides=None, ...)`** — returns the structured pipeline plan dictionary.
 - **`inspect_extensions(kind=None, *, name=None, config=None, builtins=False, lang="en")`** — queries registered extension metadata and packaged help.
+
+### Expand an entry with workspace settings {#workspace-expansion}
+
+Run this example at the workspace root with a `draft` profile and an unused `manuscript/expanded.md` path. The directory passed to `expanded_markdown` determines the base for relative resource paths.
+
+```python
+from pathlib import Path
+
+from typeast import expanded_markdown
+from typeast.workspace import WorkspaceEngine, inspect_pipeline
+
+source = Path("manuscript/main.md").resolve()
+target = source.with_name("expanded.md")
+engine = WorkspaceEngine(Path.cwd(), source)
+options = {"build": {"read-only": False}, "title": "Review copy"}
+data = expanded_markdown(source, target.parent, engine=engine, profile="draft", overrides=options)
+with target.open("xb") as stream:
+    stream.write(data)
+
+assert engine.effective_profile == "draft"
+plan = inspect_pipeline(source, profile="draft", overrides=options)
+assert plan["profile"] == "draft"
+assert plan["output_read_only"] is False
+```
+
+Pass nested dictionaries to `overrides`. The API uses the same [precedence](../guide/workspace-and-config#entry-overrides) as `--set`. `profile=` takes priority over `build.profile`. `engine.build_profile` supplies the engine's requested name when `profile=` is omitted. `engine.effective_profile` reports the current selection or `None`.
+
+`RenderEngine.expand()`, `RenderEngine.render()`, `render_docx()` and `expanded_markdown()` also accept `profile=` and `overrides=`. Options apply to one call. Expansion stops after the parser. The [exported Markdown](../extending/architecture#parser-output) is ordinary source and stores no profile selection.
 
 ## Standalone Engine API (`typeast` & `typeast.engine`)
 
@@ -130,6 +158,6 @@ class BuildLog:
 publish("manuscript/main.md", progress=BuildLog())
 ```
 
-Each `ProgressEvent` has a `kind` and `name`. A workspace build emits `stage` transitions, `template` loads, `hook` calls, `work` counts, `warning` messages and `output` paths as applicable. Hook events include `queue` and `status` (`running`, `completed` or `failed`). The final event for each hook includes `elapsed` in seconds.
+Each `ProgressEvent` has a `kind` and `name`. A workspace build emits `stage` transitions, a `profile` event for a named selection, `template` loads, `hook` calls, `work` counts, `warning` messages and `output` paths as applicable. Hook events include `queue` and `status` (`running`, `completed` or `failed`). The final event for each hook includes `elapsed` in seconds.
 
 In a `post-parse` or `pre-render` hook, call `ctx.advance("Figures", current, total, path=path)` to report a known amount of work. Use the number of completed items for `current`, starting at zero and ending at `total`. The optional `path` identifies the item being processed.

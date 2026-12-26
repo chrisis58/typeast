@@ -191,7 +191,7 @@ def apply_typography(doc, node):
                                   "balance-fullwidth-halfwidth", "compatibility-mode"})
     for key, value in options.items():
         if key == "compatibility-mode":
-            # Pandoc represents YAML numbers as metadata text, including on replay.
+            # Pandoc represents YAML numbers as metadata text.
             if value["t"] not in {"MetaInlines", "MetaString"} or plain(value) not in {"11", "12", "14", "15"}:
                 raise ValueError(f"{where}.{key}: expected a supported integer mode (11, 12, 14, 15)")
         elif value["t"] != "MetaBool":
@@ -841,13 +841,14 @@ def pandoc_docx(tree, directory, *, reference_doc=None):
         return pandoc([*options, f"--data-dir={folder}"], directory, data)
 
 
-def render_docx(source, *, engine=None, output_dir=None):
+def render_docx(source, *, engine=None, output_dir=None, overrides=None, profile=None):
     """Return DOCX bytes. A caller may pass an engine with registered renderers."""
     source = Path(source).resolve()
     from . import RenderEngine
 
     engine = engine or RenderEngine()
-    return _write_docx(engine._expand(source), engine, output_dir)
+    parsed = engine._parse_document(source, overrides=overrides, profile=profile)
+    return _write_docx(parsed, engine, output_dir)
 
 
 def _render_docx_from_ast(parsed, *, engine, output_dir, link_base):

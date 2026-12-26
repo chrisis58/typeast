@@ -52,13 +52,14 @@ class WordExportTests(unittest.TestCase):
             self.assertEqual(z.read('word/media/image.bin'), b'preserved media')
 
     def test_failed_word_update_preserves_published_output(self):
-        engine = SimpleNamespace(root=ROOT / 'examples',
+        engine = SimpleNamespace(root=ROOT / 'examples', effective_profile=None,
                                  entry=ROOT / 'examples/pages/report.md',
                                  report={}, trace=ExecutionTrace(None), active_style_sets=[],
                                  post_publish=(), finish_docx=lambda data, **kwargs: data,
                                  entry_metadata={}, config_path=None,
                                  pre_publish=(hook_registration(word_update),),
-                                 notify=lambda message: None, _load=lambda source: source, _parse_loaded_template=lambda template: None, output_read_only=True)
+                                 notify=lambda message: None, _load=lambda source, **kwargs: source,
+                                 _parse_loaded_template=lambda template: None, output_read_only=True)
         with TemporaryDirectory() as directory:
             path = Path(directory) / 'output.docx'
             path.write_bytes(b'previous output')
@@ -72,12 +73,13 @@ class WordExportTests(unittest.TestCase):
             self.assertFalse(path.with_suffix('.build.json').exists())
 
     def test_disabled_word_update_does_not_start_word(self):
-        engine = SimpleNamespace(root=ROOT / 'examples',
+        engine = SimpleNamespace(root=ROOT / 'examples', effective_profile=None,
                                  entry=ROOT / 'examples/pages/notes.md',
                                  report={}, trace=ExecutionTrace(None), active_style_sets=[],
                                  post_publish=(), finish_docx=lambda data, **kwargs: data,
                                  pre_publish=(),
-                                 notify=lambda message: None, _load=lambda source: source, _parse_loaded_template=lambda template: None, output_read_only=True)
+                                 notify=lambda message: None, _load=lambda source, **kwargs: source,
+                                 _parse_loaded_template=lambda template: None, output_read_only=True)
         with TemporaryDirectory() as directory:
             path = Path(directory) / 'preview.docx'
             with patch('typeast.workspace.pipeline.configure_pandoc', return_value='pandoc test'), \

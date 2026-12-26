@@ -23,7 +23,7 @@ Children can compose other files. Cycles are reported with the path chain. Each 
 
 Use a `::: {layout="page-layout"}` Div to group paragraphs and composition links. Expansion retains nested [layout bindings](layout.md).
 
-With `provide: {theme: {ink: blue}}` on an assembly, descendants can call `ctx.inject("theme.ink", default="black")`. Profiles can override `provide`. Expansion stores intermediate providers from outer to inner in each branch's generated `typeast.context.providers`. Handwritten templates use `provide`. Replacing a mapping with `null` clears inherited fields even if a deeper scope creates another mapping. Repeated leaves have independent scopes. Replay and embedding retain these scopes. Local parameters belong to their declaring template.
+With `provide: {theme: {ink: blue}}` on an assembly, descendants can call `ctx.inject("theme.ink", default="black")`. Profiles can override `provide`. Expansion stores intermediate providers from outer to inner in each branch's generated `typeast.context.providers`. Handwritten templates use `provide`. Replacing a mapping with `null` clears inherited fields even if a deeper scope creates another mapping. Repeated leaves have independent scopes. Exported Markdown and nested compositions retain these scopes. Local parameters belong to their declaring template.
 
 Each expanded leaf becomes a renderer-bound Div. Its leading `{.yaml .typeast-params}` block carries local parameters and `typeast.context.source`. Children can override local values for the selected profile. See [Local profiles and source paths](markdown.md#local-profiles-and-source-paths).
 
@@ -31,11 +31,15 @@ Each expanded leaf becomes a renderer-bound Div. Its leading `{.yaml .typeast-pa
 
 Nested assemblies expand in place. Typeast assigns sections along the expanded renderer tree. A renderer with `section=True` shares one section with its descendants. Each uncovered leaf gets a continuous section. Repeated templates have independent data. See [Renderer sections and page breaks](layout.md#renderer-sections-and-page-breaks).
 
-## Parsing and replay
+## Dependency graph and Markdown export
 
-Each `pre-parse` step takes and returns the entry `Template`. The parser then loads children recursively and detects cycles. Pandoc reads the entry and its nested Markdown templates together so footnotes and link definitions can span files. Other parsers produce independent subtrees. Keep cross-file definitions in a single joint read. `post-parse` sees the merged AST.
+`pre-parse` transforms the entry before the parser discovers links. Each `.compose` occurrence creates a directed edge in document order. A reference back to an active file reports the full cycle. A reference to a completed file reuses the source and its outgoing links, with a fresh binding for each occurrence.
 
-Expanded Markdown retains resolved bindings. Replay uses `markdown` and skips consumed source and AST queues. Run `typeast inspect pipeline entry.md` for parser and template origins. The build report's `parsers` array lists actual calls. The Markdown parser counts each leaf template occurrence in `report.sources`.
+Pandoc reads all Markdown instances together. Links and notes can use definitions from other files in the same read. Other parsers produce independent subtrees. Typeast inserts each subtree at its original slot and runs the entry's `post-parse` queue once on the complete AST.
+
+`expanded_markdown()` exports the assembled Markdown before AST hooks. It retains pending queues and local bindings. The file is an ordinary input and uses the current defaults, profile and explicit overrides when built.
+
+`typeast inspect pipeline entry.md` lists loaded templates and ordered parts. The build report's `parsers` array records parser invocations. `report.sources` counts leaf instances, including repeated references.
 
 ## Custom lists
 

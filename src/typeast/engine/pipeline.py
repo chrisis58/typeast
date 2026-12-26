@@ -13,18 +13,17 @@ import shutil
 import subprocess
 from types import MappingProxyType
 from urllib.parse import quote, unquote, urlsplit
-from uuid import uuid4
 
 from .diagnostics import DiagnosticError
 from .execution import Execution, ExecutionTrace, emit_progress
 from .extensions import HOOK_KINDS, TemplateAlias, extension_handlers, hook_registration
 from .html_blocks import normalize_col_tags, normalize_html_blocks
 from .html_images import normalize_html_images
-from .bindings import (Binding, BindingPlan, arguments, binding_name, hook_views, is_expanded, owns_section,
+from .bindings import (Binding, BindingPlan, arguments, binding_name, hook_views, owns_section,
                        renderer_params, source_name, sync_edits, take_source, with_source)
-from .metadata import (LegacyConfigurationError, apply_profile, build_metadata,
-                       expanded_profile, local_parameters, merge_metadata, metadata_list,
-                       metadata_mapping, resolve_metadata_includes, to_meta, yaml_mapping)
+from .metadata import (LegacyConfigurationError, build_metadata, local_parameters,
+                       merge_metadata, metadata_mapping, resolve_metadata_includes, resolve_profile,
+                       same_value, to_meta, yaml_mapping)
 from .providers import Scope, provided
 from .sections import SectionNode, SectionWriter
 from .styles import ResolvedStyles, StyleRegistry, StyleSet, explicit_style_keys
@@ -46,9 +45,10 @@ def pandoc_executable():
     return str(Path(shutil.which(candidate) or candidate).resolve())
 
 
-def pandoc(args, source_dir, data=None):
+def pandoc(args, source_dir, data=None, *, fail_on_warnings=True):
+    flags = ["--fail-if-warnings"] if fail_on_warnings else []
     process = subprocess.run(
-        [pandoc_executable(), "--fail-if-warnings", *args], input=data, cwd=source_dir,
+        [pandoc_executable(), *flags, *args], input=data, cwd=source_dir,
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False,
     )
     if process.returncode:
@@ -56,36 +56,9 @@ def pandoc(args, source_dir, data=None):
     return process.stdout
 
 
-def markdown_bytes(tree, directory, *, standalone=False):
-    """Keep literal punctuation that the smart Markdown writer would reinterpret."""
-    prefix = 'quotation' + uuid4().hex
-    tokens = {char: prefix + str(index) + 'end' for index, char in enumerate('‘’“”')}
-
-    def protect(value):
-        if isinstance(value, list):
-            return [protect(item) for item in value]
-        if not isinstance(value, dict):
-            return value
-        kind = value.get('t')
-        if kind == 'Str':
-            # A standalone em dash becomes "---", a rule or table separator
-            # on the next read. Keep the original glyph and column width.
-            if re.fullmatch('[–—]+', value['c']):
-                return {'t': 'RawInline', 'c': ['markdown', value['c']]}
-            return dict(value, c=value['c'].translate(str.maketrans(tokens)))
-        return {key: protect(item) for key, item in value.items()}
-
-    options = ['-f', 'json', '-t', PANDOC_FORMAT, '--wrap=preserve']
-    if standalone:
-        options.append('--standalone')
-    data = pandoc(options, directory, json.dumps(protect(tree)).encode())
-    for char, token in tokens.items():
-        data = data.replace(token.encode(), char.encode())
-    return data
-
-
-def parse_markdown(text, directory):
-    tree = json.loads(pandoc(["-f", PANDOC_FORMAT, "-t", "json"], directory, normalize_col_tags(text).encode()))
+def parse_markdown(text, directory, *, fail_on_warnings=True):
+    tree = json.loads(pandoc(["-f", PANDOC_FORMAT, "-t", "json"], directory, normalize_col_tags(text).encode(),
+                              fail_on_warnings=fail_on_warnings))
     return normalize_html_images(normalize_html_blocks(tree, directory, pandoc))
 
 
@@ -258,7 +231,7 @@ class RenderPipeline:
 
     def __init__(self, *handlers, progress=None):
         self._progress = progress
-        self.build_profile = None
+        self.build_profile = None  # Requested by the caller, independent of the last entry.
         self.parsers = {}
         self.renderers = {}
         self.layouts = {}
@@ -275,8 +248,8 @@ class RenderPipeline:
         self.bindings = []
         self.parts = []
         self._reference_dirs = {}
-        self._profile = self.build_profile
-        self._completed_ast_steps = set()
+        self.effective_profile = None
+        self._entry_build = {}
         self._style_renderers = set()
         self._style_keys = set()
 
@@ -343,19 +316,13 @@ class RenderPipeline:
         """Names selected for the last parsed document, including nested bindings."""
         return self._styles.active_names(self._style_renderers, self._style_keys)
 
-    def _style_defaults(self, tree, *, exporting=False):
+    def _style_defaults(self, tree):
         active = self.active_style_sets
         styles = self._styles.metadata(self._style_renderers, active)
         if not styles:
             return
         docx = metadata_mapping(tree['meta'].get('docx', {}), 'docx')
         overrides = metadata_mapping(docx.get('styles', {}), 'docx.styles')
-        if exporting:
-            inactive = {spec.key for name, (group, _) in self._styles.groups.items()
-                        if name not in active for spec in group.styles}
-            shared = inactive & styles.keys()
-            if shared:
-                tree['meta']['part-style-defaults'] = sorted(shared)
         resolved = merge_metadata(styles, overrides, path=('docx', 'styles'))
         tree['meta']['docx'] = {**docx, 'styles': resolved}
 
@@ -412,14 +379,15 @@ class RenderPipeline:
         raise DiagnosticError("unknown_hook", f"build.{stage}: {message}", field=f"build.{stage}",
                               hint="Check the hook name and registered plugins with typeast inspect hooks.")
 
-    def _load(self, path, *, child=False):
+    def _load(self, path, *, child=False, overrides=None, profile=None):
         """Load the template, its configuration and its structural alias."""
         self.notify(f"Read template: {path}")
         try:
             template = Template.load(path)
             if child:
                 template.params = self._child_parameters(template.params, path)
-            return self.resolve_template(self._resolve_template(template, child=child))
+            return self.resolve_template(self._resolve_template(template, child=child, overrides=overrides,
+                                                                profile=profile))
         except LegacyConfigurationError:
             raise
         except DiagnosticError as error:
@@ -432,7 +400,7 @@ class RenderPipeline:
     def _child_parameters(self, params, path):
         # A child may also be a standalone entry. Only the selected business
         # parameters survive inclusion. Resolve structural aliases afterwards.
-        return local_parameters(params, self._profile, path)
+        return local_parameters(params, self.effective_profile, path)
 
     def resolve_template(self, template):
         """Resolve structural fields after profile selection. Divs never resolve aliases."""
@@ -469,10 +437,11 @@ class RenderPipeline:
                                   field="renderer", hint="Check the renderer name and registered plugins.")
         return template
 
-    def _resolve_template(self, template, *, child=False):
+    def _resolve_template(self, template, *, child=False, optional_profile=False, overrides=None, profile=None):
         if not child:
-            template.params = apply_profile(template.params, template.path, self.build_profile,
-                                            required=self.build_profile is not None)
+            template.params, self.effective_profile = resolve_profile(
+                template.params, template.path, self.build_profile if profile is None else profile,
+                overrides=overrides, optional=optional_profile)
             template.renderer = template.params.pop('renderer', template.renderer)
         return template
 
@@ -532,7 +501,7 @@ class RenderPipeline:
                 layouts = [v for k, v in attr[2] if k == 'layout']
                 if layouts or name:
                     kind = 'renderer' if name else 'layout'
-                    child, params, blocks, providers = arguments(value, path, self._profile, kind=kind)
+                    child, params, blocks, providers = arguments(value, path, self.effective_profile, kind=kind)
                     if name:
                         declaration = self.renderers[name].__typeast_renderer__
                         section = owns_section(declaration, params, child)
@@ -585,8 +554,7 @@ class RenderPipeline:
         self._style_renderers.add(root.renderer)
         names = frozenset([root.renderer, *(item.name for item in plan.values())])
         self._check_parameters(root.renderer, root.params, root.path, renderers=names)
-        defaults = metadata_list(tree['meta'].pop('part-style-defaults', []), 'part-style-defaults')
-        self._style_keys = set(explicit_style_keys(tree['meta'], generated=defaults, defaults=self._docx_defaults))
+        self._style_keys = set(explicit_style_keys(tree['meta'], defaults=self._docx_defaults))
         self.layout_bindings = []
         self.bindings = []
         self.parts = []
@@ -623,17 +591,33 @@ class RenderPipeline:
             template = self.resolve_template(replace(source, params=params, path=path))
         else:
             template = self._load(path, child=True)
-        if is_expanded(template.params):
-            self._validate_replay(template)
-            template.parser = "markdown"
         return template
 
-    def _prepare_source(self, template, ast_steps):
+    def _check_entry_config(self, params, path, stage, name):
+        """Extensions may rewrite content, but cannot reschedule a loaded entry."""
+        if not isinstance(params, dict):
+            raise DiagnosticError('invalid_template', f'{stage} {name!r} must leave entry parameters as a mapping',
+                                  path=path)
+        field = next((key for key in ('profiles', 'include', 'parser', 'renderer') if key in params), None)
+        build = params.get('build', {})
+        if not same_value(self._entry_build, build):
+            field = 'build'
+            if isinstance(build, dict) and 'build' in params:
+                for key in sorted(self._entry_build.keys() | build.keys(), key=str):
+                    if (key not in build or key not in self._entry_build
+                            or not same_value(build[key], self._entry_build[key])):
+                        field = f'build.{key}'
+                        break
+        if field:
+            raise DiagnosticError('frozen_entry_config', f'{stage} {name!r} changed {field} after loading',
+                                  field=field, path=path,
+                                  hint='Set build options and profiles on the source entry before expansion.')
+
+    def _prepare_source(self, template):
         try:
             build = build_metadata(template.params, template.path)
             steps = self._parse_queue(build, "pre-parse")
-            for stage in ast_steps:
-                ast_steps[stage] = self._parse_queue(build, stage)
+            self._entry_build = deepcopy(build)
             if not build:
                 template.params.pop("build", None)
             for name, prepare in steps:
@@ -642,6 +626,7 @@ class RenderPipeline:
                     if not isinstance(result, Template):
                         raise DiagnosticError('invalid_source_result', f'{name}: pre-parse must return a Template',
                                               field='build.pre-parse', path=template.path)
+                    self._check_entry_config(result.params, template.path, 'pre-parse', name)
                     template = self._resolve_names(result)
             return template
         except LegacyConfigurationError:
@@ -659,12 +644,14 @@ class RenderPipeline:
             raise DiagnosticError.template_cycle((*parents, path))
         name = self._resolve_names(template).parser
         with self.trace.parser(name, source=source_name(path, self._source.parent)) as run:
-            ctx = ParserContext(template, self._profile, self._load_input,
+            ctx = ParserContext(template, self.effective_profile, self._load_input,
                                 lambda child: self._parse_input(child, (*parents, path)),
                                 self._check_parameters, self._parser_renderers, self._reference_dirs,
                                 log=run.log, report=run.report)
             try:
                 tree = self.parsers[name](ctx)
+                if not parents:
+                    self._check_entry_config(template.params, path, 'parser', name)
                 version = tree.get('pandoc-api-version') if isinstance(tree, dict) else None
                 blocks = tree.get('blocks') if isinstance(tree, dict) else None
                 if not isinstance(blocks, list) or any(
@@ -686,16 +673,6 @@ class RenderPipeline:
             except ValueError as exc:
                 raise DiagnosticError('invalid_template', str(exc), path=path, field='parser') from exc
 
-    def _validate_replay(self, template):
-        # Expanded files already contain the results of their source and AST
-        # queues. Never silently discard explicitly supplied work on replay.
-        build = build_metadata(template.params, template.path)
-        for stage in ("pre-parse", "post-parse", "pre-render"):
-            if stage in build and self._parse_queue(build.copy(), stage):
-                raise DiagnosticError("replay_queue_conflict", f"build.{stage} cannot run on expanded Markdown",
-                                      field=f"build.{stage}", path=template.path,
-                                      hint="Configure this step in the source template and expand it again.")
-
     def _parse_queue(self, build, stage):
         queue = build.pop(stage, [])
         if not isinstance(queue, list):
@@ -710,10 +687,6 @@ class RenderPipeline:
             steps.append((step.name, step.callback))
         return steps
 
-    def ast_step_applied(self, name):
-        """Whether this document has already run the given AST hook."""
-        return name in self._completed_ast_steps
-
     def _apply_ast_steps(self, stage, steps, root, tree):
         context_type = {'post-parse': PostParseContext, 'pre-render': PreRenderContext}[stage]
         for name, prepare in steps:
@@ -723,63 +696,64 @@ class RenderPipeline:
                                      _progress=self._progress))
                 if not isinstance(tree.get('meta'), dict):
                     raise ValueError(f'{root.path}: {name} must leave ast.meta as a mapping')
+                self._check_entry_config(tree['meta'], root.path, stage, name)
                 root.params = tree['meta']
                 self._scan(root, tree)
-                self._completed_ast_steps.add(name)
-
-    def _after_parse(self, root, tree):
-        """Apply workspace-level AST preparation after the entry queue."""
 
     def _finish_parse(self, root, tree, ast_steps, *, run_pre_render):
-        tree['meta'] = root.params
-        self._scan(root, tree, resources='load')
-        self._reference_dirs.clear()
         self._apply_ast_steps('post-parse', ast_steps['post-parse'], root, tree)
-        self._after_parse(root, tree)
         if run_pre_render:
             emit_progress(self._progress, 'stage', 'RENDER')
             self._apply_ast_steps('pre-render', ast_steps['pre-render'], root, tree)
         return self._validate_bindings(root, tree)
 
-    def _expand(self, target, *, run_pre_render=True):
+    def _load_entry(self, target, *, overrides=None, profile=None):
         self._reset_execution()
         self._validate_extensions()
-        root = self._load(Path(target).resolve())
+        return self._load(Path(target).resolve(), overrides=overrides, profile=profile)
+
+    def _parse_document(self, target, *, overrides=None, profile=None, run_pre_render=True):
+        root = self._load_entry(target, overrides=overrides, profile=profile)
         return self._parse_loaded_template(root, run_pre_render=run_pre_render)
 
     def _parse_loaded_template(self, root, *, run_pre_render=True):
-        """PARSE a loaded template and assemble its Pandoc document."""
-        ast_steps = {"post-parse": [], "pre-render": []}
-        replay = is_expanded(root.params)
-        selection = expanded_profile(root.params)
-        self._profile = self.build_profile or selection
-        if replay:
-            self._validate_replay(root)
-            root.params['typeast'].pop('expanded')
-            root.parser = 'markdown'
-        else:
-            root = self._prepare_source(root, ast_steps)
+        root, tree = self._parse_source(root)
+        build = build_metadata(root.params, root.path)
+        try:
+            ast_steps = {stage: self._parse_queue(build, stage) for stage in ('post-parse', 'pre-render')}
+        except DiagnosticError as error:
+            error.at(root.path)
+            raise
+        if not build:
+            root.params.pop('build', None)
+        self._entry_build = deepcopy(build)
+        return self._finish_parse(root, tree, ast_steps, run_pre_render=run_pre_render)
+
+    def _parse_source(self, root):
+        """Run the entry source hooks and parser. Only the parser assembles children."""
+        root = self._prepare_source(root)
         self._source = take_source(root.params, root.path)
         self._parser_renderers = MappingProxyType({n: h.__typeast_renderer__ for n, h in self.renderers.items()})
         tree = self._parse_input(root)
-        return self._finish_parse(root, tree, ast_steps, run_pre_render=run_pre_render)
+        tree['meta'] = root.params
+        self._scan(root, tree, resources='load')
+        self._reference_dirs.clear()
+        return root, tree
 
-    def _export_tree(self, target, base, *, markdown=False):
-        root, tree, _, _ = self._expand(target)
-        self._style_defaults(tree, exporting=True)
-        if markdown:
-            self._scan(root, tree, resources='save')
+    def _parser_output(self, target, base, *, overrides=None, profile=None):
+        """Keep pending AST queues in the document and stop at the parser boundary."""
+        entry = self._load_entry(target, overrides=overrides, profile=profile)
+        root, tree = self._parse_source(entry)
         meta = with_source(tree['meta'], source_name(self._source, base))
-        meta['typeast']['expanded'] = {'profile': self._profile} if self._profile else {}
         if root.renderer != 'markdown':
             meta['renderer'] = root.renderer
         tree['meta'] = meta
-        return tree
+        return root, tree
 
-    def expand(self, target, *, source_base=None):
-        """Return the expanded Pandoc AST before renderer dispatch."""
+    def expand(self, target, *, source_base=None, overrides=None, profile=None):
+        """Return the parser's Pandoc JSON without running AST hooks or renderers."""
         base = Path(source_base).resolve() if source_base else Path(target).resolve().parent
-        tree = self._export_tree(target, base)
+        _, tree = self._parser_output(target, base, overrides=overrides, profile=profile)
         tree['meta'] = to_meta(tree['meta'])['c']
         return tree
 
@@ -864,19 +838,24 @@ class RenderPipeline:
                                  "use image_target(resource_path(__file__, ...)) for a bundled image")
         return blocks
 
-    def render(self, target, *, wrap_part=None):
-        """Dispatch a template or a hand-written expanded document to Pandoc JSON."""
+    def render(self, target, *, wrap_part=None, overrides=None, profile=None):
+        """Render a source document to Pandoc JSON."""
         def outer(binding, ctx, blocks):
             return wrap_part(ctx, blocks) if binding.outer else blocks
 
         wrap = outer if wrap_part else None
-        return self._render_ast(self._expand(target), wrap_part=wrap)
+        parsed = self._parse_document(target, overrides=overrides, profile=profile)
+        return self._render_ast(parsed, wrap_part=wrap)
 
-    def _render_ast(self, parsed, *, wrap_part=None):
-        root, tree, plan, containers = parsed
+    def _render_metadata(self, tree):
         self._style_defaults(tree)
         meta = tree['meta']
         meta.pop('render-disable-section', None)
+        return meta
+
+    def _render_ast(self, parsed, *, wrap_part=None):
+        root, tree, plan, containers = parsed
+        meta = self._render_metadata(tree)
         styles = ResolvedStyles(meta.get('docx', {}).get('styles', {}))
         ctx = RendererContext(self._source, renderer_params(meta), tree['blocks'],
                               styles=styles, _scope=Scope(meta.pop('provide', {})))

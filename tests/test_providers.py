@@ -103,7 +103,7 @@ Outer
         root = {'ink': 'black', 'size': 12, 'labels': ('old',)}
         self.assertEqual(seen, [('leaf', parent), ('parent', parent), ('sibling', root), ('root', root)])
 
-    def test_repeated_templates_profiles_and_relocated_replay(self):
+    def test_repeated_templates_profiles_and_relocated_export(self):
         self.write('leaf.md', '''---
 renderer: probe
 profiles:
@@ -146,10 +146,10 @@ profiles:
         engine = RenderEngine(probe)
         engine.build_profile = 'draft'
         engine.render(entry)
-        replay = self.write('expanded.md', expanded_markdown(entry, self.root, engine=engine).decode())
+        copy_path = self.write('expanded.md', expanded_markdown(entry, self.root, engine=engine).decode())
         outer = self.write('outer.md', '---\nprovide: {theme: {ink: red}}\n---\n'
-                           '[Replay](expanded.md){.compose}\n')
-        RenderEngine(probe).render(replay)
+                           '[Export](expanded.md){.compose}\n')
+        RenderEngine(probe).render(copy_path)
         RenderEngine(probe).render(outer)
         self.assertEqual(seen, [('green', 13, 'serif'), ('green', 11, 'serif'),
                                 ('black', 13, 'serif'), ('black', 11, 'serif')] * 3)
@@ -166,7 +166,7 @@ profiles:
         entry = self.write('doc.md', '---\nprovide: {theme: {ink: old}}\n---\n'
                            '[Middle](middle.md){.compose}\n')
         outer = self.write('outer.md', '---\nprovide: {theme: {family: serif}}\n---\n'
-                           '[Replay](expanded.md){.compose}\n')
+                           '[Export](expanded.md){.compose}\n')
         for reset in ('null', 'false', '[one]'):
             with self.subTest(reset=reset):
                 seen.clear()
@@ -174,12 +174,12 @@ profiles:
                            '[Leaf](leaf.md){.compose}\n')
                 engine = RenderEngine(probe)
                 engine.render(entry)
-                replay = self.write('expanded.md', expanded_markdown(entry, self.root, engine=engine).decode())
-                engine.render(replay)
+                copy_path = self.write('expanded.md', expanded_markdown(entry, self.root, engine=engine).decode())
+                engine.render(copy_path)
                 engine.render(outer)
                 self.assertEqual(seen, [{'size': 10}] * 3)
 
-    def test_workspace_does_not_reapply_defaults_when_replaying_a_profile(self):
+    def test_exported_providers_obey_normal_workspace_precedence(self):
         self.write('pyproject.toml', '[tool.typeast]\nsource-root = "."\ndefaults = "defaults.yml"\n')
         self.write('defaults.yml', 'provide: {theme: {ink: black, size: 12}}\n'
                    'profiles: {draft: {provide: {theme: {ink: gray}}}}\n')
@@ -200,10 +200,10 @@ profiles:
 
         engine(entry, 'draft').render(entry)
         copy = expanded_markdown(entry, self.root, engine=engine(entry, 'draft'))
-        replay = self.write('expanded.md', copy.decode())
-        engine(replay, None).render(replay)
-        engine(replay, 'draft').render(replay)
-        self.assertEqual(seen, [{'ink': 'red', 'size': 12}] * 3)
+        copy_path = self.write('expanded.md', copy.decode())
+        engine(copy_path, None).render(copy_path)
+        engine(copy_path, 'draft').render(copy_path)
+        self.assertEqual(seen, [{'ink': 'red', 'size': 12}] * 2 + [{'ink': 'gray', 'size': 12}])
 
     def test_invalid_providers_fail_during_expansion(self):
         for value in ['null', '[oops]', '{a: {b.c: 1}}', '{"": 1}']:

@@ -1,0 +1,353 @@
+"""The effective entry is shared by the engine, workspace commands and publication hooks."""
+from contextlib import redirect_stderr, redirect_stdout
+from copy import deepcopy
+from dataclasses import replace
+from io import StringIO
+import json
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+from docx import Document
+
+from typeast import (RenderEngine, expanded_markdown, parser, plain, post_parse, post_publish,
+                     post_render, pre_parse, pre_publish, pre_render, render_docx, renderer)
+from typeast.engine import parse_markdown
+from typeast.engine.diagnostics import DiagnosticError
+from typeast.workspace import WorkspaceEngine, check, inspect_pipeline, publish, render_bytes
+from typeast.workspace.cli import main
+
+
+class EntryOptionsTests(unittest.TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        self.write('pyproject.toml', '[tool.typeast]\ndefaults = "defaults.yml"\n'
+                                      'plugins = [{factory = "sample::Plugin"}]\n')
+        self.write('defaults.yml', '{}\n')
+        self.extensions = []
+        plugin = SimpleNamespace(install=lambda engine: engine.register(*self.extensions),
+                                 prepare_markdown=lambda *_: self.fail('Implicit plugin method ran'))
+        loader = patch('typeast.workspace.pipeline.load_callable', return_value=lambda *_: plugin)
+        loader.start()
+        self.addCleanup(loader.stop)
+
+    def write(self, name, text):
+        path = self.root / name
+        path.write_text(text, encoding='utf-8')
+        return path
+
+    def test_default_profile_and_entry_snapshot_agree_across_consumers(self):
+        seen = []
+
+        @pre_parse('normalize')
+        def normalize(ctx):
+            return replace(ctx.template, params={**ctx.template.params, 'label': 'normalized'})
+
+        @parser('custom')
+        def custom(ctx):
+            seen.append(('parser', ctx.profile))
+            return parse_markdown(ctx.template.body, ctx.template.path.parent)
+
+        @post_parse('stamp')
+        def stamp(ctx):
+            ctx.ast['meta']['details'] = {'status': 'parsed'}
+            ctx.ast['blocks'].append({'t': 'Para', 'c': [{'t': 'Str', 'c': 'Stamp'}]})
+
+        @pre_render('ready')
+        def ready(ctx):
+            ctx.ast['meta']['details']['status'] = 'ready'
+
+        @renderer('note')
+        def note(ctx):
+            self.assertEqual(ctx.params['label'], 'normalized')
+            self.assertEqual(ctx.params['details']['status'], 'ready')
+            self.assertEqual(ctx.inject('theme', default=None), 'local')
+            return ctx.blocks
+
+        @pre_publish('observe')
+        def observe(ctx):
+            seen.append(('before', ctx.profile, deepcopy(ctx.entry_metadata)))
+            # A later hook must get its own copy, including nested containers.
+            ctx.entry_metadata['details'].clear()
+            return ctx.data
+
+        @post_publish('audit')
+        def audit(ctx):
+            seen.append(('after', ctx.profile))
+
+        self.extensions += [normalize, custom, stamp, ready, note, observe, audit]
+        self.write('defaults.yml', """profiles:
+  draft:
+    label: default
+    provide: {theme: default}
+    build: {output-subdir: default, post-publish: []}
+""")
+        src = self.write('source.md', """---
+build: {profile: draft}
+profiles:
+  draft:
+    parser: custom
+    renderer: note
+    label: original
+    provide: {theme: local}
+    build:
+      output-subdir: preview
+      pre-parse: [normalize]
+      post-parse: [stamp]
+      pre-render: [ready]
+      pre-publish: [observe, observe]
+      post-publish: [audit]
+---
+Text
+""")
+        snapshots = []
+        for profile in (None, 'draft'):
+            with self.subTest(profile=profile):
+                plan = inspect_pipeline(src, profile=profile)
+                self.assertEqual(plan['profile'], 'draft')
+                self.assertEqual(plan['queues']['post-publish'], ['audit'])
+                self.assertEqual(plan['queues']['post-parse'], ['stamp'])
+                with redirect_stdout(StringIO()) as console:
+                    main(['check', str(src), '--json'] + (['--profile', profile] if profile else []))
+                self.assertEqual(json.loads(console.getvalue())['profile'], 'draft')
+                seen.clear()
+                docx = publish(src, diff_base=None, profile=profile)
+                self.assertEqual(docx.parent, self.root / 'output/preview')
+                self.assertEqual([p.text for p in Document(docx).paragraphs], ['Text', 'Stamp'])
+                report = json.loads(docx.with_suffix('.build.json').read_bytes())
+                self.assertEqual(report['build_profile'], 'draft')
+                self.assertEqual(seen.pop(0), ('parser', 'draft'))
+                self.assertEqual([(s, p) for s, p, *_ in seen],
+                                 [('before', 'draft'), ('before', 'draft'), ('after', 'draft')])
+                for _, _, meta in seen[:2]:
+                    self.assertEqual(meta['label'], 'normalized')
+                    self.assertEqual(meta['details'], {'status': 'ready'})
+                    self.assertEqual(meta['provide'], {'theme': 'local'})
+                    self.assertNotIn('profiles', meta)
+                    self.assertNotIn('typeast', meta)
+                    snapshots.append(meta)
+        self.assertTrue(all(meta == snapshots[0] for meta in snapshots))
+
+    def test_defaults_include_profile_and_cli_merge_once_at_the_entry(self):
+        self.write('defaults.yml', 'build: {profile: draft, read-only: true}\n'
+                                   'profiles: {draft: {title: draft}, final: {title: final}}\n'
+                                   'article: {items: [default], defaults: 1}\n')
+        self.write('included.yml', 'article: {shared: included, defaults: 2}\n')
+        seen = []
+
+        @renderer('sample')
+        def sample(ctx):
+            seen.append(deepcopy(ctx.params))
+            return ctx.blocks
+
+        self.extensions.append(sample)
+        self.write('leaf.md', '---\nrenderer: sample\ntitle: local\nbuild: {profile: other}\n'
+                              'profiles: {final: {tag: local}}\n---\nBody')
+        entry = self.write('entry.md', '---\ninclude: included.yml\narticle: {shared: entry}\n'
+                           'profiles:\n  final:\n    article: {shared: final}\n---\n[Leaf](leaf.md){.compose}')
+        self.assertEqual(inspect_pipeline(entry)['profile'], 'draft')
+        args = {'build': {'profile': 'final', 'read-only': False, 'post-render': []},
+                'renderer': 'sample', 'title': 'cli', 'article': {'items': [], 'ok': False, 'v': 0}}
+        before = deepcopy(args)
+        self.assertEqual(check(entry, overrides=args), entry)
+        self.assertEqual(inspect_pipeline(entry, profile='draft', overrides=args)['profile'], 'draft')
+        self.assertTrue(render_bytes(entry, overrides=args).startswith(b'PK'))
+        self.assertEqual(seen[0], {'title': 'local', 'tag': 'local'})
+        self.assertEqual(seen[1], {'title': 'cli', 'article': {'defaults': 2, 'shared': 'final',
+                                                               'items': [], 'ok': False, 'v': 0}})
+        self.assertEqual(args, before)
+        seen.clear()
+        flags = ['--set', 'build.profile=final', '--set', 'build.read-only=false', '--set', 'renderer=sample',
+                 '--set', 'title=old', '--set', 'title=cli', '--set', 'article.items=[]',
+                 '--set', 'article.ok=false', '--set', 'article.v=0']
+        with redirect_stdout(StringIO()) as output:
+            main(['inspect', 'pipeline', str(entry), '--json', *flags])
+        plan = json.loads(output.getvalue())
+        self.assertEqual((plan['profile'], plan['output_read_only'], plan['renderer']), ('final', False, 'sample'))
+        with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+            main(['render', str(entry), *flags])
+        self.assertEqual(seen[1]['article'], {'defaults': 2, 'shared': 'final', 'items': [], 'ok': False, 'v': 0})
+        self.assertEqual(seen[1]['title'], 'cli')
+        self.assertEqual(inspect_pipeline(entry)['profile'], 'draft')
+
+    def test_export_is_parser_output_and_normal_input(self):
+        events = []
+
+        @pre_parse('source')
+        def transform(ctx):
+            events.append('source')
+            return replace(ctx.template, body='Changed')
+
+        @post_parse('append')
+        def append(ctx):
+            events.append('append')
+            ctx.ast['blocks'].append({'t': 'Para', 'c': [{'t': 'Str', 'c': 'Tail'}]})
+
+        @pre_render('finish')
+        def finish(ctx):
+            events.append('finish')
+
+        self.extensions += [transform, append, finish]
+        source = self.write('source.md', '---\nbuild:\n  pre-parse: [source]\n  post-parse: [append]\n'
+                            '  pre-render: [finish]\n---\nBody')
+        engine = WorkspaceEngine(self.root, source)
+        tree = engine.expand(source)
+        self.assertEqual(plain(tree['blocks']), 'Changed')
+        out = expanded_markdown(source, self.root, engine=engine, overrides={'title': 'Editor'})
+        self.assertEqual(events, ['source', 'source'])
+        self.assertNotIn(b'expanded:', out)
+        self.assertNotIn(b'Tail', out)
+        self.assertIn(b'Editor', out)
+        copied = self.write('copy.md', out.decode())
+        self.write('defaults.yml', 'build: {profile: edit}\nprofiles: {edit: {build: {output-subdir: changed}}}')
+        path = publish(copied, diff_base=None)
+        self.assertEqual(path.parent.name, 'changed')
+        self.assertEqual([p.text for p in Document(path).paragraphs], ['Editor', 'Changed', 'Tail'])
+        self.assertEqual(events, ['source', 'source', 'append', 'finish'])
+
+    def test_standalone_cli_and_workspace_progress(self):
+        source = self.write('source.md', '---\nprofiles: {compact: {build: {post-parse: [blank-compact]}}}\n'
+                                         '---\n示 例\n')
+        copy = self.root / 'copy.md'
+        subprocess.run([sys.executable, '-m', 'typeast.engine', str(source), '--profile', 'compact',
+                        '--set', 'title=One=Two', '-o', str(copy)], check=True, cwd=self.root)
+        text = copy.read_text(encoding='utf-8')
+        self.assertIn('示 例', text)
+        self.assertIn('One=Two', text)
+        for mode in ('rich', 'plain'):
+            with self.subTest(mode=mode), redirect_stderr(StringIO()) as log, redirect_stdout(StringIO()):
+                main(['publish', str(source), '--no-diff', '--progress', mode,
+                      '--set', 'build.profile=compact', '--set', 'build.output-filename=sample'])
+                self.assertIn('compact', log.getvalue())
+        self.assertEqual(Document(self.root / 'output/sample.docx').paragraphs[0].text, '示例')
+
+    def test_cli_and_api_match_for_nested_yaml_and_explicit_runtime_options(self):
+        self.write('config.yml', 'build: {profile: default}\nprofiles: {default: {}, proof: {title: Draft}}\n')
+        source = self.write('doc.md', '---\ninclude: config.yml\nbuild: {profile: proof}\n---\nContent')
+        self.assertEqual(inspect_pipeline(source)['profile'], 'proof')
+        expected = {'label': 'false', 'date': '2026-01-01', 'items': [1, False, None], 'meta': {'deep': 'yes'}}
+        calls = []
+
+        @renderer('typed')
+        def typed(ctx):
+            self.assertEqual(ctx.params['custom'], expected)
+            calls.append(ctx.params['title'])
+            return ctx.blocks
+
+        @pre_publish('record')
+        def record(ctx):
+            opt = ctx.entry_metadata
+            self.assertEqual(opt['build']['pre-publish'], ['record'])
+            self.assertEqual(opt['custom'], expected)
+            self.assertEqual(ctx.profile, 'proof')
+            return ctx.data
+
+        self.extensions += [typed, record]
+        flags = ['--set', 'renderer=typed', '--set', 'custom.label="false"', '--set', 'custom.date=2026-01-01',
+                 '--set', 'custom.items=[1, false, null]', '--set', 'custom.meta={deep: yes}',
+                 '--set', 'build.pre-publish=[git-review, record]', '--set', 'build.output-filename=ignored']
+        with redirect_stdout(StringIO()) as check_json:
+            main(['check', str(source), '--json', *flags])
+        self.assertEqual(json.loads(check_json.getvalue())['profile'], 'proof')
+        dest = self.root / 'selected.docx'
+        with redirect_stdout(StringIO()) as plan_json:
+            main(['inspect', 'pipeline', str(source), '--json', '--no-diff', '-o', str(dest), *flags])
+        plan = json.loads(plan_json.getvalue())
+        self.assertEqual(plan['queues']['pre-publish'], ['record'])
+        self.assertEqual(plan['output'], str(dest))
+        with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+            main(['publish', str(source), '-o', str(dest), '--no-diff', *flags])
+        self.assertTrue(dest.is_file())
+        opts = {'custom': expected, 'renderer': 'typed', 'build': {'pre-publish': ['git-review', 'record']}}
+        publish(source, diff_base=None, overrides=opts)
+        self.assertTrue(render_docx(source, engine=RenderEngine(typed), overrides=opts).startswith(b'PK'))
+        self.assertEqual(calls, ['Draft'] * 3)
+        self.assertEqual(opts['build']['pre-publish'], ['git-review', 'record'])
+
+    def test_invalid_options_fail_with_structured_diagnostics(self):
+        entry = self.write('entry.md', 'Body')
+        for arg in ('empty', 'a..b=false', '=1', 'a=[', 'x={a: 1, a: 2}', 'x=!!binary a'):
+            with self.subTest(arg=arg), redirect_stdout(StringIO()) as out, self.assertRaises(SystemExit):
+                main(['check', str(entry), '--json', '--set', arg])
+            self.assertEqual(json.loads(out.getvalue())['diagnostics'][0]['code'], 'invalid_override')
+        for value in (False, '', 1, None):
+            with self.subTest(value=value), self.assertRaises(DiagnosticError) as raised:
+                check(entry, overrides={'build': {'profile': value}})
+            self.assertEqual(raised.exception.code, 'invalid_profile')
+        for arg in ('nope', {1: 2}, {'nested': {1: 3}}):
+            with self.subTest(arg=arg), self.assertRaises(DiagnosticError):
+                check(entry, overrides=arg)
+        with self.assertRaisesRegex(DiagnosticError, 'unknown build profile'):
+            check(entry, overrides={'build': {'profile': 'absent'}})
+        bad = self.write('bad.md', '---\nprofiles: {draft: {build: {profile: final}}}\n---\nText')
+        with self.assertRaises(DiagnosticError) as err:
+            check(bad)
+        self.assertEqual(err.exception.field, 'profiles.draft.build.profile')
+
+    def test_direct_overrides_are_isolated_and_select_parser(self):
+        @parser('test')
+        def custom(ctx):
+            return parse_markdown(ctx.template.params['text'], ctx.template.path.parent)
+
+        src = self.write('entry.md', '---\nprofiles: {one: {text: One}}\n---\nBody')
+        engine = RenderEngine(custom)
+        opts = {'parser': 'test', 'build': {'profile': 'one'}}
+        self.assertEqual(plain(engine.render(src, overrides=opts)['blocks']), 'One')
+        self.assertEqual(plain(engine.expand(src, overrides={**opts, 'text': 'Two'})['blocks']), 'Two')
+        self.assertEqual(plain(engine.render(src)['blocks']), 'Body')
+        self.assertIsNone(engine.effective_profile)
+
+    def test_scheduling_fields_cannot_be_changed_after_loading(self):
+        @post_render('first')
+        def first(ctx):
+            return ctx.data
+
+        def change(params):
+            params['build']['post-render'].append('first')
+
+        @pre_parse('rewrite')
+        def rewrite(ctx):
+            params = dict(ctx.template.params)
+            change(params)
+            return replace(ctx.template, params=params)
+
+        @parser('alter')
+        def alter(ctx):
+            change(ctx.template.params)
+            return parse_markdown(ctx.template.body, ctx.template.path.parent)
+
+        @post_parse('reschedule')
+        def reschedule(ctx):
+            ctx.ast['meta']['build']['read-only'] = 1
+
+        @pre_render('replace')
+        def replace_all(ctx):
+            ctx.ast['meta'] = {'label': 'oops'}
+
+        @pre_render('add-profile')
+        def add_profile(ctx):
+            ctx.ast['meta']['profiles'] = {'other': {}}
+
+        self.extensions += [first, rewrite, alter, reschedule, replace_all, add_profile]
+        for stage, name, field in [('pre-parse', 'rewrite', 'build.post-render'),
+                                   ('parser', 'alter', 'build.post-render'),
+                                   ('post-parse', 'reschedule', 'build.read-only'),
+                                   ('pre-render', 'replace', 'build'),
+                                   ('pre-render', 'add-profile', 'profiles')]:
+            with self.subTest(stage=stage, name=name):
+                selector = 'parser: alter\n' if stage == 'parser' else ''
+                queue = '' if selector else f'  {stage}: [{name}]\n'
+                path = self.write('source.md', f'---\n{selector}build:\n{queue}'
+                                  '  post-render: [first]\n  read-only: true\n---\nBody')
+                with self.assertRaises(DiagnosticError) as caught:
+                    render_bytes(path)
+                self.assertEqual(caught.exception.code, 'frozen_entry_config')
+                self.assertEqual(caught.exception.field, field)
+                self.assertIn(name, str(caught.exception))
+                self.assertEqual(caught.exception.path, str(path))

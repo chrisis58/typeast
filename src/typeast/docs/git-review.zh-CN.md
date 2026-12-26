@@ -15,6 +15,8 @@ typeast publish layout.md --diff-base HEAD~1 --diff-target HEAD
 typeast publish layout.md --no-diff
 ```
 
+两次构建采用目标入口选中的 profile 和同一组 `--set` 或 Python `overrides` 参数。各版本使用各自的 frontmatter 和默认配置。若历史基准没有目标入口选择的 profile，Typeast 会记录提示并采用该基准的基础配置。
+
 默认比较 HEAD 与工作树。工作树干净时，仍从本地文件渲染，报告保留 `target: working-tree`，并将 `target_commit` 记为当前 HEAD 的完整 SHA。仓库中有已暂存、未暂存或未忽略的未跟踪文件时，`target_commit` 为 `null`，会正常渲染基准并比对。Git 忽略的输出等文件不影响判断，请将审阅所需的输入纳入版本管理。
 
 当目标与基准 SHA 相同且审阅之前没有可能修改文档的发布步骤时，跳过基准渲染和比对，报告记录 `skipped: identical-commits`。此规则也适用于显式指定的目标提交。没有仓库或提交时自动跳过。删除内容默认以批注展示，使用 `--diff-deletions strike` 改为删除线。`--no-diff` 跳过比对，不能同时指定其他差异选项。

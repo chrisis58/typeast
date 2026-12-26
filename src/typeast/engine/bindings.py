@@ -1,4 +1,4 @@
-"""Explicit Div bindings shared by authored Markdown and expanded templates."""
+"""Explicit Div bindings shared by authored and generated Markdown."""
 from copy import deepcopy
 from dataclasses import dataclass
 import os
@@ -9,7 +9,7 @@ import yaml
 from .diagnostics import DiagnosticError
 from .providers import provided
 from .sections import SectionNode
-from .metadata import local_parameters, metadata_list, metadata_mapping, yaml_mapping
+from .metadata import local_parameters, metadata_list, metadata_mapping, same_value, yaml_mapping
 
 
 def binding_name(renderers, attr, path):
@@ -177,26 +177,15 @@ def arguments(block, parent, profile, *, relocate_to=None, inherited=(), kind="r
                               hint='Use a YAML mapping with unique keys distinct from Div attributes.') from error
 
 
-def _same(left, right):
-    """Python equality alone would discard YAML edits such as 1 -> true."""
-    if type(left) is not type(right):
-        return False
-    if isinstance(left, dict):
-        return left.keys() == right.keys() and all(_same(v, right[k]) for k, v in left.items())
-    if isinstance(left, list):
-        return len(left) == len(right) and all(_same(a, b) for a, b in zip(left, right))
-    return left == right
-
-
 def sync_edits(binding, before, original):
     """Reflect edits to a hook's parameter/body view back into its source Div."""
     (_, _, attrs), body = binding.block['c']
-    if not _same(before, binding.params):
+    if not same_value(before, binding.params):
         values = yaml_mapping(body[0]['c'][1], 'typeast-params') if has_parameters(body) else {}
         values.update((key, val) for key, val in attrs if key != 'renderer')
         context = values.get('typeast', {}).get('context')
         for key in before.keys() | binding.params.keys():
-            if key in before and key in binding.params and _same(before[key], binding.params[key]):
+            if key in before and key in binding.params and same_value(before[key], binding.params[key]):
                 continue
             if key in binding.params:
                 values[key] = binding.params[key]
@@ -217,8 +206,3 @@ def hook_views(renderer, tree, bindings):
     edits = [(b, deepcopy(b.params), [id(x) for x in b.blocks] if has_parameters(b.block['c'][1]) else None)
              for b in outer]
     return tuple((b.name, b.params, b.blocks) for b in outer), edits
-
-
-def is_expanded(params):
-    options = params.get('typeast')
-    return isinstance(options, dict) and 'expanded' in options

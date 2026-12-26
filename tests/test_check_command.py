@@ -63,7 +63,7 @@ class CheckCommandTests(unittest.TestCase):
         def install(engine):
             engine.register(children, ast_step, render_step, custom, word_step)
 
-        plugin = SimpleNamespace(install=install, prepare_markdown=lambda *args: parsed.append('workspace'))
+        plugin = SimpleNamespace(install=install, prepare_markdown=lambda *_: self.fail('Implicit callback'))
         with patch('typeast.workspace.pipeline.load_callable', return_value=lambda *_: plugin) as loader, \
                 patch('typeast.workspace.pipeline._render_docx_from_ast') as render_docx, \
                 patch('typeast.workspace.review.default_base') as git, \
@@ -71,7 +71,7 @@ class CheckCommandTests(unittest.TestCase):
             main(['check', str(root), '--profile', 'preview', '--config', str(config)])
         loader.assert_called_once_with('sample::plugin')
         self.assertEqual(expanded, [root])
-        self.assertEqual(parsed, ['Para', 'workspace'])
+        self.assertEqual(parsed, ['Para'])
         self.assertIn('Template check passed', stdout.getvalue())
         render_docx.assert_not_called()
         git.assert_not_called()

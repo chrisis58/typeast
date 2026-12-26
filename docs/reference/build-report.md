@@ -15,7 +15,7 @@ Build reports may contain local filesystem paths. Review or exclude `.build.json
 
 ### Key top-level sections
 
-- `build_profile`, `timings_seconds`, `elapsed_seconds` — selected profile and timing breakdown.
+- `build_profile`, `timings_seconds`, `elapsed_seconds` — effective profile and timing breakdown. The value is `null` when no profile was selected.
 - `style_sets` — sorted, unique names of actually active style sets (more authoritative than preflight because `pre-render` hooks can alter bindings).
 - `parsers` — parser calls in start order (`source`, `status`, `elapsed_seconds`, `report`). Joint reads record one `markdown` call with the number of leaf occurrences in `report.sources`.
 - `hooks` — executed hooks grouped by stage in execution order (repeated steps are timed separately).
@@ -118,5 +118,8 @@ for name, record in renderer_calls(data["renderers"]):
 | `documentation_error` | Package name, `docs` resource path, and UTF-8 encoding |
 | `unknown_parser`, `unknown_renderer`, `unknown_layout`, `unknown_hook`, `wrong_hook_stage`, `unknown_style_set` | Extension catalog under the same `--config` and correct hook stage |
 | `unknown_profile`, `unknown_build_option`, `invalid_queue` | Profile name, `build` keys, and list types |
-| `template_cycle`, `replay_queue_conflict` | Recursive include/assembly cycle or outdated expanded file |
+| `template_cycle` | Recursive include or composition |
+| `invalid_profile` | Invalid profile name or nested `build.profile` selection |
+| `invalid_override` | Invalid `--set` path, YAML value or API override mapping |
+| `frozen_entry_config` | A callback changed a reserved entry setting after load. Check the reported callback and field |
 | `layout_conflict`, `invalid_page_boundary`, `missing_section` | Overlapping layout `writes`, page breaks inside cells/footnotes, or `ctx.section.export` inside an unowned container |

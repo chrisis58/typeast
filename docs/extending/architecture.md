@@ -8,14 +8,14 @@ Typeast parses **Markdown** into a **Pandoc abstract syntax tree (AST)**, then r
 
 Unboxed symbols represent data. **Solid borders** mark the pipeline stages, and green text names the extension APIs. The four **dashed boxes** group [six hook queues](./lifecycle-and-hooks#lifecycle-hook-stages) by the data they process. Each queue runs only the steps selected in the entry's effective `build` settings.
 
-- **AST hooks** share the assembled tree. `check` and `inspect pipeline` stop after `post-parse` and workspace AST preparation, before `pre-render`.
+- **AST hooks** share the assembled tree. `check` and `inspect pipeline` stop after `post-parse` and binding validation, before `pre-render`.
 - **DOCX hooks** work on the rendered document. `render` writes the draft after `post-render`. Only `publish` continues to `pre-publish`.
 
 | Stage | Processing | Command boundary |
 | --- | --- | --- |
 | **INIT** | Read `[tool.typeast]`, locate the entry, and check Pandoc. Register built-ins, then invoke each plugin's `install(engine)` to register parsers, renderers, aliases, layouts, styles, and hooks. | Validates references after registration |
-| **LOAD** | Merge workspace `defaults`, YAML `include`s, entry front matter, and the selected `--profile`. Resolve template aliases, output settings, and effective queues. | Both single files and compositions default to the `markdown` parser and renderer |
-| **PARSE** | Pass the entry `Template` through `pre-parse`, invoke the selected `@parser` (which can parse child templates with `ctx.parse(child)`), and run `post-parse` hooks on the assembled Pandoc AST. | `typeast check` and `typeast inspect pipeline` stop after workspace AST preparation |
+| **LOAD** | Merge workspace `defaults`, YAML `include`s, entry front matter, the selected profile, then CLI or API overrides. Resolve template aliases, output settings, and effective queues. | Both single files and compositions default to the `markdown` parser and renderer |
+| **PARSE** | Pass the entry `Template` through `pre-parse`, invoke the selected `@parser` (which can parse child templates with `ctx.parse(child)`), and run `post-parse` hooks on the assembled Pandoc AST. | `typeast check` and `typeast inspect pipeline` stop after `post-parse` and binding validation |
 | **RENDER** | Run `pre-render` hooks (e.g. `svg-rasterize`). Resolve active style sets. Dispatch `@renderer` callbacks bottom-up (children before parents), then run `ctx.defer()` callbacks. Track section boundaries, invoke Pandoc (Citeproc, resource embedding, DOCX packaging), apply styles & physical sections, run `@layout` callbacks, and finish with `post-render`. | `typeast render` writes the intermediate DOCX |
 | **PUBLISH** | Pass intermediate DOCX bytes through `pre-publish` (e.g. `git-review`, `word-update`, custom Word pagination). Write the DOCX and `.build.json` under the workspace output lock, then execute `post-publish` hooks with actual output paths. | `typeast publish` completes full publication; intermediate bytes stay in memory unless `--keep-intermediate` is set |
 
@@ -84,29 +84,24 @@ To see what each extension controls, change only `renderer: reading-note` to `re
 
 To customize the label, edit `render_note` in `src/typeast_book_club_plugin/renderers.py`. The plugin registers it with `engine.register(render_note)` in the adjacent `__init__.py`.
 
-## Expanded Markdown & replay
+## Parser output and Markdown export {#parser-output}
 
-You can expand any single-file or multi-file manuscript into a single self-contained Markdown file using the low-level CLI:
+The parser owns composition. After `pre-parse`, the Markdown parser builds a directed graph from standalone `.compose` links in Pandoc blocks. It checks the active path for cycles and materializes each occurrence in document order. A shared chapter can appear twice with separate anchors and provider scopes.
+
+Pandoc reads all Markdown instances together so footnotes and reference definitions can cross file boundaries. Other parsers build their subtrees separately. The Markdown parser inserts each subtree at its link and returns one AST. The entry's `post-parse` hooks see the whole document.
+
+`RenderEngine.expand()` returns Pandoc JSON at the parser boundary. `expanded_markdown()` writes the same content as Markdown bytes. Both stop **before** `post-parse` and `pre-render`. A normal DOCX build continues in memory.
+
+For an entry that defines `draft`, try the standalone command with two new output paths.
 
 ```sh
-python -m typeast.engine entry.md -o expanded.md
+python -m typeast.engine entry.md --profile draft -o combined.md
+python -m typeast.engine combined.md -o combined.docx
 ```
 
-An expanded file:
+The file contains resolved entry values, renderer and layout bindings, source paths, inherited providers and pending queues. The source parser and consumed `pre-parse` queue are omitted. No profile selection or build checkpoint is saved. Keep referenced assets and required extensions available.
 
-- Converts every assembled part into an explicit `::: {renderer="..."}` Div with a leading `{.yaml .typeast-params}` block containing effective parameters, `typeast.context.source`, and preserved `provide` scopes.
-- Retains layout bindings, `docx` settings, and `part-style-defaults` markers so replay activates only the retained renderers' and layouts' style sets.
-- Marks itself with `typeast.expanded` and records the profile used during expansion.
-
-### Replay semantics
-
-When you later render or publish an expanded Markdown file:
-
-- Omit `--profile` or pass the exact same profile recorded in `typeast.expanded`.
-- Replay uses the `markdown` parser, skips already-consumed source and AST queues, and ignores `parser`, `renderer`, `provide`, `pre-parse`, `post-parse`, and `pre-render` from workspace defaults.
-- Declaring explicit nonempty source or AST queues on an expanded file raises `replay_queue_conflict`.
-- Publication queues (`post-render`, `pre-publish`, `post-publish`) still follow effective entry settings.
-- Regenerate the expanded file from the original entry whenever you change source steps or profiles.
+Opening the export starts an ordinary build. Workspace defaults, including any default `pre-parse` hooks, apply again. You can choose a profile defined in the new workspace. The standalone command loads the entry, its includes and explicit extensions. See [workspace export](../reference/python-api#workspace-expansion) to load local plugins and defaults.
 
 ## Package architecture
 

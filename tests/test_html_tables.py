@@ -72,9 +72,9 @@ class HtmlTableTests(unittest.TestCase):
             links = [v[2][0] for v in nodes(tree, 'Link')]
             self.assertIn('chapter/asset.txt', links)
             self.assertEqual(list(nodes(tree, 'Image'))[0][2][0], 'chapter/image.png')
-            replay = root / 'expanded.md'
-            replay.write_bytes(expanded_markdown(entry, root))
-            again = RenderEngine().expand(replay)
+            copy_path = root / 'expanded.md'
+            copy_path.write_bytes(expanded_markdown(entry, root))
+            again = RenderEngine().expand(copy_path)
             self.assertEqual(len(list(nodes(again, 'Table'))), 1)
             self.assertEqual(len(list(nodes(again, 'Cite'))), 1)
             self.assertEqual(list(nodes(again, 'Math')), list(nodes(tree, 'Math')))

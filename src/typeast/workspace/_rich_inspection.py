@@ -162,7 +162,7 @@ def _document_order(console, plan, root):
     for index, part in enumerate(parts, 1):
         console.print(row(index, part))
 
-    # Only fold identical occurrences. Nested Divs, replayed templates and
+    # Only fold identical occurrences. Nested Divs and
     # repeated references need not have a one-to-one relationship with parts.
     remaining = Counter((part['path'], part['renderer']) for part in parts)
     for child in plan['templates'][1:]:
@@ -172,9 +172,9 @@ def _document_order(console, plan, root):
             remaining[key] -= 1
         renderer = _resolved(console, child['requested_renderer'], child['renderer'])
         parser = _resolved(console, child['requested_parser'], child['parser'])
-        if not matched or renderer != child['renderer'] or parser != 'markdown' or child['replay']:
+        if not matched or renderer != child['renderer'] or parser != 'markdown':
             description = f"{display_path(child['path'], root)}   {parser} / {renderer}"
-            _field(console, 'Template', description + ('   replay' if child['replay'] else ''))
+            _field(console, 'Template', description)
 
     def identity(item):
         return item['path'], item.get('id', ''), item['renderer']

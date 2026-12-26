@@ -59,7 +59,7 @@ class ExecutionTests(unittest.TestCase):
         self.assertEqual(record['report'], {'count': 1})
         self.assertEqual(record['children'][0]['empty']['exports'], {})
 
-    def test_div_bindings_are_explicit_recursive_and_survive_replay(self):
+    def test_div_bindings_are_explicit_recursive_and_survive_export(self):
         source = self.write('doc.md', '''Intro
 
 ::::: {#box .style renderer="frame" kind="note"}
@@ -96,8 +96,8 @@ Untouched
             self.assertEqual([b['renderer'] for b in plan['bindings']], ['frame', 'mark'])
             self.assertEqual(seen, [])
         engine = RenderEngine(frame, mark)
-        replay = self.write('expanded.md', expanded_markdown(source, self.root, engine=engine).decode('utf-8'))
-        for path in (source, replay):
+        copy_path = self.write('expanded.md', expanded_markdown(source, self.root, engine=engine).decode('utf-8'))
+        for path in (source, copy_path):
             seen.clear()
             doc = engine.render(path)
             self.assertEqual(seen, [('mark', 'Hello'), ('note', 'New')])
@@ -210,7 +210,7 @@ Untouched
         next_root, = engine.trace.renderers
         self.assertNotIn('children', next_root['markdown'])
 
-    def test_nested_yaml_parameters_are_local_and_survive_replay(self):
+    def test_nested_yaml_parameters_are_local_and_survive_export(self):
         source = self.write('nested.md', ''':::: {renderer="card" kind="warning"}
 
 ```{.yaml .typeast-params}
@@ -241,12 +241,12 @@ Text
             return ctx.blocks
 
         engine = RenderEngine(card)
-        replay = self.write('replay.md', expanded_markdown(source, self.root, engine=engine).decode('utf8'))
+        copy_path = self.write('exported.md', expanded_markdown(source, self.root, engine=engine).decode('utf8'))
         with self.install(card):
             check(source)
             self.assertEqual(len(inspect_pipeline(source)['bindings']), 2)
         self.assertEqual(seen, [])
-        for path in (source, replay):
+        for path in (source, copy_path):
             result = engine.render(path)
             self.assertEqual(list(nodes(result['blocks'], 'CodeBlock')), [])
         self.assertEqual(seen, [
@@ -301,13 +301,13 @@ Body
             return ctx.blocks
 
         engine = RenderEngine(card)
-        replay = self.write('replay.md', expanded_markdown(source, self.root, engine=engine).decode('utf8'))
-        parent = self.write('parent.md', '[Child](replay.md){.compose}\n')
-        for path in (source, replay, parent):
+        copy_path = self.write('exported.md', expanded_markdown(source, self.root, engine=engine).decode('utf8'))
+        parent = self.write('parent.md', '[Child](exported.md){.compose}\n')
+        for path in (source, copy_path, parent):
             engine.render(path)
         self.assertEqual(seen, [('tip', ['example'], False, 'Body')] * 3)
 
-    def test_selected_profile_applies_to_each_instance_and_replays_without_child(self):
+    def test_selected_profile_applies_to_each_instance_and_renders_without_child(self):
         self.write('leaf.md', '''---
 renderer: card
 look: {color: red, border: true}
@@ -370,12 +370,15 @@ profiles:
             self.assertEqual(plan['queues']['post-parse'], ['observe'])
             self.assertEqual([b['renderer'] for b in plan['bindings']], ['card'] * 4)
         engine.render(entry)
-        replay = self.write('expanded.md', expanded_markdown(entry, self.root, engine=engine).decode())
-        self.assertIn('renderer="card"', replay.read_text('utf8'))
-        self.assertIn('.typeast-params', replay.read_text('utf8'))
+        copy_path = self.write('expanded.md', expanded_markdown(entry, self.root, engine=engine).decode())
+        self.assertIn('renderer="card"', copy_path.read_text('utf8'))
+        self.assertIn('.typeast-params', copy_path.read_text('utf8'))
         (self.root / 'leaf.md').unlink()
-        RenderEngine(card).render(replay)
-        engine.render(replay)
+        with self.assertRaisesRegex(ValueError, "Unknown preprocessor: 'observe'"):
+            RenderEngine(card).render(copy_path)
+        RenderEngine(card, observe).render(copy_path)
+        engine.build_profile = None
+        engine.render(copy_path)
         nested = {'text': '**literal** [text](a)', 'id-code': '001', 'tag': 'revised', 'count': 3}
         self.assertEqual(seen, [
             nested, {'look': {'color': 'green', 'border': True}, 'items': ['only first']},
@@ -414,9 +417,9 @@ typeast: {context: {source: "more/file.md"}}
         engine = RenderEngine(panel)
         directory = self.root / 'copies'
         directory.mkdir()
-        replay = directory / 'copy.md'
-        replay.write_bytes(expanded_markdown(source, directory, engine=engine))
-        for path in (source, replay):
+        copy_path = directory / 'copy.md'
+        copy_path.write_bytes(expanded_markdown(source, directory, engine=engine))
+        for path in (source, copy_path):
             tree = engine.render(path)
             link, = nodes(tree['blocks'], 'Link')
             self.assertEqual((path.parent / link[2][0]).resolve(), self.root / 'sub/more/notes.md#item')
@@ -431,7 +434,7 @@ typeast: {context: {source: "more/file.md"}}
                 with self.assertRaisesRegex(ValueError, 'typeast'):
                     RenderEngine().expand(source)
 
-    def test_yaml_type_only_edits_and_adjacent_example_survive_replay(self):
+    def test_yaml_type_only_edits_and_adjacent_example_survive_export(self):
         source = self.write('typed.md', """---
 build: {post-parse: [edit]}
 ---
@@ -479,8 +482,8 @@ example: x
 
         engine = RenderEngine(card, edit)
         engine.render(source)
-        replay = self.write('replay.md', expanded_markdown(source, self.root, engine=engine).decode())
-        engine.render(replay)
+        copy_path = self.write('exported.md', expanded_markdown(source, self.root, engine=engine).decode())
+        engine.render(copy_path)
 
     def test_reference_definitions_keep_their_file_inside_local_source_override(self):
         for name in ('sub', 'defs'):
@@ -498,8 +501,8 @@ typeast: {context: {source: more/file.md}}
         self.write('defs/b.md', '[x]: remote.md\n[img]: pic.png\n')
         source = self.write('book.md', '[A](sub/a.md){.compose}\n\n[B](defs/b.md){.compose}\n')
         engine = RenderEngine()
-        replay = self.write('replay.md', expanded_markdown(source, self.root, engine=engine).decode())
-        for path in (source, replay):
+        copy_path = self.write('exported.md', expanded_markdown(source, self.root, engine=engine).decode())
+        for path in (source, copy_path):
             blocks = engine.render(path)['blocks']
             self.assertEqual([t[0] for _, _, t in nodes(blocks, 'Link')], ['sub/more/own.md', 'defs/remote.md'])
             self.assertEqual([t[0] for _, _, t in nodes(blocks, 'Image')], ['defs/pic.png'])
@@ -532,8 +535,8 @@ typeast: {context: {source: more/file.md}}
             return ctx.blocks
 
         engine = RenderEngine(card)
-        replay = self.write('replay.md', expanded_markdown(source, self.root, engine=engine).decode('utf-8'))
-        for path in (source, replay):
+        copy_path = self.write('exported.md', expanded_markdown(source, self.root, engine=engine).decode('utf-8'))
+        for path in (source, copy_path):
             engine.render(path)
         self.assertEqual(seen, [('tip', True)] * 2)
 
@@ -558,15 +561,17 @@ typeast: {context: {source: more/file.md}}
 
         engine = RenderEngine(first, second, card)
         engine.render(source)
-        replay = self.root / 'expanded.md'
-        replay.write_bytes(expanded_markdown(source, self.root, engine=engine))
-        self.assertNotIn(b'before', replay.read_bytes())
-        engine.render(replay)
+        copy_path = self.root / 'expanded.md'
+        copy_path.write_bytes(expanded_markdown(source, self.root, engine=engine))
+        self.assertNotIn(b'before', copy_path.read_bytes())
+        self.assertNotIn(b'after', copy_path.read_bytes())
+        engine.render(copy_path)
         nested = self.write('nested.md', '[Expanded](expanded.md){.compose}\n')
         engine.render(nested)
-        self.assertEqual(seen, ['after'] * 3)
+        # A composed child cannot schedule its own AST hooks.
+        self.assertEqual(seen, ['after'] * 2)
 
-    def test_ast_metadata_replacement_reaches_next_step_renderer_and_replay(self):
+    def test_ast_metadata_replacement_reaches_next_step_renderer_and_export(self):
         self.write('leaf.md', '---\nrenderer: leaf\nvalue: original\n---\nBody\n')
         seen = []
 
@@ -592,8 +597,8 @@ typeast: {context: {source: more/file.md}}
             source = self.write('root.md', f'---\n{binding}\nvalue: original\n'
                                 'build: {post-parse: [change], pre-render: [observe]}\n---\n' + body)
             engine.render(source)
-            replay = self.write('replay.md', expanded_markdown(source, self.root, engine=engine).decode('utf-8'))
-            engine.render(replay)
+            copy_path = self.write('exported.md', expanded_markdown(source, self.root, engine=engine).decode('utf-8'))
+            engine.render(copy_path)
         self.assertEqual(seen, [('updated', 'updated')] * 4)
 
     def test_invalid_replacement_parameters_fail_in_the_responsible_hook(self):

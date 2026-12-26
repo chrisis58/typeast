@@ -161,7 +161,8 @@ class CommandDisplayTests(unittest.TestCase):
         self.assertNotIn('git-review', result)
         self.assertRegex(result, r'refresh\s+Word')
         self.assertRegex(result, r'export-pdf\s+Word')
-        for part in ('draft', '3 templates', '2 parts', 'custom.docx', 'sample::plugin'):
+        # The input graph loads intro.md once. Both insertion sites remain in the document.
+        for part in ('draft', '2 templates', '2 parts', 'custom.docx', 'sample::plugin'):
             self.assertIn(part, result)
         labels = ['CHECKED', 'INIT', 'LOAD', 'PARSE', 'normalize', 'PLANNED', 'later',
                   'RENDER', 'refresh', 'PUBLISH', 'export-pdf', 'DOCUMENT ORDER', '#first', '#second']

@@ -166,13 +166,13 @@ Typeast 在配置和扩展中统一使用双冒号 `::` 分隔资源与成员：
 
 ## 配置合并优先级
 
-对于当前构建入口，Typeast 按优先级从低到高依次合并：
+构建原稿时，Typeast 按以下顺序合并配置，越靠后的设置优先级越高。
 
 1. **工作区 `defaults`**（由 `[tool.typeast]` 指定）
 2. **入口 `include` 列表**（按从前到后顺序合并，支持递归嵌套 `include`）
 3. **入口 frontmatter**
-4. **选中的 `--profile` 覆盖项**（来自 defaults、include 与入口）
-5. **CLI 命令行参数**（如 `-o` / `--output`、`--no-diff`）
+4. **所选 profile 的配置**，来自合并后的 `profiles`
+5. **本次运行的覆盖值**，来自 `--set` 或 Python API 的 `overrides` 映射
 
 映射（dict）按键递归合并；列表和标量（包括 `false` 和 `[]`）整体替换先前的配置。
 
@@ -221,6 +221,7 @@ build:
 
 | 字段 | 默认值 | 说明 |
 | --- | --- | --- |
+| `profile` | 未设置 | 当前入口默认选择的具名 profile |
 | `pre-parse`、`post-parse`、`pre-render`、`post-render`、`pre-publish`、`post-publish` | `[]` | 各阶段按数组顺序执行的 Hook 名称列表 |
 | `pre-publish-append` | — | 在继承的 `pre-publish` 队尾补充尚未包含的步骤，保留原有顺序 |
 | `output-subdir` | `""`（`publish`）/ `intermediate`（`render`） | 相对 `output-dir` 的子目录；保留入口相对 `source-root` 的目录层级 |
@@ -235,6 +236,7 @@ build:
 
 ```yaml
 build:
+  profile: draft
   post-parse: [blank-compact]
   pre-render: [svg-rasterize]
   pre-publish: [git-review, word-update]
@@ -256,15 +258,31 @@ profiles:
 通过命令行切换：
 
 ```sh
-typeast publish manuscript/main.md --profile draft
+typeast publish manuscript/main.md
 typeast publish manuscript/main.md --profile interactive
 typeast publish manuscript/main.md --profile pdf
 ```
 
-- 请求的 profile 名称必须在入口（或其继承配置）中定义，否则预检报错。
+- 构建原稿时，请在入口、引入的 YAML 或工作区默认配置中定义所选 profile。
 - Profile 名称**不会**自动成为输出目录名，需显式设置 `output-subdir` / `output-filename`。
 - 空列表（`pre-publish: []`）清空继承的队列；`pre-publish-append` 保留原队列并补入缺失步骤。
 - 子模板和 Div 绑定可声明同名的 `profiles.<name>` 来覆盖自身的局部参数和 `provide`，但不能切换 `parser`、`renderer`、`include` 或 `build`。
+
+### 选择 profile 与临时覆盖参数 {#entry-overrides}
+
+上例默认选择 `draft`。Typeast 只决定一次 profile 名称，优先级从高到低依次为 `--profile`（Python 的 `profile=`）、显式传入的 `--set build.profile=...`、入口及其引入的 YAML 或默认配置中的 `build.profile`。未选择时采用基础配置。名称须为 `profiles` 中已定义的非空字符串。profile 内部不能再次设置 `build.profile`。
+
+Typeast 先应用选中的 profile，再合并其余覆盖值，随后选择 Parser、安排 Hook 队列和确定输出路径。覆盖值只作用于入口。子模板可用同名局部 profile。如果需要向后代传递配置，请覆盖 `provide` 中的字段。
+
+```sh
+typeast inspect pipeline manuscript/main.md --set build.read-only=false --json
+typeast publish manuscript/main.md --profile interactive --set build.output-filename=proof --set 'build.post-publish=[]'
+typeast render manuscript/main.md --set 'title=Review copy' --set article.anonymous=true
+```
+
+每个 `--set` 接受点号分隔的键路径和 YAML 值。按传入顺序合并，映射递归合并，后面的标量和列表替换前值，`false`、`0` 和 `[]` 都有效。包含空格时请为整个参数加引号。若要传入字符串 `false`，可用 `--set 'label="false"'`。
+
+`check --json`、`inspect pipeline --json`、Parser 和发布 Hook 的上下文及报告的 `build_profile` 都使用同一选择。`-o` 指定最终输出路径，`--no-diff` 从实际发布队列中移除 `git-review`。`--quiet` 等终端选项仅由 CLI 使用。
 
 ## 共享参数与作用域（`provide` / `ctx.inject`）
 

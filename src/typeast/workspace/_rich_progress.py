@@ -49,7 +49,7 @@ def _short(path):
 
 
 class RichDisplay:
-    def __init__(self, stream, interactive, command, source, profile):
+    def __init__(self, stream, interactive, command, source):
         self.console = console_for(stream)
         self.ascii = not supports_symbols(self.console)
         self.spinner = Spinner('line' if self.ascii else 'dots', style=ACCENT)
@@ -57,10 +57,7 @@ class RichDisplay:
         self.heading = Text('Typeast ', style='bold #2563eb')
         self.heading.append(version('typeast').partition('+')[0], style='dim')
         self.heading.append(f'  {command}', style='bold')
-        if profile:
-            self.heading.append(f' / {profile}', style=ACCENT)
-        if source:
-            self.heading.append(f'  {_short(source)}', style='dim')
+        self.source_label = f'  {_short(source)}' if source else ''
         self.heading.no_wrap = True
         self.heading.overflow = 'ellipsis'
         stages = list(_STAGES)[:5 if command == 'publish' else 4]
@@ -113,6 +110,8 @@ class RichDisplay:
                 self.current.started = now
                 self.current.status = 'running'
                 self.work, self.message = None, ''
+            elif event.kind == 'profile':
+                self.heading.append(f' / {event.name}', style=ACCENT)
             elif event.kind == 'hook':
                 self.work, self.message = None, ''
                 if event.status == 'running':
@@ -174,7 +173,7 @@ class RichDisplay:
                     hooks = hooks[-3:]
                 for hook in hooks:
                     self._row(table, hook, now, hook=True)
-            rows = [self.heading, table]
+            rows = [self.heading.copy().append(self.source_label, style='dim'), table]
             if self.finished is None:
                 if self.work:
                     # A bare ProgressBar emits no newline and can hide the next message.

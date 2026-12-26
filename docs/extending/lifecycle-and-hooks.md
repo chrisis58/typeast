@@ -47,27 +47,62 @@ Decorators use underscores (`@pre_parse`), while YAML `build` queues use hyphens
 
 | Decorator | YAML queue | Context & contract | Commands |
 | --- | --- | --- | --- |
-| `@pre_parse(name)` | `build.pre-parse` | `PreParseContext` (`template`, `log`, `report`) → return same or new `Template` | `check`, `render`, `publish` |
-| `@post_parse(name)` | `build.post-parse` | `PostParseContext` (`ast`, `resource_base`, `log`, `report`, `advance`) → edit assembled AST in place | `check`, `render`, `publish` |
+| `@pre_parse(name)` | `build.pre-parse` | `PreParseContext` (`template`, `log`, `report`) → return same or new `Template` | `check`, `inspect pipeline`, `render`, `publish` |
+| `@post_parse(name)` | `build.post-parse` | `PostParseContext` (`ast`, `resource_base`, `log`, `report`, `advance`) → edit assembled AST in place | `check`, `inspect pipeline`, `render`, `publish` |
 | `@pre_render(name)` | `build.pre-render` | `PreRenderContext` (`ast`, `resource_base`, `log`, `report`, `advance`) → prepare AST/resources in place | `render`, `publish` |
 | `@post_render(name)` | `build.post-render` | `PostRenderContext` (`data`, `log`, `report`) → return DOCX `bytes` | `render`, `publish` |
 | `@pre_publish(name, requires_word=False, layout=False, read_only=False)` | `build.pre-publish` | `PrePublishContext` → return DOCX `bytes`, edit `ctx.document` in place, or return a Word layout callback | `publish` |
 | `@post_publish(name, requires_word=False)` | `build.post-publish` | `PostPublishContext` (`workspace`, `profile`, `docx`, `build_report`, `log`, `report`) → return `None` or `PostPublishResult` | `publish` |
 
+### Entry configuration and hook edits
+
+At load time Typeast selects the profile, output options and hook queues. `pre-parse` can return a new `Template` with a different body, parser, renderer or content parameters. Use the `Template.parser` and `Template.renderer` attributes for structural choices. Parsers and AST hooks can edit content metadata, including `provide` and `docx`.
+
+Keep the remaining `build` values intact when replacing metadata. Changing them, adding consumed queues, or restoring `profiles` or `include` in an extension raises `frozen_entry_config`. The error identifies the callback and field. Put these choices in the entry or a profile before building.
+
 ### Editing top-level bindings in AST hooks
 
-`ctx.ast["blocks"]` contains Pandoc blocks including Div bindings and `.typeast-params` blocks. To inspect or edit top-level bindings cleanly during `post-parse` or `pre-render`, use `edit_bindings`:
+`ctx.ast["blocks"]` contains Pandoc blocks including Div bindings and `.typeast-params` blocks. Use `edit_bindings` to inspect or edit top-level bindings during `post-parse` or `pre-render`.
+
+The implicit `Plugin.prepare_markdown(parts, engine)` callback has been removed. Move the transformation into a named `@post_parse` hook, register it in `install` and select it in the source entry or `defaults.yml`. For example, a plugin can normalize labels on top-level note bindings.
 
 ```python
 from typeast import edit_bindings, post_parse
 
 
-@post_parse("inspect-bindings")
-def inspect_bindings(ctx):
+@post_parse("trim-labels")
+def trim_labels(ctx):
     with edit_bindings(ctx) as bindings:
         for renderer_name, params, blocks in bindings:
-            ...
+            if renderer_name == "reading-note" and isinstance(params.get("label"), str):
+                params["label"] = params["label"].strip()
+
+
+class Plugin:
+    def __init__(self, root, options):
+        pass
+
+    def install(self, engine):
+        engine.register(trim_labels)
 ```
+
+```yaml
+build:
+  post-parse: [trim-labels]
+```
+
+To try it in a `combined` workspace, put the following Div at the top level of the entry. The quoted YAML value preserves the spaces for the hook. Markdown export preserves the spaces. When you render the entry, `post-parse` trims the label to `Check`.
+
+````md
+::: {renderer="reading-note"}
+
+```{.yaml .typeast-params}
+label: "  Check  "
+```
+
+Text
+:::
+````
 
 Normal context exit writes changes back. Edit deeply nested Div bindings directly via `ctx.ast["blocks"]`, and avoid mutating the same field through both views in one step.
 

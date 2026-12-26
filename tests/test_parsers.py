@@ -3,8 +3,9 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
-from typeast import RenderEngine, expanded_markdown, parser, plain, pre_parse, renderer, template_alias
+from typeast import RenderEngine, Template, expanded_markdown, parser, plain, pre_parse, renderer, template_alias
 from typeast.builtins import assemble
 from typeast.engine import nodes, parse_markdown
 from typeast.engine.diagnostics import DiagnosticError
@@ -33,8 +34,8 @@ class ParserTests(unittest.TestCase):
         self.write('parts/child file.md', 'Child')
         entry = self.write('entry.md', '# Start\n\n::: {layout="page-layout"}\n\n'
                            '[Inner](parts/inner.md){.compose}\n\n:::\n\nEnd')
-        replay = self.write('copy.md', expanded_markdown(entry, self.root).decode())
-        for path in (entry, replay):
+        copy_path = self.write('copy.md', expanded_markdown(entry, self.root).decode())
+        for path in (entry, copy_path):
             blocks = RenderEngine().render(path)['blocks']
             self.assertEqual([plain(block) for block in blocks], ['Start', 'Before', 'Child', 'After', 'End'])
 
@@ -75,6 +76,18 @@ class ParserTests(unittest.TestCase):
         tree = RenderEngine().render(entry)
         self.assertEqual([url for _, _, (url, _) in nodes(tree['blocks'], 'Link')],
                          ['sub/sample.txt', 'https://example.org'])
+
+    def test_only_final_joint_read_checks_for_unused_notes(self):
+        src = self.write('entry.md', '[Child](child.md){.compose}\n\n[^root]: Root note.')
+        self.write('child.md', 'See[^root].\n\n[Leaf](leaf.md){.compose}\n\n[^child]: Child note.')
+        self.write('leaf.md', 'Also[^child].')
+        notes = nodes(RenderEngine().expand(src), 'Note')
+        self.assertEqual([plain(item) for item in notes], ['Root note.', 'Child note.'])
+        self.write('leaf.md', 'Unused')
+        with self.assertRaisesRegex(DiagnosticError, 'not used'):
+            RenderEngine().expand(src)
+        with self.assertRaisesRegex(DiagnosticError, 'not used'):
+            RenderEngine().expand(self.write('plain.md', '`.compose`\n\n[^unused]: Note.'))
 
     def test_invalid_placements_and_paths_report_the_declaring_template(self):
         entry = self.write('entry.md', '[Nested](sub/child.md){.compose}')
@@ -170,7 +183,7 @@ class ParserTests(unittest.TestCase):
         entry = self.write('entry.md', '---\nrenderer: wrapper\n---\n[L](leaf.md){.compose}')
         self.assertEqual([plain(b) for b in RenderEngine(wrapper).render(entry)['blocks']], ['Body', 'Tail'])
 
-    def test_repeated_custom_sources_rebind_links_and_replay_as_markdown(self):
+    def test_repeated_custom_sources_rebind_links_and_export_as_markdown(self):
         class Plugin:
             @parser('custom')
             def custom(self, ctx):
@@ -187,10 +200,10 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(links, ['#' + key for key in ids])
         self.assertEqual([list(r) for r in engine.trace.parsers], [['markdown'], ['custom'], ['custom']])
         self.assertEqual(engine.trace.parsers[1]['custom']['report'], {'chapter': 'leaf'})
-        replay = self.root / 'replay.md'
-        replay.write_bytes(expanded_markdown(entry, self.root, engine=engine))
+        copy_path = self.root / 'exported.md'
+        copy_path.write_bytes(expanded_markdown(entry, self.root, engine=engine))
         reader = RenderEngine()
-        self.assertEqual(plain(reader.render(replay)['blocks']), plain(tree['blocks']))
+        self.assertEqual(plain(reader.render(copy_path)['blocks']), plain(tree['blocks']))
         self.assertEqual(list(reader.trace.parsers[0]), ['markdown'])
 
     def test_independent_manifests_can_share_an_anchored_leaf(self):
@@ -244,14 +257,59 @@ class ParserTests(unittest.TestCase):
         self.assertFalse(engine.output_read_only)
         self.assertEqual([step.name for step in engine.pre_publish], ['close-output'])
 
-    def test_inspect_replayed_child_shows_actual_parser(self):
-        entry = self.write('entry.md', '[Child](child.md){.compose}')
-        self.write('child.md', '---\ntypeast: {expanded: {}}\n---\n[Literal](missing.md){.compose}')
-        plan = inspect_pipeline(entry, config=self.config)
-        child = plan['templates'][1]
-        self.assertIsNone(child['requested_parser'])
-        self.assertTrue(child['replay'])
-        self.assertEqual(child['parser'], 'markdown')
+    def test_diamond_and_parallel_edges_load_once_but_keep_each_instance(self):
+        root = self.write('root.md', '[L](left.md){.compose}\n\n[R](right.md){.compose}')
+        self.write('left.md', '[A](shared.md){.compose}\n\n[B](shared.md){.compose}')
+        self.write('right.md', '[C](sub/../shared.md){.compose}')
+        shared = self.write('shared.md', '[Leaf](leaf.md){.compose}')
+        leaf = self.write('leaf.md', '# Title {#name}\n\n[Local](#name)')
+        from typeast.builtins.parsers import composition
+        with patch.object(Template, 'load', wraps=Template.load) as load, \
+             patch.object(composition, 'parse_markdown', wraps=parse_markdown) as discover:
+            tree = RenderEngine().expand(root)
+        for path in (shared, leaf):
+            self.assertEqual(sum(c.args[0] == path for c in load.call_args_list), 1)
+        self.assertEqual(sum(c.args[0] == shared.read_text() for c in discover.call_args_list), 1)
+        anchors = [attrs[0] for _, attrs, _ in nodes(tree['blocks'], 'Header')]
+        self.assertEqual(len(set(anchors)), 3)
+        self.assertEqual([target[0] for _, _, target in nodes(tree['blocks'], 'Link')],
+                         ['#' + name for name in anchors])
+        plan = inspect_pipeline(root)
+        self.assertEqual(len(plan['parts']), 3)
+        self.assertEqual(len(plan['templates']), 5)
+        self.assertNotIn('replay', plan['templates'][0])
+
+    def test_shared_custom_parser_inputs_have_independent_parameters(self):
+        values = []
+
+        @parser('collect')
+        def collect(ctx):
+            values.append(ctx.template.params['items'].pop())
+            return parse_markdown(ctx.template.body, ctx.template.path.parent)
+
+        source = self.write('entry.md', '[First](leaf.md){.compose}\n\n[Second](./leaf.md){.compose}')
+        self.write('leaf.md', '---\nparser: collect\nitems: [value]\n---\nBody')
+        engine = RenderEngine(collect)
+        self.assertEqual(plain(engine.render(source)['blocks']), 'BodyBody')
+        self.assertEqual(values, ['value', 'value'])
+
+    def test_cycle_detected_before_joint_reader_and_generated_templates_are_distinct(self):
+        root = self.write('entry.md', '[Child](dir/one.md){.compose}')
+        child = self.write('dir/one.md', '[Next](two.md){.compose}')
+        next_path = self.write('dir/two.md', '[Loop](../dir/one.md){.compose}')
+        with patch('typeast.builtins.parsers.assembly.read_parts') as reader:
+            with self.assertRaises(DiagnosticError) as error:
+                RenderEngine().expand(root)
+            reader.assert_not_called()
+        self.assertEqual(error.exception.code, 'template_cycle')
+        self.assertEqual(error.exception.cycle, (root, child, next_path, child))
+
+        @parser('generated')
+        def generated(ctx):
+            return assemble(ctx, [Template(Path('virtual.md'), {}, text) for text in ('First', 'Second')])
+
+        tree = RenderEngine(generated).render(root, overrides={'parser': 'generated'})
+        self.assertEqual(plain(tree['blocks']), 'FirstSecond')
 
     def test_parser_dispatch_checks_cycles_and_resolves_relative_paths(self):
         @parser('delegate')

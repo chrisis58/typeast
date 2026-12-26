@@ -18,7 +18,7 @@ page-numbering:
 
 The renderer and layout receive separate copies of the same local parameters. Each reads the fields it needs. Typeast consumes `renderer`, `layout`, `provide`, `build`, `profiles`, `render-disable-section` and `docx` before passing the parameters on.
 
-A document-level Div can declare both `renderer` and `layout`. A renderer-bound Div can also set `layout` in its first `.yaml .typeast-params` block. Composition and replay preserve the binding. A layout-only Div can contain ordinary Markdown, renderer Divs or nested layouts. It can also group [composition links](compose.md). Nested nodes inside table cells or renderer Divs cannot switch physical sections. Ordinary classes retain Pandoc semantics.
+A document-level Div can declare both `renderer` and `layout`. A renderer-bound Div can also set `layout` in its first `.yaml .typeast-params` block. Composition and Markdown export preserve the binding. A layout-only Div can contain ordinary Markdown, renderer Divs or nested layouts. It can also group [composition links](compose.md). Nested nodes inside table cells or renderer Divs cannot switch physical sections. Ordinary classes retain Pandoc semantics.
 
 ````markdown
 ---
@@ -148,7 +148,7 @@ def running_title(ctx: LayoutContext):
 - Keys merge per section. Duplicates report both sources even for identical values. Parents cannot read child exports.
 - Guard reusable containers with `if ctx.section is not None` to avoid `missing_section`.
 - Each layout reads an immutable snapshot. Mappings are read-only and lists become tuples. Only renderers export data.
-- Local `ctx.params` and shared `ctx.inject(key, default=...)` do not override exports. Replay recomputes runtime data.
+- Local `ctx.params` and shared `ctx.inject(key, default=...)` do not override exports. Each render computes its own runtime data.
 - The `renderers` tree in `.build.json` retains each call's `exports`. Use `report` for diagnostics and statistics. Keep sensitive data out of both, including data removed later during publication.
 
 ## Develop a layout

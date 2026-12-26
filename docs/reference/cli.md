@@ -10,8 +10,8 @@
 | `typeast inspect` | Registered extensions | Overview tables of parsers, renderers, aliases, layouts, hooks, and style sets |
 | `typeast inspect parsers\|renderers\|layouts\|hooks [NAME]` | One category or item | Summary table or full implementation & Markdown help |
 | `typeast inspect styles [NAME]` | Named style sets | Counts & users, or style keys & Python default definitions |
-| `typeast inspect pipeline entry.md` | Through `post-parse` + AST prep | Effective queues, part sources, bindings, and planned output |
-| `typeast check entry.md` | Through `post-parse` + AST prep | Validates assembly, bindings, cycles, renderers, and effective queues |
+| `typeast inspect pipeline entry.md` | Through `post-parse` and binding validation | Effective queues, part sources, bindings, and planned output |
+| `typeast check entry.md` | Through `post-parse` and binding validation | Validates assembly, bindings, cycles, renderers, and effective queues |
 | `typeast render entry.md` | Through `post-render` | Intermediate DOCX (requires an unused path) |
 | `typeast publish entry.md` | Full pipeline (`pre-publish` + `post-publish`) | Final DOCX, matching `.build.json`, and post-publish actions |
 | `typeast verify file.docx` | Configured `validator` | Runs standalone validation callback on an existing DOCX |
@@ -30,12 +30,20 @@ Replace `entry.md` with the required Markdown template path, such as `manuscript
 | Option | Commands | Behavior |
 | --- | --- | --- |
 | `--config file.toml` | Workspace commands | Use only the selected file’s `[tool.typeast]` table. By default, search upward for a `pyproject.toml` with that table |
-| `--profile NAME` | `inspect pipeline`, `check`, `render`, `publish` | Apply named overrides to front matter, queues, output path, and local parameters |
+| `--profile NAME` | `inspect pipeline`, `check`, `render`, `publish` | Select a profile in place of `build.profile` |
+| `--set KEY=VALUE` | `inspect pipeline`, `check`, `render`, `publish` | Override a dotted entry field with a YAML value. Repeat for multiple fields |
 | `-o, --output file.docx` | `inspect pipeline`, `render`, `publish` | Override final output path |
 | `--format {auto,rich,plain}` | `inspect`, `check`, `init`, `clean` | Choose how to display results and diagnostics |
 | `--json` | `init`, `inspect`, `check` | Emit a single UTF-8 JSON object (`schema_version: 1`) to stdout |
 | `--progress {auto,rich,plain}` | `publish`, `render`, `verify` | Choose how to display progress on stderr |
 | `--quiet` | `publish`, `render`, `verify` | Hide progress even with `--progress rich`. Results and errors remain visible. |
+
+`check --json` and `inspect pipeline --json` report the effective `profile`. See [entry overrides](../guide/workspace-and-config#entry-overrides) for precedence and quoting.
+
+```sh
+typeast check manuscript/main.md --set build.read-only=false --json
+typeast inspect pipeline manuscript/main.md --set 'build.pre-publish=[]' --set build.output-filename=proof
+```
 
 ## Result formatting
 
@@ -142,7 +150,7 @@ In `--json` mode:
 
 `inspect pipeline` shows which hooks the selected entry and profile actually schedule. Solid lines mark engine stages and dotted lines mark hooks.
 
-- **CHECKED** covers assembly through `post-parse` and workspace AST preparation.
+- **CHECKED** covers assembly through `post-parse` and binding validation.
 - **PLANNED** starts at `pre-render`. Inspection does not render a DOCX, run Word or publish files. The output path and Word labels describe the planned publication.
 - **DOCUMENT ORDER** lists parts, IDs and renderers in order. Paths inside the workspace are relative to its root. Matching template and binding records share a row where possible. Additional Div bindings, layout targets and renderer aliases remain visible.
 
@@ -153,7 +161,7 @@ In `--json` mode:
 | `config`, `source`, `profile`, `plugins`, `pandoc` | Configuration path, entry path, active profile, plugin factories, Pandoc version |
 | `requested_parser`, `parser`, `requested_renderer`, `renderer` | Requested vs. resolved handlers (`requested_parser` is `null` if omitted) |
 | `queues` | Effective entry queues for all six hook stages |
-| `templates`, `parts`, `bindings` | Loaded/replayed templates, ordered parts, and explicitly bound Divs (with `section`, `page_break`, `section_role`, `section_id`, `scope_index`, `writes`) |
+| `templates`, `parts`, `bindings` | Loaded templates, ordered parts, and explicitly bound Divs (with `section`, `page_break`, `section_role`, `section_id`, `scope_index`, `writes`) |
 | `ast_schedule` | Whole-AST steps in execution order (`paths` per invocation) |
 | `output`, `output_read_only`, `requires_word` | Planned path, read-only flag, and declared Word requirements in publication queues |
 
@@ -193,9 +201,11 @@ Export or expand a single template without a workspace:
 
 ```sh
 python -m typeast.engine entry.md -o output.docx
-python -m typeast.engine entry.md -o expanded.md
+python -m typeast.engine entry.md --set 'title=My article' -o expanded.md
 python -m typeast.engine entry.md --extension extensions/notes.py -o output.docx
 ```
+
+The standalone command reads profiles from the source and its includes. Use `python -m typeast.engine entry.md --profile draft -o expanded.md` for a source with a `draft` profile. To include workspace defaults and plugins, [use the workspace API](./python-api#workspace-expansion).
 
 - `--extension` can be repeated and accepts either a `.py` file or a directory (loads public top-level `.py` files in filename order, skipping names starting with `_` or `.`).
 - Both `typeast` and `python -m typeast.engine` locate the bundled Pandoc automatically without mutating `PATH`.

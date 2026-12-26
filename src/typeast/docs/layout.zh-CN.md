@@ -18,7 +18,7 @@ page-numbering:
 
 Renderer 与 Layout 读取同一个节点的局部参数，各自取用所需字段。`renderer`、`layout`、`provide`、`build`、`profiles`、`render-disable-section` 和 `docx` 不进入局部参数。引擎给两者分别传入副本，Renderer 修改参数不会改写 Layout 的输入。
 
-文档块级 Div 可以同时声明 `renderer` 和 `layout`。已经指定 `renderer` 的 Div 也可在首个 `.yaml .typeast-params` 块里设置 `layout`，组合引用与展开回放均保留该绑定。独立 Layout Div 可包住普通 Markdown、多个 Renderer Div 或其他 Layout 容器。也可用 Layout Div 包围[组合链接](compose.zh-CN.md)。表格单元格和 Renderer Div 内部的嵌套节点不能切换物理节。普通 class 仍保持 Pandoc 语义。
+文档块级 Div 可以同时声明 `renderer` 和 `layout`。已经指定 `renderer` 的 Div 也可在首个 `.yaml .typeast-params` 块里设置 `layout`，组合引用与 Markdown 导出均保留该绑定。独立 Layout Div 可包住普通 Markdown、多个 Renderer Div 或其他 Layout 容器。也可用 Layout Div 包围[组合链接](compose.zh-CN.md)。表格单元格和 Renderer Div 内部的嵌套节点不能切换物理节。普通 class 仍保持 Pandoc 语义。
 
 ````markdown
 ---
@@ -146,7 +146,7 @@ def running_title(ctx: LayoutContext):
 - 同一节内所有 Renderer 的数据按键合并。重复键将报告两个来源，即使值相同也会拒绝。父节点只能写入，无法读取子节点已提交的数据。
 - 没有所属节的容器调用 `ctx.section.export` 会得到 `missing_section` 诊断。既可作为容器又可单独使用的 Renderer 可以先检查 `if ctx.section is not None`。
 - 每个 Layout 通过 `ctx.exports` 读取当前节的只读快照。映射只读，列表变为元组。`ctx.section` 是可供排版的原生 Word Section。Layout 没有数据写入接口。
-- `ctx.params` 与 `ctx.inject(key, default=...)` 读取局部参数和共享配置。两者均不覆盖节数据。展开稿不含运行时数据，回放时重新计算。
+- `ctx.params` 与 `ctx.inject(key, default=...)` 读取局部参数和共享配置。两者均不覆盖节数据。每次渲染都会重新计算运行时数据。
 - `.build.json` 的 `renderers` 调用树保留每次调用的 `exports`。`report` 继续记录诊断和统计。导出数据应避免包含敏感信息，尤其是发布前才脱敏的内容。
 
 ## 开发扩展

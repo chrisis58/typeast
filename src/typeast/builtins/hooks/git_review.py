@@ -9,18 +9,17 @@ def git_review(ctx):
     return run_review(None, ctx)
 
 
-def run_review(review, ctx):
+def run_review(review, ctx, *, overrides=None):
     """Bind an optional explicit comparison before the hook receives its context."""
     if review is not None:
-        return _compare(ctx, review)
+        return _compare(ctx, review, overrides=overrides)
     from typeast.workspace.review import default_base, review_source
 
     base = default_base(ctx.entry, ctx.config_path, ctx.log.info)
     if base is None:
         return ctx.data
-    with review_source(ctx.entry, diff_base=base, config=ctx.config_path, progress=ctx.log.info,
-                       profile=ctx.profile) as (_, _, automatic):
-        return _compare(ctx, automatic, automatic=True)
+    with review_source(ctx.entry, diff_base=base, config=ctx.config_path, progress=ctx.log.info) as (_, _, automatic):
+        return _compare(ctx, automatic, automatic=True, overrides=overrides)
 
 
 def _unchanged_input(ctx, review):
@@ -29,7 +28,7 @@ def _unchanged_input(ctx, review):
     return ctx.writers[:1] == ('git-review',)
 
 
-def _compare(ctx, review, *, automatic=False):
+def _compare(ctx, review, *, automatic=False, overrides=None):
     data = ctx.data
     notify = ctx.log.info
     target = review.target_commit[:12] if review.target_is_snapshot else 'working tree'
@@ -38,7 +37,7 @@ def _compare(ctx, review, *, automatic=False):
         if _unchanged_input(ctx, review):
             baseline = None
         else:
-            baseline = review.baseline() if callable(review.baseline) else review.baseline
+            baseline = review.baseline(ctx.profile, overrides) if callable(review.baseline) else review.baseline
     except LegacyConfigurationError as error:
         if not automatic:
             raise

@@ -1,4 +1,4 @@
-"""Exercise DOCX page numbering through real Pandoc, sections and replay."""
+"""Exercise DOCX page numbering through real Pandoc, sections and Markdown export."""
 from io import BytesIO
 from zipfile import ZipFile
 import os
@@ -175,7 +175,7 @@ class PageNumberingTests(unittest.TestCase):
         self.assertTrue(any('page-numbering' in value for value in locals_ if 'typeast' not in value))
         self.assertEqual(self.sections(render_docx(expanded, engine=RenderEngine(chapter))), expected)
 
-    def test_replayed_flow_inside_another_layout_retains_sources_and_page_numbers(self):
+    def test_exported_flow_inside_another_layout_retains_sources_and_page_numbers(self):
         self.write('a.md', {'docx': {'page-numbering': {'start': 9}}})
         self.write('b.md')
         inner = {'inner': {'page-numbering': {'format': 'upperRoman', 'start': 1}}}

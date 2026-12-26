@@ -15,6 +15,8 @@ typeast publish layout.md --diff-base HEAD~1 --diff-target HEAD
 typeast publish layout.md --no-diff
 ```
 
+Both builds use the target entry's selected profile and the same `--set` or Python `overrides` values. Each revision supplies its own front matter and defaults. If a historical baseline lacks the selected profile, Typeast logs the fallback and uses its base settings.
+
 By default, review compares HEAD with the working tree. With a clean tree, the build still reads local files and records `target: working-tree` plus the full HEAD SHA in `target_commit`. Staged, unstaged or non-ignored untracked files set `target_commit` to `null` and trigger normal comparison. Ignored files do not affect this decision. Track all review inputs in Git.
 
 If both SHAs match and no earlier publication step could change the document, Typeast skips baseline rendering and comparison and records `skipped: identical-commits`. This also applies to explicit targets. Automatic review skips a missing repository or first commit. Deletions appear as comments by default. Choose `--diff-deletions strike` for strikethrough. Use `--no-diff` alone to disable review.

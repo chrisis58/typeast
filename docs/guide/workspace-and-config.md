@@ -166,13 +166,13 @@ Typeast uses `::` to separate a resource from a member across configuration and 
 
 ## Configuration precedence
 
-For an entry template, Typeast merges configuration from lowest to highest priority:
+For a source entry, Typeast applies these settings in order of increasing priority.
 
 1. **Workspace `defaults`** (from `[tool.typeast]`)
 2. **Entry `include` files** (processed in list order, recursively resolving nested includes)
 3. **Entry front matter**
-4. **Selected `--profile` overrides** (from defaults, includes, and entry)
-5. **CLI flags** (such as `-o` / `--output` or `--no-diff`)
+4. **Selected profile** from the merged `profiles` mapping
+5. **Per-run overrides** from `--set` or the Python API’s `overrides` mapping
 
 Mappings merge recursively by key. Lists and scalars replace earlier values (including `false` and `[]`).
 
@@ -221,6 +221,7 @@ build:
 
 | Field | Default | Meaning |
 | --- | --- | --- |
+| `profile` | Unset | Default named profile for this entry |
 | `pre-parse`, `post-parse`, `pre-render`, `post-render`, `pre-publish`, `post-publish` | `[]` | Ordered lists of hook names to run at each stage |
 | `pre-publish-append` | — | Appends missing steps to the inherited `pre-publish` queue without disturbing existing order |
 | `output-subdir` | `""` (`publish`) / `intermediate` (`render`) | Subdirectory under `output-dir`; entry relative path under `source-root` is preserved |
@@ -235,6 +236,7 @@ Define named profiles under top-level `profiles` to switch between fast drafts, 
 
 ```yaml
 build:
+  profile: draft
   post-parse: [blank-compact]
   pre-render: [svg-rasterize]
   pre-publish: [git-review, word-update]
@@ -256,15 +258,31 @@ profiles:
 Run a profile with:
 
 ```sh
-typeast publish manuscript/main.md --profile draft
+typeast publish manuscript/main.md
 typeast publish manuscript/main.md --profile interactive
 typeast publish manuscript/main.md --profile pdf
 ```
 
-- Every requested profile name must exist on the entry (or inherited defaults/includes).
+- For a source entry, define the requested profile in the entry, its includes or workspace defaults.
 - Profile names do **not** automatically become subdirectories; set `output-subdir` and `output-filename` explicitly.
 - An empty list (`pre-publish: []`) clears an inherited queue; `pre-publish-append` preserves inherited steps and appends missing ones.
 - Child templates and renderer Divs can define matching `profiles.<name>` blocks to override their own local parameters and `provide` values (they cannot switch `parser`, `renderer`, `include`, or `build`).
+
+### Selecting a profile and overriding parameters {#entry-overrides}
+
+The example selects `draft` by default. Typeast resolves a name once. In descending priority it uses `--profile` (Python `profile=`), an explicit `--set build.profile=...`, then `build.profile` from the entry, includes or defaults. Without a selection the base values apply. Use a nonempty name from `profiles`. A profile cannot set `build.profile` itself.
+
+Typeast applies the chosen profile and then merges any other overrides before parser selection, hook scheduling and output planning. A child can use a matching local profile. Overrides apply only to the entry. To share a value with descendants, override a `provide` field.
+
+```sh
+typeast inspect pipeline manuscript/main.md --set build.read-only=false --json
+typeast publish manuscript/main.md --profile interactive --set build.output-filename=proof --set 'build.post-publish=[]'
+typeast render manuscript/main.md --set 'title=Review copy' --set article.anonymous=true
+```
+
+Each `--set` takes a dotted path and a YAML value. Typeast reads assignments in order. Later values replace earlier scalars and lists, including `false`, `0` and `[]`. Mappings merge recursively. Quote the whole argument in your shell when it contains spaces. To pass the string `false`, use `--set 'label="false"'`.
+
+The effective selection is visible in `check --json`, `inspect pipeline --json`, parser and publication contexts and `build_profile` in the report. `-o` selects an explicit destination and `--no-diff` removes `git-review` from the effective publication queue. Terminal options such as `--quiet` remain local to the CLI.
 
 ## Shared values (`provide` and `ctx.inject`)
 

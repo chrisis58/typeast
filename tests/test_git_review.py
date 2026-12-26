@@ -472,6 +472,21 @@ class GitReviewTests(unittest.TestCase):
         self.assertIn('新', marked(parts(output.read_bytes())['word/document.xml']))
         self.assertTrue(any("Historical entry has no profile 'interactive'" in event for event in events))
 
+    def test_target_passes_default_profile_and_overrides_to_git_baseline(self):
+        from typeast.workspace import render_bytes
+
+        self.write('defaults.yml', 'build: {pre-publish: [git-review]}\nprofiles: {audit: {}}\n')
+        baseline = self.commit()
+        self.write('manuscripts/layout.md', '---\nbuild: {profile: audit}\n---\nChanged.\n')
+        for options in ({}, {'diff_base': baseline}):
+            with self.subTest(options=options), patch('typeast.workspace.pipeline.render_bytes',
+                                                     wraps=render_bytes) as builds:
+                output = publish(self.source, overrides={'title': 'Example'}, **options)
+                self.assertTrue(output.is_file())
+                builds.assert_called_once()
+                self.assertEqual(builds.call_args.kwargs['overrides'], {'title': 'Example'})
+                self.assertEqual(builds.call_args.kwargs['profile'], 'audit')
+
     def test_comparison_baseline_uses_selected_profile_and_runs_no_word(self):
         from typeast.workspace import render_bytes
 

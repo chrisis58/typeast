@@ -41,7 +41,7 @@ class SvgRasterizeTests(unittest.TestCase):
             f'<metadata><mr:raster xmlns:mr="urn:typeast:svg" {attributes}/></metadata>')
         return self.write(name, SVG % metadata)
 
-    def test_composed_build_and_expanded_replay_embed_sized_png(self):
+    def test_composed_build_and_markdown_export_embed_sized_png(self):
         entry = self.write('entry.md', f'---\n{QUEUE}---\n[Chapter](nested/body.md){{.compose}}\n')
         self.write('nested/body.md', '![Flow](<figures/示意 图.SVG>)\n\n'
                    '<img src="figures/示意%20图.SVG" alt="Flow detail" data-docx-width="8cm" />\n\n'
@@ -57,11 +57,12 @@ class SvgRasterizeTests(unittest.TestCase):
                    encoding='utf-16')
 
         output = publish(entry, diff_base=None)
-        replay = self.root / 'expanded.md'
-        replay.write_bytes(expanded_markdown(entry, self.root))
+        copy_path = self.root / 'expanded.md'
+        copy_path.write_bytes(expanded_markdown(entry, self.root))
         self.assertEqual(svg.read_bytes(), original)
-        svg.unlink()
-        for path in (output, publish(replay, diff_base=None)):
+        self.assertIn(b'.SVG', copy_path.read_bytes())
+        self.assertNotIn(b'data:image/png', copy_path.read_bytes())
+        for path in (output, publish(copy_path, diff_base=None)):
             data = path.read_bytes()
             with ZipFile(BytesIO(data)) as archive:
                 media = [archive.read(name) for name in archive.namelist() if name.startswith('word/media/')]
@@ -94,14 +95,14 @@ class SvgRasterizeTests(unittest.TestCase):
             with self.subTest(attributes=attrs):
                 self.write_svg('bad.svg', attrs)
                 with self.assertRaisesRegex(ValueError, rf'bad\.svg: .*{error}'):
-                    RenderEngine().expand(entry)
+                    RenderEngine().render(entry)
 
     def test_only_enabled_local_svg_references_are_converted(self):
         body = ('![Remote](https://example.invalid/vector.svg)\n\n'
                 '![Section](image.svg#part)\n\n![Bitmap](image.png)\n\n'
                 '`![Code](missing.svg)`\n')
         entry = self.write('body.md', f'---\n{QUEUE}---\n' + body)
-        images = list(nodes(RenderEngine().expand(entry), 'Image'))
+        images = list(nodes(RenderEngine().render(entry), 'Image'))
         self.assertEqual([target[0] for _, _, target in images],
                          ['https://example.invalid/vector.svg', 'image.svg#part', 'image.png'])
         disabled = self.write('disabled.md', '![SVG](missing.svg)\n')

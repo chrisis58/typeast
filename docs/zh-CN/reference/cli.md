@@ -10,8 +10,8 @@
 | `typeast inspect` | 已注册扩展 | 解析器、渲染器、别名、布局、Hook 与样式集总览表 |
 | `typeast inspect parsers\|renderers\|layouts\|hooks [NAME]` | 单个分类或扩展 | 简介列表或完整实现与包内帮助正文 |
 | `typeast inspect styles [NAME]` | 命名样式集 | 数量与使用方，或样式键与 Python 默认定义 |
-| `typeast inspect pipeline entry.md` | 至 `post-parse` + 工作区 AST 准备 | 有效队列、部件来源、绑定信息与计划输出路径 |
-| `typeast check entry.md` | 至 `post-parse` + 工作区 AST 准备 | 校验组合链接、绑定、循环引用、渲染器与有效队列 |
+| `typeast inspect pipeline entry.md` | 至 `post-parse` 和绑定校验 | 有效队列、部件来源、绑定信息与计划输出路径 |
+| `typeast check entry.md` | 至 `post-parse` 和绑定校验 | 校验组合链接、绑定、循环引用、渲染器与有效队列 |
 | `typeast render entry.md` | 至 `post-render` | 中间稿 DOCX（要求目标路径尚不存在） |
 | `typeast publish entry.md` | 全流程（含 `pre-publish` 与 `post-publish`） | 成品 DOCX、配套 `.build.json` 与发布后动作 |
 | `typeast verify file.docx` | 已配置的 `validator` | 对已有 DOCX 执行独立验收回调 |
@@ -30,12 +30,20 @@
 | 选项 | 适用命令 | 行为 |
 | --- | --- | --- |
 | `--config file.toml` | 工作区命令 | 只读取指定文件中的 `[tool.typeast]`。省略时向上查找包含该表的 `pyproject.toml` |
-| `--profile NAME` | `inspect pipeline`、`check`、`render`、`publish` | 应用命名 profile 覆盖 frontmatter、队列、输出路径与局部参数 |
+| `--profile NAME` | `inspect pipeline`、`check`、`render`、`publish` | 显式选择 profile，优先于 `build.profile` |
+| `--set KEY=VALUE` | `inspect pipeline`、`check`、`render`、`publish` | 用 YAML 值覆盖点号分隔的入口字段，可重复传入 |
 | `-o, --output file.docx` | `inspect pipeline`、`render`、`publish` | 覆盖最终输出路径 |
 | `--format {auto,rich,plain}` | `inspect`、`check`、`init`、`clean` | 选择结果与诊断信息的显示方式 |
 | `--json` | `init`、`inspect`、`check` | 向 stdout 输出单个 UTF-8 JSON 对象（`schema_version: 1`） |
 | `--progress {auto,rich,plain}` | `publish`、`render`、`verify` | 选择 stderr 上的进度显示方式 |
 | `--quiet` | `publish`、`render`、`verify` | 隐藏进度，优先于 `--progress rich`，保留结果和错误信息 |
+
+`check --json` 和 `inspect pipeline --json` 返回生效的 `profile`。参阅[入口覆盖参数](../guide/workspace-and-config#entry-overrides)了解合并顺序和引号用法。
+
+```sh
+typeast check manuscript/main.md --set build.read-only=false --json
+typeast inspect pipeline manuscript/main.md --set 'build.pre-publish=[]' --set build.output-filename=proof
+```
 
 ## 结果展示
 
@@ -142,7 +150,7 @@ typeast inspect pipeline manuscript/main.md --profile draft --json
 
 `inspect pipeline` 展示入口和所选 profile 实际安排的 Hook。实线标出引擎默认阶段，虚线标出 Hook。
 
-- **CHECKED** 表示已完成的检查，覆盖模板组装、`post-parse` 和工作区 AST 准备。
+- **CHECKED** 表示已完成的检查，覆盖模板组装、`post-parse` 和绑定校验。
 - **PLANNED** 从 `pre-render` 开始。查询不会渲染 DOCX、调用 Word 或发布文件。输出路径和 Word 标记描述的是发布计划。
 - **DOCUMENT ORDER** 按顺序列出部件、实例 ID 和渲染器。工作区内的路径相对于工作区根目录。能对应上的模板和绑定会合并展示，额外的 Div 绑定、布局写入目标和渲染器别名仍会列出。
 
@@ -153,7 +161,7 @@ typeast inspect pipeline manuscript/main.md --profile draft --json
 | `config`、`source`、`profile`、`plugins`、`pandoc` | 配置文件、入口路径、选中 profile、插件工厂与 Pandoc 版本 |
 | `requested_parser`、`parser`、`requested_renderer`、`renderer` | 请求与实际解析后的处理器（未指定解析器时 `requested_parser` 为 `null`） |
 | `queues` | 入口合并后的六个阶段有效队列 |
-| `templates`、`parts`、`bindings` | 加载/回放来源、有序部件与显式 Div 绑定（含 `section`、`page_break`、`section_role`、`section_id`、`scope_index`、`writes`） |
+| `templates`、`parts`、`bindings` | 已加载的模板、有序部件与显式 Div 绑定（含 `section`、`page_break`、`section_role`、`section_id`、`scope_index`、`writes`） |
 | `ast_schedule` | 按执行顺序排列的整篇 AST 步骤（每项含 `paths`） |
 | `output`、`output_read_only`、`requires_word` | 计划输出路径、只读标记及发布队列声明的 Word 依赖 |
 
@@ -193,9 +201,11 @@ typeast clean --config pyproject.toml
 
 ```sh
 python -m typeast.engine entry.md -o output.docx
-python -m typeast.engine entry.md -o expanded.md
+python -m typeast.engine entry.md --set 'title=My article' -o expanded.md
 python -m typeast.engine entry.md --extension extensions/notes.py -o output.docx
 ```
+
+独立命令从原稿及其引入的 YAML 读取 profile。原稿定义了 `draft` 时，可以执行 `python -m typeast.engine entry.md --profile draft -o expanded.md`。需要工作区默认配置和插件时，请[使用工作区 API](./python-api#workspace-expansion)。
 
 - `--extension` 可重复传入，接受单个 `.py` 文件或目录（按文件名顺序加载顶层公开 `.py` 文件，跳过 `_` 或 `.` 开头的文件）。
 - `typeast` 与 `python -m typeast.engine` 均通过 `pypandoc` 自动定位内置 Pandoc，无需改动 `PATH`。

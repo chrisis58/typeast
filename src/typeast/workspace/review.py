@@ -108,7 +108,7 @@ def snapshot(repository, revision):
 
 @dataclass
 class Review:
-    baseline: bytes | Callable[[], bytes]
+    baseline: bytes | Callable[[str | None, dict | None], bytes]
     base_commit: str
     target_commit: str | None
     output_root: Path
@@ -118,7 +118,7 @@ class Review:
 
 @contextmanager
 def review_source(source, *, diff_base, diff_target=None, config=None, progress=None,
-                  diff_deletions='comments', profile=None):
+                  diff_deletions='comments'):
     from .pipeline import render_bytes
     current = resolve_workspace(source, config)
     source = Path(source).resolve()
@@ -153,14 +153,15 @@ def review_source(source, *, diff_base, diff_target=None, config=None, progress=
             raise DiagnosticError(error.code, f'Git review {label}: {error.message}',
                                   path=config_relative, field=error.field, hint=error.hint) from error
 
-    def render_baseline():
+    # The loaded target supplies the effective profile and the same per-run overrides.
+    def render_baseline(profile, overrides):
         with snapshot(repository, base_commit) as folder:
             baseline = snapshot_project(folder, 'base')
             # The nested baseline is work inside git-review. Forward its log
             # messages without restarting the enclosing publication's stages.
             log = (lambda message: progress(message)) if progress is not None else None
             return render_bytes(folder / source_relative, config=baseline, progress=log,
-                                profile=profile, historical=True)
+                                profile=profile, overrides=overrides, historical=True)
 
     target_snapshot = snapshot(repository, target_commit) if target_is_snapshot else nullcontext(repository)
     with target_snapshot as target_root:
@@ -170,17 +171,13 @@ def review_source(source, *, diff_base, diff_target=None, config=None, progress=
         yield target_root / source_relative, target, review
 
 
-def disable_review(engine):
-    engine.pre_publish = tuple(step for step in engine.pre_publish if step.name != 'git-review')
-
-
-def configure_review(engine, *, review=None):
+def configure_review(engine, *, review=None, overrides=None):
     """Keep the first effective comparison local to one publication."""
     from typeast.builtins.hooks.git_review import run_review
 
     queue = engine.pre_publish
     count = sum(step.name == 'git-review' for step in queue)
-    if review is None and count <= 1:
+    if review is None and (not count or (count == 1 and not overrides)):
         return
     if not count:
         raise ValueError(f'{engine.entry}: Git comparison requires git-review in build.pre-publish')
@@ -191,7 +188,7 @@ def configure_review(engine, *, review=None):
         if done:
             ctx.report['skipped'] = 'already-reviewed'
             return ctx.data
-        result = run_review(review, ctx)
+        result = run_review(review, ctx, overrides=overrides)
         done = bool(ctx.report)
         return result
 
