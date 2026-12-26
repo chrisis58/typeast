@@ -38,10 +38,10 @@ function step(delta: number) {
           @keydown.left.prevent="step(-1)" @keydown.right.prevent="step(1)"
           @click.self="viewer?.close()">
     <div class="page-controls">
-      <button type="button" :disabled="current === 1" :aria-label="zh ? '上一页' : 'Previous page'" @click="step(-1)">←</button>
+      <button type="button" :aria-disabled="current === 1" :aria-label="zh ? '上一页' : 'Previous page'" @click="step(-1)">←</button>
       <a :href="image(current)" aria-live="polite" target="_blank" rel="noopener"
          :title="zh ? '查看原图' : 'Open full-size page'">{{ label(current) }} ↗</a>
-      <button type="button" :disabled="current === labels.length" :aria-label="zh ? '下一页' : 'Next page'" @click="step(1)">→</button>
+      <button type="button" :aria-disabled="current === labels.length" :aria-label="zh ? '下一页' : 'Next page'" @click="step(1)">→</button>
       <button type="button" autofocus :aria-label="zh ? '关闭' : 'Close'" @click="viewer?.close()">×</button>
     </div>
     <img :key="current" :src="image(current)" :alt="label(current)" loading="lazy" width="849" height="1200" />
@@ -108,8 +108,8 @@ function step(delta: number) {
   border-radius: 5px;
   font-size: 21px;
 }
-.page-controls button:hover { background: var(--vp-c-brand-soft); }
-.page-controls button:disabled { opacity: .35; cursor: default; }
+.page-controls button:not([aria-disabled="true"]):hover { background: var(--vp-c-brand-soft); }
+.page-controls button[aria-disabled="true"] { opacity: .35; cursor: default; }
 .page-controls button:focus-visible { outline: 2px solid var(--vp-c-brand-1); }
 @media (max-width: 540px) {
   .paper-pages { gap: 14px 10px; }
