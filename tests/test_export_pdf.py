@@ -22,8 +22,8 @@ class ExportPdfTests(unittest.TestCase):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve()
-        self.config = self.root / 'workspace.yml'
-        self.config.write_text('source-root: .\noutput-dir: output\n', encoding='utf-8')
+        self.config = self.root / 'pyproject.toml'
+        self.config.write_text('[tool.typeast]\nsource-root = "."\noutput-dir = "output"\n', encoding='utf-8')
         self.source = self.root / '示例 文档.md'
         self.source.write_text('---\nprofiles:\n  pdf:\n    build:\n      post-publish: [export-pdf]\n'
                                '---\n# Example\n\nPDF export test.\n', encoding='utf-8')

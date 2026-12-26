@@ -13,10 +13,10 @@ class LocalPluginTests(unittest.TestCase):
     def test_reading_note_renders_label_and_registers_style_set(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
-            (root / "workspace.yml").write_text(
-                "source-root: .\n"
-                "plugins:\n"
-                "  - factory: {{ cookiecutter.__module }}::Plugin\n",
+            (root / "pyproject.toml").write_text(
+                '[tool.typeast]\n'
+                '[[tool.typeast.plugins]]\n'
+                'factory = "{{ cookiecutter.__module }}::Plugin"\n',
                 encoding="utf-8",
             )
             entry = root / "main.md"

@@ -6,7 +6,7 @@
 
 ## 首次构建
 
-在工作区根目录使用 [uv](https://docs.astral.sh/uv/) 和 Python 3.10+。如果工作区由未发布的源码生成，先运行 `uv add --editable ../typeast`，将路径换成对应的源码目录。`.compose` 语法需要比 0.2.0a1 更新的版本。
+在工作区根目录使用 [uv](https://docs.astral.sh/uv/) 和 Python 3.10+。如果工作区由未发布的源码生成，先运行 `uv add --editable ../typeast`，将路径换成对应的源码目录。
 
 ```sh
 uv sync
@@ -16,6 +16,8 @@ uv run typeast inspect renderers reading-note
 uv run typeast check manuscript/main.md
 uv run typeast publish manuscript/main.md
 ```
+
+在 [pyproject.toml](pyproject.toml) 的 `[tool.typeast]` 中设置工作区路径和插件，在 [manuscript/defaults.yml](manuscript/defaults.yml) 中维护共享样式和构建配置。
 
 将 `uv.lock` 与 `pyproject.toml` 一同提交。其他机器可用 `uv sync --locked` 复现环境。
 
@@ -28,7 +30,7 @@ uv run typeast publish manuscript/main.md
 ## 自定义插件与命令
 
 {% if cookiecutter.starter == 'markdown' -%}
-当前示例仅使用内置 Markdown 渲染器。启用本地插件时，在根目录运行 `uv sync`，取消 [workspace.yml](workspace.yml) 中 `# plugins:` 和 `#   - factory:` 两行的注释，再把下面的提示段加入 [next-steps.md](manuscript/chapters/next-steps.md)。
+当前示例仅使用内置 Markdown 渲染器。启用本地插件时，在根目录运行 `uv sync`，取消 [pyproject.toml](pyproject.toml) 中 `[[tool.typeast.plugins]]` 和 `factory` 两行的注释，再把下面的提示段加入 [next-steps.md](manuscript/chapters/next-steps.md)。
 {% else -%}
 [后续计划](manuscript/chapters/next-steps.md) 已使用本地插件。可以尝试修改提示标题或块内的 Markdown。
 {% endif %}

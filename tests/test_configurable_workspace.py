@@ -27,7 +27,7 @@ class ConfigurableWorkspaceTests(unittest.TestCase):
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
-        self.write('workspace.yml', 'source-root: manuscripts\noutput-dir: results\n')
+        self.write('pyproject.toml', '[tool.typeast]\nsource-root = "manuscripts"\noutput-dir = "results"\n')
 
     def write(self, name, text):
         path = self.root / name
@@ -121,8 +121,8 @@ docx:
             publish(entry)
 
     def test_explicit_configuration_does_not_require_conventional_workspace_name(self):
-        (self.root / 'workspace.yml').unlink()
-        config = self.write('custom.yml', 'source-root: manuscripts\noutput-dir: exported\n')
+        (self.root / 'pyproject.toml').unlink()
+        config = self.write('custom.toml', '[tool.typeast]\nsource-root = "manuscripts"\noutput-dir = "exported"\n')
         entry = self.write('manuscripts/source.md', '# Explicit config\n')
         self.assertEqual(publish(entry, config=config), self.root / 'exported/source.docx')
 
@@ -142,7 +142,7 @@ docx:
                             self.assertEqual(word.call_count, int(enabled))
 
     def test_defaults_includes_and_local_false_are_respected(self):
-        self.write('workspace.yml', 'source-root: manuscripts\ndefaults: config/style.yml\n')
+        self.write('pyproject.toml', '[tool.typeast]\nsource-root = "manuscripts"\ndefaults = "config/style.yml"\n')
         self.write('config/base.yml', 'build:\n  pre-publish: [word-update]\ndocx: {styles: {Normal: {bold: true}}}\n')
         self.write('config/style.yml', 'include: base.yml\n')
         entry = self.write('manuscripts/entry.md', '---\nbuild:\n  pre-publish: []\n---\n# Entry\n')
@@ -167,7 +167,10 @@ docx:
         def writer(ctx):
             return [style.wrap(ctx.blocks)]
 
-        self.write('workspace.yml', 'source-root: manuscripts\noutput-dir: results\ndefaults: defaults.yml\n')
+        self.write('pyproject.toml', '[tool.typeast]\n'
+                                     'source-root = "manuscripts"\n'
+                                     'output-dir = "results"\n'
+                                     'defaults = "defaults.yml"\n')
         self.write('defaults.yml', 'docx: {styles: {Plugin Body: {line-spacing-pt: 22}}}\n')
         self.write('manuscripts/override.yml', 'docx: {styles: {Plugin Body: {font: Arial}}}\n')
         read = self.write('manuscripts/reader.md', '---\nrenderer: style-reader\n---\n\nEarlier.\n')
@@ -188,7 +191,10 @@ docx:
     def test_display_name_preserves_style_id_and_applied_paragraph(self):
         path = self.write('manuscripts/entry.md', '::: {custom-style="My Body"}\nExample.\n:::\n')
         original = Document(publish(path)).paragraphs[0].style
-        self.write('workspace.yml', 'source-root: manuscripts\noutput-dir: results\ndefaults: format.yml\n')
+        self.write('pyproject.toml', '[tool.typeast]\n'
+                                     'source-root = "manuscripts"\n'
+                                     'output-dir = "results"\n'
+                                     'defaults = "format.yml"\n')
         self.write('format.yml', 'docx:\n  styles:\n    My Body:\n      display-name: 报告正文\n')
         renamed = Document(publish(path)).paragraphs[0].style
         self.assertEqual(renamed.name, '报告正文')
@@ -200,7 +206,9 @@ docx:
         from types import SimpleNamespace
         from docx import Document
         entry = self.write('manuscripts/report.md', '---\nbuild: {post-render: [sample]}\n---\n# Custom processing\n')
-        self.write('workspace.yml', 'source-root: manuscripts\nplugins:\n  - factory: custom::processor\n')
+        self.write('pyproject.toml', '[tool.typeast]\n'
+                                     'source-root = "manuscripts"\n'
+                                     'plugins = [{ factory = "custom::processor" }]\n')
         from typeast import post_render
 
         @post_render('sample')
@@ -227,7 +235,9 @@ docx:
             'def render(ctx):\n'
             '    return [{"t": "Para", "c": [{"t": "Str", "c": "Custom renderer output"}]}]\n')
         entry = self.write('manuscripts/report.md', '---\nrenderer: custom\n---\nInput\n')
-        self.write('workspace.yml', 'source-root: manuscripts\nplugins:\n  - factory: custom::renderer\n')
+        self.write('pyproject.toml', '[tool.typeast]\n'
+                                     'source-root = "manuscripts"\n'
+                                     'plugins = [{ factory = "custom::renderer" }]\n')
         factory = lambda root, options: SimpleNamespace(install=lambda engine: engine.load_extensions(extension))
         with patch('typeast.workspace.pipeline.load_callable', return_value=factory):
             output = publish(entry)

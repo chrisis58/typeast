@@ -37,7 +37,7 @@ class ProgressTests(unittest.TestCase):
         self.root = Path(temporary.name).resolve()
         self.source = self.root / 'entry.md'
         self.source.write_text('Hello', encoding='utf-8')
-        (self.root / 'workspace.yml').write_text('source-root: .\n', encoding='utf-8')
+        (self.root / 'pyproject.toml').write_text('[tool.typeast]\nsource-root = "."\n', encoding='utf-8')
         # Rich may retain a reference to os.environ. Restore only these keys,
         # since clearing the entire mapping can lose empty Git variables on Windows.
         for key, value in {'TERM': 'xterm-256color', 'NO_COLOR': '1', 'COLUMNS': '100'}.items():
@@ -117,7 +117,9 @@ class ProgressTests(unittest.TestCase):
                 self.assertEqual(err, '')
 
     def test_verify_shows_validator_artifacts(self):
-        (self.root / 'workspace.yml').write_text('validator: example::check\n', encoding='utf-8')
+        (self.root / 'pyproject.toml').write_text(
+            '[tool.typeast]\n'
+            'validator = "example::check"\n', encoding='utf-8')
 
         def validate(source, *outputs):
             for path in outputs:

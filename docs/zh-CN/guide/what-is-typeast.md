@@ -23,8 +23,7 @@ Typeast 尤其适合**篇幅较长、格式规范严格、需要反复审阅和�
 
 ```text
 my-document/
-├── pyproject.toml           # 依赖管理、可选本地插件包与自定义 CLI 命令
-├── workspace.yml            # source-root: manuscript、输出目录、共享默认配置与插件列表
+├── pyproject.toml           # 依赖、打包配置与 [tool.typeast] 工作区设置
 ├── src/<package>/           # [按需] 本地插件扩展、assets/ 固定素材与 docs/ 离线帮助
 ├── manuscript/              # [按需] 原稿、共享默认配置与章节图片
 │   ├── AGENTS.md            # 原稿写作约定
@@ -109,5 +108,5 @@ typeast publish manuscript/main.md --no-diff         # 生成不带 Git 审阅�
 ## 下一步
 
 - 按[快速开始](./getting-started)安装 Typeast 并构建第一份文档。
-- 阅读[工作区与配置体系](./workspace-and-config)，掌握 `workspace.yml`、YAML `include`、`profiles` 与 `provide`/`inject`。
+- 阅读[工作区与配置体系](./workspace-and-config)，掌握 `[tool.typeast]`、YAML `include`、`profiles` 与 `provide`/`inject`。
 - 浏览[内置扩展](/zh-CN/builtins/)，或直接动手[从零开发插件](/zh-CN/extending/plugin-tutorial)。

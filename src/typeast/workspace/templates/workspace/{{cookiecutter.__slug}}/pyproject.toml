@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "typeast-{{ cookiecutter.__slug }}"
 version = "0.1.0"
 requires-python = ">=3.10"
-# This starter uses .compose links, introduced after 0.2.0a1.
+# Use a Typeast version that reads [tool.typeast] and supports .compose links.
 dependencies = ["typeast>=0.2.0a2.dev0,<0.3"]
 
 # Optional: register workspace-specific CLI commands here.
@@ -15,3 +15,17 @@ dependencies = ["typeast>=0.2.0a2.dev0,<0.3"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.typeast]
+source-root = "manuscript"
+output-dir = "output"
+defaults = "manuscript/defaults.yml"
+
+{% if cookiecutter.starter == 'renderer' -%}
+[[tool.typeast.plugins]]
+factory = "{{ cookiecutter.__module }}::Plugin"
+{% else -%}
+# To enable the local plugin, run `uv sync` and uncomment the next two lines.
+# [[tool.typeast.plugins]]
+# factory = "{{ cookiecutter.__module }}::Plugin"
+{% endif -%}

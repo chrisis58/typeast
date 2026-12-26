@@ -24,7 +24,8 @@ from typeast.engine.metadata import apply_profile, build_metadata, metadata_list
 from typeast.builtins import WORKSPACE_EXTENSIONS
 from .locking import publish_lock
 from .config import (
-    build_options, default_output_path, entry_metadata, find_root, load_callable, load_config, queue_names, resolve_source,
+    PROJECT_FILE, WorkspaceConfig, build_options, default_output_path, entry_metadata, load_callable,
+    load_config, queue_names, resolve_source, resolve_workspace,
 )
 
 
@@ -61,7 +62,11 @@ class WorkspaceEngine(RenderEngine):
         super().__init__(progress=progress)
         self.root = Path(root).resolve()
         self.entry = Path(entry).resolve() if entry is not None else None
-        self.config = load_config(self.root) if config is None else config
+        if config is None:
+            config_path = config_path or self.root / PROJECT_FILE
+            config = load_config(self.root, config_path)
+        self.config_path = config_path
+        self.config = config
         self.output_subdir = None
         self.output_filename = None
         self.output_read_only = True
@@ -74,7 +79,6 @@ class WorkspaceEngine(RenderEngine):
         self._legacy_svg = False
         self.optional_profile = False
         self.entry_metadata = {}
-        self.config_path = config_path
         self.render_only = False
         self.build_profile = None
         self.register(*WORKSPACE_EXTENSIONS)
@@ -84,7 +88,7 @@ class WorkspaceEngine(RenderEngine):
             try:
                 factory = load_callable(spec)
             except ValueError as error:
-                raise DiagnosticError('plugin_load_error', str(error), path=config_path or self.root / 'workspace.yml',
+                raise DiagnosticError('plugin_load_error', str(error), path=self.config_path,
                                       field=f'plugins[{index}].factory',
                                       hint='Check the module::callable and install the plugin in this environment.') from error
             try:
@@ -96,7 +100,7 @@ class WorkspaceEngine(RenderEngine):
                         self.alias_sources[name] = spec
             except (KeyError, TypeError, AttributeError) as error:
                 raise DiagnosticError('plugin_init_error', f'Cannot initialize {spec}: {error}',
-                                      path=config_path or self.root / 'workspace.yml', field=f'plugins[{index}]',
+                                      path=self.config_path, field=f'plugins[{index}]',
                                       hint='Check the plugin factory signature and options.') from error
             self.plugins.append(plugin)
         self._validate_extensions()
@@ -491,23 +495,22 @@ def publish_document(path, data, *, workspace=None, read_only=False, write_repor
         number += 1
 
 
-def initialize_workspace(source, config_path=None, *, profile=None, progress=None, measure=None, engine_type=None,
-                         historical=False):
-    """INIT the workspace and register all extensions before loading a template."""
+def initialize_workspace(source, config_path=None, *, profile=None, progress=None, measure=None, engine_type=None):
+    """Register extensions using the selected TOML project or a resolved Git snapshot."""
     if progress is not None:
         progress('Read workspace configuration')
-    root = config_path.parent if config_path else find_root(source)
-    settings = load_config(root, config_path, historical=historical)
+    project = config_path if isinstance(config_path, WorkspaceConfig) else resolve_workspace(source, config_path)
+    root, settings = project.path.parent, project.settings
     source_path, source_root = resolve_source(root, source, settings)
     version = configure_pandoc() if measure is None else measure('Check Pandoc', configure_pandoc)
-    engine = (engine_type or WorkspaceEngine)(root, source_path, settings, progress=progress, config_path=config_path)
+    engine = (engine_type or WorkspaceEngine)(root, source_path, settings, progress=progress, config_path=project.path)
     engine.build_profile = profile
     return engine, source_root, version
 
 
 def check(source, *, config=None, profile=None):
     """Check the entry with the same configuration as a default build."""
-    engine, _, _ = initialize_workspace(source, Path(config).resolve() if config else None, profile=profile)
+    engine, _, _ = initialize_workspace(source, config, profile=profile)
     engine.check_assembly()
     return engine.entry
 
@@ -589,7 +592,6 @@ def _build(source, *, output=None, config=None, progress=None, profile=None,
         timings[name] = round(timings.get(name, 0) + perf_counter() - before, 3)
         return result
 
-    config_path = Path(config).resolve() if config else None
     destination = Path(output).resolve() if output else None
     if destination is not None:
         if destination.suffix.lower() != '.docx':
@@ -597,7 +599,7 @@ def _build(source, *, output=None, config=None, progress=None, profile=None,
         if render_only and destination.exists():
             raise ValueError(f'render output already exists: {destination}')
     engine, source_root, pandoc_version = initialize_workspace(
-        source, config_path, profile=profile, progress=progress, measure=measure, historical=historical)
+        source, config, profile=profile, progress=progress, measure=measure)
     root, source_path = engine.root, engine.entry
     engine.render_only = render_only
     engine.historical_queues = historical

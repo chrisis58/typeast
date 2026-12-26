@@ -15,7 +15,7 @@ FIXTURE = ROOT / 'examples'
 
 
 class WorkspaceTests(unittest.TestCase):
-    def test_double_colon_callbacks_and_historical_config(self):
+    def test_double_colon_callbacks(self):
         from typeast.workspace.config import load_callable, load_config
 
         self.assertIs(load_callable('json::loads'), json.loads)
@@ -24,23 +24,36 @@ class WorkspaceTests(unittest.TestCase):
                 load_callable(spec)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            path = root / 'workspace.yml'
-            for old in ('plugins: [{factory: example:plugin}]', 'validator: json:loads'):
-                path.write_text(old, encoding='utf-8')
+            path = root / 'pyproject.toml'
+            for old in ('plugins = [{factory = "example:plugin"}]', 'validator = "json:loads"'):
+                path.write_text('[tool.typeast]\n' + old, encoding='utf-8')
                 with self.assertRaisesRegex(ValueError, 'module::callable'):
                     load_config(root)
-            old = 'plugins: [{factory: example:plugin}]\nvalidator: json:loads\n'
-            path.write_text(old, encoding='utf-8')
-            data = load_config(root, historical=True)
-            self.assertEqual(data['plugins'][0]['factory'], 'example::plugin')
-            self.assertEqual(data['validator'], 'json::loads')
-            self.assertEqual(path.read_text(encoding='utf-8'), old)
+
+    def test_toml_keeps_plugin_order_and_options_and_ignores_other_tools(self):
+        from typeast.workspace.config import load_config
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'pyproject.toml').write_text(
+                '[project]\nname = "sample"\n[tool.other]\noutput-dir = "ignored"\n'
+                '[tool.typeast]\nvalidator = "sample::verify"\n'
+                '[[tool.typeast.plugins]]\nfactory = "sample::first"\n'
+                '[tool.typeast.plugins.options]\nstrict = true\n'
+                '[[tool.typeast.plugins]]\nfactory = "sample::second"\n', encoding='utf-8-sig')
+            self.assertEqual(load_config(root), {
+                'validator': 'sample::verify',
+                'plugins': [{'factory': 'sample::first', 'options': {'strict': True}},
+                            {'factory': 'sample::second'}],
+            })
 
     def test_verify_dispatches_configured_validator(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
             source = root / 'sample.docx'
-            (root / 'workspace.yml').write_text('validator: custom.module::verify\n', encoding='utf-8')
+            (root / 'pyproject.toml').write_text(
+                '[tool.typeast]\n'
+                'validator = "custom.module::verify"\n', encoding='utf-8')
             with patch('typeast.workspace.config.load_callable') as loader, redirect_stdout(StringIO()):
                 main(['verify', str(source), '--quiet'])
             loader.assert_called_once_with('custom.module::verify')
@@ -50,13 +63,13 @@ class WorkspaceTests(unittest.TestCase):
     def test_verify_fails_without_a_validator(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            (root / 'workspace.yml').write_text('{}', encoding='utf-8')
+            (root / 'pyproject.toml').write_text('[tool.typeast]\n', encoding='utf-8')
             stderr = StringIO()
             with patch('typeast.workspace.config.load_callable') as loader, redirect_stderr(stderr):
                 with self.assertRaises(SystemExit) as raised:
                     main(['verify', str(root / 'sample.docx'), '--quiet'])
             self.assertEqual(raised.exception.code, 1)
-            self.assertIn('Configure validator: module::callable', stderr.getvalue())
+            self.assertIn('validator = "module::callable"', stderr.getvalue())
             loader.assert_not_called()
 
     def test_find_root_locates_workspace(self):
@@ -68,7 +81,7 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(manuscript, (FIXTURE / 'pages').resolve())
 
     def test_resolve_source_rejects_outside_source_or_missing(self):
-        for path in (FIXTURE / 'workspace.yml', FIXTURE / 'pages/missing.md', FIXTURE / 'pages/missing.txt'):
+        for path in (FIXTURE / 'pyproject.toml', FIXTURE / 'pages/missing.md', FIXTURE / 'pages/missing.txt'):
             with self.subTest(path=path), self.assertRaises(ValueError):
                 resolve_source(FIXTURE, path)
 

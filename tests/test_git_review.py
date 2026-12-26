@@ -191,7 +191,10 @@ class GitReviewTests(unittest.TestCase):
         git(self.root, 'init', '-q')
         git(self.root, 'config', 'user.name', 'Synthetic Test')
         git(self.root, 'config', 'user.email', 'synthetic@example.invalid')
-        self.write('workspace.yml', 'source-root: manuscripts\noutput-dir: output\ndefaults: defaults.yml\n')
+        self.write('pyproject.toml', '[tool.typeast]\n'
+                                     'source-root = "manuscripts"\n'
+                                     'output-dir = "output"\n'
+                                     'defaults = "defaults.yml"\n')
         self.write('defaults.yml', 'build: {pre-publish: [git-review]}\nprofiles: {draft: {build: {pre-publish: [], output-subdir: preview}}}\n')
         self.write('.gitignore', 'output/\n.typeast/locks/\n')
         self.source = self.write('manuscripts/layout.md', '[正文](body.md){.compose}\n')
@@ -208,6 +211,62 @@ class GitReviewTests(unittest.TestCase):
         git(self.root, 'add', '.')
         git(self.root, 'commit', '-qm', 'Synthetic fixture')
         return git(self.root, 'rev-parse', 'HEAD').decode().strip()
+
+    def test_review_requires_a_toml_workspace_in_each_revision(self):
+        project = self.root / 'pyproject.toml'
+        current = project.read_text(encoding='utf-8')
+        project.unlink()
+        self.write('workspace.yml', 'source-root: manuscripts\ndefaults: defaults.yml\n')
+        yaml_only = self.commit()
+        self.write('pyproject.toml', '[project]\nname = "library"\n')
+        no_table = self.commit()
+
+        # The working tree has migrated, but HEAD still has only packaging metadata.
+        project.write_text(current, encoding='utf-8')
+        (self.root / 'workspace.yml').unlink()
+        output = self.write('output/keep.docx', 'existing output')
+        with self.assertRaisesRegex(ValueError, r'Git review base: Missing \[tool\.typeast\]'):
+            publish(self.source, output=output)
+        for revision, reason in [(yaml_only, 'file not found'), (no_table, r'Missing \[tool\.typeast\]')]:
+            for side, base, target in [('base', revision, self.base), ('target', self.base, revision)]:
+                with self.subTest(side=side, revision=revision):
+                    with self.assertRaisesRegex(ValueError, rf'pyproject\.toml: Git review {side}: .*{reason}'):
+                        publish(self.source, output=output, diff_base=base, diff_target=target)
+                    self.assertEqual(output.read_text(encoding='utf-8'), 'existing output')
+        self.assertTrue(publish(self.source, diff_base=None).is_file())
+
+    def test_snapshots_use_their_own_toml_and_defaults_at_the_selected_path(self):
+        self.write('workspace.yml', 'this: [is not valid YAML')
+        self.write('pyproject.toml', '[tool.typeast]\nsource-root = "manuscripts"\n'
+                                     'output-dir = "edition"\ndefaults = "edition.yml"\n')
+        self.write('edition.yml', 'build: {pre-publish: [git-review], output-filename: book}\n')
+        self.write('manuscripts/body.md', 'Second edition')
+        second = self.commit()
+        for base, target, path in [(self.base, second, 'edition/book.docx'),
+                                   (second, self.base, 'output/layout.docx')]:
+            with self.subTest(target=target):
+                result = publish(self.source, diff_base=base, diff_target=target)
+                self.assertEqual(result, self.root.resolve() / path)
+                self.assertTrue(marked(parts(result.read_bytes())['word/document.xml']))
+
+        custom = self.write('custom.toml', '[tool.typeast]\ndefaults = "defaults.yml"\n')
+        with self.assertRaisesRegex(ValueError, r'custom\.toml: Git review base: .*file not found'):
+            publish(self.source, config=custom, diff_base=self.base)
+
+    def test_historical_toml_uses_current_syntax_and_validation(self):
+        self.write('workspace.yml', 'source-root: manuscripts\ndefaults: defaults.yml\n')
+        for text, reason in [('[tool.typeast\n', 'Invalid TOML'),
+                             ('[tool.typeast]\nsource-root = false\n', 'source-root'),
+                             ('[tool.typeast]\nvalidator = "demo:verify"\n', 'module::callable'),
+                             ('[[tool.typeast.plugins]]\nfactory = "demo:plugin"\n', 'module::callable')]:
+            with self.subTest(text=text):
+                self.write('pyproject.toml', text)
+                revision = self.commit()
+                self.write('pyproject.toml', '[tool.typeast]\ndefaults = "defaults.yml"\n')
+                with self.assertRaisesRegex(ValueError, f'Git review target: .*{reason}'):
+                    publish(self.source, diff_base=self.base, diff_target=revision)
+        with self.assertRaisesRegex(ValueError, 'TOML'):
+            publish(self.source, config=self.root / 'workspace.yml', diff_base=self.base)
 
     def test_moving_legacy_svg_conversion_to_entry_does_not_mark_images(self):
         self.write('manuscripts/image.svg', '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>')
@@ -411,7 +470,10 @@ class GitReviewTests(unittest.TestCase):
         from typeast import post_render, pre_publish
         from types import SimpleNamespace
 
-        self.write('workspace.yml', 'source-root: manuscripts\ndefaults: defaults.yml\nplugins: [{factory: demo::plugin}]\n')
+        self.write('pyproject.toml', '[tool.typeast]\n'
+                                     'source-root = "manuscripts"\n'
+                                     'defaults = "defaults.yml"\n'
+                                     'plugins = [{ factory = "demo::plugin" }]\n')
         self.write('defaults.yml', 'build: {post-render: [finish], pre-publish: [removed], post-publish: [removed]}\n')
         base = self.commit()
         self.write('defaults.yml', 'build: {post-render: [finish], pre-publish: [stamp, git-review]}\n')
@@ -524,7 +586,10 @@ class GitReviewTests(unittest.TestCase):
         fresh = self.root / 'fresh'
         fresh.mkdir()
         git(fresh, 'init', '-q')
-        (fresh / 'workspace.yml').write_text('source-root: .\noutput-dir: output\n', encoding='utf-8')
+        (fresh / 'pyproject.toml').write_text(
+            '[tool.typeast]\n'
+            'source-root = "."\n'
+            'output-dir = "output"\n', encoding='utf-8')
         source = fresh / 'entry.md'
         source.write_text('首次提交前的内容', encoding='utf-8')
         output = publish(source)
@@ -537,7 +602,10 @@ class GitReviewTests(unittest.TestCase):
     def test_no_repository_does_not_invoke_git(self):
         with TemporaryDirectory() as folder:
             root = Path(folder)
-            (root / 'workspace.yml').write_text('source-root: .\noutput-dir: output\n', encoding='utf-8')
+            (root / 'pyproject.toml').write_text(
+                '[tool.typeast]\n'
+                'source-root = "."\n'
+                'output-dir = "output"\n', encoding='utf-8')
             source = root / 'entry.md'
             source.write_text('无仓库的正文', encoding='utf-8')
             with patch('typeast.workspace.review.git', side_effect=AssertionError('Git must not run')):

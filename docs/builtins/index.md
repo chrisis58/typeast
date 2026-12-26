@@ -39,6 +39,6 @@ typeast inspect hooks word-update --json           # Machine-readable detail
 
 - **`RenderPipeline`**: Empty core pipeline—registers only the extensions you pass explicitly.
 - **`RenderEngine`**: Loads `RENDER_EXTENSIONS` (`markdown`, `page-layout`, `blank-compact`, `svg-rasterize`) for standalone rendering.
-- **`WorkspaceEngine`**: Adds `WORKSPACE_EXTENSIONS` (`git-review`, `word-update`, `close-output`, `export-pdf`, `open-output`) plus any plugins declared in `workspace.yml`.
+- **`WorkspaceEngine`**: Adds `WORKSPACE_EXTENSIONS` (`git-review`, `word-update`, `close-output`, `export-pdf`, `open-output`) plus any plugins declared in `[tool.typeast]`.
 
 Hooks are registered for discovery, but only run when explicitly scheduled in the entry's effective `build` queues.

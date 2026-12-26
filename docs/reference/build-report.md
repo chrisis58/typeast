@@ -110,7 +110,8 @@ for name, record in renderer_calls(data["renderers"]):
 
 | Code | What to check |
 | --- | --- |
-| `workspace_not_found`, `invalid_workspace`, `invalid_yaml` | `workspace.yml` path, YAML syntax, and field types |
+| `workspace_not_found`, `invalid_workspace`, `invalid_toml` | Check the `pyproject.toml` path, TOML syntax, `[tool.typeast]` and field types |
+| `invalid_template` | Check the reported template error, including YAML syntax in `defaults.yml`, included files or Markdown front matter |
 | `invalid_renderer_params` | `.typeast-params` mapping structure, key types, and Div attribute conflicts |
 | `plugin_load_error`, `plugin_init_error` | Plugin installation, `module::callable` factory syntax, and `options` |
 | `documentation_error` | Package name, `docs` resource path, and UTF-8 encoding |

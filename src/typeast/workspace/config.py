@@ -1,10 +1,15 @@
 """Workspace configuration and plugin loading, without application policy."""
+from dataclasses import dataclass
 from importlib import import_module
 import ntpath
 from pathlib import Path, PureWindowsPath
 import re
+import sys
 
-import yaml
+if sys.version_info >= (3, 11):
+    import tomllib
+else:
+    import tomli as tomllib
 
 from typeast.engine.diagnostics import DiagnosticError
 from typeast.engine import parse_yaml_metadata
@@ -13,18 +18,13 @@ from typeast.engine.metadata import build_metadata, merge_metadata as merge
 from typeast.engine.metadata import metadata_bool, metadata_list, metadata_text, resolve_metadata_includes
 
 
-def yaml_map(path):
-    try:
-        data = yaml.safe_load(path.read_text(encoding='utf-8-sig'))
-    except yaml.YAMLError as error:
-        raise DiagnosticError('invalid_yaml', f'Invalid YAML: {error}', path=path,
-                              hint='Check YAML indentation, quoting and list syntax.') from error
-    if data is None:
-        return {}
-    if not isinstance(data, dict):
-        raise DiagnosticError('invalid_workspace', 'must contain a YAML mapping', path=path,
-                              hint='Use a mapping of workspace options.')
-    return data
+PROJECT_FILE = 'pyproject.toml'
+
+
+@dataclass(frozen=True)
+class WorkspaceConfig:
+    path: Path
+    settings: dict
 
 
 def _callable_parts(spec):
@@ -34,24 +34,21 @@ def _callable_parts(spec):
     return module, name
 
 
-def validate_workspace(data, path, *, historical=False):
+def validate_workspace(data, path):
     def invalid(field, expected):
         raise DiagnosticError('invalid_workspace', f'{field}: expected {expected}', path=path,
                               field=field, hint=f'Set {field} to {expected}.')
 
-    def callable_ref(mapping, key, field):
-        spec = mapping.get(key)
+    def callable_ref(spec, field):
         if not isinstance(spec, str):
             invalid(field, 'module::callable')
-        if historical and spec.count(':') == 1:
-            spec = mapping[key] = spec.replace(':', '::')
         try:
             _callable_parts(spec)
         except ValueError:
             invalid(field, 'module::callable')
 
     if 'validator' in data:
-        callable_ref(data, 'validator', 'validator')
+        callable_ref(data['validator'], 'validator')
     for key in ('source-root', 'output-dir', 'defaults'):
         if key in data and (not isinstance(data[key], str) or not data[key].strip()):
             invalid(key, 'a nonempty string')
@@ -61,7 +58,9 @@ def validate_workspace(data, path, *, historical=False):
     for index, plugin in enumerate(plugins):
         if not isinstance(plugin, dict):
             invalid(f'plugins[{index}]', 'a mapping with a factory')
-        callable_ref(plugin, 'factory', f'plugins[{index}].factory')
+        callable_ref(plugin.get('factory'), f'plugins[{index}].factory')
+        if 'options' in plugin and not isinstance(plugin['options'], dict):
+            invalid(f'plugins[{index}].options', 'a table')
     return data
 
 
@@ -134,18 +133,57 @@ def entry_metadata(params, root, config):
     return merge(defaults, params)
 
 
+def read_project(path):
+    """Return None only when a parsed project does not declare a Typeast workspace."""
+    try:
+        data = tomllib.loads(path.read_text(encoding='utf-8-sig'))
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as error:
+        raise DiagnosticError('invalid_toml', f'Invalid TOML: {error}', path=path,
+                              hint='Check TOML syntax and UTF-8 encoding.') from error
+    tool = data.get('tool', {})
+    if not isinstance(tool, dict) or 'typeast' not in tool:
+        return None
+    settings = tool['typeast']
+    if not isinstance(settings, dict):
+        raise DiagnosticError('invalid_workspace', 'Expected a [tool.typeast] table',
+                              path=path, field='tool.typeast', hint='Define workspace settings under [tool.typeast].')
+    return WorkspaceConfig(path, validate_workspace(settings, path))
+
+
+def resolve_workspace(source, config=None):
+    """Resolve one workspace. An explicit path never falls back to an ancestor."""
+    if config is not None:
+        path = Path(config).resolve()
+        if path.suffix.lower() != '.toml':
+            raise DiagnosticError('invalid_workspace', 'Expected a TOML file with [tool.typeast]', path=path,
+                                  hint='Pass --config path/to/pyproject.toml.')
+        if not path.is_file():
+            raise DiagnosticError('workspace_not_found', 'Workspace configuration file not found', path=path,
+                                  hint='Pass --config path/to/pyproject.toml.')
+        project = read_project(path)
+        if project is None:
+            raise DiagnosticError('invalid_workspace', 'Missing [tool.typeast] table', path=path,
+                                  field='tool.typeast', hint='Add [tool.typeast] to the selected file.')
+        return project
+
+    path = Path(source).resolve()
+    start = path if path.is_dir() else path.parent
+    for folder in (start, *start.parents):
+        candidate = folder / PROJECT_FILE
+        if candidate.is_file():
+            project = read_project(candidate)
+            if project is not None:
+                return project
+    raise DiagnosticError('workspace_not_found', 'Cannot locate pyproject.toml with [tool.typeast] above the selected path',
+                          path=path, hint='Add [tool.typeast] to pyproject.toml or pass --config.')
+
+
 def find_root(path):
-    path = Path(path).resolve()
-    for candidate in (path if path.is_dir() else path.parent, *path.parents):
-        if (candidate / 'workspace.yml').is_file():
-            return candidate
-    raise DiagnosticError('workspace_not_found', 'Cannot locate workspace.yml above the selected file; use --config',
-                          path=path, hint='Pass --config or create workspace.yml in a parent directory.')
+    return resolve_workspace(path).path.parent
 
 
-def load_config(root, config=None, *, historical=False):
-    path = Path(config) if config else root / 'workspace.yml'
-    return validate_workspace(yaml_map(path), path, historical=historical)
+def load_config(root, config=None):
+    return resolve_workspace(root, config if config is not None else Path(root) / PROJECT_FILE).settings
 
 
 def output_directory(root, config):

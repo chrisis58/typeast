@@ -1,5 +1,5 @@
 include README.zh-CN.md
-include examples/workspace.yml
+include examples/pyproject.toml
 include examples/pages/*.md
 graft src/typeast/workspace/templates
 include tests/test_*.py

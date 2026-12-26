@@ -21,7 +21,10 @@ class WritingWorkflowTests(unittest.TestCase):
         self.temp = TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        self.write('workspace.yml', 'source-root: .\noutput-dir: result\ndefaults: defaults.yml\n')
+        self.write('pyproject.toml', '[tool.typeast]\n'
+                                     'source-root = "."\n'
+                                     'output-dir = "result"\n'
+                                     'defaults = "defaults.yml"\n')
         self.write('defaults.yml', 'profiles: {draft: {build: {pre-publish: [], output-subdir: preview}}}\n')
         configure_pandoc()
 

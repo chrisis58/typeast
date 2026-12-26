@@ -7,7 +7,8 @@ import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 
-from .config import find_root
+from typeast.engine.diagnostics import DiagnosticError
+from .config import find_root, resolve_workspace
 
 
 def git(directory, *args, input=None):
@@ -120,7 +121,8 @@ def review_source(source, *, diff_base, diff_target=None, config=None, progress=
                   diff_deletions='comments', profile=None):
     from .pipeline import render_bytes
     source = Path(source).resolve()
-    config_path = Path(config).resolve() if config else find_root(source) / 'workspace.yml'
+    current = resolve_workspace(source, config)
+    config_path = current.path
     root = config_path.parent
     repository = Path(git(root, 'rev-parse', '--show-toplevel').decode('utf-8').strip()).resolve()
     for path in (source, config_path):
@@ -132,26 +134,32 @@ def review_source(source, *, diff_base, diff_target=None, config=None, progress=
     target_is_snapshot = diff_target is not None
     target_commit = commit(repository, diff_target) if target_is_snapshot else clean_worktree_commit(repository)
 
-    def validate_files(folder, label):
-        for relative in (source_relative, config_relative):
-            if not (folder / relative).is_file():
-                raise ValueError(f'Git review {label} is missing {relative}; use an entry and config present in both versions')
+    def snapshot_project(folder, label):
+        entry = folder / source_relative
+        if not entry.is_file():
+            raise ValueError(f'Git review {label} is missing {source_relative}. Use an entry present in both versions.')
+        try:
+            return resolve_workspace(entry, folder / config_relative)
+        except DiagnosticError as error:
+            # Report the revision and repository path, not the temporary extraction directory.
+            raise DiagnosticError(error.code, f'Git review {label}: {error.message}',
+                                  path=config_relative, field=error.field, hint=error.hint) from error
 
     def render_baseline():
         with snapshot(repository, base_commit) as folder:
-            validate_files(folder, 'base')
+            baseline = snapshot_project(folder, 'base')
             # The nested baseline is work inside git-review. Forward its log
             # messages without restarting the enclosing publication's stages.
             log = (lambda message: progress(message)) if progress is not None else None
-            return render_bytes(folder / source_relative, config=folder / config_relative, progress=log,
+            return render_bytes(folder / source_relative, config=baseline, progress=log,
                                 profile=profile, historical=True)
 
     target_snapshot = snapshot(repository, target_commit) if target_is_snapshot else nullcontext(repository)
     with target_snapshot as target_root:
-        validate_files(target_root, 'target')
+        target = snapshot_project(target_root, 'target') if target_is_snapshot else current
         review = Review(render_baseline, base_commit, target_commit, root, diff_deletions,
                         target_is_snapshot=target_is_snapshot)
-        yield target_root / source_relative, target_root / config_relative, review
+        yield target_root / source_relative, target, review
 
 
 def disable_review(engine):

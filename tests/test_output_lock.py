@@ -20,7 +20,10 @@ class OutputLockTests(unittest.TestCase):
         self.temp = TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name).resolve()
-        (self.root / 'workspace.yml').write_text('source-root: .\noutput-dir: result\n', encoding='utf-8')
+        (self.root / 'pyproject.toml').write_text(
+            '[tool.typeast]\n'
+            'source-root = "."\n'
+            'output-dir = "result"\n', encoding='utf-8')
         self.source = self.root / 'chapter.md'
         self.source.write_text('---\nprofiles: {view: {build: {post-publish: [open-output]}}}\n'
                                '---\n# New output\n', encoding='utf-8')

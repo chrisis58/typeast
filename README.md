@@ -50,6 +50,8 @@ uv run typeast check manuscript/main.md
 uv run typeast publish manuscript/main.md
 ```
 
+The starter on this branch stores workspace paths and plugins in `[tool.typeast]` in `pyproject.toml`. Shared styles and build profiles stay in `manuscript/defaults.yml`.
+
 For a local checkout, run `uv sync --locked` and `uv run --locked typeast publish examples/pages/report.md` at the repository root. See [Quick Start](https://chrisis58.github.io/typeast/guide/getting-started) for local development and the plugin starter.
 
 Run `uv run typeast inspect pipeline manuscript/main.md` to see the document order and scheduled hooks before publishing. `inspect`, `check`, `init` and `clean` use Rich on terminals and plain text in pipes. See [Result formatting](https://chrisis58.github.io/typeast/reference/cli#result-formatting) for `--format` and `--json`.

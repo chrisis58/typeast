@@ -27,9 +27,9 @@ class CommandDisplayTests(unittest.TestCase):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve()
-        self.config = self.root / 'workspace.yml'
+        self.config = self.root / 'pyproject.toml'
         self.source = self.root / 'report.md'
-        self.config.write_text('source-root: .\n', encoding='utf-8')
+        self.config.write_text('[tool.typeast]\nsource-root = "."\n', encoding='utf-8')
         self.source.write_text('Example\n', encoding='utf-8')
         # Rich may retain a reference to os.environ. Restore only these keys,
         # since clearing the entire mapping can lose empty Git variables on Windows.
@@ -52,7 +52,10 @@ class CommandDisplayTests(unittest.TestCase):
         return stdout.getvalue(), stderr.getvalue()
 
     def plugin(self, *handlers):
-        self.config.write_text('source-root: .\nplugins: [{factory: sample::plugin}]\n', encoding='utf-8')
+        self.config.write_text(
+            '[tool.typeast]\n'
+            'source-root = "."\n'
+            'plugins = [{ factory = "sample::plugin" }]\n', encoding='utf-8')
         installed = SimpleNamespace(install=lambda engine: engine.register(*handlers))
         return patch('typeast.workspace.pipeline.load_callable', return_value=lambda *_: installed)
 
@@ -213,7 +216,7 @@ class CommandDisplayTests(unittest.TestCase):
         args = ('init', 'Book Club', '--starter', 'renderer', '--lang', 'zh', '-o', self.root)
         out, err = self.run_cli(*args, '--format', 'rich')
         self.assertEqual(err, '')
-        for part in ('Workspace created', 'book-club', 'workspace.yml', 'manuscript/', 'defaults.yml',
+        for part in ('Workspace created', 'book-club', 'pyproject.toml', '[tool.typeast]', 'manuscript/', 'defaults.yml',
                      'src/typeast_book_club_plugin/renderers.py', 'AGENTS.md', 'uv sync',
                      'uv run typeast check manuscript/main.md', 'uv run typeast publish manuscript/main.md'):
             self.assertIn(part, out)
@@ -239,7 +242,7 @@ class CommandDisplayTests(unittest.TestCase):
         self.assertNotIn('RuntimeWarning', err)
         self.assertTrue(busy.exists())
         self.assertFalse((folder / 'old.docx').exists())
-        self.config.write_text('output-dir: .\n', encoding='utf-8')
+        self.config.write_text('[tool.typeast]\noutput-dir = "."\n', encoding='utf-8')
         out, err = self.run_cli(*args, status=1)
         self.assertEqual(out, '')
         self.assertIn('Clean failed', err)

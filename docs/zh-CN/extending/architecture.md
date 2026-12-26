@@ -13,7 +13,7 @@ Typeast 先将 **Markdown** 解析为 **Pandoc 抽象语法树（AST）**，再�
 
 | 阶段 | 处理内容 | 命令停止边界 |
 | --- | --- | --- |
-| **INIT** | 读取 `workspace.yml`、定位入口并检查 Pandoc。先注册内置扩展，再调用各插件的 `install(engine)` 注册解析器、渲染器、别名、布局、样式集与 Hook。 | 注册后统一校验引用 |
+| **INIT** | 读取 `[tool.typeast]`、定位入口并检查 Pandoc。先注册内置扩展，再调用各插件的 `install(engine)` 注册解析器、渲染器、别名、布局、样式集与 Hook。 | 注册后统一校验引用 |
 | **LOAD** | 合并工作区 `defaults`、YAML `include`、入口 frontmatter 和选中的 `--profile`。解析模板别名、输出路径与有效队列。 | 单文件与多文件组合均默认使用 `markdown` 解析器与渲染器 |
 | **PARSE** | 入口 `Template` 经过 `pre-parse`，由选中的 `@parser` 解析。解析器可调用 `ctx.parse(child)` 递归解析子模板。完整的 Pandoc AST 再经过 `post-parse`。 | `typeast check` 与 `typeast inspect pipeline` 在工作区 AST 准备后结束 |
 | **RENDER** | 执行 `pre-render`（如 `svg-rasterize`）。解析激活的样式集。自底向上调用 `@renderer`（先子后父），再执行 `ctx.defer()`。记录分节边界、交由 Pandoc 处理 Citeproc/嵌入资源并打包 DOCX、应用样式与物理节、执行 `@layout`，最后进入 `post-render`。 | `typeast render` 写出中间稿 DOCX |
@@ -28,7 +28,7 @@ Typeast 先将 **Markdown** 解析为 **Pandoc 抽象语法树（AST）**，再�
 | 定义可复用 Word 段落、字符或表格样式 | `StyleSpec` 与 `StyleSet` | 渲染器/布局的 `styles` 或全局 `engine.register(...)` |
 | 定制 Word 页眉、页脚或分节属性 | `@layout` | 模板或外层 Div 的 `layout` |
 | 在各阶段检查或变换源码、AST、DOCX 字节或 Word 会话 | 六阶段 Hook 装饰器（`@pre_parse` … `@post_publish`） | 入口的 `build` 队列 |
-| 独立验收已生成的 DOCX | 工作区 `validator` | `workspace.yml` 与 `typeast verify` |
+| 独立验收已生成的 DOCX | 工作区 `validator` | `[tool.typeast]` 与 `typeast verify` |
 
 ## 搭配使用自定义渲染器与内置布局 {#reading-card}
 

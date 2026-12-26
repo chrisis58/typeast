@@ -102,7 +102,7 @@
         <circle cx="-16" cy="-21" r="7.5" fill="#51698A"/>
         <circle cx="16" r="7.5" fill="#51698A"/>
         <circle cx="-5" cy="21" r="7.5" fill="#51698A"/>
-        <text x="0" y="56" font-size="20" fill="#1B1F24" text-anchor="middle">workspace.yml</text>
+        <text x="0" y="56" font-size="20" fill="#1B1F24" text-anchor="middle">pyproject.toml</text>
       </g>
       <g id="INIT" class="stage">
         <rect x="169" y="373" width="169" height="78" rx="11" fill="#F2F4F7" stroke="#99A0AA" stroke-width="2"/>

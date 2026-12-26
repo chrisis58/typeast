@@ -39,6 +39,6 @@ typeast inspect hooks word-update --json            # 获取 JSON 结构化详�
 
 - **`RenderPipeline`**：极简核心管线，不预注册任何扩展，完全按调用方传入注册。
 - **`RenderEngine`**：默认加载 `RENDER_EXTENSIONS`（`markdown`、`page-layout`、`blank-compact`、`svg-rasterize`），适合独立渲染。
-- **`WorkspaceEngine`**：额外加载 `WORKSPACE_EXTENSIONS`（`git-review`、`word-update`、`close-output`、`export-pdf`、`open-output`）以及 `workspace.yml` 中声明的插件。
+- **`WorkspaceEngine`**：额外加载 `WORKSPACE_EXTENSIONS`（`git-review`、`word-update`、`close-output`、`export-pdf`、`open-output`）以及 `[tool.typeast]` 中声明的插件。
 
 所有 Hook 注册后仅用于发现与校验，只有在入口有效 `build` 队列中显式选中时才会执行。

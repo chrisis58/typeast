@@ -9,7 +9,7 @@ from pathlib import Path
 from typeast.engine.bindings import is_expanded
 from typeast.engine.diagnostics import DiagnosticError
 from typeast.engine.extensions import HOOK_KINDS
-from .config import find_root, load_config
+from .config import resolve_workspace
 from .pipeline import WorkspaceEngine, initialize_workspace
 from .review import disable_review
 
@@ -157,15 +157,16 @@ def inspect_extensions(kind=None, *, name=None, config=None, builtins=False, com
         raise ValueError('Expected parsers, renderers, layouts, hooks or styles for extension details')
     if builtins and config is not None:
         raise ValueError('Choose either --builtins or --config')
-    path = Path(config).resolve() if config is not None else None
-    if not builtins and path is None:
+    project = None
+    if not builtins:
         try:
-            path = find_root(Path.cwd()) / 'workspace.yml'
+            project = resolve_workspace(Path.cwd(), config)
         except DiagnosticError as error:
-            if error.code != 'workspace_not_found':
+            if config is not None or error.code != 'workspace_not_found':
                 raise
+    path = project.path if project else None
     root = path.parent if path else Path.cwd()
-    engine = WorkspaceEngine(root, None, load_config(root, path) if path else {}, config_path=path)
+    engine = WorkspaceEngine(root, None, project.settings if project else {}, config_path=path)
     result = {'config': str(path) if path else None}
     if name is not None:
         detail = _detail(engine, kind, name)
@@ -242,8 +243,7 @@ def inspect_pipeline(source, *, config=None, profile=None, output=None, no_diff=
 
 def _pipeline_plan(source, *, config, profile, output, no_diff):
     """Collect per-hook Word requirements in the same pass, outside the public plan."""
-    path = Path(config).resolve() if config else None
-    engine, source_root, version = initialize_workspace(source, path, profile=profile, engine_type=_PlanEngine)
+    engine, source_root, version = initialize_workspace(source, config, profile=profile, engine_type=_PlanEngine)
     engine.no_diff = no_diff
     engine.check_assembly()
     relative = engine.entry.relative_to(source_root)
@@ -256,7 +256,7 @@ def _pipeline_plan(source, *, config, profile, output, no_diff):
               'pre-publish': [step.name for step in engine.pre_publish],
               'post-publish': [step.name for step in engine.post_publish]}
     word_steps = {step.name for step in (*engine.pre_publish, *engine.post_publish) if step.requires_word}
-    plan = dict(source=str(engine.entry), config=str(path or engine.root / 'workspace.yml'), profile=profile,
+    plan = dict(source=str(engine.entry), config=str(engine.config_path), profile=profile,
                 parser=entry['parser'], requested_parser=entry['requested_parser'],
                 requested_renderer=entry['requested_renderer'], renderer=entry['renderer'],
                 queues=queues, style_sets=engine.active_style_sets,

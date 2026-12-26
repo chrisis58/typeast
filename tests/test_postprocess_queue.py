@@ -21,7 +21,9 @@ class PostprocessQueueTests(unittest.TestCase):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
-        self.write('workspace.yml', 'source-root: .\nplugins:\n- factory: example::plugin\n')
+        self.write('pyproject.toml', '[tool.typeast]\n'
+                                     'source-root = "."\n'
+                                     'plugins = [{ factory = "example::plugin" }]\n')
 
     def write(self, name, text):
         path = self.root / name
@@ -33,7 +35,7 @@ class PostprocessQueueTests(unittest.TestCase):
                      SimpleNamespace(install=lambda engine: engine.register(*callbacks)))
 
     def test_profiles_merge_config_and_replace_pipeline_lists(self):
-        self.write('workspace.yml', 'source-root: .\ndefaults: defaults.yml\n')
+        self.write('pyproject.toml', '[tool.typeast]\nsource-root = "."\ndefaults = "defaults.yml"\n')
         self.write('defaults.yml', """build:
   output-filename: Default
   post-parse: [blank-compact]
@@ -67,7 +69,7 @@ profiles:
         self.assertEqual(Path(draft_report['output']), draft)
 
     def test_profile_configuration_errors_precede_document_processing(self):
-        self.write('workspace.yml', 'source-root: .\n')
+        self.write('pyproject.toml', '[tool.typeast]\nsource-root = "."\n')
         for config, options, expected in (
             ('profiles: {}', {'profile': 'missing'}, 'unknown build profile'),
             ('profiles: [draft]', {}, 'profiles must be a mapping'),
@@ -153,7 +155,10 @@ profiles:
             events.append('child')
             return ctx.data
 
-        self.write('workspace.yml', 'source-root: .\ndefaults: defaults.yml\nplugins:\n- factory: example::plugin\n')
+        self.write('pyproject.toml', '[tool.typeast]\n'
+                                     'source-root = "."\n'
+                                     'defaults = "defaults.yml"\n'
+                                     'plugins = [{ factory = "example::plugin" }]\n')
         self.write('defaults.yml', 'build:\n  post-render: [parent]\n')
         self.write('child.md', '---\nbuild:\n  post-render: [child]\n---\nChild')
         with self.plugin(child, parent), patch('typeast.workspace.word.update_with_word') as word:
@@ -207,7 +212,7 @@ profiles:
         self.assertEqual(calls, ['before', 'compare', 'after'])
 
     def test_git_review_receives_preceding_word_output(self):
-        self.write('workspace.yml', 'source-root: .\n')
+        self.write('pyproject.toml', '[tool.typeast]\nsource-root = "."\n')
         source = self.write('entry.md', '---\nbuild: {pre-publish: [word-update, git-review]}\n---\nText')
         review = Review(b'old', 'b' * 40, None, self.root)
         with patch('typeast.workspace.word.update_with_word',
@@ -305,10 +310,10 @@ Text
             return subprocess.run(['git', '-C', str(self.root), *args],
                                   check=True, capture_output=True)
 
-        self.write('workspace.yml', 'source-root: .\noutput-dir: output\n')
+        self.write('pyproject.toml', '[tool.typeast]\nsource-root = "."\noutput-dir = "output"\n')
         source = self.write('entry.md', '---\nbuild:\n  post-render: []\n---\nHistorical text.')
         git('init', '-q')
-        git('add', 'entry.md', 'workspace.yml')
+        git('add', 'entry.md', 'pyproject.toml')
         git('-c', 'user.name=Synthetic', '-c', 'user.email=fixture@example.invalid',
             'commit', '-qm', 'Synthetic baseline')
         self.write('entry.md', '---\nbuild:\n  post-render: []\n---\nCurrent text.')

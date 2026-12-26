@@ -50,6 +50,8 @@ uv run typeast check manuscript/main.md
 uv run typeast publish manuscript/main.md
 ```
 
+此分支的工作区模板将路径和插件写入 `pyproject.toml` 的 `[tool.typeast]`，共享样式和构建配置保留在 `manuscript/defaults.yml`。
+
 如果已克隆源码，在仓库根目录运行 `uv sync --locked` 和 `uv run --locked typeast publish examples/pages/report.zh-CN.md`。本地开发和插件模板用法见[快速开始](https://chrisis58.github.io/typeast/zh-CN/guide/getting-started)。
 
 发布前，运行 `uv run typeast inspect pipeline manuscript/main.md` 可查看文档顺序和计划执行的 Hook。`inspect`、`check`、`init` 和 `clean` 在交互终端使用 Rich，在管道中默认输出纯文本。`--format` 和 `--json` 的用法见[结果展示](https://chrisis58.github.io/typeast/zh-CN/reference/cli#结果展示)。

@@ -24,7 +24,9 @@ class ExecutionTests(unittest.TestCase):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve()
-        self.write('workspace.yml', 'source-root: .\nplugins: [{factory: sample::plugin}]\n')
+        self.write('pyproject.toml', '[tool.typeast]\n'
+                                     'source-root = "."\n'
+                                     'plugins = [{ factory = "sample::plugin" }]\n')
 
     def write(self, name, text):
         path = self.root / name

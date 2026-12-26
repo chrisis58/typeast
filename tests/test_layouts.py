@@ -125,7 +125,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(engine.trace.layouts, [])
 
     def test_published_report_uses_relative_source_and_preserves_inspection(self):
-        config = self.write('workspace.yml', 'source-root: .\noutput-dir: out\n')
+        config = self.write('pyproject.toml', '[tool.typeast]\nsource-root = "."\noutput-dir = "out"\n')
         entry = self.write('book.md', '[ABC](parts/contents.md){.compose}')
         (self.root / 'parts').mkdir()
         self.write('parts/contents.md', '---\nlayout: page-layout\n'

@@ -54,7 +54,7 @@ def print_workspace(console, result):
     _success(console, 'Workspace created', root)
     # Show the starter's files only. An overwritten directory may contain other work.
     project = Tree(Text(root.name + '/', style=f'bold {ACCENT}'))
-    project.add('workspace.yml')
+    project.add(Text('pyproject.toml  [tool.typeast]'))
     manuscript = project.add('manuscript/')
     manuscript.add(Text('main.md', style=ACCENT))
     manuscript.add('defaults.yml')

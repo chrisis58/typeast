@@ -13,7 +13,7 @@ Unboxed symbols represent data. **Solid borders** mark the pipeline stages, and 
 
 | Stage | Processing | Command boundary |
 | --- | --- | --- |
-| **INIT** | Read `workspace.yml`, locate the entry, and check Pandoc. Register built-ins, then invoke each plugin's `install(engine)` to register parsers, renderers, aliases, layouts, styles, and hooks. | Validates references after registration |
+| **INIT** | Read `[tool.typeast]`, locate the entry, and check Pandoc. Register built-ins, then invoke each plugin's `install(engine)` to register parsers, renderers, aliases, layouts, styles, and hooks. | Validates references after registration |
 | **LOAD** | Merge workspace `defaults`, YAML `include`s, entry front matter, and the selected `--profile`. Resolve template aliases, output settings, and effective queues. | Both single files and compositions default to the `markdown` parser and renderer |
 | **PARSE** | Pass the entry `Template` through `pre-parse`, invoke the selected `@parser` (which can parse child templates with `ctx.parse(child)`), and run `post-parse` hooks on the assembled Pandoc AST. | `typeast check` and `typeast inspect pipeline` stop after workspace AST preparation |
 | **RENDER** | Run `pre-render` hooks (e.g. `svg-rasterize`). Resolve active style sets. Dispatch `@renderer` callbacks bottom-up (children before parents), then run `ctx.defer()` callbacks. Track section boundaries, invoke Pandoc (Citeproc, resource embedding, DOCX packaging), apply styles & physical sections, run `@layout` callbacks, and finish with `post-render`. | `typeast render` writes the intermediate DOCX |
@@ -28,7 +28,7 @@ Unboxed symbols represent data. **Solid borders** mark the pipeline stages, and 
 | Define reusable Word paragraph, character, or table styles | `StyleSpec` & `StyleSet` | Renderer/layout `styles` or global `engine.register(...)` |
 | Customize Word headers, footers, or section properties | `@layout` | Template or enclosing Div `layout` |
 | Inspect or transform source, AST, DOCX bytes, or Word sessions | Stage hook decorators (`@pre_parse` … `@post_publish`) | Entry `build` queues |
-| Verify an existing DOCX independently | Workspace `validator` | `workspace.yml` and `typeast verify` |
+| Verify an existing DOCX independently | Workspace `validator` | `[tool.typeast]` and `typeast verify` |
 
 ## A custom renderer with a built-in layout {#reading-card}
 

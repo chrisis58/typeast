@@ -27,7 +27,7 @@
 
 | Option | Commands | Behavior |
 | --- | --- | --- |
-| `--config file.yml` | All | Explicit `workspace.yml` path (default: search upward from entry file, or CWD for `clean`/`inspect`) |
+| `--config file.toml` | Workspace commands | Use only the selected file’s `[tool.typeast]` table. By default, search upward for a `pyproject.toml` with that table |
 | `--profile NAME` | `inspect pipeline`, `check`, `render`, `publish` | Apply named overrides to front matter, queues, output path, and local parameters |
 | `-o, --output file.docx` | `inspect pipeline`, `render`, `publish` | Override final output path |
 | `--format {auto,rich,plain}` | `inspect`, `check`, `init`, `clean` | Choose how to display results and diagnostics |
@@ -167,7 +167,7 @@ Explicit diff options require `git-review` in `build.pre-publish`.
 
 ```sh
 typeast clean
-typeast clean --config workspace.yml
+typeast clean --config pyproject.toml
 ```
 
 - Removes `.docx`, `.build.json`, `*-word.pdf`, and `*-word-check.json` under `output-dir` (including previews and intermediates).

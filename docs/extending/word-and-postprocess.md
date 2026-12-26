@@ -112,7 +112,7 @@ Publication and `typeast clean` coordinate via a shared lock file at `.typeast/l
 
 ## Standalone verification (`validator`)
 
-Configure `validator: module::callable` in `workspace.yml` to support `typeast verify path/to/file.docx`:
+Set `validator = "my_plugin.verify::verify_docx"` in the `[tool.typeast]` table of `pyproject.toml` to enable `typeast verify path/to/file.docx`.
 
 ```python
 def verify_docx(source, output, report, pdf):

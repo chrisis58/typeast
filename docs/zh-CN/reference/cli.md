@@ -27,7 +27,7 @@
 
 | 选项 | 适用命令 | 行为 |
 | --- | --- | --- |
-| `--config file.yml` | 全部 | 显式指定 `workspace.yml`（默认从输入文件向上查找；`clean` 和 `inspect` 从当前目录向上查找） |
+| `--config file.toml` | 工作区命令 | 只读取指定文件中的 `[tool.typeast]`。省略时向上查找包含该表的 `pyproject.toml` |
 | `--profile NAME` | `inspect pipeline`、`check`、`render`、`publish` | 应用命名 profile 覆盖 frontmatter、队列、输出路径与局部参数 |
 | `-o, --output file.docx` | `inspect pipeline`、`render`、`publish` | 覆盖最终输出路径 |
 | `--format {auto,rich,plain}` | `inspect`、`check`、`init`、`clean` | 选择结果与诊断信息的显示方式 |
@@ -167,7 +167,7 @@ typeast publish manuscript/main.md --diff-base HEAD~1 --diff-target HEAD --diff-
 
 ```sh
 typeast clean
-typeast clean --config workspace.yml
+typeast clean --config pyproject.toml
 ```
 
 - 清理 `output-dir` 下的 `.docx`、`.build.json`、`*-word.pdf` 与 `*-word-check.json`（含预览稿和中间稿）。

@@ -19,7 +19,6 @@ note-demo/
 │   └── demo_notes/
 │       ├── __init__.py
 │       └── handlers.py
-├── workspace.yml
 └── manuscript/
     ├── main.md
     └── chapters/
@@ -39,7 +38,7 @@ build-backend = "setuptools.build_meta"
 name = "typeast-demo-notes"
 version = "0.1.0"
 requires-python = ">=3.10"
-dependencies = ["typeast>=0.2.0a0,<0.3", "python-docx>=1.1,<2"]
+dependencies = ["typeast>=0.2.0a2.dev0,<0.3", "python-docx>=1.1,<2"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -79,7 +78,7 @@ def render_note(ctx):
 
 ### 3. 注册渲染器与发布前校验
 
-保存为 `src/demo_notes/__init__.py`。工作区会以 `(配置目录, options)` 调用 `Plugin(root, options)`：
+保存为 `src/demo_notes/__init__.py`。Typeast 调用 `Plugin(root, options)` 时，`root` 是配置目录，`options` 来自 `[tool.typeast.plugins.options]`。
 
 ```python
 from io import BytesIO
@@ -114,15 +113,18 @@ class Plugin:
 
 ### 4. 配置工作区与示例文档
 
-保存为 `workspace.yml`：
+将以下配置追加到工作区根目录的 `pyproject.toml`。
 
-```yaml
-source-root: manuscript
-output-dir: output
-plugins:
-  - factory: demo_notes::Plugin
-    options:
-      minimum: 2
+```toml
+[tool.typeast]
+source-root = "manuscript"
+output-dir = "output"
+
+[[tool.typeast.plugins]]
+factory = "demo_notes::Plugin"
+
+[tool.typeast.plugins.options]
+minimum = 2
 ```
 
 保存为 `manuscript/chapters/checklist.md`：
@@ -199,8 +201,8 @@ with TemporaryDirectory() as folder:
     step = report["hooks"]["pre-publish"][0]["guide-check"]
     assert step["report"] == {"count": 2, "minimum": 2}
 
-    (root / "workspace.yml").write_text(
-        "source-root: .\nplugins: [{factory: 'demo_notes::Plugin'}]\n",
+    (root / "pyproject.toml").write_text(
+        '[tool.typeast]\n[[tool.typeast.plugins]]\nfactory = "demo_notes::Plugin"\n',
         encoding="utf-8",
     )
     empty = root / "empty.md"

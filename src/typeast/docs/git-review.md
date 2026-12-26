@@ -19,4 +19,6 @@ By default, review compares HEAD with the working tree. With a clean tree, the b
 
 If both SHAs match and no earlier publication step could change the document, Typeast skips baseline rendering and comparison and records `skipped: identical-commits`. This also applies to explicit targets. Automatic review skips a missing repository or first commit. Deletions appear as comments by default. Choose `--diff-deletions strike` for strikethrough. Use `--no-diff` alone to disable review.
 
+Both revisions must contain the entry and a TOML file with `[tool.typeast]` at the same repository-relative paths. Each revision uses its own settings from `pyproject.toml` or the file selected with `--config`. A missing file, missing table or invalid configuration stops review. To compare an older project, use a revision that has been migrated. While migrating the working tree, use `--no-diff` until HEAD contains the new configuration.
+
 When reading historical snapshots, Typeast applies SVG conversion once to the whole document if a child used `svg-rasterize` and the assembly entry omitted `pre-render`. The working tree uses only the entry's effective queue.

@@ -16,8 +16,11 @@ class CleanTests(unittest.TestCase):
         temporary = TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
-        self.config = self.root / 'workspace.yml'
-        self.config.write_text('source-root: manuscript\noutput-dir: build output\n', encoding='utf-8')
+        self.config = self.root / 'pyproject.toml'
+        self.config.write_text(
+            '[tool.typeast]\n'
+            'source-root = "manuscript"\n'
+            'output-dir = "build output"\n', encoding='utf-8')
         self.output = self.root / 'build output'
 
     def make_file(self, name):
@@ -98,8 +101,8 @@ class CleanTests(unittest.TestCase):
         self.assertEqual(create.call_count, 2)
 
     def test_explicit_config_resolves_output_relative_to_config_file(self):
-        config = self.make_file('settings/alternate settings.yml')
-        config.write_text('output-dir: ../alternate\n', encoding='utf-8')
+        config = self.make_file('settings/alternate settings.toml')
+        config.write_text('[tool.typeast]\noutput-dir = "../alternate"\n', encoding='utf-8')
         artifact = self.make_file('alternate/nested/chapter.docx')
         untouched = self.make_file('build output/chapter.docx')
 
@@ -111,7 +114,10 @@ class CleanTests(unittest.TestCase):
         self.assertFalse((self.root / '.typeast').exists())
 
     def test_clean_rejects_output_containing_sources(self):
-        self.config.write_text('source-root: manuscript/chapters\noutput-dir: manuscript\n', encoding='utf-8')
+        self.config.write_text(
+            '[tool.typeast]\n'
+            'source-root = "manuscript/chapters"\n'
+            'output-dir = "manuscript"\n', encoding='utf-8')
         artifact = self.make_file('manuscript/chapters/source.docx')
 
         result = self.run_cli()

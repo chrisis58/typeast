@@ -59,8 +59,8 @@ class OutputActionTests(unittest.TestCase):
                 '      output-filename: custom\n      pre-publish: [close-output]\n'
                 '      post-publish: [open-output]\n---\n# Chapter\n',
                 encoding='utf-8')
-            (root / 'workspace.yml').write_text(
-                'source-root: .\nplugins: [{factory: example::plugin}]\n', encoding='utf-8')
+            (root / 'pyproject.toml').write_text(
+                '[tool.typeast]\nsource-root = "."\nplugins = [{ factory = "example::plugin" }]\n', encoding='utf-8')
             with patch('typeast.workspace.pipeline.load_callable', return_value=lambda root, options: plugin), \
                     patch.object(open_output, 'close_open', side_effect=close), \
                     patch.object(open_output, 'open_path', side_effect=open_published):

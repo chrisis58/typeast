@@ -31,8 +31,11 @@ class PublishLifecycleTests(unittest.TestCase):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve()
-        (self.root / 'workspace.yml').write_text('source-root: .\noutput-dir: output\n'
-                                                'plugins: [{factory: sample::plugin}]\n', encoding='utf-8')
+        (self.root / 'pyproject.toml').write_text(
+            '[tool.typeast]\n'
+            'source-root = "."\n'
+            'output-dir = "output"\n'
+            'plugins = [{ factory = "sample::plugin" }]\n', encoding='utf-8')
         self.source = self.root / 'entry.md'
         self.output = self.root / 'output' / 'entry.docx'
 
@@ -54,7 +57,7 @@ class PublishLifecycleTests(unittest.TestCase):
             verified.parent.mkdir()
             verified.write_bytes(b'pdf')
             result = subprocess.run([sys.executable, '-I', '-m', 'typeast', 'clean',
-                                     '--config', str(self.root / 'workspace.yml')],
+                                     '--config', str(self.root / 'pyproject.toml')],
                                     capture_output=True, timeout=30, check=True)
             self.assertIn(b'Skipped active publications', result.stderr)
             self.assertFalse(other.exists())
@@ -192,9 +195,9 @@ class PublishLifecycleTests(unittest.TestCase):
         profiles = {'interactive': {'build': {
             'pre-publish-append': ['close-output'], 'post-publish': ['open-output']}}}
         (self.root / 'defaults.yml').write_text(json.dumps({'profiles': profiles}), encoding='utf-8')
-        workspace = self.root / 'workspace.yml'
+        workspace = self.root / 'pyproject.toml'
         with workspace.open('a', encoding='utf-8') as stream:
-            stream.write('defaults: defaults.yml\n')
+            stream.write('defaults = "defaults.yml"\n')
         self.write_template('build: {post-render: [], pre-publish: [entry-check]}')
         events = []
 

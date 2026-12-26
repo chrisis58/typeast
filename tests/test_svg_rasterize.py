@@ -28,7 +28,7 @@ class SvgRasterizeTests(unittest.TestCase):
         folder = TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)
-        self.write('workspace.yml', 'source-root: .\noutput-dir: output\n')
+        self.write('pyproject.toml', '[tool.typeast]\nsource-root = "."\noutput-dir = "output"\n')
 
     def write(self, name, text, *, encoding='utf-8'):
         path = self.root / name

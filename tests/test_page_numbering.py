@@ -198,7 +198,7 @@ class PageNumberingTests(unittest.TestCase):
         self.assertEqual(self.sections(render_docx(book)), [('upperRoman', '9'), ('upperRoman', None)])
 
     def test_yaml_include_and_workspace_defaults_merge_nested_values(self):
-        (self.root / 'workspace.yml').write_text('defaults: defaults.yml\n', encoding='utf-8')
+        (self.root / 'pyproject.toml').write_text('[tool.typeast]\ndefaults = "defaults.yml"\n', encoding='utf-8')
         (self.root / 'defaults.yml').write_text('docx:\n  page-numbering: {format: upperRoman, start: 2}\n', encoding='utf-8')
         (self.root / 'local.yml').write_text('docx:\n  page-numbering: {start: 4}\n', encoding='utf-8')
         entry = self.write('entry.md', {'include': 'local.yml'})

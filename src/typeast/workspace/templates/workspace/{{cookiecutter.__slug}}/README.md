@@ -6,7 +6,7 @@ Edit the chapters in [manuscript/chapters](manuscript/chapters/) and publish the
 
 ## First build
 
-Use [uv](https://docs.astral.sh/uv/) and Python 3.10+ from this workspace root. If you generated this workspace from an unreleased checkout, first run `uv add --editable ../typeast` with the path to that checkout. The `.compose` syntax requires a version newer than 0.2.0a1.
+Use [uv](https://docs.astral.sh/uv/) and Python 3.10+ from this workspace root. If you generated this workspace from an unreleased checkout, first run `uv add --editable ../typeast` with the path to that checkout.
 
 ```sh
 uv sync
@@ -16,6 +16,8 @@ uv run typeast inspect renderers reading-note
 uv run typeast check manuscript/main.md
 uv run typeast publish manuscript/main.md
 ```
+
+Set workspace paths and register plugins under `[tool.typeast]` in [pyproject.toml](pyproject.toml). Keep shared styles and build profiles in [manuscript/defaults.yml](manuscript/defaults.yml).
 
 Commit `uv.lock` alongside `pyproject.toml`. On another machine, use `uv sync --locked` to recreate the environment.
 
@@ -28,7 +30,7 @@ Create a new Markdown file under `manuscript/chapters/` such as `manuscript/chap
 ## Customize the plugin & commands
 
 {% if cookiecutter.starter == 'markdown' -%}
-The sample uses built-in Markdown only. To enable the local plugin, run `uv sync` and uncomment the two lines starting with `# plugins:` and `#   - factory:` in [workspace.yml](workspace.yml). Then add this block to [next-steps.md](manuscript/chapters/next-steps.md).
+The sample uses built-in Markdown only. To enable the local plugin, run `uv sync` and uncomment the `[[tool.typeast.plugins]]` and `factory` lines in [pyproject.toml](pyproject.toml). Then add this block to [next-steps.md](manuscript/chapters/next-steps.md).
 {% else -%}
 [Next steps](manuscript/chapters/next-steps.md) uses the local plugin. Try changing the label or the Markdown inside the block.
 {% endif %}

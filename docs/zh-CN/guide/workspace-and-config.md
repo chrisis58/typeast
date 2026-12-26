@@ -8,9 +8,8 @@ Typeast 推荐一套统一目录结构：将 `pyproject.toml` 放在根目录，
 
 ```text
 my-project/
-├── pyproject.toml         # 依赖管理、打包（where = ["src"]）与可选 [project.scripts] 自定义命令
+├── pyproject.toml         # 依赖、打包配置与 [tool.typeast] 工作区设置
 ├── uv.lock                # uv sync 生成的依赖锁文件
-├── workspace.yml          # [按需] source-root、output-dir、defaults、plugins 与 validator
 ├── src/<package>/         # [按需] 插件代码、assets/ 固定排版素材、docs/ 离线帮助
 ├── manuscript/            # [按需] 原稿目录（顶层仅放 AGENTS.md、defaults.yml 与 main.md，其余放子目录）
 │   ├── AGENTS.md
@@ -20,36 +19,45 @@ my-project/
 └── tests/                 # [按需] 基于虚构数据的插件回归测试
 ```
 
-- **纯写文档的工作区**（仅用内置功能或已安装的外部插件）：保留 `pyproject.toml` + `workspace.yml` + `manuscript/`（无需 `src/` 或 `tests/`）。
+- **纯写文档的工作区**（仅用内置功能或已安装的外部插件）：保留 `pyproject.toml` + `manuscript/`（无需 `src/` 或 `tests/`）。
 - **可复用插件 / 规范套件仓库**：保留 `pyproject.toml` + `src/<package>/` + `tests/`（用虚构测试夹具验证，不存放真实业务原稿）。
 - **原稿 + 本地插件一体化工作区**：`manuscript/` 与 `src/<package>/` 共存，运行 `uv sync` 安装项目与插件依赖；在 `pyproject.toml` 中将 `[tool.setuptools.packages.find]` 设为 `where = ["src"]` 隔离原稿，并可通过 `[project.scripts]` 注册项目专属 CLI 命令。
 - **入口与子目录约定**：推荐在 `manuscript/` 顶层只保留 `AGENTS.md`、`defaults.yml` 与 `main.md`，将各章节与资源放入 `manuscript/chapters/`（及按需扩展 `figures/`、`appendices/` 等子目录）。这仅为推荐约定，不限制具体文件名，命令行可显式传入任意入口路径。
 - **AI 协作约定拆分**：同时包含原稿与插件代码的工作区，可在根目录放简短总览 `AGENTS.md`，并分别在 `manuscript/AGENTS.md`（写作规范）和 `src/AGENTS.md`（插件与测试规范）维护各自规则。
 
-## `workspace.yml`
+## `pyproject.toml` 中的 `[tool.typeast]`
 
-在工作区根目录创建 `workspace.yml`。所有配置路径均相对于该文件解析：
+在管理依赖的 `pyproject.toml` 中加入一个空的 `[tool.typeast]` 表，即可按内置默认值启用工作区。下面的完整示例假设已安装 `my_plugin`。仅使用内置功能时，保留前三个字段即可，省略 `validator` 和插件配置。
 
-```yaml
-source-root: manuscript
-output-dir: output
-defaults: manuscript/defaults.yml
-plugins:
-  - factory: my_plugin.plugin::Plugin
-    options:
-      strict: true
-validator: my_plugin.verify::check_docx
+```toml
+[tool.typeast]
+source-root = "manuscript"
+output-dir = "output"
+defaults = "manuscript/defaults.yml"
+validator = "my_plugin.verify::check_docx"
+
+[[tool.typeast.plugins]]
+factory = "my_plugin.plugin::Plugin"
+
+[tool.typeast.plugins.options]
+strict = true
 ```
 
-| 字段 | 是否必填 | 说明 |
+| 字段 | 默认值 | 用途 |
 | --- | --- | --- |
-| `source-root` | 否（默认 `.`） | 计算相对输出子目录的源码根目录 |
-| `output-dir` | 否（默认 `output`） | 成品与中间稿的输出根目录 |
-| `defaults` | 否 | 共享 YAML 默认配置，在所有入口的 `include` 之前加载 |
-| `plugins` | 否 | 插件工厂列表（`factory: 模块::可调用对象` 及可选 `options` 字典） |
-| `validator` | 否 | 供 `typeast verify` 调用的独立验收回调（`模块::可调用对象`） |
+| `source-root` | `"."` | 用于计算各入口相对输出路径的原稿根目录 |
+| `output-dir` | `"output"` | 正式成品与中间文件的输出目录 |
+| `defaults` | 未设置 | 共享 YAML 配置路径，在入口的 `include` 之前加载 |
+| `validator` | 未设置 | `typeast verify` 调用的 `模块::可调用对象` |
+| `plugins` | `[]` | 每个插件对应一个 `[[tool.typeast.plugins]]` 表，按声明顺序安装 |
 
-默认情况下，工作区命令从输入文件（`clean` 和 `inspect` 从当前工作目录）向上查找 `workspace.yml`；也可通过 `--config path/to/workspace.yml` 显式指定。
+工作区字段写在第一个插件表之前。`[tool.typeast.plugins.options]` 为紧邻的上一个插件工厂提供参数。工作区内的相对路径均以 TOML 文件所在目录为基准。
+
+命令从输入文件所在目录向上查找，`clean` 和扩展列表查询从当前目录开始。Typeast 选取最近的、包含 `[tool.typeast]` 的 `pyproject.toml`，跳过没有该表的项目。使用 `--config path/to/pyproject.toml` 可指定包含同一配置表的 TOML 文件，此时只读取指定文件。
+
+### 迁移已有工作区
+
+将 `workspace.yml` 中的工作区字段移至 `[tool.typeast]`，按上例将插件列表改为 TOML 表数组。保留原有的 `defaults.yml`、YAML `include`、构建 profile 和 Markdown frontmatter。要加载共享配置，请显式填写 `defaults` 路径。迁移后移除旧工作区文件。[Git 审阅](../builtins/git-review)要求比较双方都具备 TOML 工作区配置。如果 HEAD 仍使用旧格式，首次构建可加 `--no-diff`。
 
 ::: warning 安全提示
 加载工作区插件会导入并执行 Python 代码。请仅在可信的工作区和插件上运行 `typeast` 命令。
@@ -62,15 +70,15 @@ Typeast 在配置和扩展中统一使用双冒号 `::` 分隔资源与成员：
 | 使用位置 | 示例 | 含义 |
 | --- | --- | --- |
 | 模板或 YAML `include` | `identity.yml::profile.codes` | 仅导入指定子树，并保留其父级键结构 |
-| `workspace.yml` 的 `plugins[].factory` | `example.plugin::Plugin` | 导入插件工厂函数或类 |
-| `workspace.yml` 的 `validator` | `example.word::verify` | 导入独立 DOCX 验收回调 |
+| `[tool.typeast]` 的 `plugins[].factory` | `example.plugin::Plugin` | 导入插件工厂函数或类 |
+| `[tool.typeast]` 的 `validator` | `example.word::verify` | 导入独立 DOCX 验收回调 |
 | 扩展的 `docs` | `example::docs/note.md` | 从 Python 包内加载 Markdown 帮助文档 |
 
 ## 配置合并优先级
 
 对于当前构建入口，Typeast 按优先级从低到高依次合并：
 
-1. **工作区 `defaults`**（由 `workspace.yml` 指定）
+1. **工作区 `defaults`**（由 `[tool.typeast]` 指定）
 2. **入口 `include` 列表**（按从前到后顺序合并，支持递归嵌套 `include`）
 3. **入口 frontmatter**
 4. **选中的 `--profile` 覆盖项**（来自 defaults、include 与入口）

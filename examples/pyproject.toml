@@ -1,0 +1,3 @@
+[tool.typeast]
+source-root = "pages"
+output-dir = "output"

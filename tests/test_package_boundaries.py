@@ -57,7 +57,7 @@ class PackageBoundaryTests(unittest.TestCase):
     def test_installed_module_entry_points_in_an_isolated_workspace(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
-            (root / 'workspace.yml').write_text('source-root: .\n', encoding='utf-8')
+            (root / 'pyproject.toml').write_text('[tool.typeast]\nsource-root = "."\n', encoding='utf-8')
             (root / 'entry.md').write_text('# Example\n', encoding='utf-8')
             for module in ('typeast', 'typeast.workspace', 'typeast.engine'):
                 with self.subTest(module=module):

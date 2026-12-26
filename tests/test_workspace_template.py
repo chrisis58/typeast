@@ -10,9 +10,9 @@ import unittest
 from unittest.mock import patch
 
 from docx import Document
-import yaml
 
 from typeast.workspace import init_workspace
+from typeast.workspace.config import load_config
 
 
 class WorkspaceTemplateTests(unittest.TestCase):
@@ -42,6 +42,12 @@ class WorkspaceTemplateTests(unittest.TestCase):
                 with self.subTest(starter=starter, lang=lang):
                     root = init_workspace("sample", output_dir=self.temp_dir(), starter=starter, lang=lang)
                     self.assertIn("typeast>=0.2.0a2.dev0,<0.3", (root / "pyproject.toml").read_text("utf-8"))
+                    self.assertFalse((root / "workspace.yml").exists())
+                    settings = load_config(root)
+                    self.assertEqual(settings["defaults"], "manuscript/defaults.yml")
+                    self.assertEqual(settings.get("plugins", []), (
+                        [{"factory": "typeast_sample_plugin::Plugin"}] if starter == "renderer" else []
+                    ))
                     self.assertNotIn("uv.lock", (root / ".gitignore").read_text("utf-8"))
                     for name in ("README.md", "README.zh-CN.md", "AGENTS.md"):
                         guide = (root / name).read_text("utf-8")
@@ -70,7 +76,7 @@ class WorkspaceTemplateTests(unittest.TestCase):
             sorted(p.name for p in (root / "manuscript").iterdir()),
             ["AGENTS.md", "chapters", "defaults.yml", "main.md"],
         )
-        workspace_config = yaml.safe_load((root / "workspace.yml").read_text("utf-8"))
+        workspace_config = load_config(root)
         self.assertEqual(workspace_config["defaults"], "manuscript/defaults.yml")
         self.assertNotIn("plugins", workspace_config)
         self.assertIn("workspace guidelines", (root / "AGENTS.md").read_text("utf-8"))

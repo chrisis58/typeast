@@ -54,7 +54,9 @@ The starter includes `tests/test_plugin.py`, bilingual READMEs and scoped `AGENT
 
 To try the bundled sample, run `uv sync --locked` and `uv run --locked typeast publish examples/pages/report.md` at the repository root.
 
-When testing an unreleased version, create the workspace alongside the checkout and use the same local engine for authoring. The `.compose` links in the new starter require a version newer than 0.2.0a1.
+The sample uses `examples/pyproject.toml` for `[tool.typeast]` and shares the repository’s Python environment and lockfile. From inside `examples/`, run `uv run --locked --project .. typeast check pages/report.md` to select that environment.
+
+When testing an unreleased version, create the workspace alongside the checkout and use the same local engine for authoring. The current starter requires an engine that supports `[tool.typeast]` and `.compose` links.
 
 ```sh
 uv run --locked typeast init my-report --output-dir ..

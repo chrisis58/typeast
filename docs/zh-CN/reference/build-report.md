@@ -110,7 +110,8 @@ for name, record in renderer_calls(data["renderers"]):
 
 | 错误码 | 排查方向 |
 | --- | --- |
-| `workspace_not_found`、`invalid_workspace`、`invalid_yaml` | `workspace.yml` 路径、YAML 语法与字段类型 |
+| `workspace_not_found`、`invalid_workspace`、`invalid_toml` | 检查 `pyproject.toml` 路径、TOML 语法、`[tool.typeast]` 和字段类型 |
+| `invalid_template` | 按提示检查模板错误，包括 `defaults.yml`、引用文件或 Markdown frontmatter 中的 YAML 语法 |
 | `invalid_renderer_params` | `.typeast-params` 顶层映射结构、键名类型或与 Div 属性重名 |
 | `plugin_load_error`、`plugin_init_error` | 插件安装、`module::callable` 工厂写法及 `options` |
 | `documentation_error` | 包名、`docs` 资源路径及 UTF-8 编码 |

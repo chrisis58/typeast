@@ -19,7 +19,7 @@ class CheckCommandTests(unittest.TestCase):
         workspace = TemporaryDirectory()
         self.addCleanup(workspace.cleanup)
         self.root = Path(workspace.name).resolve()
-        self.config = self.write('workspace.yml', 'source-root: .\noutput-dir: output\n')
+        self.config = self.write('pyproject.toml', '[tool.typeast]\nsource-root = "."\noutput-dir = "output"\n')
 
     def write(self, name, content):
         path = self.root / name
@@ -27,7 +27,9 @@ class CheckCommandTests(unittest.TestCase):
         return path
 
     def test_check_uses_profile_plugins_includes_and_dynamic_children(self):
-        config = self.write('custom.yml', 'source-root: .\nplugins: [{factory: sample::plugin}]\n')
+        config = self.write('custom.toml', '[tool.typeast]\n'
+                                           'source-root = "."\n'
+                                           'plugins = [{ factory = "sample::plugin" }]\n')
         self.write('profiles.yml', 'profiles: {preview: {parser: children, build: {post-parse: [ast-step], pre-render: [render-step]}}}\n')
         self.write('child.md', '---\nrenderer: custom\n---\nText')
         root = self.write('entry.md', '---\ninclude: profiles.yml\nbuild: {pre-publish: [word-step, git-review]}\n---\nText')

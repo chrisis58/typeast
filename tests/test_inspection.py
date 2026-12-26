@@ -27,10 +27,14 @@ class InspectionTests(unittest.TestCase):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve()
-        self.config = self.root / 'workspace.yml'
+        self.config = self.root / 'pyproject.toml'
         self.source = self.root / 'entry.md'
-        self.config.write_text('source-root: .\nplugins: [{factory: sample::plugin, options: {key: private}}]\n',
-                               encoding='utf-8')
+        # Use an inline plugin declaration so tests can append workspace keys.
+        self.config.write_text(
+            '[tool.typeast]\n'
+            'plugins = [{ factory = "sample::plugin", options = { key = "private" } }]\n',
+            encoding='utf-8',
+        )
         self.source.write_text('[Child](child.md){.compose}\n', encoding='utf-8')
         self.child = self.root / 'child.md'
         self.child.write_text('Example', encoding='utf-8')
@@ -59,7 +63,7 @@ class InspectionTests(unittest.TestCase):
 
     def test_json_emits_utf8_for_success_and_diagnostics_under_ascii_stdio(self):
         env = dict(os.environ, PYTHONIOENCODING='ascii')
-        self.config.write_text('{}', encoding='utf-8')
+        self.config.write_text('[tool.typeast]\n', encoding='utf-8')
         source = self.root / '章节.md'
         source.write_text('Example', encoding='utf-8')
         for module, args, literal, status in [
@@ -136,6 +140,7 @@ class InspectionTests(unittest.TestCase):
         for group, code in [('renderers', 'unknown_renderer'), ('hooks', 'unknown_hook')]:
             error = self.query('inspect', group, 'missing', '--builtins', ok=False)
             self.assertEqual(error['code'], code)
+            self.assertIsNone(error['path'])
             self.assertIn(group, error['hint'])
 
     def test_shared_package_docs_and_bound_methods_are_loaded_on_demand(self):
@@ -203,7 +208,7 @@ class InspectionTests(unittest.TestCase):
                 self.assertEqual(diagnostic['path'], record['docs'])
 
     def test_installed_builtins_have_readable_docs(self):
-        config = Path(__file__).resolve().parents[1] / 'examples/workspace.yml'
+        config = Path(__file__).resolve().parents[1] / 'examples/pyproject.toml'
         for kind in ('parsers', 'renderers', 'layouts', 'hooks'):
             result = inspect_extensions(kind, config=config)
             for record in result[kind] + result.get('aliases', []):
@@ -409,7 +414,7 @@ class InspectionTests(unittest.TestCase):
 
         (self.root / 'defaults.yml').write_text('build: {pre-publish: [git-review, word-update]}\n', encoding='utf-8')
         with self.config.open('a', encoding='utf-8') as stream:
-            stream.write('defaults: defaults.yml\n')
+            stream.write('defaults = "defaults.yml"\n')
         self.source.write_text('---\nauthor: private\nprofiles:\n  draft:\n    renderer: book\n'
                                '    build:\n      post-parse: [observe]\n'
                                '      pre-render: [later]\n      pre-publish-append: [word-update, close-output]\n'
@@ -448,7 +453,7 @@ class InspectionTests(unittest.TestCase):
             self.assertFalse((self.root / 'output').exists())
 
     def test_check_has_actionable_nested_diagnostics(self):
-        self.config.write_text('{}', encoding='utf-8')
+        self.config.write_text('[tool.typeast]\n', encoding='utf-8')
         self.query('check', self.source)
         for text, code, field in [('renderer: missing', 'unknown_renderer', 'renderer'),
                                   ('build: {pre-render: [missing]}', 'unknown_hook', 'build.pre-render'),
@@ -466,14 +471,56 @@ class InspectionTests(unittest.TestCase):
         error = self.query('check', self.source, '--profile', 'unknown', ok=False)
         self.assertEqual(error['code'], 'unknown_profile')
 
+    def test_nearest_workspace_skips_unrelated_projects_and_respects_explicit_config(self):
+        self.config.write_text('[tool.typeast]\noutput-dir = "shared"\n', encoding='utf-8')
+        sub = self.root / 'sub'
+        sub.mkdir()
+        project = sub / 'pyproject.toml'
+        source = sub / 'note.md'
+        source.write_text('Text', encoding='utf-8')
+        project.write_text('[project]\nname = "library"\n[tool.other]\n', encoding='utf-8')
+        plan = self.query('inspect', 'pipeline', source)
+        self.assertEqual(plan['config'], str(self.config))
+        self.assertEqual(plan['output'], str(self.root / 'shared/sub/note.docx'))
+        error = self.query('inspect', '--config', project, ok=False)
+        self.assertEqual((error['code'], error['field']), ('invalid_workspace', 'tool.typeast'))
+
+        project.write_text('[tool.typeast]\n', encoding='utf-8')
+        self.assertEqual(self.query('inspect', 'pipeline', source)['config'], str(project))
+        explicit = self.query('inspect', 'pipeline', source, '--config', self.config)
+        self.assertEqual(explicit['output'], plan['output'])
+        for content, code in [('[tool.typeast', 'invalid_toml'), ('[tool]\ntypeast = 1', 'invalid_workspace')]:
+            project.write_text(content, encoding='utf-8')
+            error = self.query('check', source, ok=False)
+            self.assertEqual((error['code'], error['path']), (code, str(project)))
+
+    def test_no_live_yaml_workspace_or_implicit_plugin_loading(self):
+        legacy = self.root / 'workspace.yml'
+        legacy.write_text('plugins: [{factory: sample::plugin}]\n', encoding='utf-8')
+        self.config.write_text('[project]\nname = "library"\n', encoding='utf-8')
+        with patch('typeast.workspace.pipeline.load_callable') as loader:
+            self.assertEqual(self.query('check', self.source, ok=False)['code'], 'workspace_not_found')
+            self.config.unlink()
+            self.assertEqual(self.query('check', self.source, ok=False)['code'], 'workspace_not_found')
+            self.assertEqual(self.query('check', self.source, '--config', legacy, ok=False)['code'],
+                             'invalid_workspace')
+            self.assertEqual(self.query('inspect', '--config', legacy, ok=False)['code'], 'invalid_workspace')
+            self.assertEqual(self.query('inspect', '--config', self.config, ok=False)['code'], 'workspace_not_found')
+            self.config.write_text('[tool.typeast]\n', encoding='utf-8')
+            self.assertEqual(self.query('inspect', 'pipeline', self.source)['plugins'], [])
+            loader.assert_not_called()
+
     def test_bad_config_reports_workspace_field(self):
-        for text, code, field in [('plugins: [', 'invalid_yaml', None),
-                                  ('source-root: []', 'invalid_workspace', 'source-root'),
-                                  ('plugins: null', 'invalid_workspace', 'plugins'),
-                                  ('plugins: [{factroy: sample::plugin}]', 'invalid_workspace', 'plugins[0].factory'),
-                                  ('plugins: [{factory: json::missing}]', 'plugin_load_error', 'plugins[0].factory')]:
+        for text, code, field in [
+            ('plugins = [', 'invalid_toml', None),
+            ('source-root = []', 'invalid_workspace', 'source-root'),
+            ('plugins = false', 'invalid_workspace', 'plugins'),
+            ('plugins = [{factroy = "sample::plugin"}]', 'invalid_workspace', 'plugins[0].factory'),
+            ('plugins = [{factory = "sample::plugin", options = 1}]', 'invalid_workspace', 'plugins[0].options'),
+            ('plugins = [{factory = "json::missing"}]', 'plugin_load_error', 'plugins[0].factory'),
+        ]:
             with self.subTest(text=text):
-                self.config.write_text(text, encoding='utf-8')
+                self.config.write_text('[tool.typeast]\n' + text, encoding='utf-8')
                 error = self.query('check', self.source, ok=False)
                 self.assertEqual((error['code'], error['field'], error['path']), (code, field, str(self.config)))
 

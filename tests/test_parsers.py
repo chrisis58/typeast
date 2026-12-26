@@ -20,7 +20,7 @@ class ParserTests(unittest.TestCase):
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name).resolve()
-        self.config = self.write('workspace.yml', 'source-root: .\noutput-dir: output\n')
+        self.config = self.write('pyproject.toml', '[tool.typeast]\nsource-root = "."\noutput-dir = "output"\n')
 
     def write(self, name, text):
         path = self.root / name

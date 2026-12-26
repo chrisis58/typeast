@@ -19,7 +19,6 @@ note-demo/
 │   └── demo_notes/
 │       ├── __init__.py
 │       └── handlers.py
-├── workspace.yml
 └── manuscript/
     ├── main.md
     └── chapters/
@@ -39,7 +38,7 @@ build-backend = "setuptools.build_meta"
 name = "typeast-demo-notes"
 version = "0.1.0"
 requires-python = ">=3.10"
-dependencies = ["typeast>=0.2.0a0,<0.3", "python-docx>=1.1,<2"]
+dependencies = ["typeast>=0.2.0a2.dev0,<0.3", "python-docx>=1.1,<2"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -79,7 +78,7 @@ Key concepts here:
 
 ### 3. Register the renderer and publication check
 
-Save as `src/demo_notes/__init__.py`. Typeast invokes `Plugin(root, options)` with the configuration directory and the `options` mapping from `workspace.yml`:
+Save as `src/demo_notes/__init__.py`. Typeast invokes `Plugin(root, options)` with the configuration directory and the `options` mapping from `[tool.typeast.plugins.options]`:
 
 ```python
 from io import BytesIO
@@ -114,15 +113,18 @@ A `read_only=True` hook must return identical bytes—return `ctx.data` directly
 
 ### 4. Configure the workspace and sample entry
 
-Save as `workspace.yml`:
+Append these settings to the same `pyproject.toml` at the workspace root.
 
-```yaml
-source-root: manuscript
-output-dir: output
-plugins:
-  - factory: demo_notes::Plugin
-    options:
-      minimum: 2
+```toml
+[tool.typeast]
+source-root = "manuscript"
+output-dir = "output"
+
+[[tool.typeast.plugins]]
+factory = "demo_notes::Plugin"
+
+[tool.typeast.plugins.options]
+minimum = 2
 ```
 
 Save as `manuscript/chapters/checklist.md`:
@@ -199,8 +201,8 @@ with TemporaryDirectory() as folder:
     step = report["hooks"]["pre-publish"][0]["guide-check"]
     assert step["report"] == {"count": 2, "minimum": 2}
 
-    (root / "workspace.yml").write_text(
-        "source-root: .\nplugins: [{factory: 'demo_notes::Plugin'}]\n",
+    (root / "pyproject.toml").write_text(
+        '[tool.typeast]\n[[tool.typeast.plugins]]\nfactory = "demo_notes::Plugin"\n',
         encoding="utf-8",
     )
     empty = root / "empty.md"

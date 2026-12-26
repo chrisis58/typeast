@@ -23,8 +23,7 @@ A real-world workspace typically separates shared formatting, chapter files, and
 
 ```text
 my-document/
-├── pyproject.toml           # dependencies, optional local package & custom CLI scripts
-├── workspace.yml            # source-root: manuscript, output-dir, defaults, plugins
+├── pyproject.toml           # dependencies, packaging and [tool.typeast] workspace settings
 ├── src/<package>/           # [optional] local plugin extensions, assets/, docs/
 ├── manuscript/              # [optional] manuscripts, defaults & chapter assets
 │   ├── AGENTS.md            # authoring guidelines
@@ -109,5 +108,5 @@ One wheel (`typeast`) ships three cleanly separated subpackages:
 ## Next steps
 
 - Follow the [Quick Start](./getting-started) to install Typeast and build your first document.
-- Read [Workspace & Configuration](./workspace-and-config) to learn `workspace.yml`, YAML `include`, `profiles`, and `provide`/`inject`.
+- Read [Workspace & Configuration](./workspace-and-config) to learn `[tool.typeast]`, YAML `include`, `profiles`, and `provide`/`inject`.
 - Explore [Built-in Extensions](/builtins/) or jump straight into [Build a Plugin](/extending/plugin-tutorial).

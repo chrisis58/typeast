@@ -54,7 +54,9 @@ uv run python -m unittest discover -s tests -v
 
 在仓库根目录运行 `uv sync --locked` 和 `uv run --locked typeast publish examples/pages/report.zh-CN.md` 可构建内置示例。
 
-试用未发布的版本时，将工作区建在源码仓库旁边，并让工作区使用同一份引擎源码。新模板使用的 `.compose` 链接需要比 0.2.0a1 更新的版本。
+示例在 `examples/pyproject.toml` 的 `[tool.typeast]` 中声明工作区，复用仓库根目录的 Python 环境和锁文件。如果已进入 `examples/`，可运行 `uv run --locked --project .. typeast check pages/report.zh-CN.md` 指定根目录的环境。
+
+试用未发布的版本时，将工作区建在源码仓库旁边，并让工作区使用同一份引擎源码。新版模板需要支持 `[tool.typeast]` 和 `.compose` 链接的引擎。
 
 ```sh
 uv run --locked typeast init my-report --output-dir .. --lang zh-CN

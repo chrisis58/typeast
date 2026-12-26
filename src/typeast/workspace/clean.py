@@ -8,9 +8,7 @@ import warnings
 from pathlib import Path
 import stat
 
-from yaml import YAMLError
-
-from .config import find_root, load_config, output_directory
+from .config import output_directory, resolve_workspace
 from .locking import publish_lock
 
 
@@ -79,14 +77,10 @@ def _reported_pdf(report):
 
 
 def clean(config=None, *, on_busy=None):
-    config_path = Path(config).resolve() if config is not None else None
-    root = config_path.parent if config_path else find_root(Path.cwd())
-    try:
-        settings = load_config(root, config_path)
-        output = output_directory(root, settings).resolve()
-        source = (root / settings.get('source-root', '.')).resolve()
-    except (TypeError, YAMLError) as error:
-        raise ValueError(f'Invalid workspace configuration: {error}') from error
+    project = resolve_workspace(Path.cwd(), config)
+    root, settings = project.path.parent, project.settings
+    output = output_directory(root, settings).resolve()
+    source = (root / settings.get('source-root', '.')).resolve()
 
     if root.is_relative_to(output) or source.is_relative_to(output):
         raise ValueError(f'output-dir must not contain the workspace or the source directory: {output}')

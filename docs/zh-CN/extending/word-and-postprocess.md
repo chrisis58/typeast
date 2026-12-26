@@ -112,7 +112,7 @@ def export_archive(ctx):
 
 ## 独立验收（`validator`）
 
-在 `workspace.yml` 中配置 `validator: 模块::可调用对象` 即可启用 `typeast verify path/to/file.docx`：
+在 `pyproject.toml` 的 `[tool.typeast]` 表中设置 `validator = "my_plugin.verify::verify_docx"`，即可运行 `typeast verify path/to/file.docx`。
 
 ```python
 def verify_docx(source, output, report, pdf):

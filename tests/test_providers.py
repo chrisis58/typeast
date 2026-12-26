@@ -180,7 +180,7 @@ profiles:
                 self.assertEqual(seen, [{'size': 10}] * 3)
 
     def test_workspace_does_not_reapply_defaults_when_replaying_a_profile(self):
-        self.write('workspace.yml', 'source-root: .\ndefaults: defaults.yml\n')
+        self.write('pyproject.toml', '[tool.typeast]\nsource-root = "."\ndefaults = "defaults.yml"\n')
         self.write('defaults.yml', 'provide: {theme: {ink: black, size: 12}}\n'
                    'profiles: {draft: {provide: {theme: {ink: gray}}}}\n')
         entry = self.write('source.md', '---\nrenderer: probe\n'

@@ -30,7 +30,7 @@ class BuildOptionsTests(unittest.TestCase):
         temporary = TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
-        self.write('workspace.yml', 'source-root: .\noutput-dir: output\n')
+        self.write('pyproject.toml', '[tool.typeast]\nsource-root = "."\noutput-dir = "output"\n')
 
     def write(self, name, text):
         path = self.root / name
@@ -88,7 +88,10 @@ class BuildOptionsTests(unittest.TestCase):
         self.assert_word_called(entry, False)
 
     def test_shared_defaults_and_included_entry_override(self):
-        self.write('workspace.yml', 'source-root: .\noutput-dir: output\ndefaults: defaults.yml\n')
+        self.write('pyproject.toml', '[tool.typeast]\n'
+                                     'source-root = "."\n'
+                                     'output-dir = "output"\n'
+                                     'defaults = "defaults.yml"\n')
         self.write('base.yml', 'build: {pre-publish: [word-update]}\n')
         self.write('defaults.yml', 'include: base.yml\nprofiles: {draft: {build: {pre-publish: []}}}\n')
         self.write('local.yml', 'build: {pre-publish: []}\n')
@@ -99,7 +102,10 @@ class BuildOptionsTests(unittest.TestCase):
     def test_render_and_publish_share_default_and_configured_cli_destinations(self):
         nested = self.root / 'nested'
         nested.mkdir()
-        config = self.write('custom.yml', 'source-root: .\noutput-dir: exported\ndefaults: defaults.yml\n')
+        config = self.write('custom.toml', '[tool.typeast]\n'
+                                           'source-root = "."\n'
+                                           'output-dir = "exported"\n'
+                                           'defaults = "defaults.yml"\n')
         self.write('defaults.yml', 'build: {output-subdir: shared, read-only: false}\n')
         plain = self.markdown('nested/plain.md')
         source = self.markdown('nested/entry.md', {
@@ -164,7 +170,7 @@ class BuildOptionsTests(unittest.TestCase):
         self.assertFalse(json.loads(published.with_suffix('.build.json').read_text(encoding='utf-8'))
                          ['output_read_only'])
 
-        self.assertTrue(clean(self.root / 'workspace.yml')[1])
+        self.assertTrue(clean(self.root / 'pyproject.toml')[1])
         self.assertFalse(any(path.exists() for path in (rendered, published, retained, editable)))
 
     def test_rejects_non_boolean_read_only(self):
@@ -200,7 +206,10 @@ class BuildOptionsTests(unittest.TestCase):
         directory = self.root / 'nested'
         directory.mkdir()
         name = "项目报告... _Rev_ -- Author's copy.docx"
-        self.write('workspace.yml', 'source-root: .\noutput-dir: output\ndefaults: defaults.yml\n')
+        self.write('pyproject.toml', '[tool.typeast]\n'
+                                     'source-root = "."\n'
+                                     'output-dir = "output"\n'
+                                     'defaults = "defaults.yml"\n')
         self.write('defaults.yml', 'profiles: {draft: {build: {output-subdir: preview}}}\n')
         source = self.markdown('nested/entry.md', {'build': {'output-filename': name}})
         for profile, folder in ((None, 'output'), ('draft', 'output/preview')):
@@ -271,13 +280,16 @@ class BuildOptionsTests(unittest.TestCase):
                 with self.subTest(old=old, location=location):
                     # Even an old false value must not silently coexist with the new key.
                     params = {old: False, 'build': {'pre-publish': ['word-update']}}
-                    self.write('workspace.yml', 'source-root: .\noutput-dir: output\n')
+                    self.write('pyproject.toml', '[tool.typeast]\nsource-root = "."\noutput-dir = "output"\n')
                     entry = self.markdown('entry.md', params)
                     if location == 'child':
                         entry = self.markdown('assembly.md', {}, '[Child](entry.md){.compose}')
                     elif location == 'defaults':
                         self.write('defaults.yml', yaml.safe_dump(params))
-                        self.write('workspace.yml', 'source-root: .\noutput-dir: output\ndefaults: defaults.yml\n')
+                        self.write('pyproject.toml', '[tool.typeast]\n'
+                                                     'source-root = "."\n'
+                                                     'output-dir = "output"\n'
+                                                     'defaults = "defaults.yml"\n')
                         entry = self.markdown('entry.md')
                     with self.assertRaisesRegex(ValueError, old + '.*removed; use build.pre-publish'):
                         publish(entry)

@@ -8,10 +8,13 @@ from typeast.engine.diagnostics import DiagnosticError
 from ._terminal import console_for, use_rich
 
 
+CONFIG_HELP = 'TOML file with [tool.typeast] (default: search upward for pyproject.toml)'
+
+
 def _document_arguments(command, *, config_default=None):
     command.add_argument('source', type=Path)
     command.add_argument('-o', '--output', type=Path, help='Override the configured DOCX path')
-    command.add_argument('--config', type=Path, default=config_default, help='Workspace YAML configuration')
+    command.add_argument('--config', type=Path, default=config_default, help=CONFIG_HELP)
     command.add_argument('--profile', help='Select an entry frontmatter profile')
 
 
@@ -183,12 +186,12 @@ def main(argv=None):
     check = commands.add_parser('check', help='Check template assembly through post-parse')
     _format_argument(check)
     check.add_argument('source', type=Path)
-    check.add_argument('--config', type=Path, help='Workspace YAML configuration')
+    check.add_argument('--config', type=Path, help=CONFIG_HELP)
     check.add_argument('--profile', help='Select an entry frontmatter profile')
     check.add_argument('--json', action='store_true', help='Emit structured diagnostics')
     inspect = commands.add_parser('inspect', help='List extensions or preview a publication pipeline')
     _format_argument(inspect)
-    inspect.add_argument('--config', type=Path, help='Workspace YAML configuration')
+    inspect.add_argument('--config', type=Path, help=CONFIG_HELP)
     inspect.add_argument('--builtins', action='store_true', help='Skip workspace plugins')
     inspect.add_argument('--json', action='store_true', help='Emit a compact overview as JSON')
     languages = ('en', 'zh-CN', 'zh')
@@ -199,7 +202,7 @@ def main(argv=None):
         catalog = kinds.add_parser(kind, help=f'List registered {kind} or show one by name')
         _format_argument(catalog, inherit=True)
         catalog.add_argument('name', nargs='?', help='Show one extension or style set')
-        catalog.add_argument('--config', type=Path, default=argparse.SUPPRESS, help='Workspace YAML configuration')
+        catalog.add_argument('--config', type=Path, default=argparse.SUPPRESS, help=CONFIG_HELP)
         catalog.add_argument('--builtins', action='store_true', default=argparse.SUPPRESS, help='Skip workspace plugins')
         catalog.add_argument('--lang', choices=languages, default=argparse.SUPPRESS, help=language_help)
         catalog.add_argument('--json', action='store_true', default=argparse.SUPPRESS)
@@ -210,10 +213,10 @@ def main(argv=None):
     plan.add_argument('--json', action='store_true', default=argparse.SUPPRESS)
     c = commands.add_parser('clean', help='Remove build products from the configured output directory')
     _format_argument(c)
-    c.add_argument('--config', type=Path, help='Workspace YAML configuration')
+    c.add_argument('--config', type=Path, help=CONFIG_HELP)
     verify = commands.add_parser('verify', help='Verify an existing DOCX using the configured validator')
     verify.add_argument('source', type=Path)
-    verify.add_argument('--config', type=Path, help='Workspace YAML configuration')
+    verify.add_argument('--config', type=Path, help=CONFIG_HELP)
     _progress_arguments(verify)
     args = parser.parse_args(argv)
     if args.command == 'inspect' and args.builtins and (args.config or args.kind == 'pipeline'):
@@ -248,16 +251,15 @@ def main(argv=None):
                                 progress=progress)
             print('DOCX: ' + str(result))
         elif args.command == 'verify':
-            from .config import find_root, load_config, load_callable
+            from .config import load_callable, resolve_workspace
             from .verification import verify_existing
             from typeast.engine.execution import emit_progress
             with progress:
                 source = args.source.resolve()
-                root = args.config.resolve().parent if args.config else find_root(source)
-                config = load_config(root, args.config.resolve() if args.config else None)
+                config = resolve_workspace(source, args.config).settings
                 validator = config.get('validator')
                 if not validator:
-                    raise ValueError('Configure validator: module::callable to use this command')
+                    raise ValueError('Set validator = "module::callable" in [tool.typeast] to use this command')
                 progress('Verifying DOCX: ' + str(source))
                 output, report, pdf = verify_existing(source, load_callable(validator))
                 for name, path in [('DOCX', output), ('Report', report), ('PDF', pdf)]:

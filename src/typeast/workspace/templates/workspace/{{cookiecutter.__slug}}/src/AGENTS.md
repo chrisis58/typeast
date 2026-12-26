@@ -4,7 +4,7 @@
 {% if cookiecutter.starter == 'renderer' -%}
 - 当前工作区已启用本地插件 `{{ cookiecutter.__module }}`，详见 `src/{{ cookiecutter.__module }}/renderers.py` 与 `manuscript/chapters/next-steps.md` 中的 `reading-note` 示例。
 {% else -%}
-- 当前工作区默认仅使用内置扩展。启用本地插件时，在根目录运行 `uv sync` 并取消 `workspace.yml` 中 `plugins` 的注释。
+- 当前工作区默认仅使用内置扩展。启用本地插件时，在根目录运行 `uv sync` 并取消 `pyproject.toml` 中 `[[tool.typeast.plugins]]` 与 `factory` 两行的注释。
 {% endif -%}
 - 在 `src/{{ cookiecutter.__module }}/` 中编写 `@renderer`、`@layout`、`@parser` 或 Hook，并在 `src/{{ cookiecutter.__module }}/__init__.py` 的 `Plugin.install(engine)` 中统一通过 `engine.register(...)` 注册。
 - 插件代码不得硬编码 `manuscript/` 中的具体文件名，应通过 `ctx.params`、`ctx.inject(..., default=...)`、`ctx.path` 与 `resource_path(...)` 工作。
@@ -16,7 +16,7 @@
 {% if cookiecutter.starter == 'renderer' -%}
 - The local plugin `{{ cookiecutter.__module }}` is active; see `src/{{ cookiecutter.__module }}/renderers.py` and the `reading-note` example in `manuscript/chapters/next-steps.md`.
 {% else -%}
-- This workspace uses built-ins by default. To enable the local plugin, run `uv sync` from the workspace root and uncomment the `plugins` lines in `workspace.yml`.
+- This workspace uses built-ins by default. To enable the local plugin, run `uv sync` from the workspace root and uncomment the `[[tool.typeast.plugins]]` and `factory` lines in `pyproject.toml`.
 {% endif -%}
 - Implement `@renderer`, `@layout`, `@parser`, or hook handlers under `src/{{ cookiecutter.__module }}/` and register them in `Plugin.install(engine)` via `engine.register(...)` in `src/{{ cookiecutter.__module }}/__init__.py`.
 - Never hardcode specific chapter paths under `manuscript/`; rely on `ctx.params`, `ctx.inject(..., default=...)`, `ctx.path`, and `resource_path(...)`.
