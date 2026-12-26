@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:ta="urn:typeast:svg" width="1200" height="299" viewBox="0 0 1200 299" font-family="Arial" role="img" aria-labelledby="title description">
+  <title id="title">A reading card from Markdown to DOCX</title>
+  <desc id="description">The parser reads **Dune** as bold text in a paragraph. The renderer adds “This week” above the title. The layout then adds the “Book club” header. The orange dots mark four optional hook points before and after parsing and rendering.</desc>
+  <metadata><ta:raster width="1800" docx-width="14.8cm"/></metadata>
+  <defs>
+    <marker id="flow" markerUnits="userSpaceOnUse" viewBox="0 0 17 12" markerWidth="17" markerHeight="12" refX="14" refY="6" orient="auto">
+      <path d="M12 6L3 3L3 9Z" fill="#747D8C" stroke="#747D8C" stroke-width="2" stroke-miterlimit="10"/>
+    </marker>
+  </defs>
+  <rect width="1200" height="299" fill="white"/>
+  <g id="connections">
+    <path d="M201 140H257" fill="none" stroke="#747D8C" stroke-width="2.2" marker-end="url(#flow)"/>
+    <path d="M436 140H500" fill="none" stroke="#747D8C" stroke-width="2.2" marker-end="url(#flow)"/>
+    <path d="M676 140H732" fill="none" stroke="#747D8C" stroke-width="2.2" marker-end="url(#flow)"/>
+    <path d="M937 140H989" fill="none" stroke="#747D8C" stroke-width="2.2" marker-end="url(#flow)"/>
+  </g>
+  <g id="markdown">
+    <text x="113" y="44" font-size="34" font-weight="700" fill="#1B1F24" text-anchor="middle">Markdown</text>
+    <text y="152" font-size="35"><tspan x="43.9" fill="#355FAD" font-weight="700">**</tspan><tspan x="71.2" fill="#202832">Dune</tspan><tspan x="154.8" fill="#355FAD" font-weight="700">**</tspan></text>
+  </g>
+  <g id="parse">
+    <rect x="262" y="102" width="174" height="76" rx="12" fill="#EEF4FF" stroke="#8399C9" stroke-width="2"/>
+    <text x="349" y="151" font-size="30" font-weight="700" fill="#25744E" text-anchor="middle">@parser</text>
+  </g>
+  <g id="ast">
+    <text x="588" y="44" font-size="34" font-weight="700" fill="#1B1F24" text-anchor="middle">Pandoc AST</text>
+    <g id="nodes" transform="translate(515 111)">
+      <path d="M0 0V49Q0 58 9 58H21" stroke="#25744E" stroke-width="3" fill="none"/>
+      <circle cx="0" cy="0" r="6.5" fill="#25744E"/>
+      <circle cx="21" cy="58" r="6.5" fill="#25744E"/>
+      <text y="10" font-size="26"><tspan x="17.0" fill="#202832" font-weight="700">Paragraph</tspan></text>
+      <text y="68" font-size="26"><tspan x="38.0" fill="#202832" font-weight="700">Bold</tspan></text>
+    </g>
+  </g>
+  <g id="render">
+    <rect x="737" y="79" width="200" height="122" rx="12" fill="#EEF4FF" stroke="#8399C9" stroke-width="2"/>
+    <path d="M754 140H816M858 140H920" stroke="#B6C8E3" fill="none" stroke-width="1.7"/>
+    <path d="M829 137L837 144L845 137" stroke="#7087AD" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+    <text x="837" y="120" font-size="30" font-weight="700" fill="#25744E" text-anchor="middle">@renderer</text>
+    <text x="837" y="181" font-size="30" font-weight="700" fill="#25744E" text-anchor="middle">@layout</text>
+  </g>
+  <g id="docx">
+    <text x="1086" y="44" font-size="34" font-weight="700" fill="#1B1F24" text-anchor="middle">DOCX</text>
+    <g id="docx-output" transform="translate(994 64)">
+      <path d="M0 9Q0 0 9 0H153L184 31V143Q184 152 175 152H9Q0 152 0 143Z" fill="#EEF4FF"/>
+      <path d="M153 0V24Q153 31 160 31H184Z" fill="#B7CBED"/>
+      <text y="33" font-size="23"><tspan x="19.0" fill="#536173">Book club</tspan></text>
+      <path d="M19 46H165" stroke="#ABC1E2" stroke-width="1.6" fill="none"/>
+      <text y="89" font-size="28"><tspan x="19.0" fill="#174B67" font-weight="700">This week</tspan></text>
+      <text y="131" font-size="29"><tspan x="19.0" fill="#202832" font-weight="700">Dune</tspan></text>
+    </g>
+  </g>
+  <g id="optional-hooks">
+    <path d="M224 140V229M464 140V229M700 140V229M958 140V229" fill="none" stroke="#C59676" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="224" cy="140" r="5" fill="#C59676"/>
+    <circle cx="464" cy="140" r="5" fill="#C59676"/>
+    <circle cx="700" cy="140" r="5" fill="#C59676"/>
+    <circle cx="958" cy="140" r="5" fill="#C59676"/>
+    <rect x="194" y="229" width="788" height="52" rx="11" fill="#FFFAF6" stroke="#C59676" stroke-width="2" stroke-dasharray="5.4 5.4"/>
+    <text x="588" y="265" font-size="28" font-weight="700" fill="#945326" text-anchor="middle">Hooks</text>
+  </g>
+</svg>

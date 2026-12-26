@@ -23,20 +23,24 @@
 
 ---
 
-Typeast turns multi-chapter Markdown manuscripts into editable Microsoft Word (`.docx`) documents with reusable styles, section-scoped headers and page numbering, Git diff review, and structured build reports (`.build.json`). One Python wheel provides the core renderer, workspace CLI, built-in extensions, packaged offline help, and the `typeast init` workspace scaffold.
+Typeast turns Markdown into editable Word documents. Your plugins and the built-in extensions use the same Python decorators for parsing (`@parser`), rendering (`@renderer`), and page layout (`@layout`).
+
+![Markdown to Pandoc AST to DOCX. The renderer adds a label and the layout adds a header. Hooks can run before and after parsing and rendering.](https://raw.githubusercontent.com/chrisis58/typeast/main/docs/public/images/markdown-to-docx.svg)
+
+The Markdown body of this reading card is just `**Dune**`. A custom renderer adds “This week” above the book title. A built-in layout then adds the “Book club” header. The four orange dots mark where [hooks](https://chrisis58.github.io/typeast/extending/lifecycle-and-hooks#lifecycle-hook-stages) can run before and after parsing and rendering.
+
+[Run this example](https://chrisis58.github.io/typeast/extending/architecture#reading-card) · [Full rendering pipeline and extension points](https://chrisis58.github.io/typeast/extending/architecture#five-stage-pipeline)
 
 ## Highlights
 
 - **Content and layout stay separate** — Write plain Markdown while centralizing page setup, fonts, tables, running headers, and page numbering in YAML and Python `StyleSet` definitions.
 - **Multi-file composition & profiles** — Insert chapters with standalone `[Introduction](intro.md){.compose}` paragraphs, share settings via YAML `include` and `provide`/`inject`, and switch `draft` / `preview` / `interactive` / `pdf` workflows with `--profile`.
-- **Built for Git & AI collaboration** — Plain-text manuscripts, machine-readable `typeast check --json` diagnostics, and `git-review` diff markups directly inside Word.
-- **Extensible 5-stage pipeline** — Plug in `@parser`, `@renderer`, `@layout`, six lifecycle hook stages (`@pre_parse` … `@post_publish`), and optional Windows desktop Word automation (`typeast[word]`).
-
-![Typeast rendering pipeline](https://raw.githubusercontent.com/chrisis58/typeast/main/src/typeast/docs/pipeline.svg)
+- **Built for Git & AI collaboration** — Track Markdown in Git, automate checks with `typeast check --json`, and review changes in Word with `git-review`. Typeast writes a `.build.json` report alongside each published document.
+- **Extensible rendering** — Add parsers, renderers, layouts, and hooks in Python. Install `typeast[word]` for optional desktop Word automation on Windows.
 
 ## Quick start
 
-Use [uv](https://docs.astral.sh/uv/) to create a workspace from PyPI. Typeast includes Pandoc and the workspace starter.
+Use [uv](https://docs.astral.sh/uv/) to create a workspace from PyPI. Typeast includes Pandoc, the workspace CLI, built-in extensions, offline help, and a starter project.
 
 ```sh
 uvx --prerelease=allow typeast init my-report

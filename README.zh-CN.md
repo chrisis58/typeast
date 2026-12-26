@@ -23,20 +23,24 @@
 
 ---
 
-Typeast 将多章节 Markdown 原稿组合为可编辑的 Microsoft Word（`.docx`）文档，内置样式管理、分节页眉页码、Git 差异审阅与结构化构建报告（`.build.json`）。一个 Python wheel 即可提供核心渲染引擎、工作区 CLI、内置扩展、双语离线帮助以及开箱即用的 `typeast init` 工作区脚手架。
+Typeast 将 Markdown 转为可编辑的 Word 文档。你可以用 `@parser` 自定义解析方式，用 `@renderer` 组织正文，用 `@layout` 设置页面布局。内置扩展也使用这些接口。
+
+![Markdown 经 Pandoc AST 转为 DOCX。渲染器添加提示语，布局设置页眉。解析前后和渲染前后都可以接入 Hook。](docs/public/images/markdown-to-docx.zh-CN.svg)
+
+这张读书卡片的 Markdown 正文只有 `**沙丘**`。自定义渲染器在书名前加上“本周共读”，内置布局再将“读书会”写入页眉。四个橙色圆点标出解析前后和渲染前后的 [Hook 接入点](https://chrisis58.github.io/typeast/zh-CN/extending/lifecycle-and-hooks#六阶段生命周期-hook)。
+
+[运行这个示例](https://chrisis58.github.io/typeast/zh-CN/extending/architecture#reading-card) · [完整渲染管线与扩展点](https://chrisis58.github.io/typeast/zh-CN/extending/architecture#五阶段构建管线)
 
 ## 核心特性
 
 - **正文与排版分离** — 作者专注纯文本 Markdown 写作，纸张页边距、字体、三线表、分节页眉与页码集中维护在 YAML 与 Python `StyleSet` 中。
 - **多文件组合与构建 Profile** — 用独立成段的 `[引言](intro.md){.compose}` 在正文中插入章节，通过 YAML `include` 和 `provide`/`inject` 共享配置，用 `--profile` 一键切换 `draft` / `preview` / `interactive` / `pdf`。
-- **面向 Git 与 AI 协作** — 纯文本原稿、机器可读的 `typeast check --json` 诊断，以及直接在 Word 中批注/删除线展示改动的 `git-review`。
-- **可扩展的五阶段管线** — 支持 `@parser`、`@renderer`、`@layout`、六阶段生命周期 Hook（`@pre_parse` … `@post_publish`）与可选 Windows 桌面 Word 自动化（`typeast[word]`）。
-
-![Typeast 渲染管线](src/typeast/docs/pipeline.zh-CN.svg)
+- **面向 Git 与 AI 协作** — 用 Git 管理 Markdown 源稿，用 `typeast check --json` 自动检查，并通过 `git-review` 在 Word 中审阅变更。发布时同步生成 `.build.json` 构建报告。
+- **可扩展的渲染流程** — 用 Python 编写解析器、渲染器、布局和 Hook。在 Windows 上可安装 `typeast[word]` 启用桌面 Word 自动化。
 
 ## 快速开始
 
-使用 [uv](https://docs.astral.sh/uv/) 从 PyPI 创建工作区。Typeast 已包含 Pandoc 和工作区模板。
+使用 [uv](https://docs.astral.sh/uv/) 从 PyPI 创建工作区。Typeast 提供 Pandoc、工作区 CLI、内置扩展、离线帮助和工作区模板。
 
 ```sh
 uvx --prerelease=allow typeast init my-report --lang zh-CN
