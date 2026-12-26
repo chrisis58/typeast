@@ -30,9 +30,33 @@
 | `--config file.yml` | 全部 | 显式指定 `workspace.yml`（默认从输入文件向上查找；`clean` 和 `inspect` 从当前目录向上查找） |
 | `--profile NAME` | `inspect pipeline`、`check`、`render`、`publish` | 应用命名 profile 覆盖 frontmatter、队列、输出路径与局部参数 |
 | `-o, --output file.docx` | `inspect pipeline`、`render`、`publish` | 覆盖最终输出路径 |
+| `--format {auto,rich,plain}` | `inspect`、`check`、`init`、`clean` | 选择结果与诊断信息的显示方式 |
 | `--json` | `init`、`inspect`、`check` | 向 stdout 输出单个 UTF-8 JSON 对象（`schema_version: 1`） |
 | `--progress {auto,rich,plain}` | `publish`、`render`、`verify` | 选择 stderr 上的进度显示方式 |
 | `--quiet` | `publish`、`render`、`verify` | 隐藏进度，优先于 `--progress rich`，保留结果和错误信息 |
+
+## 结果展示
+
+```sh
+typeast inspect pipeline manuscript/main.md
+typeast inspect --format rich hooks --builtins
+typeast inspect hooks svg-rasterize --lang zh-CN --format plain
+typeast check manuscript/main.md --json
+```
+
+`--format` 控制命令结果的展示，`--progress` 控制构建期间的实时进度。运行 `inspect` 时，`--format` 可以放在分类名或 `pipeline` 之前，也可以放在后面。
+
+| 模式 | 行为 |
+| --- | --- |
+| `auto`（默认） | 在交互终端使用 Rich。管道、重定向文件和 `TERM=dumb` 或 `TERM=unknown` 的终端使用纯文本。结果写入 stdout，诊断写入 stderr，两条输出流分别判断。 |
+| `rich` | 强制使用表格、Markdown 帮助和错误面板。重定向后写出静态 UTF-8 文本，不含终端样式控制码。 |
+| `plain` | 保留原有的逐行输出与 Markdown 帮助源码。 |
+
+设置 `NO_COLOR` 可关闭颜色并保留布局。脚本调用 `inspect`、`check` 和 `init` 时，`--json` 优先于 `--format`。无论成功或失败，都沿用版本 1 的 JSON 结构。
+
+- `init` 展示工作区模板中的主要文件和首次构建命令。单独指定 `--format` 时仍保留交互提问。
+- `check` 成功时显示入口与所选 profile。失败时列出诊断码，以及可用的来源文件、字段和修复提示。遇到循环引用时，用树形结构展示引用路径。
+- `clean` 显示删除数量和输出目录。正在发布而跳过的文件列在 stderr 中。**所有显示模式都会执行相同的清理操作。**
 
 ## 构建进度
 
@@ -87,7 +111,7 @@ typeast inspect pipeline manuscript/main.md --profile draft --json
 - 传 `--builtins` 可跳过当前工作区插件，仅查询内置扩展（与 `--config` 互斥）。
 - 列表查询仅读取 `summary` 与注册元数据；包内 Markdown（`docs`）只在按名查询具体项时按需读取。
 
-| 分类 | 列头 | 含义 |
+| 分类 | 纯文本列头 | 含义 |
 | --- | --- | --- |
 | `parsers` | `PARSER`、`SUMMARY` | 内置 `markdown`（支持 `.compose` 链接）及插件解析器 |
 | `layouts` | `LAYOUT`、`SUMMARY` | 按名查询包含 `writes`、样式集依赖与完整帮助 |
@@ -99,6 +123,16 @@ typeast inspect pipeline manuscript/main.md --profile draft --json
 - `inspect --json` 返回紧凑的 `parsers`、`renderers`、`aliases`、`layouts`、`styles` 与 `hooks` 数组。
 - 按名查询返回 `detail`，含 `kind`、`docs`（解析后的包内引用或 `null`）和 `documentation`（Markdown 正文、文档字符串或空串）。
 - `inspect styles NAME --json` 在 `detail.styles` 中按样式键给出类型、显示名与 Python 默认属性。
+
+### 如何阅读 Rich 视图
+
+`inspect hooks` 按阶段列出已注册的 Hook。Word 列的 **Yes** 表示该 Hook 声明需要桌面 Word。窄终端中，摘要会移到名称下方。按名称查询时，终端会渲染包内 Markdown 帮助并高亮代码示例。
+
+`inspect pipeline` 展示入口和所选 profile 实际安排的 Hook。实线标出引擎默认阶段，虚线标出 Hook。
+
+- **CHECKED** 表示已完成的检查，覆盖模板组装、`post-parse` 和工作区 AST 准备。
+- **PLANNED** 从 `pre-render` 开始。查询不会渲染 DOCX、调用 Word 或发布文件。输出路径和 Word 标记描述的是发布计划。
+- **DOCUMENT ORDER** 按顺序列出部件、实例 ID 和渲染器。工作区内的路径相对于工作区根目录。能对应上的模板和绑定会合并展示，额外的 Div 绑定、布局写入目标和渲染器别名仍会列出。
 
 ### `inspect pipeline --json` 核心字段
 

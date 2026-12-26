@@ -1,0 +1,34 @@
+"""Terminal policy shared by build progress and command results."""
+import codecs
+import os
+
+
+def interactive(stream):
+    return (getattr(stream, 'isatty', lambda: False)()
+            and os.getenv('TERM') not in ('dumb', 'unknown'))
+
+
+def use_rich(mode, stream):
+    return mode == 'rich' or (mode == 'auto' and interactive(stream))
+
+
+def console_for(stream):
+    from rich.console import Console
+
+    terminal = interactive(stream)
+    colors = terminal and 'NO_COLOR' not in os.environ
+    # A redirected Rich view may contain translated help, paths and line art.
+    # Write UTF-8 without changing the encoding of the caller's text stream.
+    if not terminal and getattr(stream, 'buffer', None) is not None:
+        stream.flush()
+        stream = codecs.getwriter('utf-8')(stream.buffer, errors='backslashreplace')
+    return Console(file=stream, force_terminal=terminal, color_system='auto' if colors else None,
+                   markup=False, highlight=False, emoji=False, legacy_windows=None if terminal else False)
+
+
+def supports_symbols(console):
+    try:
+        '✓✗⠋└┊┃→'.encode(console.encoding)
+    except UnicodeEncodeError:
+        return False
+    return True

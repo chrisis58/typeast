@@ -30,9 +30,33 @@
 | `--config file.yml` | All | Explicit `workspace.yml` path (default: search upward from entry file, or CWD for `clean`/`inspect`) |
 | `--profile NAME` | `inspect pipeline`, `check`, `render`, `publish` | Apply named overrides to front matter, queues, output path, and local parameters |
 | `-o, --output file.docx` | `inspect pipeline`, `render`, `publish` | Override final output path |
+| `--format {auto,rich,plain}` | `inspect`, `check`, `init`, `clean` | Choose how to display results and diagnostics |
 | `--json` | `init`, `inspect`, `check` | Emit a single UTF-8 JSON object (`schema_version: 1`) to stdout |
 | `--progress {auto,rich,plain}` | `publish`, `render`, `verify` | Choose how to display progress on stderr |
 | `--quiet` | `publish`, `render`, `verify` | Hide progress even with `--progress rich`. Results and errors remain visible. |
+
+## Result formatting
+
+```sh
+typeast inspect pipeline manuscript/main.md
+typeast inspect --format rich hooks --builtins
+typeast inspect hooks svg-rasterize --lang zh-CN --format plain
+typeast check manuscript/main.md --json
+```
+
+Use `--format` for command results and `--progress` for live builds. For `inspect`, the format flag works before or after the category or `pipeline`.
+
+| Mode | Behavior |
+| --- | --- |
+| `auto` (default) | Use Rich on interactive terminals and plain text for pipes, redirected files and terminals with `TERM=dumb` or `TERM=unknown`. Results use stdout and diagnostics use stderr. Typeast checks the two streams independently. |
+| `rich` | Format tables, Markdown help and error panels even when redirected. Redirected Rich output is static UTF-8 text without terminal styling codes. |
+| `plain` | Keep the original line-oriented output and raw Markdown help. |
+
+Set `NO_COLOR` to keep the layout without colors. For scripts, `--json` on `inspect`, `check` and `init` takes precedence over `--format` and keeps the version 1 JSON schema, including on failure.
+
+- `init` shows the starter files and the commands for a first build. `--format` alone keeps the interactive prompts.
+- `check` shows the source and profile on success. A failed check reports the diagnostic code, source, field and hint when available. Circular references appear as a path tree.
+- `clean` reports the removal count and output directory. It lists skipped active publications on stderr. **All formats perform the same cleanup.**
 
 ## Build progress
 
@@ -87,7 +111,7 @@ typeast inspect pipeline manuscript/main.md --profile draft --json
 - Pass `--builtins` to inspect built-ins without loading the current workspace's plugins (mutually exclusive with `--config`).
 - `inspect` tables read only `summary` and registration metadata; bundled Markdown (`docs`) is read on demand only when querying a specific item by name.
 
-| Category | Columns | Meaning |
+| Category | Plain text columns | Meaning |
 | --- | --- | --- |
 | `parsers` | `PARSER`, `SUMMARY` | Built-in `markdown` (including `.compose` links) and plugin parsers |
 | `layouts` | `LAYOUT`, `SUMMARY` | Named queries include `writes`, style dependencies, and help |
@@ -99,6 +123,16 @@ In `--json` mode:
 - `inspect --json` returns compact `parsers`, `renderers`, `aliases`, `layouts`, `styles`, and `hooks` arrays.
 - Named queries return `detail` with `kind`, `docs` (resolved package reference or `null`), and `documentation` (Markdown help, docstring, or `""`).
 - `inspect styles NAME --json` returns the Word style type, display name, and Python default options by style key in `detail.styles`.
+
+### Reading the Rich views
+
+`inspect hooks` groups registered hooks by stage. A **Yes** in the Word column means the hook declares a desktop Word requirement. Narrow terminals stack summaries under the names. Select a name to read the bundled Markdown help with highlighted examples.
+
+`inspect pipeline` shows which hooks the selected entry and profile actually schedule. Solid lines mark engine stages and dotted lines mark hooks.
+
+- **CHECKED** covers assembly through `post-parse` and workspace AST preparation.
+- **PLANNED** starts at `pre-render`. Inspection does not render a DOCX, run Word or publish files. The output path and Word labels describe the planned publication.
+- **DOCUMENT ORDER** lists parts, IDs and renderers in order. Paths inside the workspace are relative to its root. Matching template and binding records share a row where possible. Additional Div bindings, layout targets and renderer aliases remain visible.
 
 ### `inspect pipeline` JSON fields
 

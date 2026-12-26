@@ -1,0 +1,276 @@
+"""Terminal, pipe and JSON contracts for workspace result commands."""
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+from typeast import StyleSet, StyleSpec, post_parse, pre_publish, pre_render, renderer, template_alias
+from typeast.workspace import inspect_pipeline
+from typeast.workspace.cli import main
+from typeast.workspace.locking import publish_lock
+
+
+class Terminal(StringIO):
+    def isatty(self):
+        return True
+
+
+class CommandDisplayTests(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        self.config = self.root / 'workspace.yml'
+        self.source = self.root / 'report.md'
+        self.config.write_text('source-root: .\n', encoding='utf-8')
+        self.source.write_text('Example\n', encoding='utf-8')
+        # Rich may retain a reference to os.environ. Restore only these keys,
+        # since clearing the entire mapping can lose empty Git variables on Windows.
+        for key, value in {'TERM': 'xterm-256color', 'NO_COLOR': '1', 'COLUMNS': '105'}.items():
+            if key in os.environ:
+                self.addCleanup(os.environ.__setitem__, key, os.environ[key])
+            else:
+                self.addCleanup(os.environ.pop, key, None)
+            os.environ[key] = value
+
+    def run_cli(self, *args, out=StringIO, err=StringIO, status=0):
+        stdout, stderr = out(), err()
+        with redirect_stdout(stdout), redirect_stderr(stderr):
+            if status:
+                with self.assertRaises(SystemExit) as raised:
+                    main(list(map(str, args)))
+                self.assertEqual(raised.exception.code, status)
+            else:
+                main(list(map(str, args)))
+        return stdout.getvalue(), stderr.getvalue()
+
+    def plugin(self, *handlers):
+        self.config.write_text('source-root: .\nplugins: [{factory: sample::plugin}]\n', encoding='utf-8')
+        installed = SimpleNamespace(install=lambda engine: engine.register(*handlers))
+        return patch('typeast.workspace.pipeline.load_callable', return_value=lambda *_: installed)
+
+    def test_auto_uses_the_destination_of_each_message(self):
+        args = ('check', self.source)
+        plain, errors = self.run_cli(*args, err=Terminal)
+        self.assertEqual(plain, f'Template check passed: {self.source}\n')
+        self.assertEqual(errors, '')
+        rich, _ = self.run_cli(*args, out=Terminal)
+        self.assertIn('Through post-parse', rich)
+        self.assertNotIn('\x1b', rich)
+        self.assertEqual(self.run_cli(*args, '--format', 'plain', out=Terminal)[0], plain)
+        self.assertEqual(self.run_cli(*args, '--format', 'rich')[0], rich)
+        os.environ['TERM'] = 'dumb'
+        self.assertEqual(self.run_cli(*args, out=Terminal)[0], plain)
+        self.assertEqual(self.run_cli(*args, '--format', 'rich', out=Terminal)[0], rich)
+
+    def test_catalog_format_before_and_after_category_and_no_color(self):
+        args = ('hooks', '--builtins')
+        before, _ = self.run_cli('inspect', '--format', 'rich', *args)
+        after, _ = self.run_cli('inspect', *args, '--format', 'rich')
+        self.assertEqual(before, after)
+        self.assertIn('Registered hooks', before)
+        self.assertRegex(before, r'word-update\s+Yes')
+        self.assertEqual(before.count('pre-publish'), 1)
+        self.assertNotIn('\x1b', before)
+        plain, _ = self.run_cli('inspect', *args)
+        self.assertEqual(plain, self.run_cli('inspect', *args, '--format', 'plain', out=Terminal)[0])
+        self.assertNotIn('Registered hooks', plain)
+        os.environ.pop('NO_COLOR')
+        colored, _ = self.run_cli('inspect', *args, out=Terminal)
+        self.assertIn('\x1b[', colored)
+        self.assertNotIn('\x1b', self.run_cli('inspect', *args, '--format', 'rich')[0])
+
+    def test_narrow_catalog_alias_styles_and_literal_plugin_text(self):
+        styles = StyleSet('sample.body', (StyleSpec('Body', options={'size-pt': 12}),))
+
+        @renderer('中文', styles=(styles,), summary='Keep [red]literal[/red] text.')
+        def example(ctx):
+            return ctx.blocks
+
+        os.environ['COLUMNS'] = '44'
+        with self.plugin(example, template_alias('note', renderer='中文')):
+            flags = ('--format', 'rich', '--config', self.config)
+            overview, _ = self.run_cli('inspect', *flags)
+            for part in ('PARSERS', 'HOOKS', 'RENDERERS', 'LAYOUTS', 'STYLE SETS',
+                         'note → 中文', '[red]literal[/red]', 'sample.body', 'svg-rasterize'):
+                self.assertIn(part, overview)
+            self.assertNotIn('…', overview)
+            alias, _ = self.run_cli('inspect', *flags, 'renderers', 'note')
+            self.assertIn('Target', alias)
+            self.assertIn('中文', alias)
+            details, _ = self.run_cli('inspect', *flags, 'styles', 'sample.body')
+            for part in ('Body', 'size-pt', '12', '中文'):
+                self.assertIn(part, details)
+        empty, _ = self.run_cli('inspect', 'styles', '--builtins', '--format', 'rich')
+        self.assertIn('No registered style sets', empty)
+
+    def test_markdown_help_is_loaded_only_for_named_items(self):
+        with patch('typeast.workspace.inspection._read_docs') as read:
+            self.run_cli('inspect', '--builtins', '--format', 'rich')
+            read.assert_not_called()
+        args = ('inspect', 'hooks', 'svg-rasterize', '--builtins', '--lang', 'zh')
+        plain, _ = self.run_cli(*args)
+        self.assertIn('```markdown', plain)
+        rich, _ = self.run_cli(*args, '--format', 'rich')
+        self.assertIn('将 SVG 插图嵌入 DOCX', rich)
+        self.assertIn('pre-render: [svg-rasterize]', rich)
+        self.assertIn('typeast::docs/svg-rasterize.zh-CN.md', rich)
+        self.assertNotIn('```', rich)
+
+    def test_pipeline_shows_actual_queues_and_stops_at_post_parse(self):
+        calls = []
+
+        @post_parse('normalize')
+        def normalize(ctx):
+            calls.append('post-parse')
+
+        @pre_render('later')
+        def later(ctx):
+            self.fail('unexpected pre-render')
+
+        @pre_publish('refresh', requires_word=True)
+        def refresh(ctx):
+            self.fail('unexpected Word invocation')
+
+        self.source.write_text('---\nprofiles:\n  draft:\n    build:\n'
+                               '      post-parse: [normalize, normalize]\n'
+                               '      pre-render: [later]\n'
+                               '      pre-publish: [git-review, refresh]\n'
+                               '      post-publish: [export-pdf]\n---\n'
+                               '[Intro](intro.md){.compose #first}\n\n'
+                               '[More](intro.md){.compose #second}', encoding='utf-8')
+        (self.root / 'intro.md').write_text('Example', encoding='utf-8')
+        with self.plugin(normalize, later, refresh) as loader:
+            result, errors = self.run_cli('inspect', '--format', 'rich', 'pipeline', self.source,
+                                          '--profile', 'draft', '--no-diff', '-o', self.root / 'custom.docx')
+        self.assertEqual(errors, '')
+        loader.assert_called_once_with('sample::plugin')
+        self.assertEqual(calls, ['post-parse', 'post-parse'])
+        self.assertFalse((self.root / 'custom.docx').exists())
+        self.assertEqual(result.count('normalize'), 2)
+        self.assertNotIn('git-review', result)
+        self.assertRegex(result, r'refresh\s+Word')
+        self.assertRegex(result, r'export-pdf\s+Word')
+        for part in ('draft', '3 templates', '2 parts', 'custom.docx', 'sample::plugin'):
+            self.assertIn(part, result)
+        labels = ['CHECKED', 'INIT', 'LOAD', 'PARSE', 'normalize', 'PLANNED', 'later',
+                  'RENDER', 'refresh', 'PUBLISH', 'export-pdf', 'DOCUMENT ORDER', '#first', '#second']
+        positions = [result.index(label) for label in labels]
+        self.assertEqual(positions, sorted(positions))
+        self.assertEqual(result.count('intro.md'), 2)
+
+    def test_pipeline_keeps_additional_divs(self):
+        self.source.write_text(':::: {#outer renderer="markdown"}\n::: {#extra renderer="markdown"}\n'
+                               'Body\n:::\n::::\n', encoding='utf-8')
+        result, _ = self.run_cli('inspect', 'pipeline', self.source, '--format', 'rich')
+        self.assertIn('DIV BINDINGS', result)
+        self.assertIn('#extra', result)
+        self.assertIn('1 template', result)
+        self.assertIn('No Word steps', result)
+
+    def test_json_wins_without_changing_schema_or_reading_a_console(self):
+        with patch('typeast.workspace.cli.console_for', side_effect=AssertionError):
+            for args in [('inspect', '--builtins'), ('inspect', 'pipeline', self.source),
+                         ('check', self.source), ('inspect', 'hooks', 'missing', '--builtins')]:
+                with self.subTest(args=args):
+                    status = int('missing' in args)
+                    actual, err = self.run_cli(*args, '--json', '--format', 'rich',
+                                               out=Terminal, err=Terminal, status=status)
+                    plain, _ = self.run_cli(*args, '--json', status=status)
+                    self.assertEqual(actual, plain)
+                    self.assertEqual(err, '')
+                    self.assertEqual(json.loads(actual)['ok'], status == 0)
+                    self.assertNotIn('word_steps', actual)
+                    self.assertNotIn('\x1b', actual)
+                    if 'pipeline' in args:
+                        expected = dict(schema_version=1, command='inspect pipeline', ok=True,
+                                        diagnostics=[], **inspect_pipeline(self.source))
+                        self.assertEqual(json.loads(actual), expected)
+
+    def test_diagnostic_fields_cycles_and_plain_errors(self):
+        self.source.write_text('---\nrenderer: not-a-renderer\n---\nExample', encoding='utf-8')
+        out, err = self.run_cli('check', self.source, err=Terminal, status=1)
+        self.assertEqual(out, '')
+        for part in ('Check failed', 'unknown_renderer', 'Source', 'Field', 'Hint', 'not-a-renderer'):
+            self.assertIn(part, err)
+        self.source.write_text('[Again](report.md){.compose}', encoding='utf-8')
+        _, err = self.run_cli('inspect', 'pipeline', self.source, '--format', 'rich', status=1)
+        for part in ('Inspect failed', 'template_cycle', 'Circular template reference', 'Hint'):
+            self.assertIn(part, err)
+        self.assertGreaterEqual(err.count('report.md'), 2)
+        _, err = self.run_cli('check', self.source, '--format', 'plain', err=Terminal, status=1)
+        self.assertTrue(err.startswith('Error: '))
+        self.assertNotIn('Check failed', err)
+
+    def test_init_tree_next_commands_and_json(self):
+        args = ('init', 'Book Club', '--starter', 'renderer', '--lang', 'zh', '-o', self.root)
+        out, err = self.run_cli(*args, '--format', 'rich')
+        self.assertEqual(err, '')
+        for part in ('Workspace created', 'book-club', 'workspace.yml', 'manuscript/', 'defaults.yml',
+                     'src/typeast_book_club_plugin/renderers.py', 'AGENTS.md', 'uv sync',
+                     'uv run typeast check manuscript/main.md', 'uv run typeast publish manuscript/main.md'):
+            self.assertIn(part, out)
+        _, err = self.run_cli(*args, '--format', 'rich', status=1)
+        self.assertIn('output_exists', err)
+        out, _ = self.run_cli('init', 'demo', '-o', self.root, '--format', 'rich', '--json', out=Terminal)
+        self.assertEqual(json.loads(out)['project_slug'], 'demo')
+
+    def test_clean_reports_skipped_publications_on_stderr(self):
+        folder = self.root / 'output'
+        folder.mkdir()
+        busy = folder / 'busy.docx'
+        busy.touch()
+        (folder / 'old.docx').touch()
+        args = ('clean', '--config', self.config, '--format', 'rich')
+        with publish_lock(busy, workspace=self.root) as held:
+            self.assertTrue(held)
+            out, err = self.run_cli(*args)
+        self.assertIn('Removed 1 build file from', out)
+        self.assertNotIn('busy.docx', out)
+        self.assertIn('Skipped active publications', err)
+        self.assertIn('busy.docx', err)
+        self.assertNotIn('RuntimeWarning', err)
+        self.assertTrue(busy.exists())
+        self.assertFalse((folder / 'old.docx').exists())
+        self.config.write_text('output-dir: .\n', encoding='utf-8')
+        out, err = self.run_cli(*args, status=1)
+        self.assertEqual(out, '')
+        self.assertIn('Clean failed', err)
+        self.assertTrue(busy.exists())
+
+    def test_redirected_rich_help_is_utf8_under_legacy_stdio(self):
+        env = dict(os.environ, PYTHONIOENCODING='ascii')
+        env.pop('NO_COLOR', None)
+        result = subprocess.run([sys.executable, '-m', 'typeast', 'inspect', 'hooks', 'svg-rasterize',
+                                 '--builtins', '--lang', 'zh-CN', '--format', 'rich'],
+                                cwd=self.root, capture_output=True, env=env, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('将 SVG 插图嵌入 DOCX', result.stdout.decode('utf-8'))
+        self.assertNotIn(b'\x1b', result.stdout)
+
+    def test_plugin_pipeline_alias_and_layout(self):
+        self.source.write_text('---\nrenderer: book\nlayout: page-layout\n'
+                               'header: {text: Running title}\n---\nBody', encoding='utf-8')
+        with self.plugin(template_alias('book')):
+            output, _ = self.run_cli('inspect', 'pipeline', self.source, '--format', 'rich')
+        self.assertIn('book → markdown', output)
+        self.assertIn('page-layout', output)
+        self.assertIn('writes=', output)
+
+    def test_format_does_not_silence_interactive_init(self):
+        with patch('cookiecutter.main.cookiecutter', return_value=str(self.root / 'my-report')) as generate:
+            self.run_cli('init', '-o', self.root, '--format', 'rich')
+        self.assertFalse(generate.call_args.kwargs['no_input'])
+
+    def test_invalid_format_rejected_before_side_effects(self):
+        out, err = self.run_cli('init', 'demo', '-o', self.root, '--format', 'bad', status=2)
+        self.assertFalse((self.root / 'demo').exists())
+        self.assertEqual(out, '')
+        self.assertIn('--format', err)

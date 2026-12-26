@@ -38,9 +38,14 @@ class ProgressTests(unittest.TestCase):
         self.source = self.root / 'entry.md'
         self.source.write_text('Hello', encoding='utf-8')
         (self.root / 'workspace.yml').write_text('source-root: .\n', encoding='utf-8')
-        env = patch.dict(os.environ, {'TERM': 'xterm-256color', 'NO_COLOR': '1', 'COLUMNS': '100'})
-        env.start()
-        self.addCleanup(env.stop)
+        # Rich may retain a reference to os.environ. Restore only these keys,
+        # since clearing the entire mapping can lose empty Git variables on Windows.
+        for key, value in {'TERM': 'xterm-256color', 'NO_COLOR': '1', 'COLUMNS': '100'}.items():
+            if key in os.environ:
+                self.addCleanup(os.environ.__setitem__, key, os.environ[key])
+            else:
+                self.addCleanup(os.environ.pop, key, None)
+            os.environ[key] = value
 
     def cli(self, *args, failure=False):
         out, err = StringIO(), StringIO()

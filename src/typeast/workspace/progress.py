@@ -1,8 +1,9 @@
 """CLI progress on stderr, including a heartbeat during blocking external tools."""
-import os
 import sys
 from threading import Event, Lock, Thread
 from time import monotonic
+
+from ._terminal import interactive, use_rich
 
 
 class ConsoleProgress:
@@ -17,11 +18,9 @@ class ConsoleProgress:
         self._lock = Lock()
         self._thread = None
         self.display = None
-        interactive = (getattr(self.stream, 'isatty', lambda: False)()
-                       and os.getenv('TERM') not in ('dumb', 'unknown'))
-        if not quiet and (mode == 'rich' or (mode == 'auto' and interactive)):
+        if not quiet and use_rich(mode, self.stream):
             from ._rich_progress import RichDisplay
-            self.display = RichDisplay(self.stream, interactive, command, source, profile)
+            self.display = RichDisplay(self.stream, interactive(self.stream), command, source, profile)
 
     def on_progress_event(self, event):
         if self.display:

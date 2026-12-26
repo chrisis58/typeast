@@ -71,8 +71,11 @@ Typeast bundles its own help topics inside the wheel:
 uv run typeast inspect                                # List all parsers, renderers, layouts, hooks & styles
 uv run typeast inspect renderers markdown             # Full English help for markdown
 uv run typeast inspect renderers markdown --lang zh-CN  # Simplified Chinese help
+uv run typeast inspect pipeline manuscript/main.md
 uv run typeast inspect pipeline manuscript/main.md --json
 ```
+
+Use `inspect pipeline` to check the document order and preview the hooks scheduled for publication. The terminal marks the boundary between the completed checks and the planned steps. Redirecting the result selects plain text. See [Result formatting](../reference/cli#result-formatting) to choose a format explicitly.
 
 ## Entry points at a glance
 

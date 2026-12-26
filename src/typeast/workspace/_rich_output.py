@@ -1,0 +1,85 @@
+"""Shared Rich diagnostics and short workspace command results."""
+from pathlib import Path
+
+from rich import box
+from rich.console import Group
+from rich.panel import Panel
+from rich.text import Text
+from rich.tree import Tree
+
+from typeast.engine.diagnostics import DiagnosticError
+from ._terminal import supports_symbols
+
+ACCENT = '#7bb6fc'
+
+
+def display_path(path, root=None):
+    """Keep outside paths unambiguous, including files with identical names."""
+    path = Path(path)
+    root = root or Path.cwd()
+    return str(path.relative_to(root) if path.is_relative_to(root) else path)
+
+
+def print_error(console, error, *, title='Error'):
+    heading = Text(title)
+    if isinstance(error, DiagnosticError):
+        heading.append(' / ' + error.code)
+        if error.cycle:
+            tree = node = Tree(Text('Circular template reference'))
+            for path in error.cycle:
+                node = node.add(Text(display_path(path)))
+            body = Group(tree, Text(f'Hint  {error.hint}'))
+        else:
+            body = Text(error.message)
+            for label, value in [('Source', error.path), ('Field', error.field), ('Hint', error.hint)]:
+                if value:
+                    body.append(f'\n{label}  ', style='bold')
+                    body.append(str(value))
+    else:
+        body = Text(str(error))
+    if heading.cell_len + 6 > console.width:
+        body = Group(heading, body)
+        heading = None
+    console.print(Panel(body, title=heading, title_align='left', border_style='red',
+                        box=box.ROUNDED if supports_symbols(console) else box.ASCII))
+
+
+def _success(console, message, path):
+    mark = '✓' if supports_symbols(console) else '+'
+    console.print(Text.assemble((f'{mark} {message}  ', 'bold green'), display_path(path)))
+
+
+def print_workspace(console, result):
+    root = Path(result['path'])
+    _success(console, 'Workspace created', root)
+    # Show the starter's files only. An overwritten directory may contain other work.
+    project = Tree(Text(root.name + '/', style=f'bold {ACCENT}'))
+    project.add('workspace.yml')
+    manuscript = project.add('manuscript/')
+    manuscript.add(Text('main.md', style=ACCENT))
+    manuscript.add('defaults.yml')
+    manuscript.add('chapters/')
+    module = 'typeast_' + root.name.replace('-', '_') + '_plugin'
+    project.add(f'src/{module}/renderers.py')
+    project.add('AGENTS.md')
+    console.print(project)
+    console.print(Text('Next steps', style='bold'))
+    console.print(Text(f'  cd "{display_path(root)}"\n'
+                       '  uv sync\n'
+                       '  uv run typeast check manuscript/main.md\n'
+                       '  uv run typeast publish manuscript/main.md', style=ACCENT))
+
+
+def print_check(console, result):
+    _success(console, 'Template check passed', result['source'])
+    console.print(Text(f"  Through post-parse  /  profile {result['profile'] or 'default'}", style='dim'))
+
+
+def print_cleanup(console, output, count):
+    _success(console, f"Removed {count} build file{'s' if count != 1 else ''} from", output)
+
+
+def print_busy(console, paths):
+    console.print(Text('Skipped active publications', style='bold yellow'))
+    for path in paths:
+        console.print(Text('  ' + display_path(path)))

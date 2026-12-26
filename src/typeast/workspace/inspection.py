@@ -236,6 +236,12 @@ class _PlanEngine(WorkspaceEngine):
 
 def inspect_pipeline(source, *, config=None, profile=None, output=None, no_diff=False):
     """Execute check through post-parse and return a JSON-compatible plan for publication."""
+    plan, _ = _pipeline_plan(source, config=config, profile=profile, output=output, no_diff=no_diff)
+    return plan
+
+
+def _pipeline_plan(source, *, config, profile, output, no_diff):
+    """Collect per-hook Word requirements in the same pass, outside the public plan."""
     path = Path(config).resolve() if config else None
     engine, source_root, version = initialize_workspace(source, path, profile=profile, engine_type=_PlanEngine)
     engine.no_diff = no_diff
@@ -249,15 +255,38 @@ def inspect_pipeline(source, *, config=None, profile=None, output=None, no_diff=
     queues = {**entry['queues'], 'post-render': [step.name for step in engine.post_render],
               'pre-publish': [step.name for step in engine.pre_publish],
               'post-publish': [step.name for step in engine.post_publish]}
-    return dict(source=str(engine.entry), config=str(path or engine.root / 'workspace.yml'), profile=profile,
+    word_steps = {step.name for step in (*engine.pre_publish, *engine.post_publish) if step.requires_word}
+    plan = dict(source=str(engine.entry), config=str(path or engine.root / 'workspace.yml'), profile=profile,
                 parser=entry['parser'], requested_parser=entry['requested_parser'],
                 requested_renderer=entry['requested_renderer'], renderer=entry['renderer'],
                 queues=queues, style_sets=engine.active_style_sets,
-                templates=engine.templates, parts=engine.parts, layouts=engine.layout_bindings, bindings=engine.bindings, ast_schedule=engine.ast_schedule,
+                templates=engine.templates, parts=engine.parts, layouts=engine.layout_bindings,
+                bindings=engine.bindings, ast_schedule=engine.ast_schedule,
                 output=str(destination),
                 output_read_only=engine.output_read_only, pandoc=version,
-                requires_word=any(step.requires_word for step in (*engine.pre_publish, *engine.post_publish)),
+                requires_word=bool(word_steps),
                 plugins=[item['factory'] for item in engine.config.get('plugins', [])])
+    return plan, word_steps
+
+
+def _detail_fields(item):
+    yield 'Source', item['source'] + (item.get('signature') or '')
+    if item.get('writes'):
+        yield 'Writes', 'dynamic' if item['writes'] == 'dynamic' else ', '.join(item['writes'])
+    if 'target' in item:
+        target = item['target_renderer']
+        yield 'Target', f"{item['target']}  {target['source']}{target['signature'] or ''}"
+        yield 'Parser', item['parser']
+    target = item.get('target_renderer', item)
+    if 'section' in target:
+        yield 'Section', f"{target['section']}  Page break  {target['page_break']}"
+    if target.get('styles'):
+        yield 'Styles', ', '.join(target['styles'])
+    flags = [flag for flag in ('requires_word', 'layout', 'read_only') if item.get(flag)]
+    if flags:
+        yield 'Flags', ', '.join(flags)
+    if item['docs']:
+        yield 'Docs', item['docs']
 
 
 def _print_detail(item):
@@ -275,25 +304,8 @@ def _print_detail(item):
         return
     if item['summary'] and not item['documentation'].startswith(item['summary']):
         print(item['summary'])
-    print('Source  ' + item['source'] + (item.get('signature') or ''))
-    if item.get('writes'):
-        print('Writes  ' + ('dynamic' if item['writes'] == 'dynamic' else ', '.join(item['writes'])))
-    if 'target' in item:
-        target = item['target_renderer']
-        print(f"Target  {item['target']}  {target['source']}{target['signature'] or ''}")
-        print('Parser  ' + item['parser'])
-    target = item.get('target_renderer', item)
-    if 'section' in target:
-        print(f"Section  {target['section']}  Page break  {target['page_break']}")
-    styles = target.get('styles')
-    if styles:
-        print('Styles  ' + ', '.join(styles))
-    flags = [flag for flag in ('requires_word', 'layout', 'read_only')
-             if item.get(flag)]
-    if flags:
-        print('Flags  ' + ', '.join(flags))
-    if item['docs']:
-        print('Docs  ' + item['docs'])
+    for label, value in _detail_fields(item):
+        print(f'{label}  {value}')
     if item['documentation']:
         print()
         print(item['documentation'].rstrip('\n'))

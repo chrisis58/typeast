@@ -48,6 +48,8 @@ uv run typeast publish manuscript/main.md
 
 For a local checkout, run `uv sync --locked` and `uv run --locked typeast publish examples/pages/report.md` at the repository root. See [Quick Start](https://chrisis58.github.io/typeast/guide/getting-started) for local development and the plugin starter.
 
+Run `uv run typeast inspect pipeline manuscript/main.md` to see the document order and scheduled hooks before publishing. `inspect`, `check`, `init` and `clean` use Rich on terminals and plain text in pipes. See [Result formatting](https://chrisis58.github.io/typeast/reference/cli#result-formatting) for `--format` and `--json`.
+
 `publish`, `render` and `verify` show live progress on an interactive terminal. Use `--progress plain` for line-by-line logs or `--quiet` to keep only results and errors. See [Build progress](https://chrisis58.github.io/typeast/reference/cli#build-progress).
 
 ## Documentation

@@ -48,6 +48,8 @@ uv run typeast publish manuscript/main.md
 
 如果已克隆源码，在仓库根目录运行 `uv sync --locked` 和 `uv run --locked typeast publish examples/pages/report.zh-CN.md`。本地开发和插件模板用法见[快速开始](https://chrisis58.github.io/typeast/zh-CN/guide/getting-started)。
 
+发布前，运行 `uv run typeast inspect pipeline manuscript/main.md` 可查看文档顺序和计划执行的 Hook。`inspect`、`check`、`init` 和 `clean` 在交互终端使用 Rich，在管道中默认输出纯文本。`--format` 和 `--json` 的用法见[结果展示](https://chrisis58.github.io/typeast/zh-CN/reference/cli#结果展示)。
+
 `publish`、`render` 和 `verify` 默认在交互终端实时显示进度。使用 `--progress plain` 查看逐行日志，或用 `--quiet` 仅保留结果与错误。详见[构建进度](https://chrisis58.github.io/typeast/zh-CN/reference/cli#构建进度)。
 
 ## 文档导航

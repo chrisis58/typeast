@@ -78,7 +78,7 @@ def _reported_pdf(report):
     return None
 
 
-def clean(config=None):
+def clean(config=None, *, on_busy=None):
     config_path = Path(config).resolve() if config is not None else None
     root = config_path.parent if config_path else find_root(Path.cwd())
     try:
@@ -159,7 +159,10 @@ def clean(config=None):
                 errors.append(error)
 
     if busy:
-        warnings.warn('Skipped active publications: ' + ', '.join(busy), RuntimeWarning, stacklevel=2)
+        if on_busy is not None:
+            on_busy(busy)
+        else:
+            warnings.warn('Skipped active publications: ' + ', '.join(busy), RuntimeWarning, stacklevel=2)
     if errors:
         details = '\n'.join(str(error) for error in errors)
         raise OSError(f'Removed {removed} build file(s) from {output}, but cleanup was incomplete:\n{details}')

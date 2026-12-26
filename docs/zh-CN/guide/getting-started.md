@@ -71,8 +71,11 @@ Typeast 将双语帮助文档直接打进 wheel，无需联网即可查询：
 uv run typeast inspect                                     # 浏览全部解析器、渲染器、布局、Hook 与样式集
 uv run typeast inspect renderers markdown                  # 查看英文详细说明
 uv run typeast inspect renderers markdown --lang zh-CN     # 查看简体中文详细说明
+uv run typeast inspect pipeline manuscript/main.md
 uv run typeast inspect pipeline manuscript/main.md --json
 ```
+
+用 `inspect pipeline` 核对文档顺序和发布时安排的 Hook。终端会分开展示已完成的检查和计划执行的步骤。重定向后默认输出纯文本，手动指定格式的方法见[结果展示](../reference/cli#结果展示)。
 
 ## 常用入口速览
 

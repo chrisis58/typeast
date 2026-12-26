@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 
 from typeast.engine.diagnostics import DiagnosticError
+from ._terminal import console_for, use_rich
 
 
 def _document_arguments(command, *, config_default=None):
@@ -18,6 +19,39 @@ def _progress_arguments(command):
     command.add_argument('--progress', choices=('auto', 'rich', 'plain'), default='auto',
                          help='Progress on stderr (auto uses Rich in interactive terminals)')
     command.add_argument('--quiet', action='store_true', help='Hide progress, including --progress rich')
+
+
+def _format_argument(command, *, inherit=False):
+    command.add_argument('--format', choices=('auto', 'rich', 'plain'),
+                         default=argparse.SUPPRESS if inherit else 'auto',
+                         help='Display results using Rich on terminals or plain text when redirected by default')
+
+
+def _error(args, error):
+    if use_rich(args.format, sys.stderr):
+        from ._rich_output import print_error
+        print_error(console_for(sys.stderr), error, title=args.command.capitalize() + ' failed')
+    else:
+        print(f'Error: {error}', file=sys.stderr)
+
+
+def _run_clean(args):
+    from .clean import clean
+
+    def warn(paths):
+        from ._rich_output import print_busy
+        print_busy(console_for(sys.stderr), paths)
+
+    try:
+        output, removed = clean(args.config, on_busy=warn if use_rich(args.format, sys.stderr) else None)
+    except (ValueError, OSError, RuntimeError, ImportError) as error:
+        _error(args, error)
+        raise SystemExit(1) from None
+    if use_rich(args.format, sys.stdout):
+        from ._rich_output import print_cleanup
+        print_cleanup(console_for(sys.stdout), output, removed)
+    else:
+        print(f'Removed {removed} build file(s) from {output}')
 
 
 def _query(args):
@@ -43,10 +77,13 @@ def _query(args):
         from .pipeline import check
         path = check(args.source, config=args.config, profile=args.profile)
         return dict(source=str(path), profile=args.profile)
-    from .inspection import inspect_extensions, inspect_pipeline
+    from .inspection import _pipeline_plan, inspect_extensions
     if args.kind == 'pipeline':
-        return inspect_pipeline(args.source, config=args.config, profile=args.profile,
-                                output=args.output, no_diff=args.no_diff)
+        plan, word_steps = _pipeline_plan(args.source, config=args.config, profile=args.profile,
+                                          output=args.output, no_diff=args.no_diff)
+        if not args.json:
+            plan['word_steps'] = word_steps
+        return plan
     return inspect_extensions(args.kind, name=getattr(args, 'name', None),
                               config=args.config, builtins=args.builtins, compact=args.json, lang=args.lang)
 
@@ -86,10 +123,21 @@ def _run_query(args):
         if args.json:
             _write_json({**envelope, 'ok': False, 'diagnostics': [error.as_dict()]})
         else:
-            print(f'Error: {error}', file=sys.stderr)
+            _error(args, error)
         raise SystemExit(1) from None
     if args.json:
         _write_json({**envelope, **result})
+    elif use_rich(args.format, sys.stdout):
+        console = console_for(sys.stdout)
+        if args.command == 'init':
+            from ._rich_output import print_workspace
+            print_workspace(console, result)
+        elif args.command == 'check':
+            from ._rich_output import print_check
+            print_check(console, result)
+        else:
+            from ._rich_inspection import print_inspection
+            print_inspection(console, args.kind, result)
     elif args.command == 'init':
         print('Workspace created: ' + result['path'])
     elif args.command == 'check':
@@ -103,6 +151,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description='Build Markdown using workspace configuration')
     commands = parser.add_subparsers(dest='command', required=True)
     init = commands.add_parser('init', help='Create a new workspace from the bundled starter template')
+    _format_argument(init)
     init.add_argument('project_slug', nargs='?', help='Target workspace directory name (implies non-interactive)')
     init.add_argument('-o', '--output-dir', type=Path, default=Path('.'),
                       help='Parent directory in which to create the workspace (default: current directory)')
@@ -132,11 +181,13 @@ def main(argv=None):
     _document_arguments(render)
     _progress_arguments(render)
     check = commands.add_parser('check', help='Check template assembly through post-parse')
+    _format_argument(check)
     check.add_argument('source', type=Path)
     check.add_argument('--config', type=Path, help='Workspace YAML configuration')
     check.add_argument('--profile', help='Select an entry frontmatter profile')
     check.add_argument('--json', action='store_true', help='Emit structured diagnostics')
     inspect = commands.add_parser('inspect', help='List extensions or preview a publication pipeline')
+    _format_argument(inspect)
     inspect.add_argument('--config', type=Path, help='Workspace YAML configuration')
     inspect.add_argument('--builtins', action='store_true', help='Skip workspace plugins')
     inspect.add_argument('--json', action='store_true', help='Emit a compact overview as JSON')
@@ -146,16 +197,19 @@ def main(argv=None):
     kinds = inspect.add_subparsers(dest='kind')
     for kind in ('parsers', 'renderers', 'layouts', 'hooks', 'styles'):
         catalog = kinds.add_parser(kind, help=f'List registered {kind} or show one by name')
+        _format_argument(catalog, inherit=True)
         catalog.add_argument('name', nargs='?', help='Show one extension or style set')
         catalog.add_argument('--config', type=Path, default=argparse.SUPPRESS, help='Workspace YAML configuration')
         catalog.add_argument('--builtins', action='store_true', default=argparse.SUPPRESS, help='Skip workspace plugins')
         catalog.add_argument('--lang', choices=languages, default=argparse.SUPPRESS, help=language_help)
         catalog.add_argument('--json', action='store_true', default=argparse.SUPPRESS)
     plan = kinds.add_parser('pipeline', help='Resolve queues and outputs through post-parse')
+    _format_argument(plan, inherit=True)
     _document_arguments(plan, config_default=argparse.SUPPRESS)
     plan.add_argument('--no-diff', action='store_true')
     plan.add_argument('--json', action='store_true', default=argparse.SUPPRESS)
     c = commands.add_parser('clean', help='Remove build products from the configured output directory')
+    _format_argument(c)
     c.add_argument('--config', type=Path, help='Workspace YAML configuration')
     verify = commands.add_parser('verify', help='Verify an existing DOCX using the configured validator')
     verify.add_argument('source', type=Path)
@@ -166,14 +220,10 @@ def main(argv=None):
         inspect.error('--builtins cannot be combined with --config or pipeline')
     if args.command in ('init', 'check', 'inspect'):
         return _run_query(args)
+    if args.command == 'clean':
+        return _run_clean(args)
     progress = None
     try:
-        if args.command == 'clean':
-            from .clean import clean
-            output, removed = clean(args.config)
-            print(f'Removed {removed} build file(s) from {output}')
-            return
-
         from .progress import ConsoleProgress
         progress = ConsoleProgress(quiet=args.quiet, mode=args.progress, command=args.command,
                                    source=args.source, profile=getattr(args, 'profile', None))

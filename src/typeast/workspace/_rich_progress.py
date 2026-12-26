@@ -1,25 +1,22 @@
 """Live terminal view for the workspace CLI. Imported only in Rich mode."""
 from dataclasses import dataclass, field
 from importlib.metadata import version
-import os
 from pathlib import Path
 from threading import Lock
 from time import monotonic
 
-from rich import box
-from rich.console import Console, Group
+from rich.console import Group
 from rich.filesize import decimal
 from rich.live import Live
-from rich.panel import Panel
 from rich.padding import Padding
 from rich.progress_bar import ProgressBar
 from rich.spinner import Spinner
 from rich.style import Style
 from rich.table import Table
 from rich.text import Text
-from rich.tree import Tree
 
-from typeast.engine.diagnostics import DiagnosticError
+from ._rich_output import ACCENT, print_error
+from ._terminal import console_for, supports_symbols
 
 
 _STAGES = {
@@ -30,7 +27,6 @@ _STAGES = {
     'PUBLISH': 'Publish document',
     'VERIFY': 'Verify document',
 }
-_ACCENT = '#7bb6fc'
 
 
 @dataclass
@@ -54,20 +50,15 @@ def _short(path):
 
 class RichDisplay:
     def __init__(self, stream, interactive, command, source, profile):
-        self.console = Console(file=stream, force_terminal=interactive, markup=False, highlight=False,
-                               color_system=None if 'NO_COLOR' in os.environ else 'auto')
-        try:
-            '✓✗⠋└'.encode(getattr(stream, 'encoding', None) or 'utf-8')
-            self.ascii = False
-        except UnicodeEncodeError:
-            self.ascii = True
-        self.spinner = Spinner('line' if self.ascii else 'dots', style=_ACCENT)
+        self.console = console_for(stream)
+        self.ascii = not supports_symbols(self.console)
+        self.spinner = Spinner('line' if self.ascii else 'dots', style=ACCENT)
         self.command = command
         self.heading = Text('Typeast ', style='bold #2563eb')
         self.heading.append(version('typeast').partition('+')[0], style='dim')
         self.heading.append(f'  {command}', style='bold')
         if profile:
-            self.heading.append(f' / {profile}', style=_ACCENT)
+            self.heading.append(f' / {profile}', style=ACCENT)
         if source:
             self.heading.append(f'  {_short(source)}', style='dim')
         self.heading.no_wrap = True
@@ -154,7 +145,7 @@ class RichDisplay:
         return Text('-' if self.ascii else '·', style='dim')
 
     def _row(self, table, item, now, *, hook=False):
-        style = {'pending': 'dim', 'running': _ACCENT, 'failed': 'red'}.get(item.status, 'default')
+        style = {'pending': 'dim', 'running': ACCENT, 'failed': 'red'}.get(item.status, 'default')
         elapsed = now - item.started if item.status == 'running' else item.elapsed
         label = Text(item.name, style=style if hook else f'bold {style}')
         if not hook and self.console.width >= 60:
@@ -188,7 +179,7 @@ class RichDisplay:
                 if self.work:
                     # A bare ProgressBar emits no newline and can hide the next message.
                     bar = ProgressBar(total=self.work.total, completed=self.work.current,
-                                      complete_style=_ACCENT)
+                                      complete_style=ACCENT)
                     rows.append(Padding(bar, (0, 0, 0, 4)))
                 if self.message:
                     rows.append(Text('    ' + self.message, style='dim', no_wrap=True, overflow='ellipsis'))
@@ -215,21 +206,4 @@ class RichDisplay:
             return Group(*rows)
 
     def error(self, error):
-        title = Text('Error')
-        if isinstance(error, DiagnosticError):
-            title.append(' / ' + error.code)
-            if error.cycle:
-                tree = node = Tree(Text('Circular template reference'))
-                for path in error.cycle:
-                    node = node.add(Text(_short(path)))
-                body = Group(tree, Text(f'Hint  {error.hint}'))
-            else:
-                body = Text(error.message)
-                for label, value in [('Source', error.path), ('Field', error.field), ('Hint', error.hint)]:
-                    if value:
-                        body.append(f'\n{label}  ', style='bold')
-                        body.append(str(value))
-        else:
-            body = Text(str(error))
-        self.console.print(Panel(body, title=title, title_align='left', border_style='red',
-                                 box=box.ASCII if self.ascii else box.ROUNDED))
+        print_error(self.console, error)
