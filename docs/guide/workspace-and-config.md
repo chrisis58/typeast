@@ -160,6 +160,7 @@ Typeast uses `::` to separate a resource from a member across configuration and 
 | Location | Example | Meaning |
 | --- | --- | --- |
 | Template or YAML `include` | `identity.yml::profile.codes` | Import a specific subtree while retaining its parent keys |
+| Template or YAML `include` | `notes::presets/book.yml::build.post-parse` | Load a package resource and select its post-parse queue |
 | Workspace `plugins[].factory` | `example.plugin::Plugin` | Import a plugin factory callable |
 | Workspace `validator` | `example.word::verify` | Import a standalone verification callback |
 | Extension `docs` | `example::docs/note.md` | Load packaged Markdown help from a Python package |
@@ -182,25 +183,47 @@ Only the **entry's** effective `build` configuration controls hook queues, outpu
 
 ## YAML `include`
 
-Any template or YAML config can declare top-level `include` with a single `.yml`/`.yaml` path or an ordered list of paths, resolved relative to the declaring file:
+Set `include` at the top level of a Markdown template or YAML file. Use one reference or an ordered list. Both local files and package resources accept `.yml` and `.yaml`.
 
 ```yaml
----
 include:
   - config/common.yml
-  - config/print.yml
+  - typeast::presets/review.yml
   - metadata.yml::document.classification
----
 ```
+
+The built-in preset adds a `review` profile. To see its effect, add `include: typeast::presets/review.yml` to `manuscript/defaults.yml` and compare the two plans.
+
+```sh
+typeast inspect pipeline manuscript/main.md
+typeast inspect pipeline manuscript/main.md --profile review
+```
+
+The second plan schedules `git-review` in `build.pre-publish`. Selecting the profile replaces that stage's list, including any steps previously set in defaults. Keep any other required steps in the profile's own list.
+
+### Use a plugin preset {#package-presets}
+
+A preset is a YAML mapping shipped in a Python package. In a `combined` starter created in `my-report`, the plugin provides a label for every reading note. Override it locally in `manuscript/defaults.yml`.
+
+```yaml
+include: typeast_my_report_plugin::presets/reading.yml
+params:
+  renderer:
+    reading-note:
+      label: Discussion
+```
+
+Use the Python import name before `::`. Typeast accepts `typeast` and packages on the factory import path of a plugin enabled in `[[tool.typeast.plugins]]`. For `notes.plugin::Plugin`, use `notes::presets/book.yml`. Merely installing a wheel does not enable a plugin. The same reference works with `path = "src"` and an installed wheel. See [how to package a preset](../extending/plugin-tutorial#ship-a-preset).
 
 ### Selective subtree imports
 
-Appending `::` and a dotted key path imports only that subtree while preserving its parent mapping keys. In the example above, `metadata.yml::document.classification` yields `document: {classification: ...}` without importing sibling keys under `document`.
+- File references resolve relative to the file containing the include. Within a package, use `/` and stay inside the package. For example, `presets/book.yml` can include `../common.yml` from the package root. An explicit `package::path` always starts at that package's root.
+- Nested includes are resolved before subtree selection. Use `notes::presets/book.yml::build.post-parse` to import only that queue or `metadata.yml::document.classification` to import one local value. Parent keys are preserved. Selectors traverse mapping keys only. They cannot address list indices or keys containing literal dots.
+- References merge from left to right, then the declaring file wins. If two presets set the same hook queue, the second list replaces the first. Use `[]` to clear it. A preset can define profiles. Keep `include` outside profile bodies.
+- Use the same references in `--set include=typeast::presets/review.yml` or Python `overrides`. An include supplied at runtime belongs to the overrides layer.
+- A Git input reads local YAML from the selected revision and package resources from the current plugin installation or local plugin code. Pin plugin versions when reproducing a build.
 
-- Nested includes inside the target YAML file are resolved before subtree selection.
-- Paths traverse mapping keys only (list indices and literal dots in key names are unsupported).
-- Missing files, wrong extensions, non-mappings, missing selected keys, and include cycles fail clearly during preflight.
-- Other resource paths (such as `docx.reference-doc`) remain relative to the entry Markdown file.
+Preflight reports missing resources or keys, invalid YAML and circular includes. Other resource paths such as `docx.reference-doc` keep their normal base, the entry Markdown file.
 
 ## Build settings & queues
 

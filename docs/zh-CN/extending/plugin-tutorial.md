@@ -18,7 +18,9 @@ note-demo/
 ├── src/
 │   └── demo_notes/
 │       ├── __init__.py
-│       └── handlers.py
+│       ├── handlers.py
+│       └── presets/
+│           └── digest.yml
 └── manuscript/
     ├── main.md
     └── chapters/
@@ -37,11 +39,15 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "typeast-demo-notes"
 version = "0.1.0"
+readme = {text = "用于排版阅读提示并检查发布条件的 Typeast 插件。", content-type = "text/markdown"}
 requires-python = ">=3.10"
 dependencies = ["typeast>=0.2.0a4.dev0,<0.3", "python-docx>=1.1,<2"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+demo_notes = ["presets/**/*.yml", "presets/**/*.yaml"]
 ```
 
 ### 2. 编写提示段渲染器
@@ -291,16 +297,31 @@ renderer: guide-intro
 内置 `markdown` 渲染器会自动导出 `header-title`。由于 `guide-page` 建立的共享节同时覆盖 `intro.md` 和 `checklist.md`，这里让 `intro.md` 使用 `guide-intro`，避免两个模板在同一节内重复导出 `header-title`。若各部件需要独立页眉，请分别赋予独立逻辑节。
 :::
 
+### 随包分发 YAML 预设 {#ship-a-preset}
+
+将共用布局、发布队列和草稿配置保存为 `src/demo_notes/presets/digest.yml`。第 1 步的 `package-data` 规则会将这个文件放入插件的 wheel。
+
+```yaml
+layout: guide-header
+build:
+  pre-publish: [guide-check]
+profiles:
+  draft:
+    build:
+      pre-publish: []
+      output-subdir: preview
+```
+
+在入口用 Python 包名 `demo_notes` 引用预设。本地开发和安装 wheel 后使用相同写法。其他工作区先安装插件并启用 `demo_notes::Plugin`，使用已安装的版本时省略 `path = "src"`。如果只需要队列，用 `demo_notes::presets/digest.yml::build` [选择子树](../guide/workspace-and-config#package-presets)。
+
 新建 `manuscript/main.md`：
 
 ```markdown
 ---
+include: demo_notes::presets/digest.yml
 parser: guide-digest
 renderer: guide-page
 short-title: 发布简报
-layout: guide-header
-build:
-  pre-publish: [guide-check]
 ---
 ```
 

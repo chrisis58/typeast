@@ -118,7 +118,7 @@ class Template:
     identifier: str | None = None
 
     @classmethod
-    def load(cls, path):
+    def load(cls, path, *, packages=None):
         text = path.read_text(encoding="utf-8-sig")
         header = FRONT_MATTER.match(text)
         meta = {}
@@ -128,7 +128,7 @@ class Template:
             if ':' not in raw and parse_markdown(header[0], path.parent)['blocks']:
                 header = None
             else:
-                meta = resolve_metadata_includes(yaml_mapping(raw, path), path)
+                meta = resolve_metadata_includes(yaml_mapping(raw, path), path, packages=packages)
         name = meta.pop('renderer', 'markdown')
         if not isinstance(name, str) or not name.strip():
             raise ValueError('renderer must be a nonempty name')
@@ -271,6 +271,7 @@ class RenderPipeline:
         self._aliases = {}
         self._hooks = {}
         self.input_providers = {}
+        self._include_packages = {}
         self.skip_hooks = ()
         self._styles = StyleRegistry()
         self._parameter_checks = []
@@ -438,7 +439,7 @@ class RenderPipeline:
         """Load the template, its configuration and its structural alias."""
         self.notify(f"Read template: {path}")
         try:
-            template = Template.load(path)
+            template = Template.load(path, packages=self._include_packages)
             if child:
                 template.params = self._child_parameters(template.params, path)
             return self.resolve_template(self._resolve_template(template, child=child, overrides=overrides,
@@ -521,7 +522,7 @@ class RenderPipeline:
         if not child:
             template.params, self.effective_profile = resolve_profile(
                 template.params, template.path, self.build_profile if profile is None else profile,
-                overrides=overrides)
+                overrides=overrides, packages=self._include_packages)
             self._entry_params = namespaces(template.params, template.path)
             self._select_hooks(template, overrides)
             template.renderer = template.params.pop('renderer', template.renderer)

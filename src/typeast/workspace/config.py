@@ -115,11 +115,11 @@ def queue_names(params, where, key):
                  for number, node in enumerate(metadata_list(build[key], field), 1))
 
 
-def merge_entry_defaults(params, root, config):
+def merge_entry_defaults(params, root, config, *, packages=None):
     if not config.get('defaults'):
         return params
     location = (root / config['defaults']).resolve()
-    defaults = resolve_metadata_includes(parse_yaml_metadata(location), location)
+    defaults = resolve_metadata_includes(parse_yaml_metadata(location), location, packages=packages)
     return merge(defaults, params)
 
 
@@ -208,6 +208,16 @@ def local_namespace(directory):
         spec.submodule_search_locations = [str(directory)]
         sys.modules.setdefault(name, module_from_spec(spec))
     return name
+
+
+def plugin_packages(spec, namespace):
+    """Expose only packages already loaded along the configured factory's import path."""
+    module, _ = _callable_parts(spec)
+    while module:
+        loaded = sys.modules.get(f'{namespace}.{module}' if namespace else module)
+        if hasattr(loaded, '__path__'):
+            yield module, loaded
+        module = module.rpartition('.')[0]
 
 
 def load_callable(spec, *, namespace=None):

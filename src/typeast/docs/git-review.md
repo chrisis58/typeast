@@ -13,6 +13,8 @@ params:
       deletions: comments
 ```
 
+To opt in per build, add `include: typeast::presets/review.yml` to the entry front matter or shared YAML. Select `--profile review` to schedule `git-review` with comment deletions. The preset replaces the pre-publish list only when selected. If your workspace already uses a `review` profile or needs other steps, check the merged queues with `typeast inspect pipeline layout.md --profile review`.
+
 ```sh
 typeast publish layout.md
 typeast publish layout.md --diff-base HEAD~1 --input git:HEAD

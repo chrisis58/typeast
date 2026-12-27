@@ -4,6 +4,8 @@
 
 省略 `renderer` 时默认使用 `markdown`。正文支持标题、段落、列表、表格和行内格式。排版由文档样式配置决定。
 
+在 frontmatter 中加入 `include: typeast::presets/review.yml` 即可引入可选的 `review` 配置。其他已启用的插件也可以随包提供 YAML。`包名::presets/book.yml` 引入完整映射，`包名::presets/book.yml::params.renderer` 只选择一个子树。后面的列表整体替换先前的列表。
+
 ```markdown
 ---
 renderer: markdown

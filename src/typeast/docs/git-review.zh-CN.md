@@ -13,6 +13,8 @@ params:
       deletions: comments
 ```
 
+如需按次启用，在入口 frontmatter 或共享 YAML 中加入 `include: typeast::presets/review.yml`。选择 `--profile review` 后，预设会把发布前队列设为 `[git-review]`，并用批注显示删除内容。若工作区已有同名 profile 或还要执行其他步骤，请用 `typeast inspect pipeline layout.md --profile review` 核对合并结果。
+
 ```sh
 typeast publish layout.md
 typeast publish layout.md --diff-base HEAD~1 --input git:HEAD

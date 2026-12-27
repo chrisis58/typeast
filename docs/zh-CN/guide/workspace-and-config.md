@@ -160,6 +160,7 @@ Typeast 在配置和扩展中统一使用双冒号 `::` 分隔资源与成员：
 | 使用位置 | 示例 | 含义 |
 | --- | --- | --- |
 | 模板或 YAML `include` | `identity.yml::profile.codes` | 仅导入指定子树，并保留其父级键结构 |
+| 模板或 YAML `include` | `notes::presets/book.yml::build.post-parse` | 从插件预设中导入解析后队列 |
 | `[tool.typeast]` 的 `plugins[].factory` | `example.plugin::Plugin` | 导入插件工厂函数或类 |
 | `[tool.typeast]` 的 `validator` | `example.word::verify` | 导入独立 DOCX 验收回调 |
 | 扩展的 `docs` | `example::docs/note.md` | 从 Python 包内加载 Markdown 帮助文档 |
@@ -182,25 +183,47 @@ Typeast 在配置和扩展中统一使用双冒号 `::` 分隔资源与成员：
 
 ## YAML `include`
 
-任意模板或 YAML 文件均可声明顶层 `include`（单个 `.yml`/`.yaml` 路径或有序列表），路径相对于声明它的文件解析：
+在 Markdown 的 frontmatter 或 YAML 文件顶层设置 `include`。可以填写单个引用，也可以按顺序列出多项。本地文件和包内资源都支持 `.yml` 与 `.yaml`。
 
 ```yaml
----
 include:
   - config/common.yml
-  - config/print.yml
+  - typeast::presets/review.yml
   - metadata.yml::document.classification
----
 ```
+
+内置预设提供 `review` 配置。在 `manuscript/defaults.yml` 中加入 `include: typeast::presets/review.yml`，然后对比两次检查的结果。
+
+```sh
+typeast inspect pipeline manuscript/main.md
+typeast inspect pipeline manuscript/main.md --profile review
+```
+
+第二次检查会在 `build.pre-publish` 中显示 `git-review`。选择这个 profile 时，它会整体替换该阶段原有的列表。如果还需要保留其他步骤，请在 profile 的同一队列中一并列出。
+
+### 使用插件预设 {#package-presets}
+
+预设是随 Python 包分发的 YAML 映射。例如在 `my-report` 目录中创建 `combined` 工作区后，插件会为阅读提示提供默认标签。可以在 `manuscript/defaults.yml` 中引用预设，再按需覆盖标签。
+
+```yaml
+include: typeast_my_report_plugin::presets/reading.yml
+params:
+  renderer:
+    reading-note:
+      label: 本次讨论
+```
+
+`::` 前填写 Python 导入包名。可引用 `typeast` 自带的预设，以及 `[[tool.typeast.plugins]]` 中已启用插件提供的预设。例如，工厂是 `notes.plugin::Plugin` 时，可引用 `notes::presets/book.yml`。安装 wheel 后还需启用插件。本地 `path = "src"` 和已安装的 wheel 使用相同的引用。插件作者可参阅[随包分发预设](../extending/plugin-tutorial#ship-a-preset)。
 
 ### 选择性子树导入
 
-在路径后追加 `::` 和点分键路径即可只导入局部子树，同时保留父级映射键。例如 `metadata.yml::document.classification` 只会合并 `document: {classification: ...}`，不引入同级的其他字段。
+- 本地文件以声明 `include` 的文件所在目录为基准。包内相对路径用 `/` 分隔，解析后必须留在包内。例如 `presets/book.yml` 可以引用包根目录的 `../common.yml`。显式的 `包名::路径` 始终从对应包的根目录开始。
+- 引擎先展开目标文件的嵌套引用，再选择子树。`notes::presets/book.yml::build.post-parse` 只导入对应队列，`metadata.yml::document.classification` 只导入本地文件中的指定值。两种写法都保留父级键，选择器仅支持按映射键逐层访问，不支持列表下标或键名中包含字面点号。
+- 各项按从左到右的顺序合并，当前文件的设置最后生效。多个预设声明同一阶段时，后一个列表整体替换前一个列表，`[]` 可以清空队列。预设可以定义 `profiles`，`include` 仍写在 profile 外层。
+- `--set include=typeast::presets/review.yml` 和 Python 的 `overrides` 也支持同样的引用。运行时引入的配置按本次覆盖值的优先级合并。
+- 使用 Git 输入时，本地 YAML 来自选定提交，包内预设来自当前环境中安装的插件或当前工作区的本地插件。需要复现构建时请固定插件版本。
 
-- 目标文件内的嵌套 `include` 会先完整展开，再执行子树截取。
-- 路径只支持映射键（不支持列表下标或键名中包含字面点号）。
-- 文件缺失、后缀错误、非映射顶层、缺失键或循环引用都会在预检阶段明确报错。
-- 其他资源路径（如 `docx.reference-doc`）仍相对于入口 Markdown 解析。
+预检会报告缺失的资源或键、无效 YAML 和循环引用。其他资源的路径规则保持不变，例如 `docx.reference-doc` 仍以入口 Markdown 为基准。
 
 ## 构建设置与队列（`build`）
 

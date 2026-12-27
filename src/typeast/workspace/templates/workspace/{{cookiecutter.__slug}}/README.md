@@ -61,28 +61,35 @@ In the remaining examples, replace `uv run` with `poetry run` for Poetry or omit
 
 Open `output/main.docx` to see the result and `output/main.build.json` for the build report. Create `manuscript/chapters/results.md` and add `[Results](chapters/results.md){.compose}` as a separate paragraph in [main.md](manuscript/main.md). Run `uv run typeast publish manuscript/chapters/results.md` to publish just that chapter.
 {% endif -%}
+{% if cookiecutter.starter == 'manuscript' %}
+## Optional review profile
+
+Add `include: typeast::presets/review.yml` to `manuscript/defaults.yml` for a `review` profile. Inspect the queue with `uv run typeast inspect pipeline manuscript/main.md --profile review`. Normal builds keep their current queues.
+{% endif -%}
 {% if cookiecutter.starter == 'combined' %}
 ## Customize the local plugin
 
 [Next steps](manuscript/chapters/next-steps.md) uses `reading-note`. Edit [renderers.py](src/{{ cookiecutter.__module }}/renderers.py) to change the style and register extensions in [__init__.py](src/{{ cookiecutter.__module }}/__init__.py). Typeast loads the plugin directly via `path = "src"`. Use relative imports within the package.
 
-The default label in `manuscript/defaults.yml` is `params.renderer.reading-note.label`. Run `uv run typeast publish manuscript/main.md --note-label "Discussion"` to change it for one build. An explicit `label` on a Div wins. When both are absent, the renderer reads `provide.reading.label` and finally uses its built-in label.
+`manuscript/defaults.yml` loads [the reading preset](src/{{ cookiecutter.__module }}/presets/reading.yml) with `include: {{ cookiecutter.__module }}::presets/reading.yml`. Set `params.renderer.reading-note.label` in the same defaults file for a local override. Run `uv run typeast publish manuscript/main.md --note-label "Discussion"` to change it for one build. An explicit `label` on a Div wins. When both are absent, the renderer reads `provide.reading.label` and finally uses its built-in label.
 {% elif cookiecutter.starter == 'plugin' %}
 ## Use the package in another workspace
 
-Use `path = "src"` for local development. Build the plugin with `uv build --wheel`. If you initialized an existing project, first check that its build backend includes `src/{{ cookiecutter.__module }}/`. Install the wheel in the destination workspace’s Python environment and add this declaration to its `pyproject.toml`.
+Use `path = "src"` for local development. Build the plugin with `uv build --wheel`. If you initialized an existing project, first check that its build backend includes [the reading preset](src/{{ cookiecutter.__module }}/presets/reading.yml) as package data. Install the wheel in the destination workspace’s Python environment and add this declaration to its `pyproject.toml`.
 
 ```toml
 [[tool.typeast.plugins]]
 factory = "{{ cookiecutter.__module }}::Plugin"
 ```
 
-Use the following Markdown in that workspace.
-
-Use `--note-label "Discussion"` in the destination workspace to set `params.renderer.reading-note.label`. Omit the local `label` below to use that default.
+Use the Python package name in the entry front matter to load the preset. For one build, override `params.renderer.reading-note.label` with `--note-label "Discussion"`. A `label` on a Div still takes precedence.
 
 ```markdown
-::: {renderer="reading-note" label="Before the meeting"}
+---
+include: {{ cookiecutter.__module }}::presets/reading.yml
+---
+
+::: {renderer="reading-note"}
 Bring **one passage** to share.
 :::
 ```

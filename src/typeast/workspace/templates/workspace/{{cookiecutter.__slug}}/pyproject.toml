@@ -7,12 +7,18 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "typeast-{{ cookiecutter.__slug }}"
 version = "0.1.0"
+{% if cookiecutter.starter != 'manuscript' -%}
+readme = "README.md"
+{% endif -%}
 requires-python = ">=3.10"
 dependencies = ["typeast>=0.2.0a4.dev0,<0.3"]
 {% if cookiecutter.starter != 'manuscript' %}
 [tool.setuptools.packages.find]
 where = ["src"]
 include = ["{{ cookiecutter.__module }}", "{{ cookiecutter.__module }}.*"]
+
+[tool.setuptools.package-data]
+"{{ cookiecutter.__module }}" = ["presets/**/*.yml", "presets/**/*.yaml"]
 {% endif %}
 [tool.typeast]
 {% if cookiecutter.starter != 'plugin' -%}

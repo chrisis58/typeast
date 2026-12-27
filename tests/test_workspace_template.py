@@ -54,6 +54,7 @@ class WorkspaceTemplateTests(unittest.TestCase):
                     self.assertEqual((root / "src").exists(), coding)
                     self.assertEqual((root / "tests").exists(), coding)
                     self.assertEqual("build-system" in data, coding)
+                    self.assertEqual(data["project"].get("readme"), "README.md" if coding else None)
                     self.assertEqual("setuptools" in data["tool"], coding)
                     self.assertEqual("defaults" in settings, writing)
                     self.assertEqual("source-root" in settings, writing)
@@ -73,7 +74,11 @@ class WorkspaceTemplateTests(unittest.TestCase):
                         self.assertEqual("uv run typeast publish manuscript/main.md" in guide, writing)
                         self.assertEqual("src/" in guide, coding)
                         self.assertEqual("python -m unittest discover -s tests" in guide, coding)
+                    reference = f"{module}::presets/reading.yml"
+                    self.assertEqual((root / "src" / module / "presets/reading.yml").is_file(), coding)
                     if writing:
+                        defaults = (root / "manuscript/defaults.yml").read_text("utf-8")
+                        self.assertEqual(reference in defaults, coding)
                         self.assertEqual(settings["defaults"], "manuscript/defaults.yml")
                         note = (root / "manuscript/chapters/next-steps.md").read_text("utf-8")
                         self.assertEqual('renderer="reading-note"' in note, coding)
@@ -82,6 +87,8 @@ class WorkspaceTemplateTests(unittest.TestCase):
                         self.assertTrue((root / "output/main.docx").is_file())
                     if coding:
                         self.assertEqual(settings["plugins"], [{"factory": module + "::Plugin", "path": "src"}])
+                        self.assertEqual(data["tool"]["setuptools"]["package-data"],
+                                         {module: ["presets/**/*.yml", "presets/**/*.yaml"]})
                         find = data["tool"]["setuptools"]["packages"]["find"]
                         self.assertEqual(find, {"where": ["src"], "include": [module, module + ".*"]})
                         self.run_cli(root, "inspect", "renderers", "reading-note")

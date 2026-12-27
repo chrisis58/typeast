@@ -25,12 +25,16 @@ class LocalPluginTests(unittest.TestCase):
             )
             entry = root / "main.md"
             entry.write_text(
+                '---\ninclude: {{ cookiecutter.__module }}::presets/reading.yml\n---\n'
                 '::: {renderer="reading-note"}\nFirst note.\n:::\n\n'
                 '::: {renderer="reading-note" label="Check"}\n'
                 "Keep **formatted** body text.\n"
                 ":::\n",
                 encoding="utf-8",
             )
+            doc = Document(publish(entry))
+            labels = [p.text for p in doc.paragraphs if p.style.name == "Reading Note Label"]
+            self.assertEqual(labels, ["{% if cookiecutter.language == 'zh-CN' %}会前准备{% else %}Before the meeting{% endif %}", "Check"])
             output = publish(entry, overrides={"params": {"renderer": {"reading-note": {"label": "Default"}}}})
             doc = Document(output)
             labels = [p.text for p in doc.paragraphs if p.style.name == "Reading Note Label"]

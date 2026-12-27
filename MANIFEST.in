@@ -1,6 +1,7 @@
 include README.zh-CN.md
 include examples/pyproject.toml
 include examples/pages/*.md
+include src/typeast/presets/*.yml
 graft src/typeast/workspace/templates
 include tests/test_*.py
 prune docs

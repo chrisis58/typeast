@@ -284,6 +284,22 @@ class GitReviewTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Plugin is not enabled'):
             publish(self.source, overrides=review_params(base=base), input='git:' + target)
 
+    def test_git_input_uses_preset_from_the_host_plugin_and_yaml_from_the_snapshot(self):
+        from typeast.workspace import inspect_pipeline
+
+        config = (self.root / 'pyproject.toml').read_text(encoding='utf-8')
+        self.write('pyproject.toml', config + '[[tool.typeast.plugins]]\nfactory = "kit::Plugin"\npath = "src"\n')
+        self.write('src/kit/__init__.py', 'raise AssertionError("Historical code must not run")')
+        self.write('src/kit/presets/report.yml', 'invalid: [')
+        self.write('defaults.yml', 'include: kit::presets/report.yml\nbuild: {output-filename: historical}\n')
+        revision = self.commit()
+        self.write('src/kit/__init__.py', 'def Plugin(root, options): pass\n')
+        self.write('src/kit/presets/report.yml', 'build: {post-parse: [blank-compact]}\n')
+        self.write('defaults.yml', 'build: {output-filename: current}\n')
+        plan = inspect_pipeline(self.source, input='git:' + revision)
+        self.assertEqual(plan['queues']['post-parse'], ['blank-compact'])
+        self.assertEqual(Path(plan['output']).name, 'historical.docx')
+
     def test_review_requires_a_toml_workspace_in_each_revision(self):
         project = self.root / 'pyproject.toml'
         current = project.read_text(encoding='utf-8')

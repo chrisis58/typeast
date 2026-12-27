@@ -83,6 +83,17 @@ assert plan["output_read_only"] is False
 
 Pass nested dictionaries to `overrides`. The API uses the same [precedence](../guide/workspace-and-config#entry-overrides) as `--set`. An explicit `profile=` takes priority over `build.profile`. Omitting `profile=` or passing `None` uses `engine.build_profile` when set, then the configured selection. `engine.effective_profile` reports the current selection or `None`.
 
+Pass `include` in `overrides` to use a [package preset](../guide/workspace-and-config#package-presets) for one run. Workspace functions load the enabled plugins. A standalone `Template.load(path)` can read local files and YAML shipped with `typeast`.
+
+```python
+plan = inspect_pipeline(
+    source,
+    overrides={"include": "typeast::presets/review.yml::profiles.review"},
+    profile="review",
+)
+print(plan["queues"]["pre-publish"])
+```
+
 Pass a name or a selector function to `profile=`. After merging profile definitions from defaults, YAML includes, the entry and `overrides`, the engine calls the selector once with a `frozenset[str]` of available names. A returned name must exist. Returning `None` forces base settings even when `build.profile` specifies a default. All other overrides still apply.
 
 ```python

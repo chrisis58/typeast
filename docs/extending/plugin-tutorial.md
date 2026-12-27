@@ -18,7 +18,9 @@ note-demo/
 ├── src/
 │   └── demo_notes/
 │       ├── __init__.py
-│       └── handlers.py
+│       ├── handlers.py
+│       └── presets/
+│           └── digest.yml
 └── manuscript/
     ├── main.md
     └── chapters/
@@ -37,11 +39,15 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "typeast-demo-notes"
 version = "0.1.0"
+readme = {text = "A Typeast plugin for rendering reading notes and checking publication requirements.", content-type = "text/markdown"}
 requires-python = ">=3.10"
 dependencies = ["typeast>=0.2.0a4.dev0,<0.3", "python-docx>=1.1,<2"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+demo_notes = ["presets/**/*.yml", "presets/**/*.yaml"]
 ```
 
 ### 2. Render notes in Word
@@ -291,16 +297,31 @@ This issue covers checks to run before publication.
 The built-in `markdown` renderer exports `header-title`. Because `guide-page` owns one shared section covering both `intro.md` and `checklist.md`, `intro.md` uses `guide-intro` so only `checklist.md` exports `header-title`. Give parts separate logical sections if each needs its own header title.
 :::
 
+### Ship a YAML preset {#ship-a-preset}
+
+Save the shared layout, publication queue and draft settings in `src/demo_notes/presets/digest.yml`. The `package-data` rule in step 1 includes this file in the plugin wheel.
+
+```yaml
+layout: guide-header
+build:
+  pre-publish: [guide-check]
+profiles:
+  draft:
+    build:
+      pre-publish: []
+      output-subdir: preview
+```
+
+Use the Python package name `demo_notes` in the entry. The same include works locally and from a wheel. In another workspace, install the wheel and enable `demo_notes::Plugin` without `path = "src"`. To take just the queue, [select the subtree](../guide/workspace-and-config#package-presets) with `demo_notes::presets/digest.yml::build`.
+
 Create `manuscript/main.md`:
 
 ```markdown
 ---
+include: demo_notes::presets/digest.yml
 parser: guide-digest
 renderer: guide-page
 short-title: Editorial digest
-layout: guide-header
-build:
-  pre-publish: [guide-check]
 ---
 ```
 

@@ -77,6 +77,7 @@ exclude = ["typeast.workspace.templates*"]
 typeast = [
   "docs/*.md",
   "docs/*.svg",
+  "presets/*.yml",
   "workspace/templates/workspace/cookiecutter.json",
   "workspace/templates/workspace/{{cookiecutter.__slug}}/*",
   "workspace/templates/workspace/{{cookiecutter.__slug}}/.gitignore",
@@ -84,6 +85,7 @@ typeast = [
   "workspace/templates/workspace/{{cookiecutter.__slug}}/manuscript/chapters/*",
   "workspace/templates/workspace/{{cookiecutter.__slug}}/src/*",
   "workspace/templates/workspace/{{cookiecutter.__slug}}/src/{{cookiecutter.__module}}/*",
+  "workspace/templates/workspace/{{cookiecutter.__slug}}/src/{{cookiecutter.__module}}/presets/*.yml",
   "workspace/templates/workspace/{{cookiecutter.__slug}}/tests/*",
 ]
 

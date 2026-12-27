@@ -4,6 +4,8 @@
 
 The default `markdown` renderer supports headings, paragraphs, lists, tables and inline formatting. Document styles control typography.
 
+In front matter, `include: typeast::presets/review.yml` adds the optional `review` profile. Other enabled plugins can ship YAML too. Use `package::presets/book.yml` for the complete mapping or `package::presets/book.yml::params.renderer` for one subtree. Later lists replace earlier lists.
+
 ```markdown
 ---
 renderer: markdown

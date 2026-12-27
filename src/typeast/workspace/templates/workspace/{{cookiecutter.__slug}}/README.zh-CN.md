@@ -61,28 +61,35 @@ poetry run typeast publish manuscript/main.md
 
 打开 `output/main.docx` 查看成品，构建记录在 `output/main.build.json`。新增 `manuscript/chapters/results.md` 后，在 [main.md](manuscript/main.md) 中加入独立成段的 `[结果](chapters/results.md){.compose}`。也可以用 `uv run typeast publish manuscript/chapters/results.md` 单独发布这一章。
 {% endif -%}
+{% if cookiecutter.starter == 'manuscript' %}
+## 可选的审阅配置
+
+在 `manuscript/defaults.yml` 中加入 `include: typeast::presets/review.yml` 即可引入 `review` 配置。用 `uv run typeast inspect pipeline manuscript/main.md --profile review` 查看队列。默认构建沿用原有队列。
+{% endif -%}
 {% if cookiecutter.starter == 'combined' %}
 ## 修改本地插件
 
 [后续计划](manuscript/chapters/next-steps.md) 使用了 `reading-note`。在 [renderers.py](src/{{ cookiecutter.__module }}/renderers.py) 中修改样式，在 [__init__.py](src/{{ cookiecutter.__module }}/__init__.py) 注册扩展。`path = "src"` 让 Typeast 直接加载本地插件。包内请使用相对导入。
 
-`manuscript/defaults.yml` 里的 `params.renderer.reading-note.label` 设置默认标签。运行 `uv run typeast publish manuscript/main.md --note-label "本次讨论"` 可临时更改。单个 Div 的 `label` 优先级更高。两者都未设置时，渲染器读取 `provide.reading.label`，最后使用内置标签。
+`manuscript/defaults.yml` 通过 `include: {{ cookiecutter.__module }}::presets/reading.yml` 加载[阅读预设](src/{{ cookiecutter.__module }}/presets/reading.yml)。在同一份默认配置中设置 `params.renderer.reading-note.label` 即可覆盖预设。运行 `uv run typeast publish manuscript/main.md --note-label "本次讨论"` 可临时更改。单个 Div 的 `label` 优先级更高。两者都未设置时，渲染器读取 `provide.reading.label`，最后使用内置标签。
 {% elif cookiecutter.starter == 'plugin' %}
 ## 在其他工作区中使用
 
-`path = "src"` 供本地开发使用。用 `uv build --wheel` 构建插件包。如果在已有项目中初始化，请先确认构建后端会包含 `src/{{ cookiecutter.__module }}/`。在目标工作区的 Python 环境中安装 wheel，再把以下声明加入其 `pyproject.toml`。
+`path = "src"` 供本地开发使用。用 `uv build --wheel` 构建插件包。如果在已有项目中初始化，请先确认构建后端会将[阅读预设](src/{{ cookiecutter.__module }}/presets/reading.yml) 作为包数据分发。在目标工作区的 Python 环境中安装 wheel，再把以下声明加入其 `pyproject.toml`。
 
 ```toml
 [[tool.typeast.plugins]]
 factory = "{{ cookiecutter.__module }}::Plugin"
 ```
 
-在目标工作区中使用以下 Markdown。
-
-在目标工作区通过 `--note-label "本次讨论"` 设置 `params.renderer.reading-note.label`。去掉下面 Div 的局部 `label` 即可使用该默认值。
+在入口 frontmatter 中用 Python 包名引用预设。可以用 `--note-label "本次讨论"` 临时覆盖 `params.renderer.reading-note.label`。若 Div 显式声明了 `label`，则优先使用局部值。
 
 ```markdown
-::: {renderer="reading-note" label="会前准备"}
+---
+include: {{ cookiecutter.__module }}::presets/reading.yml
+---
+
+::: {renderer="reading-note"}
 请选出**一段引文**与大家分享。
 :::
 ```

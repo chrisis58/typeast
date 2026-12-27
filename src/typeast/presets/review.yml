@@ -1,0 +1,8 @@
+profiles:
+  review:
+    build:
+      pre-publish: [git-review]
+    params:
+      hook:
+        git-review:
+          deletions: comments

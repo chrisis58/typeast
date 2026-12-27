@@ -25,7 +25,7 @@ from .inputs import open_input
 from .locking import publish_lock
 from .config import (
     PROJECT_FILE, WorkspaceConfig, build_options, default_output_path, load_callable,
-    load_config, local_namespace, merge_entry_defaults, queue_names, resolve_source, resolve_workspace,
+    load_config, local_namespace, merge_entry_defaults, plugin_packages, queue_names, resolve_source, resolve_workspace,
 )
 
 
@@ -83,6 +83,11 @@ class WorkspaceEngine(RenderEngine):
                         'Check the module::callable and install the plugin in this environment.')
                 raise DiagnosticError('plugin_load_error', str(error), path=self.config_path,
                                       field=f'plugins[{index}].factory', hint=hint) from error
+            for name, module in plugin_packages(spec, namespace):
+                # Two local roots may expose the same name. Only an include using
+                # that name is ambiguous, not the existing plugin registrations.
+                if self._include_packages.setdefault(name, module) is not module:
+                    self._include_packages[name] = None
             try:
                 plugin = factory(self.root, declaration.get('options', {}))
                 install = getattr(plugin, 'install', None)
@@ -118,7 +123,7 @@ class WorkspaceEngine(RenderEngine):
 
     def _resolve_template(self, template, *, child=False, overrides=None, profile=None):
         if not child and template.path.resolve() == self.entry:
-            params = merge_entry_defaults(template.params, self.root, self.config)
+            params = merge_entry_defaults(template.params, self.root, self.config, packages=self._include_packages)
             # Only an entry or its selected profile chooses the parser and renderer.
             params.pop('parser', None)
             params.pop('renderer', None)

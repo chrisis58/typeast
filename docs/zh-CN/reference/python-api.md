@@ -83,6 +83,17 @@ assert plan["output_read_only"] is False
 
 `overrides` 接受嵌套字典，遵循与 `--set` 相同的[合并规则](../guide/workspace-and-config#entry-overrides)。`profile=` 优先于 `build.profile`。省略 `profile=` 或传入 `None` 时，沿用引擎的 `engine.build_profile` 或配置中的选择。`engine.effective_profile` 表示本次实际选择，未选择时为 `None`。
 
+要在单次构建中使用[包内预设](../guide/workspace-and-config#package-presets)，在 `overrides` 中传入 `include`。工作区 API 会加载项目中启用的插件。单独调用 `Template.load(path)` 时可引用本地文件和 `typeast` 自带的 YAML。
+
+```python
+plan = inspect_pipeline(
+    source,
+    overrides={"include": "typeast::presets/review.yml::profiles.review"},
+    profile="review",
+)
+print(plan["queues"]["pre-publish"])
+```
+
 `profile=` 可以是名称，也可以是选择函数。引擎合并默认值、引入的 YAML、入口和 `overrides` 中的 profile 定义后，调用选择函数一次，传入可用名称组成的 `frozenset[str]`。返回名称时，引擎严格校验其是否存在。返回 `None` 时，强制使用基础配置，即使 `build.profile` 指定了默认值。其余覆盖参数仍然生效。
 
 ```python

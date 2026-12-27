@@ -1,11 +1,8 @@
+{% if cookiecutter.starter == 'combined' -%}
+include: {{ cookiecutter.__module }}::presets/reading.yml
+{% endif -%}
 build:
   read-only: false
-{% if cookiecutter.starter == 'combined' -%}
-params:
-  renderer:
-    reading-note:
-      label: "{% if cookiecutter.language == 'zh-CN' %}会前准备{% else %}Before the meeting{% endif %}"
-{% endif -%}
 docx:
   page-size: A4
   margin-cm: 2.5

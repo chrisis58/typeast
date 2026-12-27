@@ -1,4 +1,4 @@
-"""Convert and validate Pandoc metadata and resolve local YAML includes."""
+"""Convert and validate Pandoc metadata and resolve YAML includes."""
 from collections.abc import Callable, Mapping
 from copy import deepcopy
 from pathlib import Path
@@ -7,6 +7,7 @@ import re
 import yaml
 
 from .diagnostics import DiagnosticError
+from .resources import PackagePath
 
 
 def to_meta(value):
@@ -168,13 +169,13 @@ def _override_tree(value, field='overrides'):
 ProfileSelector = Callable[[frozenset[str]], str | None]
 
 
-def resolve_profile(params, where, requested: str | ProfileSelector | None = None, *, overrides=None):
+def resolve_profile(params, where, requested: str | ProfileSelector | None = None, *, overrides=None, packages=None):
     """Select once before applying per-run values. A selector returning None forces the base settings."""
     if overrides is not None and not isinstance(overrides, Mapping):
         raise DiagnosticError('invalid_override', 'overrides must be a mapping', path=where, field='overrides')
     extra = _override_tree(overrides or {})
     if 'include' in extra:
-        extra = resolve_metadata_includes(extra, where)
+        extra = resolve_metadata_includes(extra, where, packages=packages)
     build = build_metadata(params, where)
     override_build = build_metadata(extra, where)
     profiles = metadata_mapping(params.get('profiles', {}), f'{where}: profiles')
@@ -273,8 +274,13 @@ def yaml_mapping(text, owner):
     return metadata_mapping(value, f'{owner}: YAML parameters')
 
 
-def parse_yaml_metadata(path):
-    return yaml_mapping(path.read_text(encoding='utf-8-sig'), path)
+def parse_yaml_metadata(path, *, owner=None):
+    label = path if owner is None else owner
+    try:
+        text = path.read_text(encoding='utf-8-sig')
+    except UnicodeDecodeError as error:
+        raise ValueError(f'{label}: expected UTF-8 YAML') from error
+    return yaml_mapping(text, label)
 
 
 def _select_include(values, path, reference, owner):
@@ -292,9 +298,26 @@ def _select_include(values, path, reference, owner):
     return value
 
 
-def resolve_metadata_includes(meta, owner, *, chain=()):
-    """Resolve relative includes before the entry or local profile is applied."""
-    owner = Path(owner).resolve()
+def _include_target(owner, reference):
+    name, separator, selector = reference.partition('::')
+    base = owner
+    # A YAML filename before :: always denotes the existing file::key selector.
+    if separator and not name.lower().endswith(('.yaml', '.yml')):
+        if not all(part.isidentifier() for part in name.split('.')):
+            raise ValueError(f'{owner}: invalid include package in {reference!r}')
+        base = PackagePath(name)
+        name, separator, selector = selector.partition('::')
+    target = base.relative(name) if isinstance(base, PackagePath) else (base.parent / name).resolve()
+    suffix = Path(name).suffix if isinstance(target, PackagePath) else target.suffix
+    if suffix.lower() not in {'.yaml', '.yml'}:
+        raise ValueError(f'{owner}: include requires a .yaml or .yml file: {reference}')
+    return target, selector if separator else None
+
+
+def resolve_metadata_includes(meta, owner, *, packages=None, chain=()):
+    """Resolve local and package YAML before profile selection, retaining source identities."""
+    if not isinstance(owner, PackagePath):
+        owner = Path(owner).resolve()
     chain = (*chain, owner)
     paths = meta.get('include', [])
     if isinstance(paths, str):
@@ -303,16 +326,15 @@ def resolve_metadata_includes(meta, owner, *, chain=()):
         raise ValueError(f'{owner}: include must be a YAML path or a list of nonempty YAML paths')
     merged = {}
     for reference in paths:
-        name, separator, selector = reference.partition('::')
-        target = (owner.parent / name).resolve()
-        if target.suffix.lower() not in {'.yaml', '.yml'}:
-            raise ValueError(f'{owner}: include requires a .yaml or .yml file: {name}')
+        target, selector = _include_target(owner, reference)
         if target in chain:
             raise ValueError('Circular YAML include: ' + ' -> '.join(map(str, (*chain, target))))
-        if not target.is_file():
+        source = target.resource(packages) if isinstance(target, PackagePath) else target
+        if not source.is_file():
             raise ValueError(f'{owner}: included YAML file does not exist: {target}')
-        included = resolve_metadata_includes(parse_yaml_metadata(target), target, chain=chain)
-        if separator:
+        values = parse_yaml_metadata(source, owner=target)
+        included = resolve_metadata_includes(values, target, packages=packages, chain=chain)
+        if selector is not None:
             included = _select_include(included, selector, reference, owner)
         merged = merge_metadata(merged, included)
     local = {key: value for key, value in meta.items() if key != 'include'}
