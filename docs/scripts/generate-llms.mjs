@@ -28,8 +28,9 @@ const SECTIONS = [
     zh: '内置扩展',
     pages: [
       'builtins/index',
-      'builtins/markdown',
+      'builtins/markdown-parser',
       'builtins/compose',
+      'builtins/markdown',
       'builtins/layout',
       'builtins/blank-compact',
       'builtins/numbered-references',

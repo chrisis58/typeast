@@ -67,6 +67,7 @@ class InspectionTests(unittest.TestCase):
         source = self.root / '章节.md'
         source.write_text('Example', encoding='utf-8')
         for module, args, literal, status in [
+            ('typeast', ['inspect', 'parsers', 'markdown', '--builtins', '--lang', 'zh-CN'], '解析器', 0),
             ('typeast', ['inspect', 'renderers', 'markdown', '--builtins', '--lang', 'zh-CN'], '正文', 0),
             ('typeast', ['check', str(source)], '章节', 0),
             ('typeast', ['inspect', 'hooks', '未知步骤', '--builtins'], '未知步骤', 1),
@@ -81,15 +82,18 @@ class InspectionTests(unittest.TestCase):
                 self.assertEqual(json.loads(text)['ok'], status == 0)
 
     def test_documentation_language_is_per_query_and_defaults_to_english(self):
-        for args, suffix, title in [
-            (['renderers', 'markdown'], '.md', '# Markdown content'),
-            (['--lang', 'zh-CN', 'renderers', 'markdown'], '.zh-CN.md', '# Markdown 正文'),
-            (['renderers', 'markdown', '--lang', 'zh'], '.zh-CN.md', '# Markdown 正文'),
-            (['renderers', 'markdown', '--lang', 'en'], '.md', '# Markdown content'),
+        for args, topic, title in [
+            (['parsers', 'markdown'], 'markdown-parser.md', '# Markdown parser'),
+            (['parsers', 'markdown', '--lang', 'zh-CN'], 'markdown-parser.zh-CN.md', '# Markdown 解析器'),
+            (['--lang', 'zh', 'parsers', 'markdown'], 'markdown-parser.zh-CN.md', '# Markdown 解析器'),
+            (['renderers', 'markdown'], 'markdown.md', '# Markdown renderer'),
+            (['--lang', 'zh-CN', 'renderers', 'markdown'], 'markdown.zh-CN.md', '# Markdown 渲染器'),
+            (['renderers', 'markdown', '--lang', 'zh'], 'markdown.zh-CN.md', '# Markdown 渲染器'),
+            (['renderers', 'markdown', '--lang', 'en'], 'markdown.md', '# Markdown renderer'),
         ]:
             with self.subTest(args=args):
                 detail = self.query('inspect', '--builtins', *args)['detail']
-                self.assertEqual(detail['docs'], 'typeast::docs/markdown' + suffix)
+                self.assertEqual(detail['docs'], 'typeast::docs/' + topic)
                 self.assertTrue(detail['documentation'].startswith(title + '\n'))
         with self.assertRaisesRegex(ValueError, 'language'):
             inspect_extensions('renderers', name='markdown', builtins=True, lang='unknown')
@@ -132,8 +136,13 @@ class InspectionTests(unittest.TestCase):
         self.assertTrue(all(item['summary'] for item in result['hooks']))
         self.assertEqual(result['aliases'], [])
         detail = self.query('inspect', '--builtins', 'parsers', 'markdown')['detail']
-        self.assertEqual(detail['docs'], 'typeast::docs/markdown.md')
+        self.assertEqual(detail['docs'], 'typeast::docs/markdown-parser.md')
         self.assertIn('{.compose}', detail['documentation'])
+        renderer = self.query('inspect', '--builtins', 'renderers', 'markdown')['detail']
+        self.assertEqual(renderer['docs'], 'typeast::docs/markdown.md')
+        self.assertIn('ctx.section.export', renderer['documentation'])
+        self.assertIn('(markdown-parser.md)', renderer['documentation'])
+        self.assertIn('(markdown.md)', detail['documentation'])
         hook = self.query('inspect', 'hooks', 'word-update', '--builtins')['detail']
         self.assertEqual(hook['stage'], 'pre-publish')
         self.assertTrue(hook['requires_word'])

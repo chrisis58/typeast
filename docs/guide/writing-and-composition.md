@@ -4,7 +4,7 @@ Typeast builds on Pandoc Markdown so authors can write ordinary Markdown for pro
 
 ## Single-file templates
 
-Without extra declarations, every Markdown file uses the built-in `markdown` parser and `markdown` renderer:
+The [Markdown parser](/builtins/markdown-parser) reads each source and the [Markdown renderer](/builtins/markdown) passes its blocks through by default. The parser reference pairs source examples with their ASTs. A single file can start like this.
 
 ```markdown
 ---
@@ -96,7 +96,7 @@ Check cross-references before publishing.
 - Inner bindings render before outer bindings.
 - Only the `renderer` attribute triggers dispatch; ordinary classes and later YAML blocks stay regular Markdown content.
 
-See [`markdown`](/builtins/markdown) for local profiles, subtree `provide`, and `typeast.context.source`.
+See [Markdown renderer](/builtins/markdown) for local profiles, subtree `provide`, and `typeast.context.source`.
 
 ## Keeping short blocks together (`keep-together`)
 

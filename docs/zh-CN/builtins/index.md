@@ -11,8 +11,8 @@ Typeast 在同一个 wheel 中内置了开箱即用的解析器、渲染器、�
 ```sh
 typeast inspect                                     # 浏览全部已注册扩展
 typeast inspect --builtins                          # 仅查看内置扩展（忽略当前工作区插件）
-typeast inspect renderers markdown                  # 查看英文帮助
-typeast inspect renderers markdown --lang zh-CN     # 查看简体中文帮助
+typeast inspect parsers markdown --lang zh-CN       # 原稿语法、组合与 AST
+typeast inspect renderers markdown --lang zh-CN     # 正文渲染、页眉标题与局部参数
 typeast inspect hooks word-update --json            # 获取 JSON 结构化详情
 ```
 
@@ -20,7 +20,8 @@ typeast inspect hooks word-update --json            # 获取 JSON 结构化详�
 
 | 扩展 | 分类 | 默认加载位置 | 简介 |
 | --- | --- | --- | --- |
-| [`markdown`](./markdown) | 解析器 & 渲染器 | `RenderEngine` | 默认解析器支持 Pandoc Markdown 与[组合链接](./compose)，正文渲染器支持 `header-title` 输出与 Div 绑定 |
+| [Markdown 解析器](./markdown-parser) | 解析器 | `RenderEngine` | 读取 Pandoc Markdown，处理[组合链接](./compose)与资源路径，生成一棵 AST |
+| [Markdown 渲染器](./markdown) | 渲染器 | `RenderEngine` | 传递正文块，向所属节导出 `header-title` |
 | [`page-layout`](./layout) | 布局 | `RenderEngine` | 按节配置页眉（固定文字、STYLEREF 标题域、左右制表对齐）与页码格式 |
 
 ## 生命周期 Hook

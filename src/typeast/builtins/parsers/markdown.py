@@ -6,7 +6,7 @@ from .composition import CompositionGraph, references
 
 
 @parser("markdown", summary="Parse Markdown and compose linked templates with Pandoc.",
-        docs="typeast::docs/markdown.md")
+        docs="typeast::docs/markdown-parser.md")
 def markdown(ctx):
     template = ctx.template
     if '.compose' in template.body:

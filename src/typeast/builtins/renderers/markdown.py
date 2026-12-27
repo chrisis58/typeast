@@ -20,7 +20,7 @@ def _title(ctx):
     return plain(heading[2]).strip() if heading else ctx.path.stem
 
 
-@renderer("markdown", summary="Render ordinary Markdown with the document's styles.",
+@renderer("markdown", summary="Pass Pandoc blocks through and export a running title for the section.",
           docs="typeast::docs/markdown.md")
 def render_markdown(ctx):
     """Pass parsed Markdown blocks through to the document writer."""

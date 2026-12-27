@@ -2,7 +2,7 @@
 
 [English](compose.md) · **简体中文**
 
-默认解析器 `markdown` 会在每个 `.compose` 链接的位置插入子模板。正文、标题和章节可以交替出现。链接文字只方便阅读源文件，实际标题写在子模板里。
+默认的 [Markdown 解析器](markdown-parser.zh-CN.md)会在每个 `.compose` 链接的位置插入子模板。正文、标题和章节可以交替出现。链接文字只方便阅读源文件，实际标题写在子模板里。
 
 ```markdown
 # 年度报告

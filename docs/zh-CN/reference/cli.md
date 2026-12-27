@@ -157,6 +157,8 @@ typeast inspect styles
 typeast inspect pipeline manuscript/main.md --profile draft --json
 ```
 
+同名扩展按类别分别查询。`typeast inspect parsers markdown` 返回[原稿语法与 AST 参考](/zh-CN/builtins/markdown-parser)，`typeast inspect renderers markdown` 返回[正文渲染与页眉标题说明](/zh-CN/builtins/markdown)。
+
 - 按名查询帮助默认输出英文，传 `--lang zh-CN`（或简写 `--lang zh`）查看简体中文，`--lang en` 切回英文。
 - 传 `--builtins` 可跳过当前工作区插件，仅查询内置扩展（与 `--config` 互斥）。
 - 列表查询仅读取 `summary` 与注册元数据；包内 Markdown（`docs`）只在按名查询具体项时按需读取。

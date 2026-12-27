@@ -11,8 +11,9 @@ Every individual built-in page in this section is synced directly from `src/type
 ```sh
 typeast inspect                                    # Overview of all extensions
 typeast inspect --builtins                         # Built-ins only (ignore workspace plugins)
-typeast inspect renderers markdown                 # Full English help
-typeast inspect renderers markdown --lang zh-CN    # Full Simplified Chinese help
+typeast inspect parsers markdown                   # Source syntax, composition and AST examples
+typeast inspect renderers markdown                 # Body rendering, running titles and parameters
+typeast inspect parsers markdown --lang zh-CN      # Simplified Chinese parser reference
 typeast inspect hooks word-update --json           # Machine-readable detail
 ```
 
@@ -20,7 +21,8 @@ typeast inspect hooks word-update --json           # Machine-readable detail
 
 | Extension | Category | Loaded by | Summary |
 | --- | --- | --- | --- |
-| [`markdown`](./markdown) | Parser & Renderer | `RenderEngine` | Default parser for Pandoc Markdown and [composition links](./compose), plus a renderer with `header-title` export and Div bindings |
+| [Markdown parser](./markdown-parser) | Parser | `RenderEngine` | Reads Pandoc Markdown, resolves [composition links](./compose) and resource paths, and returns one AST |
+| [Markdown renderer](./markdown) | Renderer | `RenderEngine` | Passes blocks through and exports `header-title` to the section |
 | [`page-layout`](./layout) | Layout | `RenderEngine` | Section-scoped running headers (`text`, `heading`, `left`/`right`) and page numbering |
 
 ## Lifecycle Hooks

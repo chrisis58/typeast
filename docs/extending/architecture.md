@@ -89,6 +89,8 @@ To change the label for a single build, append `--note-label Today` to the publi
 
 ## Parser output and Markdown export {#parser-output}
 
+The [Markdown parser reference](/builtins/markdown-parser) pairs source with ASTs for heading attributes, figures, tables, equations and repeated templates.
+
 The parser owns composition. After `pre-parse`, the Markdown parser builds a directed graph from standalone `.compose` links in Pandoc blocks. It checks the active path for cycles and materializes each occurrence in document order. A shared chapter can appear twice with separate anchors and provider scopes.
 
 Pandoc reads all Markdown instances together so footnotes and reference definitions can cross file boundaries. Other parsers build their subtrees separately. The Markdown parser inserts each subtree at its link and returns one AST. The entry's `post-parse` hooks see the whole document.

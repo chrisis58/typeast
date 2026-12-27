@@ -158,6 +158,8 @@ typeast inspect styles
 typeast inspect pipeline manuscript/main.md --profile draft --json
 ```
 
+The category selects the help topic. `typeast inspect parsers markdown` returns the [syntax and AST reference](/builtins/markdown-parser). `typeast inspect renderers markdown` returns the [body rendering and running title guide](/builtins/markdown).
+
 - Named help defaults to English; pass `--lang zh-CN` (or `--lang zh`) for Simplified Chinese, or `--lang en` to switch back.
 - Pass `--builtins` to inspect built-ins without loading the current workspace's plugins (mutually exclusive with `--config`).
 - `inspect` tables read only `summary` and registration metadata; bundled Markdown (`docs`) is read on demand only when querying a specific item by name.

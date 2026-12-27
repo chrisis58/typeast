@@ -2,7 +2,7 @@
 
 **English** · [简体中文](compose.zh-CN.md)
 
-The default `markdown` parser replaces each `.compose` link with the referenced template at that position. You can mix prose, headings and chapters in one file. The link label helps readers of the source. Write the actual heading in the child.
+The default [Markdown parser](markdown-parser.md) replaces each `.compose` link with the referenced template at that position. You can mix prose, headings and chapters in one file. The link label helps readers of the source. Write the actual heading in the child.
 
 ```markdown
 # Annual report

@@ -92,12 +92,19 @@ export default defineConfig({
               items: [{ text: 'Overview & Discovery', link: '/builtins/' }],
             },
             {
-              text: 'Parsers, Renderers & Layouts',
+              text: 'Parsers',
               items: [
-                { text: 'markdown', link: '/builtins/markdown' },
+                { text: 'Markdown parser', link: '/builtins/markdown-parser' },
                 { text: 'Composition links', link: '/builtins/compose' },
-                { text: 'page-layout', link: '/builtins/layout' },
               ],
+            },
+            {
+              text: 'Renderers',
+              items: [{ text: 'Markdown renderer', link: '/builtins/markdown' }],
+            },
+            {
+              text: 'Layouts',
+              items: [{ text: 'page-layout', link: '/builtins/layout' }],
             },
             {
               text: 'Lifecycle Hooks',
@@ -185,12 +192,19 @@ export default defineConfig({
               items: [{ text: '总览与离线查询', link: '/zh-CN/builtins/' }],
             },
             {
-              text: '解析器、渲染器与布局',
+              text: '解析器',
               items: [
-                { text: 'markdown', link: '/zh-CN/builtins/markdown' },
+                { text: 'Markdown 解析器', link: '/zh-CN/builtins/markdown-parser' },
                 { text: '组合链接', link: '/zh-CN/builtins/compose' },
-                { text: 'page-layout', link: '/zh-CN/builtins/layout' },
               ],
+            },
+            {
+              text: '渲染器',
+              items: [{ text: 'Markdown 渲染器', link: '/zh-CN/builtins/markdown' }],
+            },
+            {
+              text: '布局',
+              items: [{ text: 'page-layout', link: '/zh-CN/builtins/layout' }],
             },
             {
               text: '生命周期 Hook',

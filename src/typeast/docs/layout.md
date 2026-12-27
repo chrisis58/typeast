@@ -51,7 +51,7 @@ page-numbering:
 
 ## Built-in page-layout
 
-`header` accepts a `style` and one content mode. Use `text` for fixed text, `heading` for a Word STYLEREF field at levels 1–9, or `left` and `right` for tab-aligned content. The last mode needs page width and side margins. Either side accepts `{title: true}` to read `ctx.exports["header-title"]`. Custom renderers supply this key through `ctx.section.export`. See [Markdown content](markdown.md) for the default rules. Set text and style on one binding or nest separate bindings. The part's `docx.header-style` takes precedence.
+`header` accepts a `style` and one content mode. Use `text` for fixed text, `heading` for a Word STYLEREF field at levels 1–9, or `left` and `right` for tab-aligned content. The last mode needs page width and side margins. Either side accepts `{title: true}` to read `ctx.exports["header-title"]`. Custom renderers supply this key through `ctx.section.export`. See how the [Markdown renderer](markdown.md#section-output) selects the running title. Set text and style on one binding or nest separate bindings. The part's `docx.header-style` takes precedence.
 
 For `page-numbering`, choose `decimal`, `upperRoman` or `lowerRoman` as `format`. An optional positive integer `start` applies upon entering a binding. Subsequent physical sections continue the count. Parts can override individual fields through `docx.page-numbering`. The entry defines document defaults. Move older layout group settings into the leading parameter block of each container and remove the old table.
 

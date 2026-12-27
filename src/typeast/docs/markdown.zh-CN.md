@@ -1,32 +1,27 @@
-# Markdown 正文
+# Markdown 渲染器
 
 [English](markdown.md) · **简体中文**
 
-省略 `renderer` 时默认使用 `markdown`。正文支持标题、段落、列表、表格和行内格式。排版由文档样式配置决定。
-
-在 frontmatter 中加入 `include: typeast::presets/review.yml` 即可引入可选的 `review` 配置。其他已启用的插件也可以随包提供 YAML。`包名::presets/book.yml` 引入完整映射，`包名::presets/book.yml::params.renderer` 只选择一个子树。后面的列表整体替换先前的列表。
+默认的 `markdown` 渲染器原样返回 `ctx.blocks` 中的 Pandoc 块，有所属节时还会提供页眉标题。DOCX 写出阶段应用文档样式。原稿语法、多文件组合和 Markdown 与 AST 的对照示例见 [Markdown 解析器](markdown-parser.zh-CN.md)，也可运行 `typeast inspect parsers markdown --lang zh-CN` 离线查看。
 
 ```markdown
 ---
 renderer: markdown
+header-title: 观察记录
 ---
 
-# Introduction
+# 引言
 
-A paragraph with **emphasis**.
+正文中的一段 **强调文字**。
 ```
 
-内置解析器 `markdown` 用 Pandoc 读取正文，渲染器 `markdown` 传递已解析的块。图片路径相对于所在模板。展开后的 AST 以入口为基准保留相对路径。渲染前，引擎将正文中的本地图片路径统一解析为编码后的绝对路径，包括传给内置 `markdown` 渲染器的图片。
+省略 `renderer: markdown` 时使用默认渲染器。这个示例的正文标题保留为“引言”，布局可以将“观察记录”用于页眉。
 
-正文开头的 Pandoc 标题块可补充缺失的文档字段。例如，第一行写 `% 一份*简短*的报告`，下一行写 `% 作者`，即可提供标题和作者。工作区、frontmatter、profile 和本次运行中显式配置的字段优先。Typeast 控制字段写在 frontmatter 中。
+## 渲染器收到的内容
 
-## 组合多个文件
-
-将 `[引言](chapters/intro.md){.compose}` 独立成段，前后留空行。默认解析器在该处插入子模板，可以穿插正文或放进布局 Div。普通链接和链接列表保持原样。可用 `{.compose #intro}` 指定实例 ID。详见[组合链接](compose.zh-CN.md)。
-
-## 图、表和公式的 ID
-
-在 Markdown 图片后添加 `{#setup}`，在表格后写 `: 实验结果 {#runs}`。独立公式推荐用 `<div id="energy">` 和 `</div>` 包住，公式上下各留一个空行。也可用 Pandoc 的 `::: {#energy}` 围栏。详见[图、表和公式的编号引用](numbered-references.zh-CN.md)，包括两种公式写法以及无需特定 ID 前缀或类名的 `[](#energy)` 引用。
+- 入口的 `post-parse` 和 `pre-render` Hook 已执行，正文中的本地图片路径已转换为经过编码的绝对路径。
+- 内层渲染器先执行，外层渲染器通过 `ctx.blocks` 收到其结果。默认渲染器保留题注、图片替代文字、链接和公式。
+- 启用 [numbered-references](numbered-references.zh-CN.md) 后，原先为空的引用链接可能已经补入文字。自定义渲染器可以读取 `ctx.meta.inject("numbered-references", default=())`，在题注或公式旁排印对应的编号。
 
 ## 部件输出
 

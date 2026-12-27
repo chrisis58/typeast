@@ -1,0 +1,130 @@
+"""Run the Markdown examples shipped with both languages of the built-in help."""
+import json
+from pathlib import Path
+import re
+from tempfile import TemporaryDirectory
+import unittest
+
+from typeast import RenderEngine, plain
+from typeast.engine import nodes, parse_markdown
+from typeast.workspace import inspect_extensions
+
+
+def help_page(group, lang):
+    return inspect_extensions(group, name='markdown', builtins=True, lang=lang)['detail']['documentation']
+
+
+def fences(page, language):
+    return re.findall(rf'^```{language}\n(.*?)^```$', page, flags=re.MULTILINE | re.DOTALL)
+
+
+class MarkdownReferenceTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.pages = {lang: help_page('parsers', lang) for lang in ('en', 'zh-CN')}
+
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.source = Path(temp.name) / 'main.md'
+        self.engine = RenderEngine()
+
+    def expand(self, markdown):
+        self.source.write_text(markdown, encoding='utf-8')
+        return self.engine.expand(self.source)
+
+    def test_json_blocks_match_the_heading_and_both_equation_spellings(self):
+        for lang, page in self.pages.items():
+            with self.subTest(lang=lang):
+                expected = {item['t']: item for item in map(json.loads, fences(page, 'json'))}
+                self.assertEqual(set(expected), {'Header', 'Div'})
+                samples = fences(page, 'markdown')
+                heading, = [s for s in samples if '{#intro ' in s]
+                self.assertEqual(self.expand(heading)['blocks'], [expected['Header']])
+                html, = [s for s in samples if s.startswith('<div id="energy">')]
+                fenced, = [s for s in samples if s.startswith('::: {#energy}')]
+                self.assertLess(page.index(html), page.index(fenced))
+                for example in (html, fenced):
+                    self.assertEqual(self.expand(example)['blocks'], [expected['Div']])
+
+    def test_attributes_captions_table_alignment_and_image_dimensions(self):
+        for lang, page in self.pages.items():
+            with self.subTest(lang=lang):
+                samples = fences(page, 'markdown')
+                figure, = [s for s in samples if s.startswith('![')]
+                table, = [s for s in samples if s.startswith('|')]
+                html, = [s for s in samples if s.startswith('<img ')]
+                blocks = self.expand('\n\n'.join((figure, table, html)))['blocks']
+                self.assertEqual([b['t'] for b in blocks], ['Figure', 'Table', 'Para'])
+                attrs, caption, content = blocks[0]['c']
+                self.assertEqual(attrs, ['setup', [], []])
+                image, = nodes(content, 'Image')
+                self.assertEqual(image[0], ['', [], [['width', '10cm']]])
+                self.assertEqual(image[2][0], 'assets/setup.png')
+                self.assertEqual(plain(image[1]), plain(caption))
+                self.assertIn(f'Caption → Plain "{plain(caption)}"', page)
+                self.assertIn(f'alt "{plain(image[1])}"', page)
+                attrs, caption, columns, *_ = blocks[1]['c']
+                self.assertEqual(attrs[0], 'runs')
+                self.assertIn(f'Caption → Plain "{plain(caption)}"', page)
+                self.assertEqual([column[0]['t'] for column in columns], ['AlignDefault', 'AlignRight'])
+                profile, = nodes(blocks[2], 'Image')
+                self.assertEqual(profile[0], ['profile', [], [['width', '6cm']]])
+
+    def test_repeat_example_separates_parser_anchors_from_hook_labels(self):
+        child = self.source.parent / 'parts/method.md'
+        child.parent.mkdir()
+        for lang, page in self.pages.items():
+            with self.subTest(lang=lang):
+                samples = fences(page, 'markdown')
+                entry, = [s for s in samples if '.compose #main' in s]
+                method, = [s for s in samples if '[](#energy)' in s]
+                fragment = parse_markdown(entry, self.source.parent)
+                self.assertEqual([attr[1] for attr, _, _ in nodes(fragment['blocks'], 'Link')],
+                                 [['compose'], ['compose']])
+                child.write_text(method, encoding='utf-8')
+                blocks = self.expand(entry)['blocks']
+                self.assertEqual([b['t'] for b in blocks], ['Div', 'Div'])
+                for block, name, target in zip(blocks, ['main', 'appendix'], ['energy', 'appendix--energy']):
+                    attrs, body = block['c']
+                    self.assertEqual(attrs, [name, [], [['renderer', 'markdown']]])
+                    params, paragraph, equation = body
+                    self.assertEqual(params['t'], 'CodeBlock')
+                    self.assertEqual(params['c'][0][1], ['yaml', 'typeast-params'])
+                    self.assertIn('parts/method.md', params['c'][1])
+                    link, = nodes(paragraph, 'Link')
+                    self.assertEqual(link[1:], [[], ['#' + target, '']])
+                    self.assertEqual(equation['c'][0][0], target)
+                links = nodes(self.engine.render(self.source)['blocks'], 'Link')
+                labels = [plain(label) for _, label, _ in links]
+                self.assertEqual(labels, ['式 1', '式 2'] if lang == 'zh-CN' else ['Equation 1', 'Equation 2'])
+                for label in labels:
+                    self.assertIn(label, page)
+
+    def test_title_blocks_and_renderer_attributes_at_the_documented_stages(self):
+        for lang, page in self.pages.items():
+            with self.subTest(lang=lang):
+                samples = fences(page, 'markdown')
+                title, = [s for s in samples if '\n% ' in s]
+                meta = self.expand(title)['meta']
+                self.assertIn('title: ' + plain(meta['title']), title.splitlines())
+                self.assertIn('% ' + plain(meta['author']), title.splitlines())
+                self.assertNotIn('author', self.expand(title.replace('---\n%', '---\n\n%'))['meta'])
+
+                binding, = [s for s in samples if '{#note ' in s]
+                attrs = self.expand(binding)['blocks'][0]['c'][0]
+                self.assertEqual(dict(attrs[2]), {'level': 'high', 'renderer': 'markdown'})
+                result = self.engine.render(self.source)
+                self.assertEqual(result['blocks'][0]['c'][0], ['note', ['example'], [['level', 'high']]])
+
+                renderer = help_page('renderers', lang)
+                sample, = [s for s in fences(renderer, 'markdown') if 'header-title:' in s]
+                original = self.expand(sample)
+                rendered = self.engine.render(self.source)
+                self.assertEqual(original['blocks'], rendered['blocks'])
+                exported = self.engine.trace.renderers[0]['markdown']['exports']
+                self.assertEqual(exported['header-title'], plain(original['meta']['header-title']))
+
+
+if __name__ == '__main__':
+    unittest.main()

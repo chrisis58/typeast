@@ -10,6 +10,7 @@ builtins/compose.md
 builtins/export-pdf.md
 builtins/git-review.md
 builtins/layout.md
+builtins/markdown-parser.md
 builtins/markdown.md
 builtins/numbered-references.md
 builtins/output.md
@@ -20,6 +21,7 @@ zh-CN/builtins/compose.md
 zh-CN/builtins/export-pdf.md
 zh-CN/builtins/git-review.md
 zh-CN/builtins/layout.md
+zh-CN/builtins/markdown-parser.md
 zh-CN/builtins/markdown.md
 zh-CN/builtins/numbered-references.md
 zh-CN/builtins/output.md

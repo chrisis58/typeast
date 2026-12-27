@@ -51,7 +51,7 @@ page-numbering:
 
 ## 内置 page-layout
 
-`header` 接受 `style` 和一种内容模式。`text` 是固定文字，`heading` 用 1–9 级 Word STYLEREF 域，`left` 和 `right` 使用左右制表位，需要页面宽度及左右边距。任一侧可用 `{title: true}`。动态标题读取 `ctx.exports["header-title"]`。自定义 Renderer 通过 `ctx.section.export` 提供该字段。内置 `markdown` 的取值规则见 [Markdown 正文](markdown.zh-CN.md)。一个绑定可同时设置文字和样式，也可以拆成分别负责内容和样式的嵌套绑定。部件的 `docx.header-style` 优先。
+`header` 接受 `style` 和一种内容模式。`text` 是固定文字，`heading` 用 1–9 级 Word STYLEREF 域，`left` 和 `right` 使用左右制表位，需要页面宽度及左右边距。任一侧可用 `{title: true}`。动态标题读取 `ctx.exports["header-title"]`。自定义 Renderer 通过 `ctx.section.export` 提供该字段。页眉标题的默认取值规则见 [Markdown 渲染器](markdown.zh-CN.md#部件输出)。一个绑定可同时设置文字和样式，也可以拆成分别负责内容和样式的嵌套绑定。部件的 `docx.header-style` 优先。
 
 `page-numbering` 支持 `format` 为 `decimal`、`upperRoman` 或 `lowerRoman`，`start` 是可选的正整数。进入新的绑定时应用起始值，同一绑定内后续物理节连续编号。部件的 `docx.page-numbering` 可覆盖具体字段。文档默认页码由入口声明。将旧布局组的字段移到对应容器开头的参数块中，删除旧配置表。
 

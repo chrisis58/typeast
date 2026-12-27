@@ -4,7 +4,7 @@ Typeast 基于 Pandoc Markdown，让作者在日常写作时使用标准 Markdow
 
 ## 单文件写作
 
-不额外指定时，任意 Markdown 文件默认使用内置的 `markdown` 解析器与 `markdown` 渲染器：
+每份文稿默认由 [Markdown 解析器](/zh-CN/builtins/markdown-parser)读取，再由 [Markdown 渲染器](/zh-CN/builtins/markdown)传递正文。解析器参考页提供原稿与 AST 的对照示例。下面的单文件可以直接构建。
 
 ```markdown
 ---
@@ -97,7 +97,7 @@ collapsible: true
 - 嵌套绑定遵循由内向外的执行顺序。
 - 只有 `renderer` 属性触发分派；普通类名与靠后的 YAML 代码块保持为普通正文。
 
-关于局部 profile、子树 `provide` 和 `typeast.context.source`，参见 [`markdown`](/zh-CN/builtins/markdown)。
+局部 profile、子树 `provide` 与 `typeast.context.source` 的写法见 [Markdown 渲染器](/zh-CN/builtins/markdown)。
 
 ## 短内容块尽量同页（`keep-together`）
 

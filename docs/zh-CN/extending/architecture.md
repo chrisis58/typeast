@@ -89,6 +89,8 @@ uv run typeast publish manuscript/chapters/card.md
 
 ## Parser 输出与 Markdown 导出 {#parser-output}
 
+[Markdown 解析器参考](/zh-CN/builtins/markdown-parser)用原稿和 AST 对照展示标题属性、图表、公式容器及重复组合后的链接。
+
 展开由 Parser 负责。`pre-parse` 执行后，Markdown 解析器从 Pandoc 块中识别独立成段的 `.compose` 链接，建立有向图。沿当前路径检测环路，按原文顺序保留每次引用。同一章节可以插入多次，各自拥有独立的锚点和配置作用域。
 
 Pandoc 联合读取这些 Markdown 实例，支持跨文件使用脚注和链接定义。其他解析器独立生成子树。Markdown 解析器把子树插入各自的链接位置，返回一棵完整 AST。入口的 `post-parse` Hook 可以处理整篇文档。

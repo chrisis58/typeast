@@ -38,7 +38,9 @@ class PackageBoundaryTests(unittest.TestCase):
         self.assertTrue(all(file.startswith('typeast/') for file in modules))
         self.assertEqual({file.split('/')[1] for file in modules},
                          {'__init__.py', '__main__.py', 'engine', 'workspace', 'builtins'})
-        self.assertIn('typeast/docs/markdown.md', files)
+        for topic in ('markdown-parser', 'markdown'):
+            for suffix in ('.md', '.zh-CN.md'):
+                self.assertIn(f'typeast/docs/{topic}{suffix}', files)
         self.assertIn('typeast/presets/review.yml', files)
         self.assertIn('typeast/workspace/templates/workspace/{{cookiecutter.__slug}}/'
                       'src/{{cookiecutter.__module}}/presets/reading.yml', files)

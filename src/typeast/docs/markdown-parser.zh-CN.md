@@ -1,0 +1,268 @@
+# Markdown 解析器
+
+[English](markdown-parser.md) · **简体中文**
+
+内置 `markdown` 解析器将入口及其引用的模板读成一棵 Pandoc 抽象语法树（AST）。默认可以省略 `parser: markdown`。同一份原稿可以选用不同的[渲染器](markdown.zh-CN.md)，分别控制各部分的呈现方式。
+
+## 一段写法由谁处理
+
+| 原稿中的内容 | 处理方式 |
+| --- | --- |
+| 标题、链接、公式、文献引用、表格、Div 和 Span | Pandoc 读取原生节点及属性。 |
+| `[方法](method.md){.compose}` | Typeast 解析器建立依赖关系，在链接处插入子模板。 |
+| HTML 的 `<img>`、`<figure>` 和 `<table>` | Typeast 在 AST Hook 执行前将支持的元素转换为原生 Pandoc 节点。 |
+| `renderer="markdown"` 或 `layout="page-layout"` | 解析器保留 Div 的属性，引擎据此绑定对应的扩展。 |
+| `[](#energy)` | 解析器生成文字为空的链接。按需启用 [numbered-references](numbered-references.zh-CN.md) 后，Hook 会补上引用文字。 |
+| 本地 SVG | 解析时保留资源引用。渲染前可用 [svg-rasterize](svg-rasterize.zh-CN.md) 转为位图。 |
+
+读取格式为 `markdown+fenced_divs`。随包提供的 Pandoc 默认启用 `header_attributes`、`link_attributes`、`bracketed_spans`、`native_divs`、`native_spans`、`implicit_figures`、`pipe_tables`、`table_captions`、`table_attributes`、`tex_math_dollars`、`footnotes`、`citations` 等扩展。基础语法见 [Pandoc Markdown 手册](https://pandoc.org/MANUAL.html#pandocs-markdown)。
+
+## 查看实际的语法树
+
+将下文任一单文件示例保存为 `main.md`，在同一目录运行下面的代码，查看独立引擎的解析结果。
+
+```python
+import json
+from typeast import RenderEngine
+
+tree = RenderEngine().expand("main.md")
+print(json.dumps(tree["blocks"], ensure_ascii=False, indent=2))
+```
+
+文档包含 `pandoc-api-version`、`meta` 和 `blocks`。带类型标记的节点用 `t` 表示类型，按需用 `c` 保存内容。下文的 JSON 示例各自展示一个完整的块，树形图省略了无关字段。
+
+需要加载工作区的默认配置和插件时，在项目根目录运行以下代码。
+
+```python
+from pathlib import Path
+from typeast.workspace import WorkspaceEngine
+
+source = Path("manuscript/main.md").resolve()
+tree = WorkspaceEngine(Path.cwd(), source).expand(source)
+```
+
+| 操作 | 执行到哪一步 |
+| --- | --- |
+| `engine.expand(source)` | 已完成原稿预处理、解析、组合和绑定识别，ID 与资源路径已解析，尚未执行 AST Hook。 |
+| `expanded_markdown(source, directory)` | 将同一阶段的结果导出为普通 Markdown 字节，资源路径以 `directory` 为基准。再次构建导出文件时使用当时的配置。 |
+| `typeast check manuscript/main.md` | 还会执行入口的 `post-parse` 队列并校验绑定，不写出 DOCX。 |
+| `engine.render(source)` | 继续执行 `pre-render`、渲染器和延迟回调，返回渲染后的 Pandoc 语法树。 |
+
+用 `typeast inspect pipeline manuscript/main.md --json` 查看模板路径、选中的扩展和执行队列。需要核对具体节点时使用 `expand()`。
+
+## Frontmatter 与文档字段
+
+Typeast 先读取文件开头的 YAML frontmatter，再将正文交给 Pandoc。构建设置、扩展选择、profile 和 `include` 都写在 frontmatter 中。下面的 Pandoc 标题块从正文第一行开始，紧接结束标记 `---`。
+
+```markdown
+---
+title: 观察记录
+---
+% 草稿
+% 记录员
+
+观测结果。
+```
+
+文档标题保留“观察记录”，Pandoc 补入缺失的作者“记录员”。如果在 `% 草稿` 前留一个空行，这两行就会成为普通正文。解析器返回的元数据只补充已解析模板中缺失的字段，嵌套映射也按字段补充。默认配置、frontmatter、所选 profile 和运行时覆盖值已经提供的字段优先。子模板的元数据只在当前实例中生效。
+
+用 `include` 加载配置。例如 `include: typeast::presets/review.yml` 会新增一个 profile，`package::presets/book.yml::params.renderer` 可以选取配置子树。需要插入正文时使用 `.compose`。
+
+## Markdown 与 AST 对照
+
+### 属性、标题和行内内容
+
+Pandoc 的属性三元组为 `[标识符, 类名列表, 键值对列表]`。在同一对花括号里可以写 ID、类名和字符串属性。
+
+```markdown
+# 装置 {#intro .step level="basic"}
+```
+
+```json
+{
+  "t": "Header",
+  "c": [1, ["intro", ["step"], [["level", "basic"]]], [{"t": "Str", "c": "装置"}]]
+}
+```
+
+`Header` 的属性位于标题级别之后。`Div` 包含块，`Span` 包含行内元素，两者都把属性放在首位。`[传感器]{#probe .term}` 给 Span 指定 ID，`[查看传感器](#probe)` 生成指向它的 Link。单独声明 ID 不会触发编号。
+
+### 插图与图片
+
+```markdown
+![装置](assets/setup.png){#setup width=10cm}
+```
+
+```text
+Figure #setup
+├── Caption → Plain "装置"
+└── Plain → Image
+    ├── alt "装置"
+    ├── width "10cm"
+    └── src "assets/setup.png"
+```
+
+Pandoc 的 `implicit_figures` 将独立成段且带说明文字的图片解析为 `Figure`。ID 位于 Figure 上，尺寸和替代文字保留在 Image 上。若写成 `![](assets/setup.png){#setup}`，段落中的 `Image` 自身携带 ID。题注的呈现方式由渲染器决定。
+
+### 表格
+
+```markdown
+| 组别 | 耗时 |
+| --- | ---: |
+| A   |    8 |
+
+: 实验耗时 {#runs}
+```
+
+```text
+Table #runs
+├── Caption → Plain "实验耗时"
+├── ColSpecs → AlignDefault, AlignRight
+├── TableHead → 组别, 耗时
+└── TableBody → A, 8
+```
+
+`runs` 是表格自身的 ID。只需要 ID 时可写 `: {#runs}`。需要合并单元格时，可以写带 `id="runs"` 的 HTML 表格，并使用 `rowspan` 或 `colspan`。
+
+### 独立公式
+
+在 VS Code 等编辑器中写作时推荐使用 HTML Div。内置 Markdown 预览会隐藏标签。起止标签与公式之间各留一个空行。
+
+```markdown
+<div id="energy">
+
+$$
+E = mc^2
+$$
+
+</div>
+```
+
+下面的 Pandoc 围栏 Div 会生成相同的块。同一个公式任选一种写法即可。
+
+```markdown
+::: {#energy}
+
+$$
+E = mc^2
+$$
+
+:::
+```
+
+```json
+{
+  "t": "Div",
+  "c": [
+    ["energy", [], []],
+    [{"t": "Para", "c": [{"t": "Math", "c": [{"t": "DisplayMath"}, "\nE = mc^2\n"]}]}]
+  ]
+}
+```
+
+`Math` 保存公式类型和 TeX 字符串，外层 Div 保存 ID。一个独立公式可以包含多行 `aligned` 或 `cases` 环境。启用 [numbered-references](numbered-references.zh-CN.md) 后，带 ID 的普通 Div 中只放这一个独立公式即可，无需特定的 ID 前缀或 `.equation` 类名。行内公式 `$x$` 对应 `InlineMath`。
+
+## 多文件组合与 ID 复用
+
+按以下路径保存两份文件。只在入口安排 Hook。
+
+**`main.md`**
+
+```markdown
+---
+lang: zh-CN
+build:
+  post-parse: [numbered-references]
+---
+
+[正文](parts/method.md){.compose #main}
+
+[附录](parts/method.md){.compose #appendix}
+```
+
+**`parts/method.md`**
+
+```markdown
+见[](#energy)。
+
+<div id="energy">
+
+$$
+E = mc^2
+$$
+
+</div>
+```
+
+解析器按原稿顺序建立有向图。每条组合链接代表一个插入位置。再次引用已完成分析的源文件时会创建独立实例。引用当前访问路径上的文件时会报告环路。Pandoc 联合读取 Markdown 实例，因此脚注和链接定义可以跨文件使用。使用自定义解析器的子模板会单独生成子树，插入对应的链接位置。
+
+```text
+blocks
+├── Div #main       renderer="markdown"
+│   ├── CodeBlock .yaml .typeast-params
+│   ├── Para → Link #energy
+│   └── Div #energy → Para → Math
+└── Div #appendix   renderer="markdown"
+    ├── CodeBlock .yaml .typeast-params
+    ├── Para → Link #appendix--energy
+    └── Div #appendix--energy → Para → Math
+```
+
+| 实例 | `expand()` 后的局部链接 | `render()` 后的文字 |
+| --- | --- | --- |
+| `main` | `#energy` | 式 1 |
+| `appendix` | `#appendix--energy` | 式 2 |
+
+展开时，链接文字仍为空。解析器为重复的 ID 和对应的局部链接同步改名，生成新名字前会先保留已有 ID。不同文件使用相同的 ID 会报错。Hook 随后按组合后的正文顺序编号。布局、继承设置和自定义章节清单详见[组合链接](compose.zh-CN.md)。
+
+## 扩展绑定与作用域
+
+```markdown
+::: {#note .example renderer="markdown" level="high"}
+
+正文。
+
+:::
+```
+
+展开后的 Div 带有 ID `note`、类名 `example` 和两个字符串属性。调度时，引擎读取并移除 `renderer` 属性，渲染器可通过 `ctx.meta.param("level")` 读取局部值。渲染后的 Div 保留 `note`、`example` 和 `level`。单独的类名不会触发渲染器调度。
+
+- 参数需要保留类型时，在绑定的 Div 开头放一个 `{.yaml .typeast-params}` 代码块。引擎在调用扩展前取出该块，普通代码示例留在正文中。
+- 组合后的叶模板通过同一机制携带局部参数和 `typeast.context.source`。子模板可以为入口选中的 profile 覆盖本地默认值。需要向后代传递的设置使用 `provide` 与 `ctx.meta.inject()`。详见[渲染器绑定](markdown.zh-CN.md)。
+- 使用 `::: {layout="page-layout"}` 等[布局 Div](layout.zh-CN.md) 组织文档级内容。组合链接可以直接放在该布局中。
+
+## HTML 与资源路径
+
+独立成段的 HTML 图片会转换为包含 `Image` 的段落。下面的图片在 AST 中宽度为 `6cm`，HTML 预览仍可使用 `320` 像素。
+
+```markdown
+<img id="profile" src="assets/profile.png" width="320" data-docx-width="6cm" alt="侧面">
+```
+
+`data-docx-width` 和 `data-docx-height` 接受正数，单位可以是 `cm`、`mm`、`in`、`pt` 或 `px`。结构完整的 HTML 插图块和表格块会转换为 `Figure` 和 `Table` 节点。Typeast 保留单元格中支持的公式、文献引用和链接等 Markdown 内容。代码块中的 HTML 示例保持原样。
+
+相对路径以声明它的文件为起点。若 `parts/method.md` 中写有 `assets/plot.png`，相对于 `main.md` 的展开路径就是 `parts/assets/plot.png`。调用渲染器前，本地图片地址会转换为经过编码的绝对路径。DOCX 写出阶段会按输出目录调整本地附件链接。
+
+## 在插件中复用 Markdown 解析能力
+
+根据手头的输入和需要的输出选择入口。
+
+| 任务 | API |
+| --- | --- |
+| 读取一段 Markdown 字符串 | `typeast.engine.parse_markdown(text, directory)` 返回 Pandoc 文档，并转换支持的 HTML。它不会加载模板，所以 `.compose` 链接仍是 `Link`。 |
+| 展开整份原稿 | 用 `engine.expand(source)` 加载入口并调用选中的解析器，查看组合后的块。 |
+| 在自定义解析器里解析一个子模板 | 先调用 `child = ctx.load_template("parts/method.md")`，再调用 `ctx.parse(child)`。子模板使用自己的解析器，自己的构建队列不会执行。 |
+| 按清单组合多个章节 | 从 `typeast.builtins` 导入 `assemble`，在解析器里返回 `assemble(ctx, children)`。它保留子模板的绑定、资源路径和布局。详见[自定义清单](compose.zh-CN.md#自定义清单)。 |
+| 检查或修改组合后的全部块 | 注册 `@post_parse` Hook，通过 `ctx.ast["blocks"]` 访问全文。其他解析器生成的 AST 同样适用。 |
+
+自定义 `@parser` 需要返回完整的 Pandoc 文档，元数据使用带类型标记的 Pandoc 节点。`build`、`parser` 和 `renderer` 等 Typeast 控制字段留在模板配置中。下一阶段的说明可用 `typeast inspect renderers markdown --lang zh-CN` 查看。
+
+## 常见问题
+
+| 现象 | 检查方法 |
+| --- | --- |
+| 章节仍是一个链接 | 使用 `[标题](chapter.md){.compose}`。链接文字方便阅读原稿，实际标题写在子模板中。 |
+| 组合位置不合法 | 把链接独立成段，前后留空行，放在文档顶层或布局中。列表、引用块、表格单元格和绑定了渲染器的 Div 里不能放组合链接。 |
+| 路径或属性不合法 | 使用不含协议、查询参数和片段的相对 `.md` 路径。花括号中只写 `.compose` 和可选的实例 `#id`。 |
+| 锚点有歧义 | 给不同对象分配唯一的 ID。同时检查实例 ID 和文件内部的 ID。 |
+| 引用没有编号 | 先用 `expand()` 查看目标节点，再检查入口的 `post-parse` 队列，以及[编号引用](numbered-references.zh-CN.md)要求的目标结构。 |

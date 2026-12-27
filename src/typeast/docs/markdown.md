@@ -1,14 +1,13 @@
-# Markdown content
+# Markdown renderer
 
 **English** · [简体中文](markdown.zh-CN.md)
 
-The default `markdown` renderer supports headings, paragraphs, lists, tables and inline formatting. Document styles control typography.
-
-In front matter, `include: typeast::presets/review.yml` adds the optional `review` profile. Other enabled plugins can ship YAML too. Use `package::presets/book.yml` for the complete mapping or `package::presets/book.yml::params.renderer` for one subtree. Later lists replace earlier lists.
+The default `markdown` renderer returns the Pandoc blocks in `ctx.blocks` and supplies a running title when it has a section. The DOCX writer applies the document’s styles. For source syntax, file composition and Markdown-to-AST examples, see the [Markdown parser](markdown-parser.md) or run `typeast inspect parsers markdown`.
 
 ```markdown
 ---
 renderer: markdown
+header-title: Field notes
 ---
 
 # Introduction
@@ -16,17 +15,13 @@ renderer: markdown
 A paragraph with **emphasis**.
 ```
 
-The built-in `markdown` parser uses Pandoc to read the text. The `markdown` renderer passes the parsed blocks through. Images resolve relative to their template. The expanded AST keeps paths relative to the entry. All renderers, including `markdown`, receive encoded absolute paths for local images in the body.
+Omit `renderer: markdown` to use the default. In this example the heading stays “Introduction” and a layout can use “Field notes” in its header.
 
-Pandoc title blocks at the start of the body can supply missing document fields. For example, `% A *short* report` followed by `% A. Writer` on the next line supplies a title and author. Explicit settings in the workspace, front matter, profile or run take precedence. Keep Typeast controls in front matter.
+## What reaches the renderer
 
-## Compose multiple files
-
-Put `[Introduction](chapters/intro.md){.compose}` in its own paragraph with blank lines around it. The default parser inserts the child at that position, between paragraphs or inside a layout Div. Ordinary links and link lists stay unchanged. Use `{.compose #intro}` to name an instance. See [composition links](compose.md).
-
-## Figure, table and equation IDs
-
-Attach `{#setup}` to a Markdown image or put `: Results {#runs}` after a table. For a display equation, prefer `<div id="energy">` and `</div>` with blank lines around the math. Pandoc's `::: {#energy}` fence works too. [Numbered references](numbered-references.md) shows both forms and how to use `[](#energy)` without any ID prefix or required class.
+- The entry’s `post-parse` and `pre-render` hooks have run. Local image paths in the body are encoded absolute paths.
+- Nested renderers run first. A parent receives their results in `ctx.blocks`. The default renderer preserves captions, image alt text, links and math.
+- When [numbered-references](numbered-references.md) runs, empty reference links can already contain labels. A custom renderer can read `ctx.meta.inject("numbered-references", default=())` to put matching numbers beside captions or equations.
 
 ## Section output
 
