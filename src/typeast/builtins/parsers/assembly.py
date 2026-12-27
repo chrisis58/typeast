@@ -8,12 +8,12 @@ import subprocess
 from tempfile import TemporaryDirectory
 from urllib.parse import unquote
 
-from typeast.engine import PANDOC_FORMAT, Template, nodes, pandoc, pandoc_executable, parse_markdown
+from typeast.engine import PANDOC_FORMAT, Template, nodes, pandoc_executable, parse_markdown
 from typeast.engine.bindings import (arguments, binding_name, has_parameters, owns_section,
                                      parameter_block, renderer_params, source_name, take_source, with_source)
 from typeast.engine.diagnostics import DiagnosticError
-from typeast.engine.html_blocks import normalize_col_tags, normalize_html_blocks
-from typeast.engine.html_images import normalize_html_images
+from typeast.engine.html_blocks import normalize_col_tags
+from typeast.engine.pipeline import decode_markdown
 from typeast.engine.providers import provided
 
 from .composition import directives, is_layout
@@ -47,16 +47,17 @@ class Assembly:
         root = self.ctx.template
         entry = self._instantiate(graph, include=include_entry)
         self.ctx.report['sources'] = sum(not part.children for part in self.parts)
-        sources, sections = {}, []
+        sources, sections, suffixes = {}, [], {}
         for part in self.parts:
             leaf = part.template
             origin = leaf.path
             stem = "part-" + (re.sub(r"[^\w-]+", "-", origin.stem).strip("-") or "item")
             stem = leaf.identifier or stem
-            identifier, suffix = stem, 1
+            identifier, suffix = stem, suffixes.get(stem, 1)
             while identifier in sources:
                 suffix += 1
                 identifier = f"{stem}-{suffix}"
+            suffixes[stem] = suffix
             sources[identifier] = origin
             renderer = f' renderer="{leaf.renderer}"'
             # A longer outer fence also encloses tables, figures and nested Divs.
@@ -288,6 +289,8 @@ def resolve_instance_ids(parts, origins):
         for old, new in zip(first, current):
             if old != new:
                 renamed.setdefault(old, new)
+        if not renamed:
+            continue
         for _, _, target in nodes(body, "Link"):
             fragment = unquote(target[0][1:]) if target[0].startswith("#") else None
             if fragment in renamed:
@@ -320,15 +323,13 @@ def read_parts(sections, sources, base, reference_dirs):
             for filename, path in files.items():
                 message = message.replace(filename, str(path))
             raise ValueError(message)
-        tree = json.loads(result.stdout)
 
+    tree = decode_markdown(result.stdout, base)
     blocks = tree["blocks"]
     if [b["c"][0][0] if b["t"] == "Div" else None for b in blocks] != list(sources):
         raise ValueError("Expansion lost a template boundary")
     for index, block in enumerate(blocks):
-        fragment = dict(tree, blocks=block['c'][1])
-        normalized = normalize_html_blocks(fragment, base, pandoc)
-        body = block['c'][1] = normalize_html_images(normalized)['blocks']
+        body = block['c'][1]
         for kind in ("Image", "Link"):
             for _, _, target in nodes(body, kind):
                 alias, slash, remainder = target[0].partition("/")

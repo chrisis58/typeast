@@ -560,7 +560,10 @@ typeast: {context: {source: more/file.md}}
             return ctx.blocks
 
         engine = RenderEngine(first, second, card)
-        engine.render(source)
+        with patch.object(engine, '_scan', wraps=engine._scan) as scan:
+            engine.render(source)
+        # The initial binding plan plus one refresh after each mutating hook.
+        self.assertEqual(scan.call_count, 3)
         copy_path = self.root / 'expanded.md'
         copy_path.write_bytes(expanded_markdown(source, self.root, engine=engine))
         self.assertNotIn(b'before', copy_path.read_bytes())

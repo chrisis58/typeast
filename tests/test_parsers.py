@@ -50,6 +50,49 @@ class ParserTests(unittest.TestCase):
             if tail:
                 self.assertEqual(plain(blocks[-1]), 'Included')
 
+    def test_plain_docs_skip_html_rewrites_but_native_image_options_still_apply(self):
+        from typeast.engine import pipeline
+        self.write('leaf.md', 'Text without HTML')
+        entry = self.write('entry.md', '[Leaf](leaf.md){.compose}')
+        with patch.object(pipeline, 'normalize_html_blocks', wraps=pipeline.normalize_html_blocks) as blocks, \
+             patch.object(pipeline, 'normalize_html_images', wraps=pipeline.normalize_html_images) as images:
+            RenderEngine().expand(entry)
+            blocks.assert_not_called()
+            images.assert_not_called()
+            self.write('leaf.md', '![Alt](image.png){data-docx-width="4cm"}')
+            tree = RenderEngine().expand(entry)
+            images.assert_called_once()
+        image, = nodes(tree, 'Image')
+        self.assertEqual(dict(image[0][2]), {'width': '4cm'})
+
+    def test_simple_nested_manifests_only_need_the_joint_reader(self):
+        from typeast.builtins.parsers import assembly, composition
+        self.write('正文/leaf.md', 'Body')
+        self.write('正文/group.md', '  [第一章](leaf.md){.compose #one}\n \t\n[第二章](./leaf.md){#two .compose}\n')
+        entry = self.write('book.md', '# 文档 1\n\n[Chapters](正文/group.md){.compose}')
+        engine = RenderEngine()
+        with patch.object(composition, 'read_markdown', wraps=composition.read_markdown) as discover, \
+             patch.object(assembly, 'read_parts', wraps=assembly.read_parts) as joint, \
+             patch.object(engine, '_scan', wraps=engine._scan) as scan:
+            blocks = engine.render(entry)['blocks']
+        discover.assert_not_called()
+        joint.assert_called_once()
+        scan.assert_called_once()
+        self.assertEqual(blocks[0]['t'], 'Header')
+        self.assertEqual(plain(blocks[0]), '文档 1')
+        self.assertEqual(plain(blocks[1:]), 'BodyBody')
+
+    def test_literal_compose_uses_one_reader_and_never_loads_code_samples(self):
+        from typeast.engine import pipeline
+        sample = '[Example](missing.md){.compose}'
+        for body in ('    ' + sample, '```md\n' + sample + '\n```', '`' + sample + '`'):
+            with self.subTest(body=body):
+                entry = self.write('example.md', body)
+                with patch.object(pipeline, '_run_pandoc', wraps=pipeline._run_pandoc) as read:
+                    tree = RenderEngine().expand(entry)
+                read.assert_called_once()
+                self.assertIn(sample, plain(tree['blocks']))
+
     def test_instance_ids_survive_expansion_and_rebind_repeated_anchors(self):
         self.write('leaf.md', '# Title {#title}\n\n[Local](#title)')
         entry = self.write('entry.md', '[A](leaf.md){.compose #first}\n\n[B](leaf.md){#second .compose}')
@@ -265,11 +308,11 @@ class ParserTests(unittest.TestCase):
         leaf = self.write('leaf.md', '# Title {#name}\n\n[Local](#name)')
         from typeast.builtins.parsers import composition
         with patch.object(Template, 'load', wraps=Template.load) as load, \
-             patch.object(composition, 'parse_markdown', wraps=parse_markdown) as discover:
+             patch.object(composition, 'references', wraps=composition.references) as discover:
             tree = RenderEngine().expand(root)
         for path in (shared, leaf):
             self.assertEqual(sum(c.args[0] == path for c in load.call_args_list), 1)
-        self.assertEqual(sum(c.args[0] == shared.read_text() for c in discover.call_args_list), 1)
+        self.assertEqual(sum(c.args[0].path == shared for c in discover.call_args_list), 1)
         anchors = [attrs[0] for _, attrs, _ in nodes(tree['blocks'], 'Header')]
         self.assertEqual(len(set(anchors)), 3)
         self.assertEqual([target[0] for _, _, target in nodes(tree['blocks'], 'Link')],

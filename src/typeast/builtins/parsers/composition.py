@@ -1,10 +1,50 @@
 """Discover Markdown references before reading their contents as one document."""
 from dataclasses import dataclass
 from pathlib import Path
+import re
 from urllib.parse import unquote, urlsplit
 
-from typeast.engine import Template, nodes, parse_markdown
+from typeast.engine import Template, nodes
 from typeast.engine.diagnostics import DiagnosticError
+from typeast.engine.pipeline import read_markdown
+
+
+# A deliberately narrow subset. All other syntax goes to Pandoc, which also
+# reads and verifies every slot in the final joint document.
+_MANIFEST_HEADING = re.compile(r' {0,3}#{1,6} +\w[\w .,:，。：–—-]*')
+_MANIFEST_LINK = re.compile(
+    r' {0,3}\[[\w .,:，。：–—-]*\]\(([\w./-]+\.md)\)'
+    r'\{(?:\.compose(?: +#[\w-]+)?|#[\w-]+ +\.compose)\}[ \t]*'
+)
+
+
+def _target(target, source):
+    url = urlsplit(target)
+    path = Path(unquote(url.path))
+    if (url.scheme or url.netloc or url.query or url.fragment or path.anchor
+            or path.suffix.lower() != '.md'):
+        raise DiagnosticError('invalid_template', f'Expected a relative .md path for .compose: {target}',
+                              path=source)
+    return path
+
+
+def _manifest_paths(template):
+    """Accept isolated composition links and simple ATX headings only."""
+    targets = []
+    separated = True
+    for line in template.body.split('\n'):
+        if not line.strip(' \t'):
+            separated = True
+            continue
+        if not separated:
+            return None
+        separated = False
+        match = _MANIFEST_LINK.fullmatch(line)
+        if match:
+            targets.append(match[1])
+        elif not _MANIFEST_HEADING.fullmatch(line):
+            return None
+    return [_target(target, template.path) for target in targets]
 
 
 def _directive(block):
@@ -30,13 +70,7 @@ def directives(blocks, source):
             (_, classes, attrs), _, (target, _) = link
             if classes != ['compose'] or attrs:
                 raise DiagnosticError('invalid_template', 'Expected {.compose} with an optional #id', path=source)
-            url = urlsplit(target)
-            path = Path(unquote(url.path))
-            if (url.scheme or url.netloc or url.query or url.fragment or path.anchor
-                    or path.suffix.lower() != '.md'):
-                raise DiagnosticError('invalid_template', f'Expected a relative .md path for .compose: {target}',
-                                      path=source)
-            yield block, path, link
+            yield block, _target(target, source), link
         elif is_layout(block):
             yield from directives(block['c'][1], source)
         elif any('compose' in attr[1] for attr, _, _ in nodes(block, 'Link')):
@@ -46,10 +80,15 @@ def directives(blocks, source):
 
 
 def references(template):
-    # An apparently unused note may be referenced in another file. The final
-    # joint reader (or the ordinary reader if no edges exist) checks warnings.
-    tree = parse_markdown(template.body, template.path.parent, fail_on_warnings=False)
-    return [path for _, path, _ in directives(tree['blocks'], template.path)]
+    """Return graph edges and, for an ordinary document, a reusable clean AST."""
+    paths = _manifest_paths(template)
+    if paths:
+        return paths, None
+    # An apparently unused note may be referenced in another file. The joint
+    # reader checks warnings. Without edges, retry strictly only for diagnostics.
+    tree, diagnostics = read_markdown(template.body, template.path.parent, fail_on_warnings=False)
+    paths = [path for _, path, _ in directives(tree['blocks'], template.path)]
+    return paths, None if paths or diagnostics else tree
 
 
 @dataclass(frozen=True)
@@ -91,7 +130,7 @@ class CompositionGraph:
         links = ()
         if template.parser == 'markdown' and '.compose' in template.body:
             try:
-                links = references(template)
+                links, _ = references(template)
             except DiagnosticError:
                 raise
             except ValueError as error:

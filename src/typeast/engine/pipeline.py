@@ -45,7 +45,7 @@ def pandoc_executable():
     return str(Path(shutil.which(candidate) or candidate).resolve())
 
 
-def pandoc(args, source_dir, data=None, *, fail_on_warnings=True):
+def _run_pandoc(args, source_dir, data=None, *, fail_on_warnings=True):
     flags = ["--fail-if-warnings"] if fail_on_warnings else []
     process = subprocess.run(
         [pandoc_executable(), *flags, *args], input=data, cwd=source_dir,
@@ -53,24 +53,56 @@ def pandoc(args, source_dir, data=None, *, fail_on_warnings=True):
     )
     if process.returncode:
         raise ValueError(process.stderr.decode("utf-8", errors="replace").strip())
-    return process.stdout
+    return process
+
+
+def pandoc(args, source_dir, data=None, *, fail_on_warnings=True):
+    return _run_pandoc(args, source_dir, data, fail_on_warnings=fail_on_warnings).stdout
+
+
+def decode_markdown(data, directory):
+    """Decode a Pandoc document, skipping whole-tree rewrites it cannot need."""
+    kinds = set()
+
+    def record(node):
+        kind = node.get('t')
+        if isinstance(kind, str):
+            kinds.add(kind)
+        return node
+
+    tree = json.loads(data, object_hook=record)
+    if 'RawBlock' in kinds:
+        tree = normalize_html_blocks(tree, directory, pandoc)
+    # Raw HTML can produce images. Native images can also set data-docx-width.
+    if kinds.intersection(('RawBlock', 'RawInline', 'Image')):
+        tree = normalize_html_images(tree)
+    return tree
+
+
+def read_markdown(text, directory, *, fail_on_warnings=True):
+    """Keep reader diagnostics so a speculative read can be reused when clean."""
+    process = _run_pandoc(["-f", PANDOC_FORMAT, "-t", "json"], directory, normalize_col_tags(text).encode(),
+                          fail_on_warnings=fail_on_warnings)
+    return decode_markdown(process.stdout, directory), process.stderr
 
 
 def parse_markdown(text, directory, *, fail_on_warnings=True):
-    tree = json.loads(pandoc(["-f", PANDOC_FORMAT, "-t", "json"], directory, normalize_col_tags(text).encode(),
-                              fail_on_warnings=fail_on_warnings))
-    return normalize_html_images(normalize_html_blocks(tree, directory, pandoc))
+    tree, _ = read_markdown(text, directory, fail_on_warnings=fail_on_warnings)
+    return tree
 
 
 def nodes(value, kind):
-    if isinstance(value, list):
-        for item in value:
-            yield from nodes(item, kind)
-    elif isinstance(value, dict):
+    if isinstance(value, dict):
         if value.get("t") == kind:
             yield value["c"]
-        # Metadata maps have arbitrary keys; AST nodes store children under c.
-        for child in value.values():
+        # Metadata maps have arbitrary keys. Only containers can hold more nodes.
+        children = value.values()
+    elif isinstance(value, list):
+        children = value
+    else:
+        return
+    for child in children:
+        if isinstance(child, (dict, list)):
             yield from nodes(child, kind)
 
 
@@ -546,10 +578,9 @@ class RenderPipeline:
         entry.assign()
         return bindings, containers
 
-    def _validate_bindings(self, root, tree):
+    def _validate_bindings(self, parsed):
         from .layouts import mark_flow
 
-        parsed = root, tree, *self._scan(root, tree)
         root, tree, plan, containers = mark_flow(parsed, self)
         self._style_renderers.add(root.renderer)
         names = frozenset([root.renderer, *(item.name for item in plan.values())])
@@ -687,10 +718,10 @@ class RenderPipeline:
             steps.append((step.name, step.callback))
         return steps
 
-    def _apply_ast_steps(self, stage, steps, root, tree):
+    def _apply_ast_steps(self, stage, steps, parsed):
+        root, tree, plan, containers = parsed
         context_type = {'post-parse': PostParseContext, 'pre-render': PreRenderContext}[stage]
         for name, prepare in steps:
-            plan, _ = self._scan(root, tree)
             with self.trace.run(stage, name) as run:
                 prepare(context_type(tree, root.path.parent, plan, log=run.log, report=run.report,
                                      _progress=self._progress))
@@ -698,14 +729,17 @@ class RenderPipeline:
                     raise ValueError(f'{root.path}: {name} must leave ast.meta as a mapping')
                 self._check_entry_config(tree['meta'], root.path, stage, name)
                 root.params = tree['meta']
-                self._scan(root, tree)
+                # Rebuild inside this hook's trace. The next consumer can use
+                # this plan until another callback has had access to the AST.
+                plan, containers = self._scan(root, tree)
+        return root, tree, plan, containers
 
-    def _finish_parse(self, root, tree, ast_steps, *, run_pre_render):
-        self._apply_ast_steps('post-parse', ast_steps['post-parse'], root, tree)
+    def _finish_parse(self, parsed, ast_steps, *, run_pre_render):
+        parsed = self._apply_ast_steps('post-parse', ast_steps['post-parse'], parsed)
         if run_pre_render:
             emit_progress(self._progress, 'stage', 'RENDER')
-            self._apply_ast_steps('pre-render', ast_steps['pre-render'], root, tree)
-        return self._validate_bindings(root, tree)
+            parsed = self._apply_ast_steps('pre-render', ast_steps['pre-render'], parsed)
+        return self._validate_bindings(parsed)
 
     def _load_entry(self, target, *, overrides=None, profile=None):
         self._reset_execution()
@@ -717,7 +751,8 @@ class RenderPipeline:
         return self._parse_loaded_template(root, run_pre_render=run_pre_render)
 
     def _parse_loaded_template(self, root, *, run_pre_render=True):
-        root, tree = self._parse_source(root)
+        parsed = self._parse_source(root)
+        root = parsed[0]
         build = build_metadata(root.params, root.path)
         try:
             ast_steps = {stage: self._parse_queue(build, stage) for stage in ('post-parse', 'pre-render')}
@@ -727,7 +762,7 @@ class RenderPipeline:
         if not build:
             root.params.pop('build', None)
         self._entry_build = deepcopy(build)
-        return self._finish_parse(root, tree, ast_steps, run_pre_render=run_pre_render)
+        return self._finish_parse(parsed, ast_steps, run_pre_render=run_pre_render)
 
     def _parse_source(self, root):
         """Run the entry source hooks and parser. Only the parser assembles children."""
@@ -736,14 +771,14 @@ class RenderPipeline:
         self._parser_renderers = MappingProxyType({n: h.__typeast_renderer__ for n, h in self.renderers.items()})
         tree = self._parse_input(root)
         tree['meta'] = root.params
-        self._scan(root, tree, resources='load')
+        plan, containers = self._scan(root, tree, resources='load')
         self._reference_dirs.clear()
-        return root, tree
+        return root, tree, plan, containers
 
     def _parser_output(self, target, base, *, overrides=None, profile=None):
         """Keep pending AST queues in the document and stop at the parser boundary."""
         entry = self._load_entry(target, overrides=overrides, profile=profile)
-        root, tree = self._parse_source(entry)
+        root, tree, _, _ = self._parse_source(entry)
         meta = with_source(tree['meta'], source_name(self._source, base))
         if root.renderer != 'markdown':
             meta['renderer'] = root.renderer

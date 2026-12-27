@@ -219,8 +219,9 @@ class _PlanEngine(WorkspaceEngine):
         self.templates[0]['queues'][stage] = [name for name, _ in steps]
         return steps
 
-    def _finish_parse(self, root, tree, ast_steps, *, run_pre_render):
-        result = super()._finish_parse(root, tree, ast_steps, run_pre_render=run_pre_render)
+    def _finish_parse(self, parsed, ast_steps, *, run_pre_render):
+        result = super()._finish_parse(parsed, ast_steps, run_pre_render=run_pre_render)
+        root = result[0]
         self.templates[0].update(parser=root.parser, renderer=root.renderer)
         paths = [part['path'] for part in self.parts]
         self.ast_schedule = {

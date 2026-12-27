@@ -10,7 +10,9 @@ from .composition import CompositionGraph, references
 def markdown(ctx):
     template = ctx.template
     if '.compose' in template.body:
-        refs = references(template)
+        refs, tree = references(template)
+        if tree is not None:
+            return tree
         if refs:
             graph = CompositionGraph(ctx).discover(refs)
             return Assembly(ctx).read(graph, include_entry=True)

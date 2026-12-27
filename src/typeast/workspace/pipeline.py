@@ -232,11 +232,11 @@ class WorkspaceEngine(RenderEngine):
                         break
         return super()._child_parameters(params, path)
 
-    def _finish_parse(self, root, tree, ast_steps, *, run_pre_render):
+    def _finish_parse(self, parsed, ast_steps, *, run_pre_render):
         if self._legacy_svg and not ast_steps['pre-render']:
             step = self._require_hook('pre-render', 'svg-rasterize')
             ast_steps['pre-render'].append((step.name, step.callback))
-        return super()._finish_parse(root, tree, ast_steps, run_pre_render=run_pre_render)
+        return super()._finish_parse(parsed, ast_steps, run_pre_render=run_pre_render)
 
     def _load(self, path, *, child=False, overrides=None, profile=None):
         template = super()._load(path, child=child, overrides=overrides, profile=profile)
