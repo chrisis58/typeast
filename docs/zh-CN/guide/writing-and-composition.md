@@ -42,6 +42,40 @@ title: 系统架构说明
 
 完整规则见内置文档 [组合链接](/zh-CN/builtins/compose)。
 
+## 引用图、表和公式 {#numbered-references}
+
+给每个对象取一个稳定的 ID，例如 `energy`。按需启用 [`numbered-references` Hook](/zh-CN/builtins/numbered-references)，由它根据组合后的 Pandoc AST 判断类型。把公式移到另一章后重新构建，`[](#energy)` 会随之更新。需要保留自己的链接文字时可写 `[能量关系](#energy)`。
+
+```markdown
+---
+lang: zh-CN
+build:
+  post-parse: [numbered-references]
+---
+
+实验装置见[](#setup)，耗时见[](#runs)。能量关系见[](#energy)。
+
+![实验装置](assets/setup.png){#setup}
+
+| 组别 | 耗时（秒） |
+| ---- | ---------: |
+| A    |          8 |
+
+: 实验耗时 {#runs}
+
+<div id="energy">
+
+$$
+E = mc^2
+$$
+
+</div>
+```
+
+使用 VS Code 写作时，公式推荐用 HTML Div。起止标签与公式之间各留一个空行。Pandoc 围栏 Div（`::: {#energy}` … `:::`）生成相同结果。容器内只放一个独立公式即可，`.equation` 可省略。
+
+三处链接依次显示为“图 1”“表 1”和“式 1”。渲染器可以使用同一套编号排版题注和公式。默认 Markdown 渲染器保留原稿中的题注和公式。
+
 ## 在正文中绑定自定义渲染器
 
 通过 Pandoc 围栏 Div 的 `renderer="..."` 属性在正文任意位置调用已注册渲染器：

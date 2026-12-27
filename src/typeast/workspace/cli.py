@@ -6,7 +6,7 @@ import sys
 
 from typeast.engine.diagnostics import DiagnosticError
 from typeast.engine.arguments import add_assignments
-from ._terminal import console_for, use_rich
+from ._terminal import console_for, interactive, use_rich
 from .scaffold import STARTERS, _create_workspace
 
 
@@ -277,7 +277,8 @@ def main(argv=None):
             with progress:
                 result = render(args.source, output=args.output, config=args.config, profile=args.profile,
                                 progress=progress, **_runtime_options(args))
-        print('DOCX: ' + str(result))
+        if not progress.uses_live_display or not interactive(sys.stdout):
+            print('DOCX: ' + str(result))
     except (ValueError, OSError, RuntimeError, ImportError) as error:
         if progress is None:
             print('Error: ' + str(error), file=sys.stderr)

@@ -97,12 +97,15 @@ typeast check manuscript/main.md --json
 
 ```sh
 typeast publish manuscript/main.md
+typeast publish manuscript/main.md > result.txt
 typeast publish manuscript/main.md --progress plain 2> build.log
 typeast render manuscript/main.md -o preview.docx --progress rich
 typeast publish manuscript/main.md --quiet
 ```
 
-默认的 `auto` 模式根据 **stderr** 判断是否启用 Rich 实时视图。单独重定向 stdout 时，终端仍会显示进度。最终的 `DOCX:` 路径写入 stdout。`init`、`inspect` 和 `check` 的 JSON 输出不受影响。
+`publish` 和 `render` 都将进度写入 **stderr**。默认的 `auto` 模式在 stderr 连接交互终端时启用 Rich 实时视图。如果 **stdout** 也连接交互终端，DOCX 路径只在摘要中显示一次，末尾不再重复打印 `DOCX:` 行。
+
+脚本可以通过管道或重定向读取 stdout。例如，使用 `> result.txt` 时，构建成功后文件中只有一行 `DOCX: <路径>`，终端仍显示实时摘要。使用 `--progress plain`、`--quiet` 或重定向 stderr 时，stdout 也会保留这行结果。即使指定了 `--progress rich`，重定向 stderr 也不会隐藏 stdout 中的路径。`init`、`inspect` 和 `check` 的 JSON 输出不受影响。
 
 - **`plain`** 逐行输出带时间戳的日志。等待期间每五秒重复提示当前操作。重定向 stderr 或将 `TERM` 设为 `dumb`、`unknown` 时，默认使用此模式。
 - **`rich`** 在交互终端原地刷新。重定向时会写入静态摘要，不含光标控制序列。设置 `NO_COLOR` 可关闭颜色。
@@ -110,6 +113,8 @@ typeast publish manuscript/main.md --quiet
 `publish` 依次展示 `INIT`、`LOAD`、`PARSE`、`RENDER` 和 `PUBLISH`。每次执行的 Hook 都按顺序单独列出耗时，包括重复调用。`render` 在 `RENDER` 结束。
 
 进度条分别统计已完成的渲染器调用和 `svg-rasterize` 处理的本地 SVG 文件。同一 SVG 被多次引用时只计一次。等待 Pandoc 或 Word 等无法预知总量的操作时，界面显示当前操作和耗时。结束时会列出产物路径和大小。失败时可查看出错的阶段或 Hook、可用的修复提示，以及模板循环引用的路径树。
+
+`publish` 摘要使用[构建报告](./build-report)中的 `elapsed_seconds`，包含发布后动作的耗时。Word 操作连续 15 秒没有进度更新时，纯文本日志和实时界面会提示检查隐藏的对话框以及 `TEMP`、`TMP` 目录的写入权限。Word 会继续运行。需要保留每个操作的日志时，可使用 `--progress plain`。
 
 ## 初始化工作区（`init`）
 

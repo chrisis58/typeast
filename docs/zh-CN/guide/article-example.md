@@ -23,7 +23,9 @@ description: 预览六页可编辑的 Word 论文，跟踪 CSV 数据如何生�
 
 <!-- @include: @/.vitepress/article.inc#equation -->
 
-解析完成后，`cross-references` 遍历组合后的 Pandoc AST。即使正文先写 `[](#eq_bos)`，后面才定义公式，也能生成带编号的跳转链接；调整章节顺序时，图、表与公式编号全部自动重算，公式在 Word 中仍可编辑。
+文章示例使用自身的 `cross-references` Hook 和 ID 前缀约定。新稿可以选用内置的 [`numbered-references`](/zh-CN/builtins/numbered-references)，由它根据结构识别目标，ID 可以直接取名为 `files` 或 `energy`。
+
+解析完成后，文章插件的 `cross-references` 遍历组合后的 Pandoc AST。即使正文先写 `[](#eq_bos)`，后面才定义公式，也能生成带编号的跳转链接；调整章节顺序时，图、表与公式编号全部自动重算，公式在 Word 中仍可编辑。
 
 参考文献与引用同样具备类 LaTeX 的自动排序与编号能力：入口文件声明了 `bibliography: paper.bib`、`csl: ../apa.csl` 和 `link-citations: true`，引擎内置的 Pandoc `--citeproc` 会自动格式化正文中的 `[@key]` 并按 CSL 规则排序生成文末 11 条文献。更换顺序编码 CSL 即可按首次引用顺序自动编号（`[1], [2]`）；如需超出 CSL 的定制规则（如中英文文献分组排序、严格缺漏校验或自定义引用样式），也可通过 `@post_parse` Hook 与自定义 `@renderer` 接管。
 

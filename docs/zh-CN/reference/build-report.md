@@ -15,7 +15,10 @@ Typeast 提供两套面向脚本、CI 流水线和 AI Coding Agent 的结构化 
 
 ### 主要顶层字段
 
-- `build_profile`、`timings_seconds`、`elapsed_seconds` — 实际生效的 profile 与各阶段耗时统计。未选择 profile 时为 `null`。
+- `build_profile` 记录实际生效的 profile，未选择时为 `null`。
+- `status` 在发布后队列执行期间为 `running`，结束时为 `completed` 或 `failed`。队列为空时，首次写出的就是最终报告。
+- `elapsed_seconds` 从选择输入计时，直到最后一个实际执行的动作结束，包含 PDF 导出。CLI 发布摘要使用同一数值。`generated_utc` 记录当前报告的生成时间。
+- `timings_seconds` 按操作名称汇总耗时。例如多次调用 `export-pdf` 的耗时累加到 `Post-publish: export-pdf`，每次调用的明细见 `hooks`。嵌套操作的计时有重叠，直接求和会重复计算。
 - `style_sets` — 实际激活的样式集排序列表（比预检更准确，因为 `pre-render` 可能改动绑定）。
 - `parsers` — 按启动顺序记录解析器调用（`source`、`status`、`elapsed_seconds`、`report`）；联合读取记为一次 `markdown`，叶模板出现次数记在 `report.sources`。
 - `hooks` — 按阶段分组记录实际执行的 Hook（重复步骤各自单独计时）。
@@ -27,6 +30,18 @@ Typeast 提供两套面向脚本、CI 流水线和 AI Coding Agent 的结构化 
 显式选择输入后，报告包含 `input.provider` 和 `input.identity`。使用 `--input git:HEAD` 时，标识为解析后的完整提交哈希。直接构建当前工作树时没有这一字段。
 
 在 `hooks.pre-publish` 数组中，[Git 审阅](../builtins/git-review)的 `git-review.report` 用 `target_profile` 和 `base_profile` 记录两边实际采用的 profile。`null` 表示使用基础配置。基准缺少目标所选的 profile 时，报告会额外记录 `profile_fallback: missing-in-base`。
+
+### 如何判断发布结果
+
+发布后 Hook 可通过 `ctx.build_report` 读取初始报告。队列执行完毕或失败时，Typeast 会更新这份报告。动作失败会中止后续队列，已发布的 DOCX 保留。可在 `post_publish` 查看失败原因，在 `hooks.post-publish` 查看失败动作的用时和已写入的明细。发布前失败会保留已有的 DOCX 和报告。
+
+| 字段 | 判断依据 |
+| --- | --- |
+| `word_toc_update` | 记录目录域刷新结果。`pending` 表示目录仍待更新。没有目录时为 `not-applicable`。 |
+| `word_export` | 记录 Word 会话的分页和保存后重开检查结果。`timings_seconds` 按操作汇总用时，执行刷新时 `pass_history` 说明各轮排版的结果。 |
+| `word_navigation` | 记录最终文件中链接和书签的验收结果。即使目录已全部刷新，初始值也为 `not-run`。[发布后检查](../extending/word-and-postprocess#navigation-checks)可以报告 `passed`、`failed` 或 `not-applicable`。 |
+
+使用 [SVG 栅格化](../builtins/svg-rasterize)时，在 `hooks.pre-render` 中查看 `svg-rasterize.report.images`。每条记录包含图片来源、实际 PNG 像素尺寸、尺寸依据以及被忽略的设置。
 
 ### 报告片段示例
 

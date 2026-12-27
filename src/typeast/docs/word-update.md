@@ -12,3 +12,9 @@ build:
 Run `typeast publish entry.md` to update fields and save the results. To keep existing steps, add the hook with `pre-publish-append`. Check whether a layout hook already updates fields to avoid running the same work twice.
 
 Both `check` and `render` skip the pre-publication queue.
+
+## Inspect a Word update
+
+Use `typeast publish entry.md --progress plain` for a log of startup, opening, initial pagination, field updates, saves and reopening. If progress pauses for 15 seconds, check for a hidden Word dialog. If Word cannot create a work file, verify that the current user can write to `TEMP`, `TMP` and the Word cache. The waiting hint leaves Word running.
+
+In the build report, `word_export.timings_seconds` groups operations. Check `quit` and `release_com` separately when Word takes a long time to exit. Windows may still be releasing COM resources after the Word instance has quit. `word_export.pass_history` records how long each pass took and why another pass was needed. `word_toc_update` describes directory updates. `word_navigation` remains `not-run` until a post-publication hook reports a check of the final file's links or bookmarks.

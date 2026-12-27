@@ -23,7 +23,9 @@ The [implementation section][image] gives its figure the anchor `#fig_files`. Th
 
 <!-- @include: @/.vitepress/article.inc#equation -->
 
-After parsing, `cross-references` walks the combined Pandoc AST. It resolves `[](#eq_bos)` even when the reference comes before the formula, and renumbering happens automatically whenever you reorder sections—Word displays a numbered link to the editable equation.
+The article plugin defines its own `cross-references` hook and uses ID prefixes. For new manuscripts, the built-in [`numbered-references`](/builtins/numbered-references) hook recognizes targets from their structure and accepts IDs such as `files` and `energy`.
+
+After parsing, the article's `cross-references` hook walks the combined Pandoc AST. It resolves `[](#eq_bos)` even when the reference comes before the formula, and renumbering happens automatically whenever you reorder sections—Word displays a numbered link to the editable equation.
 
 Citations work the same way as in LaTeX: the entry declares `bibliography: paper.bib`, `csl: ../apa.csl`, and `link-citations: true`, so Typeast's built-in Pandoc `--citeproc` formats `[@key]` citations and sorts the 11 references automatically. Swapping `csl` switches to citation-order numbering (`[1], [2]`), while custom `@post_parse` hooks and `@renderer` extensions can take over whenever you need rules beyond CSL (such as bilingual reference grouping, strict key checks, or custom citation styles).
 

@@ -89,6 +89,10 @@ How the Word pagination loop converges:
    - Override the default limit of 30 layout iterations by setting `max_layout_changes` on the callback.
    - In the build report, `word_export.passes` counts all passes (including layout-only passes) while `word_export.field_update_passes` counts full field refreshes. Progress messages distinguish both phases.
 
+Check `word_export.timings_seconds` to separate startup, file opening, initial pagination, field updates, saves and reopening. Each `pass_history` entry records `number`, `mode` (`fields`, `layout` or `page-numbers`), `outcome` and `elapsed_seconds`. For example, `changed-in-place` and `reopened` show how an edit took effect. A `full-refresh` after a page check gives the reason, such as `page-count`. The final `stable` entry includes the page count. Pass times include the operations they call.
+
+Word automation errors identify the operation in `field`, such as `word.initial_pagination` or `word.save`. Typeast keeps the original diagnostic when a plugin callback fails. If multiple layout hooks run, inspect the `word_export` in each hook's `report` for its own session.
+
 ## Post-publication actions (`@post_publish`)
 
 Post-publication hooks run after Typeast writes the DOCX and the initial `.build.json`. Their paths are available as `ctx.docx` and `ctx.build_report`.
@@ -96,6 +100,23 @@ Post-publication hooks run after Typeast writes the DOCX and the initial `.build
 - Declare `requires_word=True` for discovery when the action launches Word (post-publication hooks manage their own Word session).
 - Return `PostPublishResult(message, outputs=())` or `None`. If the action creates files, pass their paths in the `outputs` tuple.
 - If a post-publication action fails, subsequent actions stop and publication exits non-zero, while the published DOCX and report remain intact on disk with `post_publish` recording completed and failed steps.
+
+### Report navigation checks {#navigation-checks}
+
+A document can contain internal links without a table of contents. In a `@post_publish` hook, check the targets in `ctx.docx` and write `ctx.report["word_navigation"]`. Keep counts or the scope of the check in the same hook report. For example, if your plugin's `check_targets` returns the number checked and a list of missing targets, use the following hook.
+
+```python
+@post_publish("check-links")
+def check_links(ctx):
+    count, missing = check_targets(ctx.docx)
+    ctx.report["targets"] = count
+    if missing:
+        ctx.report["word_navigation"] = "failed"
+        raise ValueError(f"{len(missing)} unresolved targets")
+    ctx.report["word_navigation"] = "passed" if count else "not-applicable"
+```
+
+An explicit `failed` takes precedence. Only completed hooks can report `passed` or `not-applicable`, in that order of precedence. Without a result, `word_navigation` stays `not-run`. Raise an exception to stop the queue and fail the command. Reporting a status alone leaves queue control with the plugin.
 
 ### Check new publications and existing DOCX files {#document-checks}
 

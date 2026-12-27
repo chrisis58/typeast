@@ -12,6 +12,12 @@ def use_rich(mode, stream):
     return mode == 'rich' or (mode == 'auto' and interactive(stream))
 
 
+def waiting_hint(message, elapsed):
+    if elapsed >= 15 and 'Word: ' in message:
+        return 'Check Word for a hidden dialog and verify writable TEMP/TMP folders.'
+    return ''
+
+
 def console_for(stream):
     from rich.console import Console
 

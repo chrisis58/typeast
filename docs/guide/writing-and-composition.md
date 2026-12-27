@@ -42,6 +42,39 @@ The following chapter describes our method.
 
 See the full built-in help for [composition links](/builtins/compose).
 
+## Reference figures, tables and equations {#numbered-references}
+
+Give each object a stable ID. The optional [`numbered-references` hook](/builtins/numbered-references) identifies its type from the combined Pandoc AST. A name such as `energy` is sufficient. After moving the formula to another chapter, rebuild to update `[](#energy)`. Use `[energy relation](#energy)` to keep your own link text.
+
+```markdown
+---
+build:
+  post-parse: [numbered-references]
+---
+
+See [](#setup), [](#runs) and [](#energy).
+
+![Test setup](assets/setup.png){#setup}
+
+| Run | Time (s) |
+| --- | -------: |
+| A   |        8 |
+
+: Run times {#runs}
+
+<div id="energy">
+
+$$
+E = mc^2
+$$
+
+</div>
+```
+
+Prefer the HTML Div for formulas when writing in VS Code. Leave a blank line between each tag and the math. Pandoc's fenced Div (`::: {#energy}` … `:::`) produces the same result. Keep only one display formula inside the Div. The `.equation` class is optional.
+
+The hook fills the three links with “Figure 1”, “Table 1” and “Equation 1”. Renderers can use the same numbers to style captions and equations. The default Markdown renderer preserves your original captions and math.
+
 ## Binding custom renderers in the body
 
 Invoke any registered renderer inside Markdown using a Pandoc fenced Div with `renderer="..."`:

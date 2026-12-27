@@ -15,7 +15,7 @@ def export_pdf(ctx):
     target = ctx.docx.with_suffix('.pdf')
     with TemporaryDirectory(dir=target.parent, prefix='.typeast-pdf-') as folder:
         staged = Path(folder) / 'document.pdf'
-        export_pdf_with_word(ctx.docx, staged)
+        export_pdf_with_word(ctx.docx, staged, progress=ctx.log.info, report=ctx.report)
         with staged.open('rb') as stream:
             if stream.read(5) != b'%PDF-':
                 raise RuntimeError(f'Word did not produce a PDF for {ctx.docx}')

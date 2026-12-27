@@ -1,5 +1,6 @@
 """SVG metadata controls PNG output through the normal build pipeline."""
 from io import BytesIO
+import json
 from pathlib import Path
 from struct import unpack
 from tempfile import TemporaryDirectory
@@ -88,6 +89,50 @@ class SvgRasterizeTests(unittest.TestCase):
         self.assertTrue(dimensions)
         with self.assertRaisesRegex(ValueError, 'at most one raster'):
             read_svg(example(tag + tag))
+
+    def test_ignored_settings_warn_once_per_file_and_report_embedded_dimensions(self):
+        old = '<raster xmlns="urn:example:svg" width="480"/>'
+        good = '<raster xmlns="urn:typeast:svg" width="300"/>'
+        self.write('old.svg', SVG % f'<metadata>{old}</metadata>')
+        self.write('mixed.svg', SVG % f'<metadata>{old}{good}</metadata>')
+        self.write('ordinary.svg', SVG % '<metadata><!-- note --><other width="123"/></metadata>')
+        self.write_svg('print.svg', 'docx-width="4cm"')
+        entry = self.write('entry.md', f'---\n{QUEUE}---\n'
+                           '![One](old.svg)\n\n![Two](old.svg)\n\n![Mixed](mixed.svg)\n\n'
+                           '![Plain](ordinary.svg)\n\n![Print](print.svg)\n')
+        log = []
+        output = publish(entry, progress=log.append)
+        warnings = [line for line in log if 'WARNING' in line]
+        self.assertEqual(len(warnings), 2)
+        self.assertIn('old.svg', warnings[0])
+        self.assertIn('mixed.svg', warnings[1])
+        report = json.loads(output.with_suffix('.build.json').read_text(encoding='utf-8'))
+        stats = report['hooks']['pre-render'][0]['svg-rasterize']['report']
+        self.assertEqual((stats['references'], stats['converted'], stats['cache_hits']), (5, 4, 1))
+        old, mixed, ordinary, printed = stats['images']
+        for image in (old, mixed):
+            warning, = image['warnings']
+            self.assertIn('urn:example:svg', warning)
+            self.assertIn('urn:typeast:svg', warning)
+        for image in (ordinary, printed):
+            self.assertNotIn('warnings', image)
+        for image in (old, ordinary, printed):
+            self.assertEqual((image['settings'], image['width'], image['height']), ('intrinsic', 80, 40))
+        self.assertEqual((mixed['settings'], mixed['width'], mixed['height']), ('metadata', 300, 150))
+
+    def test_missing_namespace_misplaced_and_misspelled_settings(self):
+        for body, message in [
+            ('<metadata><raster xmlns="" width="120"/></metadata>', 'urn:typeast:svg'),
+            ('<metadata><raster height="120"/></metadata>', 'urn:typeast:svg'),
+            ('<raster xmlns="urn:typeast:svg" width="120"/>', 'misplaced'),
+            ('<metadata><raster xmlns="urn:typeast:svg" widht="120"/></metadata>', 'widht'),
+        ]:
+            with self.subTest(body=body):
+                warnings = []
+                path = self.write('figure.svg', SVG % body)
+                self.assertEqual(read_svg(path, warn=warnings.append)[1:], ({}, []))
+                self.assertEqual(len(warnings), 1)
+                self.assertIn(message, warnings[0])
 
     def test_invalid_metadata_names_the_source_and_dimension(self):
         entry = self.write('body.md', f'---\n{QUEUE}---\n![Flow](bad.svg)\n')

@@ -1,16 +1,22 @@
+from contextlib import contextmanager
 from io import BytesIO
+import json
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import sys
 from types import ModuleType, SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
+from weakref import ref
 from zipfile import ZipFile
 
 from lxml import etree as ET
 from typeast.engine import DiagnosticError
 from typeast.workspace import publish
-from typeast.workspace.word import clear_refresh_requests, index_results, update_with_word, NS, W
+from typeast.workspace.word import (
+    AppliedWordLayout, clear_refresh_requests, export_pdf_with_word, index_results, update_with_word, NS, W,
+)
 
 
 def fixture():
@@ -30,6 +36,24 @@ def fixture():
         z.writestr('word/settings.xml', f'<w:settings xmlns:w="{W}"><w:updateFields w:val="true"/></w:settings>')
         z.writestr('word/media/image.bin', b'preserved media')
     return data.getvalue()
+
+
+@contextmanager
+def private_word():
+    word = Mock(Version='16.0')
+    document = word.Documents.Open.return_value
+    document.TablesOfContents.Count = 1
+    document.TablesOfFigures.Count = 0
+    item = document.TablesOfContents.Item.return_value.Range
+    item.Fields.Count = 0
+    item.Start, item.Text = 1, 'Chapter one12'
+    document.StoryRanges = ()
+    document.ComputeStatistics.return_value = 12
+    client = SimpleNamespace(DispatchEx=Mock(return_value=word))
+    com = Mock()
+    modules = {'pythoncom': com, 'win32com': SimpleNamespace(client=client), 'win32com.client': client}
+    with (patch.dict(sys.modules, modules), patch('typeast.workspace.word.os', SimpleNamespace(name='nt'))):
+        yield word, document, client, com
 
 
 class WordExportTests(unittest.TestCase):
@@ -74,6 +98,170 @@ class WordExportTests(unittest.TestCase):
             word.assert_not_called()
         self.assertTrue(path.is_file())
 
+    def test_operation_diagnostics_keep_com_cause_and_release_the_session(self):
+        for step in ('start', 'open', 'initial_pagination', 'fields', 'directories', 'save', 'reopen'):
+            with self.subTest(step=step), private_word() as (word, doc, client, com):
+                error = RuntimeError('Word cannot create the work file')
+                error.hresult = -2147024891
+                if step == 'start':
+                    client.DispatchEx.side_effect = error
+                elif step == 'open':
+                    word.Documents.Open.side_effect = error
+                elif step == 'initial_pagination':
+                    doc.Repaginate.side_effect = error
+                elif step == 'fields':
+                    story = Mock(NextStoryRange=None)
+                    story.Fields.Update.side_effect = error
+                    doc.StoryRanges = (story,)
+                elif step == 'directories':
+                    doc.TablesOfContents.Item.return_value.Update.side_effect = error
+                elif step == 'save':
+                    doc.Save.side_effect = error
+                else:
+                    word.Documents.Open.side_effect = [doc, error]
+                with self.assertRaises(DiagnosticError) as caught:
+                    update_with_word(fixture())
+                diagnostic = caught.exception
+                self.assertEqual((diagnostic.code, diagnostic.field), ('word_automation_failed', 'word.' + step))
+                self.assertIs(diagnostic.__cause__, error)
+                self.assertIn('0x80070005', diagnostic.message)
+                if step in ('fields', 'directories', 'save'):
+                    self.assertIn('pass 1', diagnostic.message)
+                for hint in ('dialog', 'TEMP', 'TMP'):
+                    self.assertIn(hint, diagnostic.hint)
+                com.CoUninitialize.assert_called_once_with()
+                if step != 'start':
+                    word.Quit.assert_called_once_with()
+                if step not in ('start', 'open'):
+                    doc.Close.assert_called_once_with(False)
+
+    def test_sessions_release_their_last_document_and_application_proxies_before_uninitializing_com(self):
+        class Proxy(SimpleNamespace):
+            pass
+
+        proxies, released = [], []
+
+        def tracked(**attributes):
+            proxy = Proxy(**attributes)
+            proxies.append(ref(proxy))
+            return proxy
+
+        def open_doc(path, **options):
+            return tracked(Close=Mock(), Save=Mock(), Repaginate=Mock(), ExportAsFixedFormat=Mock())
+
+        def dispatch(name):
+            return tracked(Version='test', Documents=SimpleNamespace(Open=open_doc), Quit=Mock())
+
+        def uninitialize():
+            released.append([proxy() is None for proxy in proxies])
+            proxies.clear()
+
+        with private_word() as (_, _, client, com):
+            client.DispatchEx = dispatch
+            com.CoUninitialize.side_effect = uninitialize
+            update_with_word(fixture(), actions=(lambda saved, doc: None,), refresh=False)
+            export_pdf_with_word('source.docx', 'target.pdf')
+        self.assertEqual(released, [[True, True], [True, True]])
+
+    def test_cleanup_failure_does_not_mask_callback_diagnostic(self):
+        original = DiagnosticError('invalid_layout', 'bad section', stage='pre-publish', extension='sample')
+        with private_word() as (word, doc, _, com):
+            doc.Close.side_effect = RuntimeError('close failed')
+            word.Quit.side_effect = RuntimeError('quit failed')
+            with self.assertRaises(DiagnosticError) as caught:
+                update_with_word(fixture(), pagination=Mock(spec=[], side_effect=original))
+            self.assertIs(caught.exception, original)
+            com.CoUninitialize.assert_called_once_with()
+
+    def test_layout_history_distinguishes_changes_settling_and_page_number_verification(self):
+        clock = 0
+        calls = 0
+
+        def paginate(saved, document):
+            nonlocal calls, clock
+            calls += 1
+            clock += 2
+            if calls == 1:
+                return AppliedWordLayout(saved + b'in place')
+            if calls == 2:
+                return saved + b'reopen'
+
+        paginate.accepts_loaded_docx = True
+        paginate.page_number_verification = True
+        messages = []
+        def release():
+            nonlocal clock
+            clock += 3
+
+        with private_word() as (word, doc, _, com), patch('typeast.workspace.word.perf_counter', lambda: clock):
+            com.CoUninitialize.side_effect = release
+            _, result = update_with_word(fixture(), progress=messages.append, pagination=paginate)
+        self.assertEqual(result['status'], 'passed')
+        self.assertEqual((result['passes'], result['layout_changes'], result['layout_saves_skipped']), (5, 2, 2))
+        history = result['pass_history']
+        self.assertEqual([item['number'] for item in history], [1, 2, 3, 4, 5])
+        self.assertEqual([item['mode'] for item in history], ['fields', 'layout', 'layout', 'fields', 'page-numbers'])
+        self.assertEqual([item['outcome'] for item in history],
+                         ['changed-in-place', 'reopened', 'settled', 'verify-again', 'stable'])
+        self.assertEqual(history[3]['reason'], 'first-result')
+        self.assertEqual(history[4]['pages'], 12)
+        self.assertEqual([item['elapsed_seconds'] for item in history], [2] * 5)
+        self.assertEqual(result['timings_seconds']['layout'], 10)
+        self.assertEqual(result['timings_seconds']['release_com'], 3)
+        self.assertEqual(messages[-1], 'Word: release COM resources')
+        for key in ('start', 'open', 'initial_pagination', 'fields', 'directories', 'repaginate',
+                    'save', 'reopen_layout', 'verify', 'page_numbers', 'reopen', 'verify_reopen', 'close', 'quit'):
+            self.assertIn(key, result['timings_seconds'])
+        self.assertIn('Word: start a private instance', messages)
+        self.assertIn('Word: open the document', messages)
+        self.assertIn('Word: paginate the initial layout', messages)
+        self.assertEqual(word.Documents.Open.call_count, 3)
+        doc.TablesOfContents.Item.return_value.UpdatePageNumbers.assert_called_once()
+
+    def test_failed_page_check_returns_to_full_refresh_and_records_why(self):
+        def paginate(saved, document):
+            return None
+        paginate.page_number_verification = True
+        with private_word() as (_, doc, _, _):
+            doc.ComputeStatistics.side_effect = [12, 13, 13, 13]
+            _, result = update_with_word(fixture(), pagination=paginate)
+        history = result['pass_history']
+        self.assertEqual([step['mode'] for step in history], ['fields', 'page-numbers', 'fields', 'fields'])
+        self.assertEqual((history[1]['outcome'], history[1]['reason']), ('full-refresh', 'page-count'))
+        self.assertEqual((history[-1]['outcome'], history[-1]['pages']), ('stable', 13))
+
+    def test_unstable_layout_and_lost_saved_results_have_distinct_diagnostics(self):
+        with private_word() as (_, doc, _, _), self.assertRaises(DiagnosticError) as caught:
+            doc.ComputeStatistics.side_effect = range(1, 7)
+            update_with_word(fixture())
+        self.assertEqual((caught.exception.code, caught.exception.field), ('word_layout_unstable', 'word.pagination'))
+        self.assertIn('6 passes', caught.exception.message)
+        with private_word() as (_, doc, _, _), self.assertRaises(DiagnosticError) as caught:
+            doc.TablesOfContents.Item.return_value.Range.Text = ''
+            update_with_word(fixture())
+        self.assertEqual((caught.exception.code, caught.exception.field), ('word_verification_failed', 'word.verify_reopen'))
+
+    def test_failed_pdf_operation_is_diagnosed_in_the_final_build_report(self):
+        entry = self.publication_entry()
+        path = entry.with_suffix('.docx')
+        path.with_suffix('.pdf').write_bytes(b'previous')
+        messages = []
+        with private_word() as (word, doc, _, _), self.assertRaises(DiagnosticError) as caught:
+            doc.ExportAsFixedFormat.side_effect = OSError('PDF export failed')
+            publish(entry, output=path, progress=messages.append, overrides={'build': {'post-publish': ['export-pdf']}})
+        self.assertEqual((caught.exception.stage, caught.exception.extension), ('post-publish', 'export-pdf'))
+        self.assertEqual(caught.exception.field, 'word.export_pdf')
+        self.assertTrue(any('Word: export the PDF' in message for message in messages))
+        self.assertTrue(path.exists())
+        self.assertEqual(path.with_suffix('.pdf').read_bytes(), b'previous')
+        report = json.loads(path.with_suffix('.build.json').read_bytes())
+        self.assertEqual(report['status'], 'failed')
+        self.assertEqual(report['post_publish'][0]['diagnostic'], caught.exception.as_dict())
+        timings = report['hooks']['post-publish'][0]['export-pdf']['report']['timings_seconds']
+        self.assertEqual(set(timings), {'start', 'open', 'export_pdf', 'close', 'quit', 'release_com'})
+        word.Quit.assert_called_once_with(0)
+        doc.Close.assert_called_once_with(False)
+
     def test_word_actions_save_each_handoff_without_refreshing_existing_directories(self):
         word = Mock(Version='test')
         document = Mock()
@@ -115,6 +303,35 @@ class WordExportTests(unittest.TestCase):
         self.assertEqual(index_results(data), index_results(fixture()))
         self.assertEqual(report['status'], 'pending')
         self.assertEqual(report['word_actions'], 2)
+
+    @unittest.skipUnless(os.environ.get('TYPEAST_TEST_WORD') == '1', 'Requires Windows desktop Word')
+    def test_desktop_word_refreshes_directories_and_keeps_navigation_unchecked(self):
+        entry = self.publication_entry()
+        entry.write_text(r'''```{=openxml}
+<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r>
+<w:r><w:instrText xml:space="preserve"> TOC \o "1-2" \h </w:instrText></w:r>
+<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>Contents</w:t></w:r>
+<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>
+```
+
+# Results
+
+[Conclusion](#conclusion)
+
+# Conclusion
+''', encoding='utf-8')
+        result = publish(entry, overrides={'build': {'pre-publish': ['word-update']}})
+        report = json.loads(result.with_suffix('.build.json').read_bytes())
+        self.assertEqual((report['word_toc_update'], report['word_navigation']), ('passed', 'not-run'))
+        (_, entries), = index_results(result.read_bytes())
+        self.assertIn('Results', entries)
+        self.assertIn('Conclusion', entries)
+        session = report['word_export']
+        self.assertEqual(session['passes'], len(session['pass_history']))
+        self.assertEqual(session['pass_history'][-1]['outcome'], 'stable')
+        self.assertTrue(session['reopened_without_update'])
+        for key in ('start', 'initial_pagination', 'reopen', 'release_com'):
+            self.assertIn(key, session['timings_seconds'])
 
     def test_non_windows_auto_update_fails_explicitly(self):
         with patch('typeast.workspace.word.os.name', 'posix'):

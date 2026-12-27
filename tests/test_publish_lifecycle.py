@@ -227,6 +227,101 @@ class PublishLifecycleTests(unittest.TestCase):
         self.assertFalse(final.exists())
         self.assertEqual(Document(final.with_stem('entry-1')).paragraphs[0].text, 'Chapter')
 
+    def test_report_and_progress_include_the_entire_post_publish_queue(self):
+        self.write_template('build: {post-publish: [check-links, check-links]}')
+        calls = []
+        clock = 100.0
+
+        @post_publish('check-links')
+        def check_links(ctx):
+            nonlocal clock
+            calls.append(json.loads(ctx.build_report.read_bytes()))
+            clock += len(calls) * 2
+            ctx.report.update(word_navigation='passed', links=3)
+
+        progress = Mock()
+        with (self.install(check_links), patch('typeast.workspace.pipeline.perf_counter', lambda: clock),
+              patch('typeast.engine.execution.perf_counter', lambda: clock)):
+            path = publish(self.source, progress=progress)
+        self.assertEqual([snapshot['status'] for snapshot in calls], ['running', 'running'])
+        self.assertEqual(calls[0]['word_navigation'], 'not-run')
+        report = json.loads(path.with_suffix('.build.json').read_bytes())
+        self.assertEqual((report['status'], report['elapsed_seconds']), ('completed', 6))
+        self.assertEqual(report['timings_seconds']['Post-publish: check-links'], 6)
+        self.assertEqual([step['check-links']['elapsed_seconds'] for step in report['hooks']['post-publish']], [2, 4])
+        self.assertEqual((report['word_toc_update'], report['word_navigation']), ('not-applicable', 'passed'))
+        self.assertIn('Complete in 6.0s', progress.call_args.args[0])
+        event = progress.on_progress_event.call_args.args[0]
+        self.assertEqual((event.kind, event.status, event.elapsed), ('build', 'completed', 6))
+
+    def test_word_checks_do_not_infer_navigation_from_directories_or_layout(self):
+        self.write_template('build: {pre-publish: [word-update]}')
+
+        def update(data, **kwargs):
+            return data, {'status': 'passed', 'pagination': 'passed'}
+
+        for has_indices in (False, True):
+            with (self.subTest(has_indices=has_indices), self.install(),
+                  patch('typeast.workspace.word.update_with_word', update),
+                  patch('typeast.workspace.word.index_results', return_value=[('TOC', 'One')] if has_indices else [])):
+                output = publish(self.source)
+            report = json.loads(output.with_suffix('.build.json').read_bytes())
+            self.assertEqual(report['status'], 'completed')
+            self.assertEqual(report['word_toc_update'], 'passed' if has_indices else 'not-applicable')
+            self.assertEqual(report['word_export']['pagination'], 'passed')
+            self.assertEqual(report['word_navigation'], 'not-run')
+
+    def test_no_targets_and_an_interrupted_check_do_not_claim_navigation_passed(self):
+        self.write_template('build: {post-publish: [check-links]}')
+
+        @post_publish('check-links')
+        def no_targets(ctx):
+            ctx.report['word_navigation'] = 'not-applicable'
+
+        @post_publish('check-links')
+        def interrupted(ctx):
+            ctx.report['word_navigation'] = 'passed'
+            raise RuntimeError('check interrupted')
+
+        with self.install(no_targets):
+            output = publish(self.source)
+        report = output.with_suffix('.build.json')
+        self.assertEqual(json.loads(report.read_bytes())['word_navigation'], 'not-applicable')
+        with self.install(interrupted), self.assertRaisesRegex(DiagnosticError, 'check interrupted'):
+            publish(self.source)
+        self.assertEqual(json.loads(report.read_bytes())['word_navigation'], 'not-run')
+
+    def test_failed_post_publish_includes_partial_time_and_explicit_navigation_failure(self):
+        self.write_template('build: {post-publish: [links, bookmarks, open-output]}')
+        clock = 10
+
+        @post_publish('links')
+        def links(ctx):
+            nonlocal clock
+            clock += 1
+            ctx.report['word_navigation'] = 'passed'
+
+        @post_publish('bookmarks')
+        def bookmarks(ctx):
+            nonlocal clock
+            clock += 3
+            ctx.report['word_navigation'] = 'failed'
+            raise ValueError('missing bookmark')
+
+        progress = Mock()
+        with (self.install(links, bookmarks), patch('typeast.workspace.pipeline.perf_counter', lambda: clock),
+              patch('typeast.engine.execution.perf_counter', lambda: clock),
+              self.assertRaisesRegex(DiagnosticError, 'missing bookmark')):
+            publish(self.source, progress=progress)
+        report = json.loads(self.output.with_suffix('.build.json').read_bytes())
+        self.assertEqual((report['status'], report['elapsed_seconds']), ('failed', 4))
+        self.assertEqual(report['word_navigation'], 'failed')
+        self.assertEqual(report['timings_seconds']['Post-publish: links'], 1)
+        self.assertEqual(report['timings_seconds']['Post-publish: bookmarks'], 3)
+        self.assertNotIn('Post-publish: open-output', report['timings_seconds'])
+        event = progress.on_progress_event.call_args.args[0]
+        self.assertEqual((event.kind, event.status, event.elapsed), ('build', 'failed', 4))
+
     def test_post_publish_check_chooses_its_own_outputs(self):
         self.write_template('build: {post-publish: [check-headings]}')
 

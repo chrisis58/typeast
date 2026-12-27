@@ -15,7 +15,10 @@ Build reports may contain local filesystem paths. Review or exclude `.build.json
 
 ### Key top-level sections
 
-- `build_profile`, `timings_seconds`, `elapsed_seconds` — effective profile and timing breakdown. The value is `null` when no profile was selected.
+- `build_profile` names the effective profile, or `null` when no profile was selected.
+- `status` is `running` while post-publication actions are pending, then `completed` or `failed`. With an empty queue the first report is final.
+- `elapsed_seconds` measures the build from input selection through the last attempted action, including PDF export. The CLI uses this value for the final publish duration. `generated_utc` dates the report snapshot.
+- `timings_seconds` groups operations by name. Repeated calls contribute to one total such as `Post-publish: export-pdf`. Use `hooks` for individual calls. Nested measurements overlap, so adding them can double-count time.
 - `style_sets` — sorted, unique names of actually active style sets (more authoritative than preflight because `pre-render` hooks can alter bindings).
 - `parsers` — parser calls in start order (`source`, `status`, `elapsed_seconds`, `report`). Joint reads record one `markdown` call with the number of leaf occurrences in `report.sources`.
 - `hooks` — executed hooks grouped by stage in execution order (repeated steps are timed separately).
@@ -27,6 +30,18 @@ Build reports may contain local filesystem paths. Review or exclude `.build.json
 When the command selects an input, the report includes `input.provider` and `input.identity`. For `--input git:HEAD` the identity is the resolved full commit hash. Builds from working files omit this field.
 
 In the `hooks.pre-publish` array, [Git review](../builtins/git-review) records `target_profile` and `base_profile` in `git-review.report`. A value of `null` denotes base settings. If the baseline lacks the selected profile, the report also includes `profile_fallback: missing-in-base`.
+
+### Reading a publication result
+
+Post-publication hooks can read the initial report at `ctx.build_report`. Typeast replaces that snapshot when the queue finishes or fails. A failed action stops the queue and leaves the published DOCX in place. Read `post_publish` for the error and `hooks.post-publish` for the failed call's time and partial report. A failure before publication preserves any previous DOCX and report.
+
+| Field | What it establishes |
+| --- | --- |
+| `word_toc_update` | Directory field refresh. `pending` means directories still need an update. A document without directories gets `not-applicable`. |
+| `word_export` | Word session results, including pagination and saved cache verification. `timings_seconds` groups operations and `pass_history` explains each layout pass when a refresh ran. |
+| `word_navigation` | Validation of links and bookmarks on the published file. It starts at `not-run` even when Word refreshed all directories. A [post-publication check](../extending/word-and-postprocess#navigation-checks) can report `passed`, `failed` or `not-applicable`. |
+
+For [SVG rasterization](../builtins/svg-rasterize), inspect `svg-rasterize.report.images` in `hooks.pre-render`. Each entry gives the source, actual PNG dimensions, the sizing method and any ignored settings.
 
 ### Example excerpt
 

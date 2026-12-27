@@ -28,6 +28,7 @@ typeast inspect hooks word-update --json            # 获取 JSON 结构化详�
 | Hook | 所属阶段 | 运行前提 | 简介 |
 | --- | --- | --- | --- |
 | [`blank-compact`](./blank-compact) | `post-parse` | 跨平台 | 删除紧邻汉字和中文专用标点的普通空格 |
+| [`numbered-references`](./numbered-references) | `post-parse` | 跨平台 | 按 Pandoc 结构识别图、表和公式，为空文本引用链接补入编号 |
 | [`svg-rasterize`](./svg-rasterize) | `pre-render` | 跨平台（`resvg-py`、`Pillow`） | 将本地 SVG 图片按文件去重转为高清 PNG 嵌入 DOCX |
 | [`git-review`](./git-review) | `pre-publish` | Git | 将当前渲染结果与 Git 历史提交对比，在 Word 中以批注或删除线标注差异 |
 | [`word-update`](./word-update) | `pre-publish` | Windows + Word（`typeast[word]`） | 刷新全篇所有文档区域的 Word 域与目录 |
@@ -38,7 +39,7 @@ typeast inspect hooks word-update --json            # 获取 JSON 结构化详�
 ## 默认注册范围
 
 - **`RenderPipeline`**：极简核心管线，不预注册任何扩展，完全按调用方传入注册。
-- **`RenderEngine`**：默认加载 `RENDER_EXTENSIONS`（`markdown`、`page-layout`、`blank-compact`、`svg-rasterize`），适合独立渲染。
+- **`RenderEngine`**：默认加载 `RENDER_EXTENSIONS`（`markdown`、`page-layout`、`blank-compact`、`numbered-references`、`svg-rasterize`），适合独立渲染。
 - **`WorkspaceEngine`**：额外加载 `WORKSPACE_EXTENSIONS`（`git`、`git-review`、`word-update`、`close-output`、`export-pdf`、`open-output`）以及 `[tool.typeast]` 中声明的插件。
 
 所有 Hook 注册后仅用于发现与校验，只有在入口有效 `build` 队列中显式选中时才会执行。

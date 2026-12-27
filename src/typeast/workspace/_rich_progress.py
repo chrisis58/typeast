@@ -16,7 +16,7 @@ from rich.table import Table
 from rich.text import Text
 
 from ._rich_output import ACCENT, print_error
-from ._terminal import console_for, supports_symbols
+from ._terminal import console_for, supports_symbols, waiting_hint
 
 
 _STAGES = {
@@ -68,6 +68,7 @@ class RichDisplay:
         self.work = None
         self.outputs = []
         self.finished = None
+        self.build_elapsed = None
         self.lock = Lock()
         self.live = Live(console=self.console, get_renderable=self.frame, refresh_per_second=8,
                          redirect_stdout=False) if interactive else None
@@ -105,6 +106,8 @@ class RichDisplay:
                 self.current.started = now
                 self.current.status = 'running'
                 self.work, self.message = None, ''
+            elif event.kind == 'build':
+                self.build_elapsed = event.elapsed
             elif event.kind == 'profile':
                 self.heading.append(f' / {event.name}', style=ACCENT)
             elif event.kind == 'hook':
@@ -181,10 +184,14 @@ class RichDisplay:
                 if now - self.updated >= 5:
                     elapsed += f'   Waiting {now - self.updated:.0f}s'
                 rows.append(Text(elapsed, style='dim'))
+                hint = waiting_hint(self.message, now - self.updated)
+                if hint:
+                    rows.append(Text('    ' + hint, style='yellow'))
             else:
                 failed = self.current.status == 'failed'
                 result = 'failed' if failed else 'succeeded'
-                rows.append(Text(f'Build {result} in {now - self.started:.1f}s',
+                elapsed = self.build_elapsed if self.build_elapsed is not None else now - self.started
+                rows.append(Text(f'Build {result} in {elapsed:.1f}s',
                                  style='bold red' if failed else 'bold green'))
                 for name, path in self.outputs:
                     try:

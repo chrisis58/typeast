@@ -98,12 +98,15 @@ Set `NO_COLOR` to keep the layout without colors. For scripts, `--json` on `insp
 
 ```sh
 typeast publish manuscript/main.md
+typeast publish manuscript/main.md > result.txt
 typeast publish manuscript/main.md --progress plain 2> build.log
 typeast render manuscript/main.md -o preview.docx --progress rich
 typeast publish manuscript/main.md --quiet
 ```
 
-The default `auto` mode uses a live Rich display when **stderr** is an interactive terminal. Redirecting stdout alone keeps the display active. The final `DOCX:` line goes to stdout. Progress never enters the JSON output of `init`, `inspect` or `check`.
+Both `publish` and `render` send progress to **stderr**. The default `auto` mode uses a live Rich display when stderr is an interactive terminal. If **stdout** is also an interactive terminal, the summary shows the DOCX path once and the CLI omits the extra `DOCX:` line.
+
+To capture the path, pipe or redirect stdout. For example, `> result.txt` saves one `DOCX: <path>` line on success while the live summary stays on the terminal. The CLI also prints this line to stdout with `--progress plain`, with `--quiet`, or when stderr is redirected, even with `--progress rich`. Progress never enters the JSON output of `init`, `inspect` or `check`.
 
 - **`plain`** prints timestamped lines and repeats the current operation every five seconds while waiting. This is also the default when stderr is redirected or `TERM` is `dumb` or `unknown`.
 - **`rich`** shows the live view in a terminal. When redirected, it writes a static summary without cursor controls. Set `NO_COLOR` to disable colors.
@@ -111,6 +114,8 @@ The default `auto` mode uses a live Rich display when **stderr** is an interacti
 During `publish`, the display tracks `INIT`, `LOAD`, `PARSE`, `RENDER` and `PUBLISH`. Each hook appears in execution order with its own duration, including repeated calls. `render` stops at `RENDER`.
 
 The bars count completed renderer calls and distinct local SVG files processed by `svg-rasterize`. For operations without a known total, such as waiting for Pandoc or Word, the display shows the current operation and elapsed time. The summary lists files and sizes. On failure, look for the failed stage or hook, diagnostic hints when available, and the reference tree for a template cycle.
+
+The `publish` summary uses `elapsed_seconds` from the [build report](./build-report), including post-publication actions. After 15 seconds without an update during a Word operation, plain and live progress suggest checking for a hidden dialog and writable `TEMP` and `TMP` folders. Word continues running. Use `--progress plain` to keep a log of the individual operations.
 
 ## Workspace scaffolding (`init`)
 

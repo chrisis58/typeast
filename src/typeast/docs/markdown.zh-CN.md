@@ -24,6 +24,10 @@ A paragraph with **emphasis**.
 
 将 `[引言](chapters/intro.md){.compose}` 独立成段，前后留空行。默认解析器在该处插入子模板，可以穿插正文或放进布局 Div。普通链接和链接列表保持原样。可用 `{.compose #intro}` 指定实例 ID。详见[组合链接](compose.zh-CN.md)。
 
+## 图、表和公式的 ID
+
+在 Markdown 图片后添加 `{#setup}`，在表格后写 `: 实验结果 {#runs}`。独立公式推荐用 `<div id="energy">` 和 `</div>` 包住，公式上下各留一个空行。也可用 Pandoc 的 `::: {#energy}` 围栏。详见[图、表和公式的编号引用](numbered-references.zh-CN.md)，包括两种公式写法以及无需特定 ID 前缀或类名的 `[](#energy)` 引用。
+
 ## 部件输出
 
 内置 `markdown` 在有所属节时用 `ctx.section.export("header-title", title)` 提供页眉标题，供 [page-layout](layout.zh-CN.md) 使用。作为无节容器时跳过写入。依次取非空文本或数值型的 `header-title`、`title`、渲染后的首个一级标题、其他首个标题和源文件名。列表或映射形式的标题仍交给 Pandoc 处理。其他 Renderer 各自约定输出。

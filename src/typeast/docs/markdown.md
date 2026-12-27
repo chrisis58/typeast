@@ -24,6 +24,10 @@ Pandoc title blocks at the start of the body can supply missing document fields.
 
 Put `[Introduction](chapters/intro.md){.compose}` in its own paragraph with blank lines around it. The default parser inserts the child at that position, between paragraphs or inside a layout Div. Ordinary links and link lists stay unchanged. Use `{.compose #intro}` to name an instance. See [composition links](compose.md).
 
+## Figure, table and equation IDs
+
+Attach `{#setup}` to a Markdown image or put `: Results {#runs}` after a table. For a display equation, prefer `<div id="energy">` and `</div>` with blank lines around the math. Pandoc's `::: {#energy}` fence works too. [Numbered references](numbered-references.md) shows both forms and how to use `[](#energy)` without any ID prefix or required class.
+
 ## Section output
 
 When it owns or inherits a section, `markdown` calls `ctx.section.export("header-title", title)` for [page-layout](layout.md). A container without a section skips this step. Title selection tries nonempty text or numeric `header-title`, then `title`, the first rendered level-one heading, the first other heading and finally the filename stem. Structured titles remain available to Pandoc. Other renderers define their own outputs.

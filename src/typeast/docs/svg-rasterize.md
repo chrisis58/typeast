@@ -16,3 +16,20 @@ build:
 Enable this hook on the entry or in workspace defaults to process every chapter. Each queued invocation scans the entire AST once and converts each local file once. The report counts references in `references`, unique conversions in `converted` and repeated uses in `cache_hits`.
 
 Use `render` or `publish` to test image loading and conversion. `check` stops after parsing.
+
+## Set the PNG resolution
+
+Place one `raster` element in the root SVG's `metadata`. Its namespace URI must be `urn:typeast:svg`. The prefix is arbitrary.
+
+```xml
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:ta="urn:typeast:svg" viewBox="0 0 800 400">
+  <metadata><ta:raster width="1600" docx-width="12cm"/></metadata>
+  <rect width="800" height="400" fill="steelblue"/>
+</svg>
+```
+
+Here the PNG is 1600 × 800 pixels. A single positive integer `width` or `height` preserves the aspect ratio. Specifying both fixes both pixel dimensions. `docx-width` and `docx-height` supply display sizes for axes left unspecified in Markdown.
+
+The hook warns about raster settings in another namespace, a misplaced Typeast `raster` or unknown attributes. It ignores those settings and uses any valid ones. Duplicate Typeast declarations and invalid values of recognized dimensions fail the build.
+
+In `.build.json`, open `hooks.pre-render` and find `svg-rasterize.report.images`. Each file has a `source` and the actual PNG `width` and `height`. `settings` is `metadata` for an explicit pixel size or `intrinsic` for the SVG's own size. Check `warnings` when the resolution differs from what you expected.

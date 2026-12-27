@@ -103,6 +103,7 @@ export default defineConfig({
               text: 'Lifecycle Hooks',
               items: [
                 { text: 'blank-compact', link: '/builtins/blank-compact' },
+                { text: 'numbered-references', link: '/builtins/numbered-references' },
                 { text: 'svg-rasterize', link: '/builtins/svg-rasterize' },
                 { text: 'git-review', link: '/builtins/git-review' },
                 { text: 'word-update', link: '/builtins/word-update' },
@@ -195,6 +196,7 @@ export default defineConfig({
               text: '生命周期 Hook',
               items: [
                 { text: 'blank-compact（中文空格整理）', link: '/zh-CN/builtins/blank-compact' },
+                { text: 'numbered-references（图、表和公式引用）', link: '/zh-CN/builtins/numbered-references' },
                 { text: 'svg-rasterize（SVG 栅格化）', link: '/zh-CN/builtins/svg-rasterize' },
                 { text: 'git-review（Git 差异审阅）', link: '/zh-CN/builtins/git-review' },
                 { text: 'word-update（Word 域更新）', link: '/zh-CN/builtins/word-update' },

@@ -28,6 +28,7 @@ typeast inspect hooks word-update --json           # Machine-readable detail
 | Hook | Stage | Requirements | Summary |
 | --- | --- | --- | --- |
 | [`blank-compact`](./blank-compact) | `post-parse` | Cross-platform | Removes ordinary spaces adjacent to Han characters and Chinese punctuation |
+| [`numbered-references`](./numbered-references) | `post-parse` | Cross-platform | Recognizes figures, tables and equations by structure and labels empty reference links |
 | [`svg-rasterize`](./svg-rasterize) | `pre-render` | Cross-platform (`resvg-py`, `Pillow`) | Converts local SVG references into embedded PNGs once per file |
 | [`git-review`](./git-review) | `pre-publish` | Git | Compares the rendered DOCX against a Git commit baseline as Word comments or strikethroughs |
 | [`word-update`](./word-update) | `pre-publish` | Windows + Word (`typeast[word]`) | Refreshes Word fields, directories, and indexes in all document stories |
@@ -38,7 +39,7 @@ typeast inspect hooks word-update --json           # Machine-readable detail
 ## Registration scopes
 
 - **`RenderPipeline`**: Empty core pipeline—registers only the extensions you pass explicitly.
-- **`RenderEngine`**: Loads `RENDER_EXTENSIONS` (`markdown`, `page-layout`, `blank-compact`, `svg-rasterize`) for standalone rendering.
+- **`RenderEngine`**: Loads `RENDER_EXTENSIONS` (`markdown`, `page-layout`, `blank-compact`, `numbered-references`, `svg-rasterize`) for standalone rendering.
 - **`WorkspaceEngine`**: Adds `WORKSPACE_EXTENSIONS` (`git`, `git-review`, `word-update`, `close-output`, `export-pdf`, `open-output`) plus any plugins declared in `[tool.typeast]`.
 
 Hooks are registered for discovery, but only run when explicitly scheduled in the entry's effective `build` queues.

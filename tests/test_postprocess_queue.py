@@ -234,7 +234,7 @@ profiles:
         for engine in (render, workspace):
             self.assertEqual(set(engine.renderers), {'markdown'})
             self.assertEqual(set(engine._aliases), set())
-        self.assertEqual(set(render._hooks), {'blank-compact', 'svg-rasterize'})
+        self.assertEqual(set(render._hooks), {'blank-compact', 'numbered-references', 'svg-rasterize'})
         self.assertEqual(workspace._hooks.keys() - render._hooks.keys(),
                          {'git-review', 'word-update', 'close-output', 'export-pdf', 'open-output'})
         workspace._load(entry)

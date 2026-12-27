@@ -3,7 +3,7 @@ import sys
 from threading import Event, Lock, Thread
 from time import monotonic
 
-from ._terminal import interactive, use_rich
+from ._terminal import interactive, use_rich, waiting_hint
 
 
 class ConsoleProgress:
@@ -22,6 +22,10 @@ class ConsoleProgress:
             from ._rich_progress import RichDisplay
             self.display = RichDisplay(self.stream, interactive(self.stream), command, source)
 
+    @property
+    def uses_live_display(self):
+        return self.display is not None and self.display.live is not None
+
     def on_progress_event(self, event):
         if self.display:
             self.display.event(event)
@@ -33,6 +37,8 @@ class ConsoleProgress:
             self.display.error(error)
         else:
             print('Error: ' + str(error), file=self.stream)
+            if getattr(error, 'hint', None):
+                print('Hint: ' + error.hint, file=self.stream)
 
     def _write(self, message):
         print(f'[{monotonic() - self.started:7.1f}s] {message}', file=self.stream, flush=True)
@@ -50,7 +56,8 @@ class ConsoleProgress:
             with self._lock:
                 elapsed = monotonic() - self.updated
                 if elapsed >= self.interval:
-                    self._write(f'Waiting ({elapsed:.0f}s): {self.message}')
+                    hint = waiting_hint(self.message, elapsed)
+                    self._write(f'Waiting ({elapsed:.0f}s): {self.message}' + (f'  {hint}' if hint else ''))
 
     def __enter__(self):
         if self.display:

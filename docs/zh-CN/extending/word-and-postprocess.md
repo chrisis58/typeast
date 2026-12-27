@@ -89,6 +89,10 @@ Word 排版收敛流程：
    - 默认最多执行 30 次排版改动，可在回调上设置 `max_layout_changes` 覆盖。
    - 构建报告中，`word_export.passes` 统计全部轮次（含纯排版轮次），`word_export.field_update_passes` 仅统计完整刷新轮次，终端进度信息也会区分二者。
 
+`word_export.timings_seconds` 分别记录启动、打开文件、首次分页、域更新、保存和重开的用时。`pass_history` 逐轮记录轮次 `number`、模式 `mode`（`fields`、`layout` 或 `page-numbers`）、结果 `outcome` 和用时 `elapsed_seconds`。例如，`changed-in-place` 和 `reopened` 分别表示原位修改和重开文件。页码复查后若需要 `full-refresh`，`reason` 会标出原因，如 `page-count` 表示页数变化。最后一轮的 `stable` 记录包含稳定后的页数。每轮用时已包含该轮调用的操作。
+
+Word 自动化错误通过 `field` 标出具体操作，例如 `word.initial_pagination` 或 `word.save`。插件回调失败会保留原始诊断。若有多个排版 Hook，可查看各自 `report` 中的 `word_export` 了解每次会话。
+
 ## 发布后动作（`@post_publish`）
 
 发布后动作在 DOCX 与初始 `.build.json` 写出后运行。`ctx.docx` 与 `ctx.build_report` 分别指向这两个文件。
@@ -96,6 +100,23 @@ Word 排版收敛流程：
 - 需要启动 Word 的发布后动作应声明 `requires_word=True` 供 `inspect` 发现，并自行管理 Word 会话。
 - 返回 `PostPublishResult(message, outputs=())` 或 `None`。如果生成了额外文件，将路径放入 `outputs` 元组。
 - 某个动作失败时会中止后续动作并返回非零退出码，但已发布的 DOCX 与构建报告完整保留，`post_publish` 字段记录已完成项和失败原因。
+
+### 记录导航验收结果 {#navigation-checks}
+
+没有目录的文档也可能包含内部链接。在 `@post_publish` Hook 中检查 `ctx.docx` 的跳转目标，把结果写入 `ctx.report["word_navigation"]`，并在同一份 Hook 报告里记录检查范围或数量。假设插件中的 `check_targets` 返回已检查的目标数和缺失目标列表，可以这样接入。
+
+```python
+@post_publish("check-links")
+def check_links(ctx):
+    count, missing = check_targets(ctx.docx)
+    ctx.report["targets"] = count
+    if missing:
+        ctx.report["word_navigation"] = "failed"
+        raise ValueError(f"{len(missing)} unresolved targets")
+    ctx.report["word_navigation"] = "passed" if count else "not-applicable"
+```
+
+显式报告的 `failed` 优先级最高。仅成功完成的 Hook 可以报告 `passed` 或 `not-applicable`，前者优先。没有验收结果时，`word_navigation` 保持 `not-run`。只写入状态会继续执行队列，需要让命令失败并停止后续动作时应抛出异常。
 
 ### 用同一条规则检查新成品和已有 DOCX {#document-checks}
 

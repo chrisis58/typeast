@@ -14,7 +14,7 @@ from typeast.workspace.locking import publish_lock
 from typeast.workspace import check, publish, render
 
 
-def fake_export(source, target):
+def fake_export(source, target, **kwargs):
     target.write_bytes(b'%PDF-1.7\n' + sha256(source.read_bytes()).digest())
 
 
@@ -68,7 +68,7 @@ class ExportPdfTests(unittest.TestCase):
     def test_failed_export_or_locked_pdf_preserves_previous_pdf_and_docx(self):
         self.pdf.parent.mkdir()
         self.pdf.write_bytes(b'previous')
-        with patch('typeast.workspace.word.export_pdf_with_word', lambda source, target: target.write_bytes(b'bad')):
+        with patch('typeast.workspace.word.export_pdf_with_word', lambda source, target, **kwargs: target.write_bytes(b'bad')):
             with self.assertRaisesRegex(DiagnosticError, 'did not produce a PDF'):
                 publish(self.source, profile='pdf')
         self.assertEqual(self.pdf.read_bytes(), b'previous')
@@ -99,3 +99,8 @@ class ExportPdfTests(unittest.TestCase):
         report = self.report(self.docx)
         self.assertEqual(report['output_sha256'], sha256(self.docx.read_bytes()).hexdigest())
         self.assertEqual(report['post_publish'][0]['outputs'], [str(self.pdf)])
+        self.assertEqual(report['status'], 'completed')
+        export = report['hooks']['post-publish'][0]['export-pdf']
+        self.assertEqual(report['timings_seconds']['Post-publish: export-pdf'], export['elapsed_seconds'])
+        self.assertGreaterEqual(report['elapsed_seconds'], export['elapsed_seconds'])
+        self.assertGreater(export['report']['timings_seconds']['export_pdf'], 0)

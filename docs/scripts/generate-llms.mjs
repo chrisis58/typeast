@@ -32,6 +32,7 @@ const SECTIONS = [
       'builtins/compose',
       'builtins/layout',
       'builtins/blank-compact',
+      'builtins/numbered-references',
       'builtins/svg-rasterize',
       'builtins/git-review',
       'builtins/word-update',
@@ -208,8 +209,9 @@ function cleanMarkdown(raw, currentPage, localePrefix) {
     if (/^#{1,6}\s/.test(cleaned)) {
       cleaned = cleaned.replace(/\s+\{#[A-Za-z0-9_-]+\}\s*$/, '')
     }
-    // Rewrite internal doc links to raw .md URLs and images to absolute site URLs.
-    cleaned = cleaned.replace(/(!?\[[^\]]*\]\()([^)\s]+)(\))/g, (_, pre, target, post) => {
+    // Preserve inline Markdown examples such as `![Setup](setup.png){#setup}`.
+    cleaned = cleaned.replace(/(`+).*?\1|(!?\[[^\]]*\]\()([^)\s]+)(\))/g, (match, ticks, pre, target, post) => {
+      if (ticks) return match
       const isImage = pre.startsWith('!')
       return `${pre}${resolveDocLink(target, currentPage, localePrefix, isImage)}${post}`
     })

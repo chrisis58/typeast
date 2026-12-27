@@ -16,7 +16,8 @@ class PackageBoundaryTests(unittest.TestCase):
         for module in ("engine/pipeline", "engine/extensions", "engine/validation", "engine/docx_validation",
                        "workspace/cli",
                        "workspace/pipeline",
-                       "builtins/renderers/markdown", "builtins/hooks/git_review", "builtins/parsers/markdown",
+                       "builtins/renderers/markdown", "builtins/hooks/git_review", "builtins/hooks/numbered_references",
+                       "builtins/parsers/markdown",
                        "builtins/parsers/composition", "builtins/parsers/assembly"):
             self.assertIn(f"typeast/{module}.py", files)
         self.assertNotIn("typeast/build/pipeline.py", files)

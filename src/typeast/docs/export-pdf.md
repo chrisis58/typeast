@@ -20,3 +20,7 @@ The hook opens the published DOCX read-only in a separate Word instance, exports
 - The PDF follows the actual DOCX path. For example, `layout-1.docx` produces `layout-1.pdf`. A successful export atomically replaces a PDF of that name. Move any copy you want to keep outside `output-dir`.
 - Check `post_publish[].outputs` for the PDF path. If export or replacement fails, the published DOCX and previous PDF remain intact. The report records the failure and later actions stop. Close any program locking the PDF and publish again.
 - `typeast clean` deletes every PDF inside `output-dir`, including older and manually edited copies. Preview the full list with `typeast clean --dry-run`.
+
+## Diagnose a slow or failed export
+
+The final `elapsed_seconds` includes the export. Find `Post-publish: export-pdf` in `timings_seconds` for its total duration. In `hooks.post-publish`, `export-pdf.report.timings_seconds` separates Word startup, opening the DOCX, PDF export, closing the file, quitting Word and releasing COM resources (`release_com`). A failed COM call leaves its timing and a `post_publish` diagnostic with a field such as `word.open` or `word.export_pdf`. Check for a hidden Word dialog, writable temporary folders and space in the output folder.

@@ -119,7 +119,7 @@ with output.open("xb") as stream:
 
 To load custom extensions, call `engine.load_extensions("extensions/notes.py")` before rendering. Pass one or more Python files or directories. For each directory, the engine loads top-level `.py` files in filename order, skipping names that begin with `_` or `.`.
 
-- **`RenderEngine(progress=None)`** — pre-registers `RENDER_EXTENSIONS` (`markdown`, `page-layout`, `blank-compact`, `svg-rasterize`).
+- **`RenderEngine(progress=None)`** — pre-registers `RENDER_EXTENSIONS` (`markdown`, `page-layout`, `blank-compact`, `numbered-references`, `svg-rasterize`).
 - **`RenderPipeline(*handlers, default_parser=None, default_renderer=None, progress=None)`** is available from `typeast.engine`. It starts with an empty registry and accepts handlers from the caller.
 - **`render_docx(source, *, engine=None, output_dir=None, overrides=None, profile=None)`** — renders DOCX bytes and rebases local attachment links relative to `output_dir` (defaults to the entry directory).
 - **`engine.trace`** — in-memory trace exposing `.parsers`, `.hooks`, `.renderers`, and `.layouts` after a render (including partial failure traces on exceptions).
@@ -200,11 +200,15 @@ class BuildLog:
     def on_progress_event(self, event: ProgressEvent):
         if event.kind == "hook" and event.status == "completed":
             print(event.queue, event.name, event.elapsed, file=sys.stderr)
+        elif event.kind == "build":
+            print(event.name, event.status, event.elapsed, file=sys.stderr)
 
 
 publish("manuscript/main.md", progress=BuildLog())
 ```
 
 Each `ProgressEvent` has a `kind` and `name`. A workspace build emits `stage` transitions, a `profile` event for a named selection, `template` loads, `hook` calls, `work` counts, `warning` messages and `output` paths as applicable. Hook events include `queue` and `status` (`running`, `completed` or `failed`). The final event for each hook includes `elapsed` in seconds.
+
+When `publish` writes the final [build report](./build-report), it emits a `build` event named `publish`. Its `status` is `completed` or `failed` and its `elapsed` matches the report's `elapsed_seconds`, including the last attempted post-publication action. An error before publication leaves the previous report intact and emits no `build` event. Render-only calls also skip this event.
 
 In a `post-parse` or `pre-render` hook, call `ctx.advance("Figures", current, total, path=path)` to report a known amount of work. Use the number of completed items for `current`, starting at zero and ending at `total`. The optional `path` identifies the item being processed.

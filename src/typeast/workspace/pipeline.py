@@ -491,62 +491,71 @@ def render_bytes(source, *, config=None, profile=None, overrides=None, progress=
 
 
 def _run_post_publish(engine, context, report, notify):
-    steps = engine.post_publish
-    if not steps:
-        return
     executed = report['post_publish'] = []
-    try:
-        for step in steps:
-            name = step.name
-            notify(f'Post-publish: {name}')
-            try:
-                with (extension_boundary(step.stage, name, context.docx),
-                      engine.trace.run(step.stage, name) as run):
+    for step in engine.post_publish:
+        name = step.name
+        notify(f'Post-publish: {name}')
+        try:
+            with (extension_boundary(step.stage, name, context.docx),
+                  engine.trace.run(step.stage, name) as run):
+                try:
+                    meta = engine._hook_meta(name, engine._published_meta, engine.entry)
+                    result = step.callback(replace(context, meta=meta, log=run.log, report=run.report))
+                    if result is not None and not isinstance(result, PostPublishResult):
+                        raise TypeError('expected PostPublishResult or None')
+                    record = {'name': name, 'status': 'completed'}
+                    if result is not None:
+                        record.update(message=result.message, outputs=[str(path) for path in result.outputs])
+                        run.report.setdefault('message', result.message)
+                        run.report.setdefault('outputs', record['outputs'])
+                        json.dumps(record, allow_nan=False)
+                    json.dumps(run.report, allow_nan=False)
+                except Exception:
+                    # Invalid plugin data must not prevent writing the failure record.
                     try:
-                        meta = engine._hook_meta(name, engine._published_meta, engine.entry)
-                        result = step.callback(replace(context, meta=meta, log=run.log, report=run.report))
-                        if result is not None and not isinstance(result, PostPublishResult):
-                            raise TypeError('expected PostPublishResult or None')
-                        record = {'name': name, 'status': 'completed'}
-                        if result is not None:
-                            record.update(message=result.message, outputs=[str(path) for path in result.outputs])
-                            run.report.setdefault('message', result.message)
-                            run.report.setdefault('outputs', record['outputs'])
-                            json.dumps(record, allow_nan=False)
                         json.dumps(run.report, allow_nan=False)
-                    except Exception:
-                        # Invalid plugin data must not prevent writing the failure record.
-                        try:
-                            json.dumps(run.report, allow_nan=False)
-                        except (TypeError, ValueError, RecursionError):
-                            run.report.clear()
-                        raise
-                executed.append(record)
-                for output in record.get('outputs', ()):
-                    path = Path(output)
-                    emit_progress(engine.trace.progress, 'output', path.suffix[1:].upper() or name, path=path)
-            except DiagnosticError as error:
-                executed.append({'name': name, 'status': 'failed', 'error': error.message,
-                                 'diagnostic': error.as_dict()})
-                raise
-    finally:
-        report['hooks']['post-publish'] = engine.trace.hooks.get('post-publish', [])
-        atomic_write(context.build_report, json.dumps(report, ensure_ascii=False, indent=2).encode())
+                    except (TypeError, ValueError, RecursionError):
+                        run.report.clear()
+                    raise
+            executed.append(record)
+            for output in record.get('outputs', ()):
+                path = Path(output)
+                emit_progress(engine.trace.progress, 'output', path.suffix[1:].upper() or name, path=path)
+        except DiagnosticError as error:
+            executed.append({'name': name, 'status': 'failed', 'error': error.message,
+                             'diagnostic': error.as_dict()})
+            raise
+
+
+def _record_post_publish(report, records):
+    report['hooks']['post-publish'] = records
+    timings = report['timings_seconds']
+    navigation = set()
+    for record in records:
+        (name, details), = record.items()
+        key = f'Post-publish: {name}'
+        timings[key] = round(timings.get(key, 0) + details['elapsed_seconds'], 6)
+        # Only a check on the published file can attest to its navigation.
+        result = details['report'].get('word_navigation')
+        if result == 'failed' or (details['status'] == 'completed' and result in ('passed', 'not-applicable')):
+            navigation.add(result)
+    report['word_navigation'] = next((state for state in ('failed', 'passed', 'not-applicable')
+                                      if state in navigation), 'not-run')
 
 
 def _build(source, *, output=None, config=None, progress=None, profile=None, overrides=None,
            input=None, skip_hooks=(), render_only=False, keep_intermediate=False, in_memory=False,
            _providers=None):
+    started = perf_counter()
     with (open_input(source, config, input, providers=_providers) as (selected, project),
           nullcontext() if in_memory else writing_outputs(selected.original.root)):
-        return _build_document(selected, project, output=output, progress=progress, profile=profile,
+        return _build_document(selected, project, started=started, output=output, progress=progress, profile=profile,
                                overrides=overrides, skip_hooks=skip_hooks, render_only=render_only,
                                keep_intermediate=keep_intermediate, in_memory=in_memory, nested=_providers is not None)
 
 
-def _build_document(selected, project, *, output, progress, profile, overrides, skip_hooks, render_only,
-                    keep_intermediate, in_memory, nested):
-    started = perf_counter()
+def _build_document(selected, project, *, started, output, progress, profile, overrides, skip_hooks,
+                    render_only, keep_intermediate, in_memory, nested):
     timings = {}
     emit_progress(progress, 'stage', 'INIT')
 
@@ -558,7 +567,7 @@ def _build_document(selected, project, *, output, progress, profile, overrides, 
         notify(name)
         before = perf_counter()
         result = action()
-        timings[name] = round(timings.get(name, 0) + perf_counter() - before, 3)
+        timings[name] = round(timings.get(name, 0) + (perf_counter() - before), 6)
         return result
 
     destination = Path(output).resolve() if output else None
@@ -639,21 +648,24 @@ def _build_document(selected, project, *, output, progress, profile, overrides, 
     except (TypeError, ValueError) as error:
         raise ValueError(f'Invalid build report: expected JSON-compatible values: {error}') from error
 
+    def save_report(path, status):
+        report.update(status=status, elapsed_seconds=round(perf_counter() - started, 6),
+                      generated_utc=datetime.now(timezone.utc).isoformat())
+        atomic_write(path, json.dumps(report, ensure_ascii=False, indent=2).encode())
+
     def write_report(destination):
-        timings['Write DOCX'] = round(perf_counter() - before, 3)
+        timings['Write DOCX'] = round(perf_counter() - before, 6)
         report.update({
             'source': str(source_path.relative_to(source_root)),
             'output': str(destination), 'output_read_only': engine.output_read_only,
             'output_sha256': sha256(data).hexdigest(), 'pandoc': pandoc_version, 'bytes': len(data),
-            'generated_utc': datetime.now(timezone.utc).isoformat(),
             'build_profile': engine.effective_profile, 'timings_seconds': timings,
-            'elapsed_seconds': round(perf_counter() - started, 3),
-            'word_toc_update': word_report['status'], 'word_export': word_report,
-            'word_navigation': 'pending' if has_indices else 'not-applicable',
+            'word_toc_update': word_report['status'] if has_indices else 'not-applicable',
+            'word_export': word_report, 'word_navigation': 'not-run',
         })
         if selected.provider:
             report['input'] = {'provider': selected.provider, 'identity': selected.identity}
-        atomic_write(destination.with_suffix('.build.json'), json.dumps(report, ensure_ascii=False, indent=2).encode())
+        save_report(destination.with_suffix('.build.json'), 'running' if engine.post_publish else 'completed')
 
     notify('Write DOCX')
     before = perf_counter()
@@ -662,6 +674,15 @@ def _build_document(selected, project, *, output, progress, profile, overrides, 
         context = PostPublishContext(destination, destination.with_suffix('.build.json'), output_root, engine.effective_profile)
         emit_progress(progress, 'output', 'DOCX', path=destination)
         emit_progress(progress, 'output', 'Report', path=context.build_report)
-        _run_post_publish(engine, context, report, notify)
-    notify(f"Complete in {perf_counter() - started:.1f}s: {destination}")
+        status = 'failed'
+        try:
+            if engine.post_publish:
+                _run_post_publish(engine, context, report, notify)
+            status = 'completed'
+        finally:
+            if engine.post_publish:
+                _record_post_publish(report, engine.trace.hooks.get('post-publish', []))
+                save_report(context.build_report, status)
+            emit_progress(progress, 'build', 'publish', status=status, elapsed=report['elapsed_seconds'])
+    notify(f"Complete in {report['elapsed_seconds']:.1f}s: {destination}")
     return destination

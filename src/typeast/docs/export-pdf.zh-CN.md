@@ -20,3 +20,7 @@ profiles:
 - PDF 与实际 DOCX 同目录、同名。例如发布另存为 `layout-1.docx` 时生成 `layout-1.pdf`。成功后原子替换同名 PDF，请将需要保留的副本另存到 `output-dir` 之外。
 - 构建报告的 `post_publish[].outputs` 记录 PDF 路径。若导出或替换失败，已发布的 DOCX 和原有 PDF 保留，报告记录失败，后续动作停止。关闭占用 PDF 的程序后重新发布。
 - `typeast clean` 会删除 `output-dir` 内的全部 PDF，包括旧版和手工修改的副本。可先运行 `typeast clean --dry-run` 预览完整列表。
+
+## 排查导出缓慢或失败
+
+最终报告的 `elapsed_seconds` 包含 PDF 导出。`timings_seconds` 中的 `Post-publish: export-pdf` 记录导出总用时。`hooks.post-publish` 中的 `export-pdf.report.timings_seconds` 分别记录 Word 启动、打开 DOCX、导出 PDF、关闭文件、退出 Word 和释放 COM 资源（`release_com`）的耗时。COM 调用失败时会保留对应耗时，在 `post_publish` 的诊断中可查看 `word.open` 或 `word.export_pdf` 等字段。请检查被遮挡的 Word 对话框、临时目录的写入权限以及输出目录的可用空间。

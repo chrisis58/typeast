@@ -675,7 +675,8 @@ typeast: {context: {source: more/file.md}}
         hooks = json.loads(output.with_suffix('.build.json').read_text(encoding='utf-8'))['hooks']
         self.assertEqual([step['stamp']['report']['n'] for step in hooks['post-parse']], [1, 2])
         self.assertEqual(hooks['pre-render'][0]['svg-rasterize']['report'],
-                         {'references': 2, 'converted': 1, 'cache_hits': 1})
+                         {'references': 2, 'converted': 1, 'cache_hits': 1,
+                          'images': [{'source': 'image.svg', 'width': 20, 'height': 10, 'settings': 'intrinsic'}]})
         self.assertNotIn('pre-parse', hooks)
 
     def test_logs_and_reports_are_scoped_to_invocations(self):

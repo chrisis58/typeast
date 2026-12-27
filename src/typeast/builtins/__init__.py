@@ -3,6 +3,7 @@ from .hooks.blank_compact import blank_compact
 from .parsers import assemble, markdown
 from .git_input import git_input
 from .hooks.git_review import git_review
+from .hooks.numbered_references import numbered_references
 from .hooks.post_publish import export_pdf, open_published_output
 from .hooks.pre_publish import close_published_output, word_update
 from .hooks.svg_rasterize import svg_rasterize
@@ -10,5 +11,5 @@ from .layouts import page_layout
 from .renderers import render_markdown
 
 
-RENDER_EXTENSIONS = (markdown, render_markdown, page_layout, blank_compact, svg_rasterize)
+RENDER_EXTENSIONS = (markdown, render_markdown, page_layout, blank_compact, numbered_references, svg_rasterize)
 WORKSPACE_EXTENSIONS = (git_input, git_review, word_update, close_published_output, export_pdf, open_published_output)
