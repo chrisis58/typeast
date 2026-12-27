@@ -1,13 +1,22 @@
 # What is Typeast?
 
-**Typeast** is an extensible Markdown rendering and configurable document build engine that turns plain-text Markdown manuscripts into editable Microsoft Word (`.docx`) documents—together with structured build reports (`.build.json`).
+**Typeast** turns Markdown manuscripts into editable Word documents (`.docx`). Each published document comes with a structured build report (`.build.json`).
 
-Instead of treating Word export as a one-shot file conversion, Typeast models document production like a software build:
+## Vision and design principles {#design-principles}
 
-- **Source files stay clean**: Write chapters, notes, tables, equations, and citations in Markdown, organized by folder and tracked in Git.
-- **Formatting is declarative and centralized**: Maintain paper size, margins, typography, paragraph/character/table styles, headers, footers, and page numbering in shared YAML configs and reusable Python `StyleSet` definitions.
-- **Assembly and build stages are explicit**: Compose multiple Markdown files into one manuscript, validate bindings before rendering, switch workflows with named profiles (`draft`, `preview`, `interactive`, `pdf`), and inspect every step in a JSON build report.
-- **Domain rules live in plugins**: Keep the core engine generic while packaging organization-specific cover pages, numbering conventions, anonymization checks, or Word pagination rules as regular Python plugins.
+### Keep the focus on the content
+
+We want to preserve what makes Markdown useful to authors and developers. The manuscript should be easy to read and edit as plain text. A heading like `## Methods` already conveys both the title and its level. A reusable renderer and [shared styles](./styling-and-layout) determine how that heading looks in Word. If a publisher changes the spacing above headings, one style change should cover every chapter.
+
+### Reuse familiar conventions and keep the core small
+
+Keep domain rules in plugins and build on tools the community already knows. A plugin that numbers headings can work directly with `Header` nodes in Pandoc’s abstract syntax tree (AST). A plugin that bundles several hooks can ship a [YAML preset](./workspace-and-config#package-presets) that lists them in the existing build stages. Introduce a new concept only when a recurring need is hard to express clearly through the existing interfaces.
+
+### Design for people and agents together (Agent Native)
+
+Plan for collaboration from the start. Authors and agents should be able to reproduce a build from the same manuscript and configuration, trace changes back to the source and discuss the result. The author decides which edits to keep.
+
+For example, an author can record writing conventions in `AGENTS.md` and run `typeast check manuscript/main.md` to read diagnostics in the terminal. An agent can add `--json` to the same command to get structured diagnostics and propose a fix. The author can review the changes in Git or [in Word with `git-review`](/builtins/git-review).
 
 ## When Typeast shines
 
@@ -15,7 +24,7 @@ Typeast is designed for **long-form, strictly formatted Word deliverables** wher
 
 - **Academic theses and dissertations**: Front matter with Roman page numbers, main chapters with Arabic page numbers, running headers derived from each section title, strict citation/cross-reference validation, blind-review variants, and Word-driven table-of-contents and split-table continuation passes.
 - **Technical specifications and engineering reports**: Multi-chapter assemblies with embedded SVG diagrams rasterized to PNG at build time, consistent three-line tables, reusable callout blocks, and automated PDF export.
-- **Collaborative and AI-assisted authoring**: Because chapters, styles, and build rules are plain text, multiple authors—and AI coding agents—can edit chapters, run `typeast check manuscript/main.md --json` to pinpoint configuration issues, and review diffs against Git history using `git-review` directly in Word.
+- **Collaborative editing** — Contributors can revise separate chapters in Git while a reviewer compares the assembled document with an earlier version in Word.
 
 ## Example workflow at a glance
 

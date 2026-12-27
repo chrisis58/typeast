@@ -1,6 +1,6 @@
 # Typeast 仓库开发约定
 
-仅记录本仓库特有的架构边界、构建验证与文档同步规则。
+设计新功能或调整扩展接口时，参考[项目愿景与设计原则](docs/zh-CN/guide/what-is-typeast.md)和贡献指南中的[设计自查](CONTRIBUTING.zh-CN.md#设计自查)。
 
 ## 1. 仓库与子包边界
 

@@ -4,6 +4,14 @@
 
 Thank you for your interest in contributing to Typeast. Keep the repository generic—domain-specific templates, private paths, and organization-specific rules belong in downstream plugins rather than this repository.
 
+## Design review
+
+Use the [project’s vision and design principles](docs/guide/what-is-typeast.md) to evaluate a proposal against a small example.
+
+1. If only the formatting changes, can the author keep the same Markdown?
+2. Can a Pandoc node, an existing extension point or shared configuration express the idea? What recurring need would justify a new concept?
+3. How can an agent discover the project’s conventions, run the task and explain a failure? How can a person inspect the result and decide which changes to accept?
+
 ## Local development with uv
 
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and Git. Typeast supports Python 3.10+. From the repository root, create the local `.venv` and try the example without activating the environment.

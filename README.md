@@ -5,7 +5,7 @@
 <h1 align="center">Type·ast</h1>
 
 <p align="center">
-  Extensible Markdown rendering and configurable Word (<code>.docx</code>) document builds.
+  Write in Markdown. Generate editable Word documents with reusable Python renderers.
 </p>
 
 <p align="center">
@@ -23,17 +23,28 @@
 
 ---
 
-Typeast turns Markdown into editable Word documents. Your plugins and the built-in extensions use the same Python decorators for parsing (`@parser`), rendering (`@renderer`), and page layout (`@layout`).
-
 ![Markdown to Pandoc AST to DOCX. The renderer adds a label and the layout adds a header. Hooks can run before and after parsing and rendering.](https://raw.githubusercontent.com/chrisis58/typeast/main/docs/public/images/markdown-to-docx.svg)
 
-The Markdown body of this reading card is just `**Dune**`. A custom renderer adds “This week” above the book title. A built-in layout then adds the “Book club” header. The four orange dots mark where [hooks](https://chrisis58.github.io/typeast/extending/lifecycle-and-hooks#lifecycle-hook-stages) can run before and after parsing and rendering.
+The body of this reading card is just `**Dune**`. A renderer adds “This week” and a layout puts “Book club” in the header.
 
-[Run this example](https://chrisis58.github.io/typeast/extending/architecture#reading-card) · [Full rendering pipeline and extension points](https://chrisis58.github.io/typeast/extending/architecture#five-stage-pipeline)
+[Run this example](https://chrisis58.github.io/typeast/extending/architecture#reading-card) · [Explore the pipeline and extension points](https://chrisis58.github.io/typeast/extending/architecture#five-stage-pipeline)
+
+## Quick start
+
+With Python 3.10+ and [uv](https://docs.astral.sh/uv/getting-started/installation/), run these commands in an empty directory.
+
+```sh
+uvx typeast init .
+uv run typeast publish manuscript/main.md
+```
+
+Open `output/main.docx`. Edit `manuscript/chapters/overview.md` and rerun the second command to update the document.
+
+[Conda, venv and Poetry instructions](https://chrisis58.github.io/typeast/guide/getting-started) · [Choose a workspace template](https://chrisis58.github.io/typeast/guide/workspace-and-config#starters)
 
 ## Real-world example
 
-This [six-page journal article](https://chrisis58.github.io/typeast/guide/article-example) combines Markdown sections, figures, BibTeX and CSV. Download the DOCX to edit its equations and results table in Word. The same plugin also typesets a one-page math note.
+This [six-page journal article](https://chrisis58.github.io/typeast/guide/article-example) combines Markdown sections, figures, BibTeX and CSV. Download the DOCX to edit its equations and results table in Word.
 
 <p align="center">
   <a href="https://chrisis58.github.io/typeast/guide/article-example"><img width="31%" src="https://raw.githubusercontent.com/chrisis58/typeast-examples/article-v0.1.0/article/preview/pages/paper-1.png" alt="Title page and journal sidebar" /></a>
@@ -45,95 +56,11 @@ This [six-page journal article](https://chrisis58.github.io/typeast/guide/articl
 
 Adapted from a [JOSS paper](https://doi.org/10.21105/joss.07110) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). [Credits and changes](https://github.com/chrisis58/typeast-examples/blob/article-v0.1.0/article/NOTICE.md)
 
-## Highlights
+## Guides
 
-- **Content and layout stay separate** — Write plain Markdown while centralizing page setup, fonts, tables, running headers, and page numbering in YAML and Python `StyleSet` definitions.
-- **Multi-file composition & profiles** — Insert chapters with standalone `[Introduction](intro.md){.compose}` paragraphs. Share settings via YAML `include` and `provide`/`ctx.meta.inject()`. Choose a default with `build.profile`, switch with `--profile` and override individual settings with `--set build.read-only=false`.
-- **Built for Git & AI collaboration** — Track Markdown in Git, automate checks with `typeast check manuscript/main.md --json`, and review changes in Word with `git-review`. Typeast writes a `.build.json` report alongside each published document.
-- **Extension options** — Read document fields through `ctx.meta` and private settings through `ctx.meta.param("label")`. Extensions can declare flags such as `--note-label` in the combined starter.
-- **Extensible rendering** — Add parsers, renderers, layouts, and hooks in Python. Install `typeast[word]` for optional desktop Word automation on Windows.
+[Vision and design principles](https://chrisis58.github.io/typeast/guide/what-is-typeast#design-principles) · [Compose chapters](https://chrisis58.github.io/typeast/guide/writing-and-composition) · [Reuse YAML presets](https://chrisis58.github.io/typeast/guide/workspace-and-config#package-presets) · [Build a plugin](https://chrisis58.github.io/typeast/extending/plugin-tutorial) · [Contribute](https://github.com/chrisis58/typeast/blob/main/CONTRIBUTING.md)
 
-## Quick start
-
-Use [uv](https://docs.astral.sh/uv/) in an empty directory to create a workspace and publish your first Word document. You’ll need Python 3.10+ and the latest version of Typeast.
-
-```sh
-uvx typeast init .
-uv run typeast publish manuscript/main.md
-```
-
-You can also choose one of these setups.
-
-<details>
-<summary>Conda</summary>
-
-```sh
-conda create -n my-report python=3.12 pip
-conda activate my-report
-python -m pip install --pre typeast
-typeast init .
-typeast publish manuscript/main.md
-```
-
-</details>
-
-<details>
-<summary>venv + pip</summary>
-
-**Bash / Zsh**
-
-```bash
-python -m venv .venv
-source .venv/bin/activate
-python -m pip install --pre typeast
-typeast init .
-typeast publish manuscript/main.md
-```
-
-**PowerShell**
-
-```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install --pre typeast
-typeast init .
-typeast publish manuscript/main.md
-```
-
-</details>
-
-<details>
-<summary>Poetry 2</summary>
-
-Skip `poetry init -n` if the project already has a `pyproject.toml`. If Typeast is already a dependency, start at the third command.
-
-```sh
-poetry init -n
-poetry add typeast --allow-prereleases
-poetry run typeast init .
-poetry run typeast publish manuscript/main.md
-```
-
-</details>
-
-Open `output/main.docx` to see the result. Edit `manuscript/chapters/overview.md` and repeat the publish command to update the document. [Preview the workspace and try your first edit](https://chrisis58.github.io/typeast/guide/getting-started).
-
-`init .` creates a manuscript workspace by default. Use `--starter plugin` for a reusable Python package or `--starter combined` to try a local renderer with sample chapters. See [Choosing a starter](https://chrisis58.github.io/typeast/guide/workspace-and-config#starters).
-
-## Documentation
-
-Full searchable bilingual documentation lives at **[chrisis58.github.io/typeast](https://chrisis58.github.io/typeast/)**:
-
-- [What is Typeast?](https://chrisis58.github.io/typeast/guide/what-is-typeast) · [Quick Start](https://chrisis58.github.io/typeast/guide/getting-started)
-- [Workspace & Project Layout](https://chrisis58.github.io/typeast/guide/workspace-and-config) · [Writing & Composition](https://chrisis58.github.io/typeast/guide/writing-and-composition) · [Styling & Page Layout](https://chrisis58.github.io/typeast/guide/styling-and-layout)
-- [Built-in Extensions](https://chrisis58.github.io/typeast/builtins/) (also readable offline via `typeast inspect renderers markdown`, or with `--lang zh-CN` for Chinese)
-- [Rendering Pipeline](https://chrisis58.github.io/typeast/extending/architecture) · [Build a Plugin](https://chrisis58.github.io/typeast/extending/plugin-tutorial) · [Metadata & CLI Options](https://chrisis58.github.io/typeast/extending/metadata-and-cli) · [Lifecycle Hooks & Packaging](https://chrisis58.github.io/typeast/extending/lifecycle-and-hooks)
-- [CLI Reference](https://chrisis58.github.io/typeast/reference/cli) · [Build Report & Diagnostics](https://chrisis58.github.io/typeast/reference/build-report) · [DOCX Style Options](https://chrisis58.github.io/typeast/reference/docx-options) · [Python API](https://chrisis58.github.io/typeast/reference/python-api)
-- **For AI agents**: [llms.txt](https://chrisis58.github.io/typeast/llms.txt) (index) · [llms-full.txt](https://chrisis58.github.io/typeast/llms-full.txt) (complete plain-Markdown bundle)
-
-## Contributing
-
-See [CONTRIBUTING.md](https://github.com/chrisis58/typeast/blob/main/CONTRIBUTING.md) for local wheel builds, running the test suite, and previewing the documentation site.
+**Agent Native** — Agents can read the [docs index](https://chrisis58.github.io/typeast/llms.txt) or [full guide](https://chrisis58.github.io/typeast/llms-full.txt) and run `typeast check manuscript/main.md --json`. Authors can [review the changes in Word](https://chrisis58.github.io/typeast/builtins/git-review).
 
 ## License
 

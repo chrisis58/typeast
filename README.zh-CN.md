@@ -5,7 +5,7 @@
 <h1 align="center">Type·ast</h1>
 
 <p align="center">
-  可扩展的 Markdown 文档渲染与可配置 Word（<code>.docx</code>）构建引擎。
+  用 Markdown 写作，把排版交给可复用的 Python 渲染器，生成可编辑的 Word 文档。
 </p>
 
 <p align="center">
@@ -23,17 +23,28 @@
 
 ---
 
-Typeast 将 Markdown 转为可编辑的 Word 文档。你可以用 `@parser` 自定义解析方式，用 `@renderer` 组织正文，用 `@layout` 设置页面布局。内置扩展也使用这些接口。
-
 ![Markdown 经 Pandoc AST 转为 DOCX。渲染器添加提示语，布局设置页眉。解析前后和渲染前后都可以接入 Hook。](docs/public/images/markdown-to-docx.zh-CN.svg)
 
-这张读书卡片的 Markdown 正文只有 `**沙丘**`。自定义渲染器在书名前加上“本周共读”，内置布局再将“读书会”写入页眉。四个橙色圆点标出解析前后和渲染前后的 [Hook 接入点](https://chrisis58.github.io/typeast/zh-CN/extending/lifecycle-and-hooks#六阶段生命周期-hook)。
+这张读书卡片的正文只有 `**沙丘**`。渲染器加上“本周共读”，布局将“读书会”写入页眉。
 
-[运行这个示例](https://chrisis58.github.io/typeast/zh-CN/extending/architecture#reading-card) · [完整渲染管线与扩展点](https://chrisis58.github.io/typeast/zh-CN/extending/architecture#五阶段构建管线)
+[运行示例](https://chrisis58.github.io/typeast/zh-CN/extending/architecture#reading-card) · [查看管线与扩展点](https://chrisis58.github.io/typeast/zh-CN/extending/architecture#五阶段构建管线)
+
+## 快速开始
+
+准备好 Python 3.10+ 和 [uv](https://docs.astral.sh/uv/getting-started/installation/)，在空目录中运行以下命令。
+
+```sh
+uvx typeast init . --lang zh-CN
+uv run typeast publish manuscript/main.md
+```
+
+打开 `output/main.docx` 查看成品。修改 `manuscript/chapters/overview.md` 后，重新运行第二条命令即可更新文档。
+
+[Conda、venv 和 Poetry 用法](https://chrisis58.github.io/typeast/zh-CN/guide/getting-started) · [选择工作区模板](https://chrisis58.github.io/typeast/zh-CN/guide/workspace-and-config#starters)
 
 ## 实际案例
 
-[六页期刊论文](https://chrisis58.github.io/typeast/zh-CN/guide/article-example)由 Markdown 章节、图片、BibTeX 和 CSV 生成。下载 DOCX 后，可以在 Word 里直接修改公式和结果表。同一套插件还能排版一页数学短稿。
+[六页期刊论文](https://chrisis58.github.io/typeast/zh-CN/guide/article-example)由 Markdown 章节、图片、BibTeX 和 CSV 生成。下载 DOCX 后，可以在 Word 里直接修改公式和结果表。
 
 <p align="center">
   <a href="https://chrisis58.github.io/typeast/zh-CN/guide/article-example"><img width="31%" src="https://raw.githubusercontent.com/chrisis58/typeast-examples/article-v0.1.0/article/preview/pages/paper-1.png" alt="论文首页与期刊侧栏" /></a>
@@ -45,95 +56,11 @@ Typeast 将 Markdown 转为可编辑的 Word 文档。你可以用 `@parser` 自
 
 复排自 [JOSS 论文](https://doi.org/10.21105/joss.07110)，沿用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。[署名与改动说明](https://github.com/chrisis58/typeast-examples/blob/article-v0.1.0/article/NOTICE.md)
 
-## 核心特性
+## 相关指南
 
-- **正文与排版分离** — 作者专注纯文本 Markdown 写作，纸张页边距、字体、三线表、分节页眉与页码集中维护在 YAML 与 Python `StyleSet` 中。
-- **多文件组合与构建 Profile** — 用独立成段的 `[引言](intro.md){.compose}` 插入章节，通过 YAML `include` 和 `provide`/`ctx.meta.inject()` 共享配置。用 `build.profile` 选择默认方案，`--profile` 切换方案，`--set build.read-only=false` 临时覆盖单项设置。
-- **面向 Git 与 AI 协作** — 用 Git 管理 Markdown 源稿，用 `typeast check manuscript/main.md --json` 自动检查，并通过 `git-review` 在 Word 中审阅变更。发布时同步生成 `.build.json` 构建报告。
-- **扩展参数** — 使用 `ctx.meta` 读取文档字段，`ctx.meta.param("label")` 读取当前扩展的参数。扩展可以声明自己的 CLI 选项，例如组合工作区中的 `--note-label`。
-- **可扩展的渲染流程** — 用 Python 编写解析器、渲染器、布局和 Hook。在 Windows 上可安装 `typeast[word]` 启用桌面 Word 自动化。
+[愿景与设计原则](https://chrisis58.github.io/typeast/zh-CN/guide/what-is-typeast#design-principles) · [组合章节](https://chrisis58.github.io/typeast/zh-CN/guide/writing-and-composition) · [复用 YAML 预设](https://chrisis58.github.io/typeast/zh-CN/guide/workspace-and-config#package-presets) · [开发插件](https://chrisis58.github.io/typeast/zh-CN/extending/plugin-tutorial) · [参与贡献](CONTRIBUTING.zh-CN.md)
 
-## 快速开始
-
-在空目录中使用 [uv](https://docs.astral.sh/uv/) 创建工作区并生成第一份 Word 文档。需要 Python 3.10+ 和最新版 Typeast。
-
-```sh
-uvx typeast init . --lang zh-CN
-uv run typeast publish manuscript/main.md
-```
-
-也可以选择以下任一方式。
-
-<details>
-<summary>Conda</summary>
-
-```sh
-conda create -n my-report python=3.12 pip
-conda activate my-report
-python -m pip install --pre typeast
-typeast init . --lang zh-CN
-typeast publish manuscript/main.md
-```
-
-</details>
-
-<details>
-<summary>venv + pip</summary>
-
-**Bash / Zsh**
-
-```bash
-python -m venv .venv
-source .venv/bin/activate
-python -m pip install --pre typeast
-typeast init . --lang zh-CN
-typeast publish manuscript/main.md
-```
-
-**PowerShell**
-
-```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install --pre typeast
-typeast init . --lang zh-CN
-typeast publish manuscript/main.md
-```
-
-</details>
-
-<details>
-<summary>Poetry 2</summary>
-
-已有 `pyproject.toml` 时跳过 `poetry init -n`。如果项目已经依赖 Typeast，从第三条命令开始。
-
-```sh
-poetry init -n
-poetry add typeast --allow-prereleases
-poetry run typeast init . --lang zh-CN
-poetry run typeast publish manuscript/main.md
-```
-
-</details>
-
-打开 `output/main.docx` 查看成品。修改 `manuscript/chapters/overview.md` 后，再次运行发布命令即可更新文档。查看[工作区预览和首次编辑示例](https://chrisis58.github.io/typeast/zh-CN/guide/getting-started)。
-
-`init .` 默认生成原稿工作区。开发独立插件时使用 `--starter plugin`，要在原稿中试用本地渲染器时使用 `--starter combined`。详见[选择工作区模板](https://chrisis58.github.io/typeast/zh-CN/guide/workspace-and-config#starters)。
-
-## 文档导航
-
-完整的中英双语与全文搜索文档见 **[chrisis58.github.io/typeast/zh-CN/](https://chrisis58.github.io/typeast/zh-CN/)**：
-
-- [什么是 Typeast](https://chrisis58.github.io/typeast/zh-CN/guide/what-is-typeast) · [快速开始](https://chrisis58.github.io/typeast/zh-CN/guide/getting-started)
-- [工作区与推荐目录结构](https://chrisis58.github.io/typeast/zh-CN/guide/workspace-and-config) · [正文写作与多文件组合](https://chrisis58.github.io/typeast/zh-CN/guide/writing-and-composition) · [样式定义与页面布局](https://chrisis58.github.io/typeast/zh-CN/guide/styling-and-layout)
-- [内置扩展](https://chrisis58.github.io/typeast/zh-CN/builtins/)（亦可本地离线运行 `typeast inspect renderers markdown --lang zh-CN` 查阅）
-- [渲染管线与架构](https://chrisis58.github.io/typeast/zh-CN/extending/architecture) · [从零开发插件](https://chrisis58.github.io/typeast/zh-CN/extending/plugin-tutorial) · [元数据与命令行参数](https://chrisis58.github.io/typeast/zh-CN/extending/metadata-and-cli) · [生命周期 Hook 与打包](https://chrisis58.github.io/typeast/zh-CN/extending/lifecycle-and-hooks)
-- [CLI 命令行参考](https://chrisis58.github.io/typeast/zh-CN/reference/cli) · [构建报告与诊断码](https://chrisis58.github.io/typeast/zh-CN/reference/build-report) · [DOCX 样式速查](https://chrisis58.github.io/typeast/zh-CN/reference/docx-options) · [Python API](https://chrisis58.github.io/typeast/zh-CN/reference/python-api)
-- **面向 AI Agent**：[llms.txt](https://chrisis58.github.io/typeast/zh-CN/llms.txt)（精简索引）· [llms-full.txt](https://chrisis58.github.io/typeast/zh-CN/llms-full.txt)（完整纯 Markdown 文档包）
-
-## 参与贡献
-
-本地构建 wheel、运行测试套件与预览文档站，请参阅 [CONTRIBUTING.zh-CN.md](CONTRIBUTING.zh-CN.md)。
+**Agent Native** — Agent 可以查阅[文档索引](https://chrisis58.github.io/typeast/zh-CN/llms.txt)或[完整文档](https://chrisis58.github.io/typeast/zh-CN/llms-full.txt)，运行 `typeast check manuscript/main.md --json` 检查原稿。作者可以[在 Word 中审阅改动](https://chrisis58.github.io/typeast/zh-CN/builtins/git-review)。
 
 ## 许可证
 
