@@ -48,8 +48,9 @@ Adapted from a [JOSS paper](https://doi.org/10.21105/joss.07110) under [CC BY 4.
 ## Highlights
 
 - **Content and layout stay separate** — Write plain Markdown while centralizing page setup, fonts, tables, running headers, and page numbering in YAML and Python `StyleSet` definitions.
-- **Multi-file composition & profiles** — Insert chapters with standalone `[Introduction](intro.md){.compose}` paragraphs. Share settings via YAML `include` and `provide`/`inject`. Choose a default with `build.profile`, switch with `--profile` and override individual settings with `--set build.read-only=false`.
+- **Multi-file composition & profiles** — Insert chapters with standalone `[Introduction](intro.md){.compose}` paragraphs. Share settings via YAML `include` and `provide`/`ctx.meta.inject()`. Choose a default with `build.profile`, switch with `--profile` and override individual settings with `--set build.read-only=false`.
 - **Built for Git & AI collaboration** — Track Markdown in Git, automate checks with `typeast check manuscript/main.md --json`, and review changes in Word with `git-review`. Typeast writes a `.build.json` report alongside each published document.
+- **Extension options** — Read document fields through `ctx.meta` and private settings through `ctx.meta.param("label")`. Extensions can declare flags such as `--note-label` in the combined starter.
 - **Extensible rendering** — Add parsers, renderers, layouts, and hooks in Python. Install `typeast[word]` for optional desktop Word automation on Windows.
 
 ## Quick start
@@ -126,7 +127,7 @@ Full searchable bilingual documentation lives at **[chrisis58.github.io/typeast]
 - [What is Typeast?](https://chrisis58.github.io/typeast/guide/what-is-typeast) · [Quick Start](https://chrisis58.github.io/typeast/guide/getting-started)
 - [Workspace & Project Layout](https://chrisis58.github.io/typeast/guide/workspace-and-config) · [Writing & Composition](https://chrisis58.github.io/typeast/guide/writing-and-composition) · [Styling & Page Layout](https://chrisis58.github.io/typeast/guide/styling-and-layout)
 - [Built-in Extensions](https://chrisis58.github.io/typeast/builtins/) (also readable offline via `typeast inspect renderers markdown`, or with `--lang zh-CN` for Chinese)
-- [Rendering Pipeline](https://chrisis58.github.io/typeast/extending/architecture) · [Build a Plugin](https://chrisis58.github.io/typeast/extending/plugin-tutorial) · [Lifecycle Hooks & Packaging](https://chrisis58.github.io/typeast/extending/lifecycle-and-hooks)
+- [Rendering Pipeline](https://chrisis58.github.io/typeast/extending/architecture) · [Build a Plugin](https://chrisis58.github.io/typeast/extending/plugin-tutorial) · [Metadata & CLI Options](https://chrisis58.github.io/typeast/extending/metadata-and-cli) · [Lifecycle Hooks & Packaging](https://chrisis58.github.io/typeast/extending/lifecycle-and-hooks)
 - [CLI Reference](https://chrisis58.github.io/typeast/reference/cli) · [Build Report & Diagnostics](https://chrisis58.github.io/typeast/reference/build-report) · [DOCX Style Options](https://chrisis58.github.io/typeast/reference/docx-options) · [Python API](https://chrisis58.github.io/typeast/reference/python-api)
 - **For AI agents**: [llms.txt](https://chrisis58.github.io/typeast/llms.txt) (index) · [llms-full.txt](https://chrisis58.github.io/typeast/llms-full.txt) (complete plain-Markdown bundle)
 

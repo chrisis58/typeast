@@ -23,7 +23,7 @@
 
 用 `::: {layout="page-layout"}` 容器包围正文与组合链接，展开后保留嵌套[布局绑定](layout.zh-CN.md)。
 
-在组合模板的 frontmatter 里声明 `provide: {theme: {ink: blue}}` 后，后代可以调用 `ctx.inject("theme.ink", default="black")`。入口选择的 profile 也可覆盖 `provide`。展开时，中间组合模板的声明按从外到内的顺序保存在对应分支的 `typeast.context.providers` 中。此字段由 Markdown 解析器生成，手写模板使用 `provide` 即可。若某层以 `null` 替换整个映射，更深层重新提供映射时不会恢复原有字段，重复引用同一叶模板不会串用配置。导出 Markdown 或嵌入其他组合模板时保留这些作用域。普通局部参数只属于声明它的模板。
+在组合模板的 frontmatter 里声明 `provide: {theme: {ink: blue}}` 后，后代可以调用 `ctx.meta.inject("theme.ink", default="black")`。入口选择的 profile 也可覆盖 `provide`。展开时，中间组合模板的声明按从外到内的顺序保存在对应分支的 `typeast.context.providers` 中。此字段由 Markdown 解析器生成，手写模板使用 `provide` 即可。若某层以 `null` 替换整个映射，更深层重新提供映射时不会恢复原有字段，重复引用同一叶模板不会串用配置。导出 Markdown 或嵌入其他组合模板时保留这些作用域。普通局部参数只属于声明它的模板。
 
 展开后，每个叶模板成为绑定 `renderer` 的 Div。第一个 `{.yaml .typeast-params}` 代码块携带局部参数和 `typeast.context.source`。入口选中某个 profile 时，子模板可以覆盖同名的局部参数。具体示例见[局部 profile 与来源路径](markdown.zh-CN.md#局部-profile-与来源路径)。
 

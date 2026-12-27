@@ -16,7 +16,7 @@ page-numbering:
 ---
 ```
 
-The renderer and layout receive separate copies of the same local parameters. Each reads the fields it needs. Typeast consumes `renderer`, `layout`, `provide`, `build`, `profiles`, `render-disable-section` and `docx` before passing the parameters on.
+The renderer and layout share the same ordinary fields through `ctx.meta`. Each reads its own settings with `ctx.meta.param(key, default)`. For example, `params.layout.page-layout.header` supplies a header default and a local `header` on a Div takes precedence. Use `ctx.meta.inject(key, default=...)` for a value shared with descendants.
 
 A document-level Div can declare both `renderer` and `layout`. A renderer-bound Div can also set `layout` in its first `.yaml .typeast-params` block. Composition and Markdown export preserve the binding. A layout-only Div can contain ordinary Markdown, renderer Divs or nested layouts. It can also group [composition links](compose.md). Nested nodes inside table cells or renderer Divs cannot switch physical sections. Ordinary classes retain Pandoc semantics.
 
@@ -133,7 +133,7 @@ from typeast import LayoutContext, LayoutTarget, RendererContext, RendererResult
 
 @renderer("chapter", section=True, page_break="all")
 def chapter(ctx: RendererContext) -> RendererResult:
-    ctx.section.export("header-title", ctx.params["short-title"])
+    ctx.section.export("header-title", ctx.meta["short-title"])
     return ctx.blocks
 
 @layout("running-title", writes=LayoutTarget.HEADER)
@@ -148,7 +148,7 @@ def running_title(ctx: LayoutContext):
 - Keys merge per section. Duplicates report both sources even for identical values. Parents cannot read child exports.
 - Guard reusable containers with `if ctx.section is not None` to avoid `missing_section`.
 - Each layout reads an immutable snapshot. Mappings are read-only and lists become tuples. Only renderers export data.
-- Local `ctx.params` and shared `ctx.inject(key, default=...)` do not override exports. Each render computes its own runtime data.
+- Local `ctx.meta` and shared `ctx.meta.inject(key, default=...)` do not override exports. Each render computes its own runtime data.
 - The `renderers` tree in `.build.json` retains each call's `exports`. Use `report` for diagnostics and statistics. Keep sensitive data out of both, including data removed later during publication.
 
 ## Develop a layout
@@ -160,15 +160,15 @@ from typeast import LayoutContext, LayoutTarget, layout
 def label(ctx: LayoutContext) -> None:
     header = ctx.section.header
     header.is_linked_to_previous = False
-    header.paragraphs[0].text = ctx.params["text"]
+    header.paragraphs[0].text = ctx.meta.param("text", ctx.meta.get("text"))
     ctx.report["section"] = ctx.section_index
 ```
 
-Register with `engine.register(label)` or load an extension file. Bind with `::: {layout="label" text="Notes"}`. Attributes are strings. Put booleans, lists and nested objects in the first `.yaml .typeast-params` block. Avoid duplicate keys across the two sources. The entry selects local profiles and controls all queues. `ctx.inject("theme.color", default="black")` reads at the binding. `provide` applies to descendants.
+Register with `engine.register(label)` or load an extension file. Bind with `::: {layout="label" text="Notes"}`. Attributes are strings. Put booleans, lists and nested objects in the first `.yaml .typeast-params` block. Avoid duplicate keys across the two sources. The entry selects local profiles and controls all queues. `ctx.meta.inject("theme.color", default="black")` reads at the binding. `provide` applies to descendants.
 
-- `@layout` accepts `summary`, `docs` and `styles`. Use `validate(params)` for preflight checks and `style_keys(params)` to activate sets referenced by parameter values.
+- `@layout` accepts `cli`, `summary`, `docs` and `styles`. Use `validate(params)` for preflight checks and `style_keys(params)` to activate sets referenced by parameter values.
 - CONTENT renders blocks and records boundaries. WRITE runs Pandoc and creates physical sections in memory. LAYOUT visits each section in order, from outer to inner scopes. Each binding runs once per covered section. Repeated bindings count independently. Preflight, expansion and AST-only rendering skip native layouts. `post-render` receives the formatted DOCX.
-- Modify native python-docx objects `ctx.document` and `ctx.section` in place and return `None`. Preserve section count and order. Unlink headers or footers from the previous section when necessary. `ctx.is_first` marks the first call for that binding. `ctx.section_index` is zero-based. Use `ctx.path`, `ctx.params` and `ctx.styles` for the source, parameters and resolved styles.
+- Modify native python-docx objects `ctx.document` and `ctx.section` in place and return `None`. Preserve section count and order. Unlink headers or footers from the previous section when necessary. `ctx.is_first` marks the first call for that binding. `ctx.section_index` is zero-based. Use `ctx.path`, `ctx.meta` and `ctx.styles` for the source, parameters and resolved styles.
 - Log with `ctx.log.info(...)` and record per-section data in `ctx.report`. Use `typeast inspect layouts` and `typeast inspect layouts page-layout --json` for discovery. Pipeline inspection lists logical bindings and targets. Physical section counts are available after writing.
 
 ## Build report

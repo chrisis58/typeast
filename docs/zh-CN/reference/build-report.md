@@ -24,6 +24,10 @@ Typeast 提供两套面向脚本、CI 流水线和 AI Coding Agent 的结构化 
 - `post_publish` — 已完成和失败的发布后动作及派生产物 `outputs`。
 - `intermediate_output` — 启用 `--keep-intermediate` 时保留的中间稿路径。
 
+显式选择输入后，报告包含 `input.provider` 和 `input.identity`。使用 `--input git:HEAD` 时，标识为解析后的完整提交哈希。直接构建当前工作树时没有这一字段。
+
+在 `hooks.pre-publish` 数组中，[Git 审阅](../builtins/git-review)的 `git-review.report` 用 `target_profile` 和 `base_profile` 记录两边实际采用的 profile。`null` 表示使用基础配置。基准缺少目标所选的 profile 时，报告会额外记录 `profile_fallback: missing-in-base`。
+
 ### 报告片段示例
 
 ```json
@@ -113,6 +117,10 @@ for name, record in renderer_calls(data["renderers"]):
 | `output_exists`、`invalid_option`、`scaffold_error` | 已有 `[tool.typeast]`、目标目录或模板路径冲突、`init` 参数无效或工作区生成失败 |
 | `workspace_not_found`、`invalid_workspace`、`invalid_toml` | 检查 `pyproject.toml` 路径、TOML 语法、`[tool.typeast]` 和字段类型 |
 | `invalid_template` | 按提示检查模板错误，包括 `defaults.yml`、引用文件或 Markdown frontmatter 中的 YAML 语法 |
+| `invalid_params` | 核对 `params.<类别>.<名称>` 结构和扩展要求的值 |
+| `unknown_option`、`invalid_option` | 核对 CLI 选项的声明、类型和可选值 |
+| `unknown_hook`、`inactive_hook` | 核对注册项、profile 队列和 `--skip-hook` 参数 |
+| `unknown_input`、`invalid_input`、`missing_source` | 核对输入提供器、选择值和入口路径 |
 | `invalid_renderer_params` | `.typeast-params` 顶层映射结构、键名类型或与 Div 属性重名 |
 | `plugin_load_error`、`plugin_init_error` | 本地插件的 `path` 和包内相对导入，或外部插件的安装状态。核对 `module::callable` 工厂写法和 `options` |
 | `documentation_error` | 包名、`docs` 资源路径及 UTF-8 编码 |

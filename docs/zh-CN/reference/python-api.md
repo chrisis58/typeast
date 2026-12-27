@@ -44,12 +44,18 @@ output_path = publish(
 `init_workspace(".")` 在当前目录或指定的 `output_dir` 中创建工作区，返回工作区路径。处理文档的函数都要求传入 `source`，如 `workspace_dir / "manuscript/main.md"`。可用 `config` 指定 TOML 配置。`inspect_extensions` 只查询扩展，无需模板。
 
 - **`init_workspace(project_slug=None, *, output_dir=".", starter=None, lang=None, no_input=None, overwrite=False)`** — 使用随包分发的 Cookiecutter 模板初始化工作区，并返回绝对 `Path`。传入 `"."` 时，已有 `pyproject.toml` 会保留原配置并追加 `[tool.typeast]`。已有该表时即使指定 `overwrite=True` 也会报错。`starter` 可选 `"manuscript"`（默认）、`"plugin"` 和 `"combined"`。独立插件不生成原稿，可用 `inspect_extensions` 查看注册结果。
-- **`publish(source, *, config=None, profile=None, overrides=None, output=None, progress=None, ...)`** — 执行完整发布管线，写出 DOCX 与 `.build.json`，运行 `post-publish` 动作，并返回实际输出的 `Path`。
-- **`render(source, *, config=None, profile=None, overrides=None, output=None, progress=None)`** — 执行到 `post-render`，写出中间稿 DOCX 到尚不存在的路径。
-- **`render_bytes(source, *, config=None, profile=None, overrides=None, progress=None, historical=False)`** — 在内存中返回 `post-render` 后的 DOCX `bytes`，不落盘也不写报告；`historical=True` 用于 Git 历史基准渲染（允许缺失 profile 回退默认并跳过输出队列校验）。
-- **`check(source, *, config=None, profile=None, overrides=None)`** — 完成 `post-parse` 和绑定校验后返回入口路径。
-- **`inspect_pipeline(source, *, config=None, profile=None, overrides=None, ...)`** — 返回结构化管线计划字典。
+- **`publish(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=(), output=None, progress=None, ...)`** — 执行完整发布管线，写出 DOCX 与 `.build.json`，运行 `post-publish` 动作，并返回实际输出的 `Path`。
+- **`render(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=(), output=None, progress=None)`** — 执行到 `post-render`，写出中间稿 DOCX 到尚不存在的路径。
+- **`render_bytes(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=(), progress=None)`** — 在内存中返回 `post-render` 后的 DOCX `bytes`，不写入文件或报告，也不解析发布队列。
+- **`check(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=())`** — 完成 `post-parse` 和绑定校验后返回入口路径。
+- **`inspect_pipeline(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=(), ...)`** — 返回结构化管线计划字典。
 - **`inspect_extensions(kind=None, *, name=None, config=None, builtins=False, lang="en")`** — 查询扩展目录和包内帮助。
+
+### 扩展参数与文档输入
+
+用 `overrides={"params": {"hook": {"git-review": {"base": "HEAD~1"}}}}` 设置 Hook 参数，用 `input="git:HEAD"` 选择目标版本。若要跳过该 Hook，使用 `skip_hooks={"git-review"}` 并省略相应的参数覆盖。选择输入与发布队列彼此独立。`inspect_extensions("inputs", name="git")` 可查询输入提供器。
+
+从 `typeast` 导入 `Metadata`、`CliOption`、`BuildInput` 和 `input_provider`。各阶段的回调都用 `ctx.meta` 读取普通字段，用 `ctx.meta.param("key")` 读取专用参数，用 `ctx.meta.inject("key", default=None)` 读取继承值。完整示例见[扩展指南](../extending/metadata-and-cli)。
 
 ### 使用工作区配置展开入口 {#workspace-expansion}
 
@@ -75,7 +81,13 @@ assert plan["profile"] == "draft"
 assert plan["output_read_only"] is False
 ```
 
-`overrides` 接受嵌套字典，遵循与 `--set` 相同的[合并规则](../guide/workspace-and-config#entry-overrides)。`profile=` 优先于 `build.profile`。省略 `profile=` 时，可通过 `engine.build_profile` 指定引擎请求的名称。`engine.effective_profile` 表示本次实际选择，未选择时为 `None`。
+`overrides` 接受嵌套字典，遵循与 `--set` 相同的[合并规则](../guide/workspace-and-config#entry-overrides)。`profile=` 优先于 `build.profile`。省略 `profile=` 或传入 `None` 时，沿用引擎的 `engine.build_profile` 或配置中的选择。`engine.effective_profile` 表示本次实际选择，未选择时为 `None`。
+
+`profile=` 可以是名称，也可以是选择函数。引擎合并默认值、引入的 YAML、入口和 `overrides` 中的 profile 定义后，调用选择函数一次，传入可用名称组成的 `frozenset[str]`。返回名称时，引擎严格校验其是否存在。返回 `None` 时，强制使用基础配置，即使 `build.profile` 指定了默认值。其余覆盖参数仍然生效。
+
+```python
+data = render_bytes(source, profile=lambda names: "draft" if "draft" in names else None)
+```
 
 `RenderEngine.expand()`、`RenderEngine.render()`、`render_docx()` 和 `expanded_markdown()` 同样接受 `profile=` 和 `overrides=`，仅对本次调用生效。展开停在 Parser 返回 AST 的位置。[导出的 Markdown](../extending/architecture#parser-output) 是普通原稿，不保存 profile 选择。
 
@@ -117,7 +129,6 @@ output.write_bytes(
 
 ```python
 from typeast.engine.metadata import (
-    LegacyConfigurationError,
     from_meta,
     merge_metadata,
     metadata_bool,
@@ -131,7 +142,6 @@ from typeast.engine.metadata import (
 - `merge_metadata` 按 Typeast 规则（映射递归合并，列表与标量替换）合并参数。
 - `to_meta` 与 `from_meta` 在 Python 原生值与 Pandoc JSON 元数据之间转换（注意：在 `RenderEngine.render()` 和 `expand()` 的 Pandoc JSON 边界上数值会转为文本）。
 - `metadata_mapping`、`metadata_list`、`metadata_bool` 与 `metadata_text` 校验并读取指定类型，报错时附带传入的字段名。
-- `LegacyConfigurationError` 供插件在自动 Git 历史审阅快照中优雅标记已移除配置字段。
 
 ## 进度回调与日志
 

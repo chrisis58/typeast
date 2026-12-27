@@ -44,12 +44,18 @@ output_path = publish(
 `init_workspace(".")` creates a workspace in the current directory or in `output_dir` and returns its path. Document operations require a `source` such as `workspace_dir / "manuscript/main.md"`. Use `config` to select a TOML file. `inspect_extensions` queries the registry without a template.
 
 - **`init_workspace(project_slug=None, *, output_dir=".", starter=None, lang=None, no_input=None, overwrite=False)`** — initializes a workspace from the bundled Cookiecutter starter and returns its resolved `Path`. With `"."` it appends `[tool.typeast]` to an existing `pyproject.toml`, preserving prior settings. An existing Typeast table raises an error even with `overwrite=True`. Choose `"manuscript"` (default), `"plugin"` or `"combined"` for `starter`. A standalone plugin has no manuscript. Use `inspect_extensions` to check registration.
-- **`publish(source, *, config=None, profile=None, overrides=None, output=None, progress=None, ...)`** — runs the complete publication pipeline, writes the DOCX and `.build.json`, runs `post-publish` hooks, and returns the actual output `Path`.
-- **`render(source, *, config=None, profile=None, overrides=None, output=None, progress=None)`** — runs through `post-render` and writes an intermediate DOCX to an unused path.
-- **`render_bytes(source, *, config=None, profile=None, overrides=None, progress=None, historical=False)`** — returns post-render DOCX `bytes` in memory without writing files or reports. `historical=True` enables fallback to historical defaults for Git baseline comparison.
-- **`check(source, *, config=None, profile=None, overrides=None)`** — runs through `post-parse`, validates bindings and returns the entry path.
-- **`inspect_pipeline(source, *, config=None, profile=None, overrides=None, ...)`** — returns the structured pipeline plan dictionary.
+- **`publish(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=(), output=None, progress=None, ...)`** — runs the complete publication pipeline, writes the DOCX and `.build.json`, runs `post-publish` hooks, and returns the actual output `Path`.
+- **`render(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=(), output=None, progress=None)`** — runs through `post-render` and writes an intermediate DOCX to an unused path.
+- **`render_bytes(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=(), progress=None)`** — returns post-render DOCX `bytes` in memory without writing files or reports or resolving publication hooks.
+- **`check(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=())`** — runs through `post-parse`, validates bindings and returns the entry path.
+- **`inspect_pipeline(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=(), ...)`** — returns the structured pipeline plan dictionary.
 - **`inspect_extensions(kind=None, *, name=None, config=None, builtins=False, lang="en")`** — queries registered extension metadata and packaged help.
+
+### Extension options and document inputs
+
+Pass `overrides={"params": {"hook": {"git-review": {"base": "HEAD~1"}}}}` to set a hook option. `input="git:HEAD"` selects the target. To omit the hook, use `skip_hooks={"git-review"}` and leave out its overrides. The input provider is independent of the publication queue. `inspect_extensions("inputs", name="git")` describes the provider.
+
+Import `Metadata`, `CliOption`, `BuildInput` and `input_provider` from `typeast`. All callback contexts expose `ctx.meta` for ordinary fields, `ctx.meta.param("key")` for private options and `ctx.meta.inject("key", default=None)` for inherited values. See [the extension guide](../extending/metadata-and-cli) for complete examples.
 
 ### Expand an entry with workspace settings {#workspace-expansion}
 
@@ -75,7 +81,13 @@ assert plan["profile"] == "draft"
 assert plan["output_read_only"] is False
 ```
 
-Pass nested dictionaries to `overrides`. The API uses the same [precedence](../guide/workspace-and-config#entry-overrides) as `--set`. `profile=` takes priority over `build.profile`. `engine.build_profile` supplies the engine's requested name when `profile=` is omitted. `engine.effective_profile` reports the current selection or `None`.
+Pass nested dictionaries to `overrides`. The API uses the same [precedence](../guide/workspace-and-config#entry-overrides) as `--set`. An explicit `profile=` takes priority over `build.profile`. Omitting `profile=` or passing `None` uses `engine.build_profile` when set, then the configured selection. `engine.effective_profile` reports the current selection or `None`.
+
+Pass a name or a selector function to `profile=`. After merging profile definitions from defaults, YAML includes, the entry and `overrides`, the engine calls the selector once with a `frozenset[str]` of available names. A returned name must exist. Returning `None` forces base settings even when `build.profile` specifies a default. All other overrides still apply.
+
+```python
+data = render_bytes(source, profile=lambda names: "draft" if "draft" in names else None)
+```
 
 `RenderEngine.expand()`, `RenderEngine.render()`, `render_docx()` and `expanded_markdown()` also accept `profile=` and `overrides=`. Options apply to one call. Expansion stops after the parser. The [exported Markdown](../extending/architecture#parser-output) is ordinary source and stores no profile selection.
 
@@ -117,7 +129,6 @@ Import extension building blocks directly from top-level `typeast`:
 
 ```python
 from typeast.engine.metadata import (
-    LegacyConfigurationError,
     from_meta,
     merge_metadata,
     metadata_bool,
@@ -131,7 +142,6 @@ from typeast.engine.metadata import (
 - `merge_metadata` merges nested YAML parameter mappings following Typeast's recursive dict / replace scalar-or-list rules.
 - `to_meta` and `from_meta` convert between native Python values and Pandoc JSON metadata structures (note: numbers become text at the Pandoc JSON boundary of `RenderEngine.render()` and `expand()`).
 - `metadata_mapping`, `metadata_list`, `metadata_bool`, and `metadata_text` validate expected types and report the supplied field name on error.
-- `LegacyConfigurationError` allows plugins to flag removed fields gracefully during automatic historical Git review baselines.
 
 ## Progress callbacks & logging
 

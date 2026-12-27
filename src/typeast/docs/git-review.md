@@ -7,22 +7,52 @@ Add `git-review` to the entry's publication queue to compare the DOCX at that po
 ```yaml
 build:
   pre-publish: [git-review]
+params:
+  hook:
+    git-review:
+      deletions: comments
 ```
 
-```text
+```sh
 typeast publish layout.md
-typeast publish layout.md --diff-base HEAD~1 --diff-target HEAD
-typeast publish layout.md --no-diff
+typeast publish layout.md --diff-base HEAD~1 --input git:HEAD
+typeast publish layout.md --diff-deletions strike
+typeast publish layout.md --skip-hook git-review
+typeast inspect hooks git-review --json
 ```
 
-Both builds use the target entry's selected profile and the same `--set` or Python `overrides` values. Each revision supplies its own front matter and defaults. If a historical baseline lacks the selected profile, Typeast logs the fallback and uses its base settings.
+The hook declares `--diff-base` and `--diff-deletions`. They set `params.hook.git-review.base` and `params.hook.git-review.deletions` for this run. Omit `base` to discover HEAD automatically. An explicit revision must resolve to a commit. Quote numeric-looking hashes in YAML. Supplying review parameters does not add the hook to a queue.
+
+The separate `git` input provider opens the target revision. Use `--input git:HEAD` even with `check`, `render` or `inspect pipeline`. To publish that input without comparison, add `--skip-hook git-review`. Publication stays in the current workspace. In Python, the two-commit comparison above is equivalent to this call.
+
+```python
+from typeast.workspace import publish
+
+publish("layout.md", input="git:HEAD", overrides={
+    "params": {"hook": {"git-review": {"base": "HEAD~1"}}},
+})
+```
+
+## Profile selection
+
+The target resolves its profile as in any other build. The `git-review` hook uses that selection to choose the baseline profile. Each revision reads its own front matter, YAML includes and workspace defaults. Both receive the same `--set` or Python `overrides` values.
+
+| Effective target selection | Baseline behavior |
+| --- | --- |
+| No profile | Use base settings even if the baseline specifies a default in `build.profile` |
+| `draft` exists in both revisions | Use the baseline's own definition of `draft` |
+| `draft` is missing from the baseline | Use base settings, ignore any other default profile and log the fallback |
+
+The `git-review` report records `target_profile` and `base_profile`. A value of `null` means base settings. The report includes `profile_fallback: missing-in-base` only when the selected name is missing from the baseline. A name missing from the target still raises `unknown_profile`.
+
+## Revisions and snapshots
 
 By default, review compares HEAD with the working tree. With a clean tree, the build still reads local files and records `target: working-tree` plus the full HEAD SHA in `target_commit`. Staged, unstaged or non-ignored untracked files set `target_commit` to `null` and trigger normal comparison. Ignored files do not affect this decision. Track all review inputs in Git.
 
-If both SHAs match and no earlier publication step could change the document, Typeast skips baseline rendering and comparison and records `skipped: identical-commits`. This also applies to explicit targets. Automatic review skips a missing repository or first commit. Deletions appear as comments by default. Choose `--diff-deletions strike` for strikethrough. Use `--no-diff` alone to disable review.
+If both SHAs match and no earlier writer could have changed the document, the hook skips baseline rendering and records `skipped: identical-commits`. Automatic review skips a missing repository, Git executable or initial commit. Use `--diff-deletions strike` to display deletions in red strikethrough instead of comments. Repeated queue entries share the first comparison and record `skipped: already-reviewed`.
 
-Both revisions must contain the entry and a TOML file with `[tool.typeast]` at the same repository-relative paths. Each revision uses its own settings from `pyproject.toml` or the file selected with `--config`. A missing file, missing table or invalid configuration stops review. To compare an older project, use a revision that has been migrated. While migrating the working tree, use `--no-diff` until HEAD contains the new configuration.
+Both revisions must contain the entry and a TOML file with `[tool.typeast]` at the same repository-relative paths. Each revision uses its own settings from `pyproject.toml` or the file selected with `--config`. A missing file, missing table or invalid configuration stops review. To compare an older project, use a revision that has been migrated. While migrating the working tree, use `--skip-hook git-review` until HEAD contains the new configuration.
 
-For local plugins with a `path`, review runs the current workspace's Python code with each revision's `options`. The historical `factory` and `path` must match a declaration enabled in the current workspace. Typeast never imports the local plugin from a Git snapshot.
+Both revisions use the current engine and plugin code with their own plugin `options`. Every historical `factory` and optional `path` must match a plugin enabled in the current workspace. Typeast never imports Python code from the snapshot.
 
-When reading historical snapshots, Typeast applies SVG conversion once to the whole document if a child used `svg-rasterize` and the assembly entry omitted `pre-render`. The working tree uses only the entry's effective queue.
+Working trees and Git snapshots follow the same template and hook rules. Only the entry's effective queue can schedule steps such as `svg-rasterize`. Review never splits old queues, converts named layout groups or promotes hooks from child templates. Invalid rendering settings fail both automatic and explicit reviews.

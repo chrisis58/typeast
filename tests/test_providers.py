@@ -37,20 +37,20 @@ Text
         @renderer('probe')
         def probe(ctx):
             self.assertFalse(hasattr(ctx, 'document_meta'))
-            self.assertEqual(ctx.params, {'local': 'here'})
+            self.assertEqual(ctx.meta, {'local': 'here'})
             with self.assertRaises(TypeError):
-                ctx.inject('demo')
+                ctx.meta.inject('demo')
             with self.assertRaises(TypeError):
-                ctx.inject('demo', None)
+                ctx.meta.inject('demo', None)
             for invalid in ('', '.demo', 'a..b', 1):
                 with self.assertRaises(ValueError):
-                    ctx.inject(invalid, default=None)
+                    ctx.meta.inject(invalid, default=None)
             for name, expected in [('off-switch', False), ('count', 0), ('empty', ''),
                                    ('items', ()), ('nothing', None), ('missing', 'fallback')]:
-                self.assertEqual(ctx.inject('demo.' + name, default='fallback'), expected)
-            self.assertIsNone(ctx.inject('local', default=None))
+                self.assertEqual(ctx.meta.inject('demo.' + name, default='fallback'), expected)
+            self.assertIsNone(ctx.meta.inject('local', default=None))
             with self.assertRaises(TypeError):
-                ctx.inject('demo.nested', default=None)[0]['a'] = 2
+                ctx.meta.inject('demo.nested', default=None)[0]['a'] = 2
             return ctx.blocks
 
         tree = RenderEngine(probe).render(entry)
@@ -95,7 +95,7 @@ Outer
 
         @renderer('probe')
         def probe(ctx):
-            seen.append((ctx.params['name'], ctx.inject('theme', default=None)))
+            seen.append((ctx.meta['name'], ctx.meta.inject('theme', default=None)))
             return ctx.blocks
 
         RenderEngine(probe, change).render(entry)
@@ -139,7 +139,7 @@ profiles:
 
         @renderer('probe')
         def probe(ctx):
-            theme = ctx.inject('theme', default={})
+            theme = ctx.meta.inject('theme', default={})
             seen.append((theme['ink'], theme['size'], theme['font']))
             return ctx.blocks
 
@@ -159,7 +159,7 @@ profiles:
 
         @renderer('probe')
         def probe(ctx):
-            seen.append(ctx.inject('theme', default=None))
+            seen.append(ctx.meta.inject('theme', default=None))
             return ctx.blocks
 
         self.write('leaf.md', '---\nrenderer: probe\nprovide: {theme: {size: 10}}\n---\nText')
@@ -189,7 +189,7 @@ profiles:
 
         @renderer('probe')
         def probe(ctx):
-            seen.append(ctx.inject('theme', default=None))
+            seen.append(ctx.meta.inject('theme', default=None))
             return ctx.blocks
 
         def engine(path, profile):

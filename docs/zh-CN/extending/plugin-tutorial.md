@@ -38,7 +38,7 @@ build-backend = "setuptools.build_meta"
 name = "typeast-demo-notes"
 version = "0.1.0"
 requires-python = ">=3.10"
-dependencies = ["typeast>=0.2.0a3.dev0,<0.3", "python-docx>=1.1,<2"]
+dependencies = ["typeast>=0.2.0a4.dev0,<0.3", "python-docx>=1.1,<2"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -49,7 +49,7 @@ where = ["src"]
 保存为 `src/demo_notes/handlers.py`。它定义了一个可复用的 `StyleSet`，在正文前插入带样式的标题并完整保留原有加粗、链接和子块：
 
 ```python
-from typeast import StyleSet, StyleSpec, renderer
+from typeast import CliOption, StyleSet, StyleSpec, renderer
 
 TITLE = StyleSpec(
     "Guide Note Title",
@@ -59,9 +59,11 @@ TITLE = StyleSpec(
 NOTE_STYLES = StyleSet("guide.notes", (TITLE,))
 
 
-@renderer("guide-note", styles=(NOTE_STYLES,), summary="Add a title to each note.")
+@renderer("guide-note", styles=(NOTE_STYLES,), summary="Add a title to each note.",
+          cli={"--guide-label": CliOption("label", help="Default note label")})
 def render_note(ctx):
-    label = ctx.params.get("label", ctx.inject("guide.label", default="Note"))
+    fallback = ctx.meta.inject("guide.label", default="Note")
+    label = ctx.meta.param("label", fallback)
     if not isinstance(label, str) or not label.strip():
         raise ValueError(f"{ctx.path}: guide-note requires a nonempty text label")
     title = {"t": "Para", "c": [{"t": "Str", "c": label.strip()}]}
@@ -74,7 +76,7 @@ def render_note(ctx):
 - `ctx.blocks` 是当前节点的 Pandoc AST 块列表（内层渲染器会先执行并把结果向上传递）。
 - `TITLE.wrap([title])` 将标题段落包裹在指定 Word 样式的 Pandoc Div 中。
 - `styles=(NOTE_STYLES,)` 声明样式集依赖，只要使用了 `guide-note` 就会自动激活。
-- `ctx.params` 读取局部参数，`ctx.inject("guide.label", default="Note")` 读取共享 `provide` 值并必须显式传入 `default`。
+- `ctx.meta.param("label", fallback)` 读取 `params.renderer.guide-note.label` 或局部标签。`ctx.meta.inject("guide.label", default="Note")` 提供共享回退值。普通字段通过 `ctx.meta.get("title")` 读取。详见[元数据与命令行参数](./metadata-and-cli)。
 
 ### 3. 注册渲染器与发布前校验
 
@@ -251,7 +253,7 @@ def render_intro(ctx):
 
 @renderer("guide-page", section=True, page_break="none")
 def render_page(ctx):
-    title = ctx.params.get("short-title")
+    title = ctx.meta.get("short-title")
     if not isinstance(title, str) or not title.strip():
         raise ValueError(f"{ctx.path}: guide-page requires a valid short-title")
     ctx.section.export("guide-title", title.strip())
@@ -315,8 +317,8 @@ uv run typeast publish manuscript/main.md
 
 | 数据用途 | 接口 | 作用域 |
 | --- | --- | --- |
-| 当前提示块标签或局部选项 | `ctx.params["label"]` | 单个模板或 Div 绑定 |
-| 整棵子树的共享默认值 | `provide` 与 `ctx.inject("guide.label", default=...)` | 当前绑定及后代，与兄弟节点隔离 |
+| 当前提示块标签或局部选项 | `ctx.meta.param("label")` | 单个模板或 Div 绑定 |
+| 整棵子树的共享默认值 | `provide` 与 `ctx.meta.inject("guide.label", default=...)` | 当前绑定及后代，与兄弟节点隔离 |
 | 跨部件可变计数或引用表 | `ctx.state` | 单次渲染过程（键名请加插件前缀） |
 | 全部部件渲染完成后的延迟校验 | `ctx.defer(callback)` | 渲染收尾时执行的无参回调 |
 | 渲染器向布局传递节级数据 | `ctx.section.export(...)` → `ctx.exports` | 同一逻辑节内每个键仅可写一次 |

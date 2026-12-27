@@ -58,7 +58,7 @@ my-project/
 ::: code-group
 
 ```sh [uv]
-uv add "typeast>=0.2.0a3.dev0,<0.3"
+uv add "typeast>=0.2.0a4.dev0,<0.3"
 uv run typeast init . --lang zh-CN
 ```
 
@@ -147,7 +147,7 @@ typeast publish manuscript/chapters/next-steps.md
 
 ### 迁移已有工作区
 
-将 `workspace.yml` 中的工作区字段移至 `[tool.typeast]`，按上例将插件列表改为 TOML 表数组。保留原有的 `defaults.yml`、YAML `include`、构建 profile 和 Markdown frontmatter。要加载共享配置，请显式填写 `defaults` 路径。迁移后移除旧工作区文件。[Git 审阅](../builtins/git-review)要求比较双方都具备 TOML 工作区配置。如果 HEAD 仍使用旧格式，首次构建可加 `--no-diff`。
+将 `workspace.yml` 中的工作区字段移至 `[tool.typeast]`，按上例将插件列表改为 TOML 表数组。保留原有的 `defaults.yml`、YAML `include`、构建 profile 和 Markdown frontmatter。要加载共享配置，请显式填写 `defaults` 路径。迁移后移除旧工作区文件。[Git 审阅](../builtins/git-review)要求比较双方都具备 TOML 工作区配置。如果 HEAD 仍使用旧格式，首次构建可加 `--skip-hook git-review`。
 
 ::: warning 安全提示
 加载工作区插件会导入并执行 Python 代码。请仅在可信的工作区和插件上运行 `typeast` 命令。
@@ -282,11 +282,24 @@ typeast render manuscript/main.md --set 'title=Review copy' --set article.anonym
 
 每个 `--set` 接受点号分隔的键路径和 YAML 值。按传入顺序合并，映射递归合并，后面的标量和列表替换前值，`false`、`0` 和 `[]` 都有效。包含空格时请为整个参数加引号。若要传入字符串 `false`，可用 `--set 'label="false"'`。
 
-`check --json`、`inspect pipeline --json`、Parser 和发布 Hook 的上下文及报告的 `build_profile` 都使用同一选择。`-o` 指定最终输出路径，`--no-diff` 从实际发布队列中移除 `git-review`。`--quiet` 等终端选项仅由 CLI 使用。
+`check --json`、`inspect pipeline --json`、Parser 和发布 Hook 的上下文及报告的 `build_profile` 都使用同一选择。`-o` 指定最终输出路径，`--skip-hook git-review` 从实际发布队列中移除 `git-review`。`--quiet` 等终端选项仅由 CLI 使用。
 
-## 共享参数与作用域（`provide` / `ctx.inject`）
+## 扩展参数
 
-用 `provide` 在模板树中向下传递共享配置，同时保持各节点的局部 `ctx.params` 干净独立：
+标题 `title`、作者 `author` 等文档字段可以直接放在顶层。各扩展的专用默认值放在 `params.<类别>.<名称>` 下，类别为 `parser`、`renderer`、`layout` 或 `hook`。例如组合模板在 `manuscript/defaults.yml` 中为本地渲染器指定标签。
+
+```yaml
+params:
+  renderer:
+    reading-note:
+      label: 会前准备
+```
+
+`typeast publish manuscript/main.md --note-label 讨论` 只在本次构建中设置 `params.renderer.reading-note.label`。Div 上的局部 `label` 仍然优先。扩展用 `ctx.meta.param("label")` 读取该参数。详见[元数据与命令行参数](../extending/metadata-and-cli)。
+
+## 共享参数与作用域（`provide` / `ctx.meta.inject`）
+
+使用 `provide` 沿模板树向下传递共享值，无需将它们逐一写入子模板的普通字段。
 
 ```yaml
 provide:
@@ -304,14 +317,14 @@ profiles:
         strict: false
 ```
 
-渲染器与布局读取共享值时必须显式传入关键字参数 `default`：
+各扩展读取共享值时都需要显式传入关键字参数 `default`。
 
 ```python
-ink = ctx.inject("theme.ink", default="black")
+ink = ctx.meta.inject("theme.ink", default="black")
 ```
 
 - 声明覆盖当前实例及其全部后代，不影响父级与兄弟作用域。
 - 映射递归合并；列表、标量和 `null` 替换先前值。
 - 仅在路径缺失时回退到 `default`；`false`、`0`、`""`、`[]` 和 `null` 均按有效值保留。
 - 返回的映射为只读视图，列表转为元组。
-- 引擎会自动从 `ctx.params` 中剥离 `build`、`profiles`、`docx` 和 `provide`，避免干扰渲染器局部参数。
+- `ctx.meta` 展示普通字段，排除 `build`、`profiles`、`docx`、`params`、`provide` 和结构选择字段。

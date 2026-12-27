@@ -76,13 +76,15 @@ description: 预览六页可编辑的 Word 论文，跟踪 CSV 数据如何生�
 
 准备 [uv](https://docs.astral.sh/uv/) 和 Python 3.10 或更高版本。下面的命令按标签检出与预览对应的示例。工作区将 Typeast 锁定在 `0.2.0a2`，构建 DOCX 无需安装 Word。
 
+下列命令用于复现刚检出的固定版本，插件代码与锁文件需要配套使用。基于当前开发版创建工作区时，参见[元数据与命令行参数](../extending/metadata-and-cli)。要临时跳过审阅，可传入 `--skip-hook git-review`。
+
 ```sh
 <!-- @include: @/.vitepress/article.inc#clone -->
 uv sync --locked
 uv run --locked typeast inspect pipeline manuscript/paper/index.md
 uv run --locked typeast check manuscript/paper/index.md
-uv run --locked typeast publish manuscript/paper/index.md --no-diff
-uv run --locked typeast publish manuscript/brief/index.md --no-diff
+uv run --locked typeast publish manuscript/paper/index.md
+uv run --locked typeast publish manuscript/brief/index.md
 uv run --locked python tools/verify.py
 ```
 
@@ -103,7 +105,7 @@ uv run --locked typeast render manuscript/brief/index.md --profile draft -o outp
 在安装了桌面版 Word 的 Windows 上，用 `word` 可选依赖和 `pdf` 配置启用内置的 [`export-pdf`](../builtins/export-pdf)。
 
 ```sh
-uv run --locked --extra word typeast publish manuscript/paper/index.md --profile pdf --no-diff
+uv run --locked --extra word typeast publish manuscript/paper/index.md --profile pdf
 ```
 
 ## 继续扩展

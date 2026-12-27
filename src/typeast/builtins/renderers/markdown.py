@@ -12,7 +12,7 @@ def _title(ctx):
     for key in ('header-title', 'title'):
         # Structured Pandoc metadata is valid even when it cannot supply
         # a plain running title. Keep it intact for the writer.
-        value = ctx.params.get(key)
+        value = ctx.meta.param(key, ctx.meta.get(key))
         if type(value) in (str, int, float) and str(value).strip():
             return running_title(str(value))
     headings = list(nodes(ctx.blocks, 'Header'))

@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from copy import deepcopy
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -12,7 +11,6 @@ from .bindings import source_name
 from .diagnostics import DiagnosticError
 from .execution import Execution
 from .metadata import from_meta, to_meta
-from .providers import Scope
 from .sections import SectionData
 from .styles import ResolvedStyles
 
@@ -26,21 +24,16 @@ class LayoutContext(Execution):
     """One invocation. Mutate the existing section; its identity belongs to the writer."""
     document: Document
     section: Section
-    params: dict
     is_first: bool
     styles: ResolvedStyles
     path: Path
     section_index: int
-    _scope: Scope = field(repr=False)
     _exports: Mapping = field(repr=False)
 
     @property
     def exports(self) -> Mapping:
         """Immutable data contributed to this section by its renderers."""
         return self._exports
-
-    def inject(self, key, *, default):
-        return self._scope.get(key, default)
 
 
 @dataclass
@@ -159,9 +152,8 @@ def dispatch_layouts(doc, sections, plan, config):
             with plan.engine.trace.layout(name, scope_index=scope.index,
                                           source=source_name(scope.path, plan.source_dir),
                                           section_index=index, section_id=current.data.section_id) as run:
-                context = LayoutContext(doc, section, deepcopy(scope.params), first, styles, scope.path, index,
-                                        scope.scope, exports,
-                                        log=run.log, report=run.report)
+                context = LayoutContext(doc, section, first, styles, scope.path, index, exports,
+                                        meta=scope.meta, log=run.log, report=run.report)
                 try:
                     callback = plan.engine.layouts[name]
                     if plan.defaults:

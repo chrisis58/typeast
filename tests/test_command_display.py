@@ -152,7 +152,7 @@ class CommandDisplayTests(unittest.TestCase):
         (self.root / 'intro.md').write_text('Example', encoding='utf-8')
         with self.plugin(normalize, later, refresh) as loader:
             result, errors = self.run_cli('inspect', '--format', 'rich', 'pipeline', self.source,
-                                          '--profile', 'draft', '--no-diff', '-o', self.root / 'custom.docx')
+                                          '--profile', 'draft', '--skip-hook', 'git-review', '-o', self.root / 'custom.docx')
         self.assertEqual(errors, '')
         loader.assert_called_once_with('sample::plugin')
         self.assertEqual(calls, ['post-parse', 'post-parse'])

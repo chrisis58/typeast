@@ -1,66 +1,71 @@
 """Compare the current DOCX with the rendered baseline of a Git snapshot."""
-from typeast.engine import pre_publish
-from typeast.engine.metadata import LegacyConfigurationError
+from typeast import CliOption, DiagnosticError, pre_publish
+
+from ..git_input import clean_worktree_commit, commit, default_base, repository_root
 
 
-@pre_publish('git-review', docs='typeast::docs/git-review.md')
+@pre_publish('git-review', docs='typeast::docs/git-review.md', cli={
+    '--diff-base': CliOption('base', metavar='COMMIT', help='Compare against a Git revision (default HEAD)'),
+    '--diff-deletions': CliOption('deletions', choices=('comments', 'strike'),
+                                  help='Show deletions in comments or red strikethrough'),
+})
 def git_review(ctx):
     """Compare the current queue input with a baseline rendered only through post-render."""
-    return run_review(None, ctx)
-
-
-def run_review(review, ctx, *, overrides=None):
-    """Bind an optional explicit comparison before the hook receives its context."""
-    if review is not None:
-        return _compare(ctx, review, overrides=overrides)
-    from typeast.workspace.review import default_base, review_source
-
-    base = default_base(ctx.entry, ctx.config_path, ctx.log.info)
-    if base is None:
+    if ctx.state.get('reviewed'):
+        ctx.report['skipped'] = 'already-reviewed'
         return ctx.data
-    with review_source(ctx.entry, diff_base=base, config=ctx.config_path, progress=ctx.log.info) as (_, _, automatic):
-        return _compare(ctx, automatic, automatic=True, overrides=overrides)
-
-
-def _unchanged_input(ctx, review):
-    if review.target_commit != review.base_commit:
-        return False
-    return ctx.writers[:1] == ('git-review',)
-
-
-def _compare(ctx, review, *, automatic=False, overrides=None):
-    data = ctx.data
+    root = ctx.input.original.root
     notify = ctx.log.info
-    target = review.target_commit[:12] if review.target_is_snapshot else 'working tree'
-    notify('Git review: ' + review.base_commit[:12] + ' -> ' + target)
-    try:
-        if _unchanged_input(ctx, review):
-            baseline = None
-        else:
-            baseline = review.baseline(ctx.profile, overrides) if callable(review.baseline) else review.baseline
-    except LegacyConfigurationError as error:
-        if not automatic:
-            raise
-        notify(f'Git review skipped: baseline {review.base_commit[:12]} uses removed configuration. {error}')
-        ctx.report.update(skipped='legacy-configuration', base_commit=review.base_commit, reason=str(error))
-        return ctx.data
-    if baseline is None:
+    deletions = ctx.meta.param('deletions', 'comments')
+    if deletions not in ('comments', 'strike'):
+        raise DiagnosticError('invalid_params', 'deletions must be comments or strike',
+                              field='params.hook.git-review.deletions', path=ctx.entry)
+    automatic = object()
+    base = ctx.meta.param('base', automatic)
+    if base is automatic:
+        base = default_base(root, notify)
+        if base is None:
+            return ctx.data
+    if not isinstance(base, str) or not base.strip():
+        raise DiagnosticError('invalid_params', 'A nonempty Git commit is required',
+                              field='params.hook.git-review.base', path=ctx.entry)
+    repository = repository_root(root)
+    base_commit = commit(repository, base)
+    is_snapshot = ctx.input.provider == 'git'
+    target_commit = ctx.input.identity if is_snapshot else None
+    if ctx.input.provider is None:
+        target_commit = clean_worktree_commit(repository)
+    target = target_commit[:12] if is_snapshot else (ctx.input.provider or 'working tree')
+    notify('Git review: ' + base_commit[:12] + ' -> ' + target)
+    data = ctx.data
+    ctx.report.update(target_profile=ctx.profile, base_profile=ctx.profile)
+
+    def select_profile(available):
+        if ctx.profile is not None and ctx.profile not in available:
+            ctx.report.update(base_profile=None, profile_fallback='missing-in-base')
+            notify(f'Git review: baseline has no profile {ctx.profile!r}. Using its base settings.')
+            return None
+        return ctx.profile
+
+    if target_commit == base_commit and ctx.writers[:1] == ('git-review',):
         notify('Identical Git commits: render once and skip difference comparison')
         counts = {'highlighted_characters': 0, 'highlighted_objects': 0,
                   'deleted_characters': 0, 'comments': 0, 'changed_paragraphs': 0,
                   'skipped': 'identical-commits'}
     else:
         from .docx_diff import compare_docx
+        baseline = ctx.render_bytes(input=f'git:{base_commit}', profile=select_profile)
         notify('Highlight Git changes')
         data, counts = compare_docx(
-            baseline, data, base_label=review.base_commit[:12], deletions=review.deletions)
+            baseline, data, base_label=base_commit[:12], deletions=deletions)
     ctx.report.update({
-        'base_commit': review.base_commit,
-        'target_commit': review.target_commit,
-        'target': review.target_commit if review.target_is_snapshot else 'working-tree',
+        'base_commit': base_commit,
+        'target_commit': target_commit,
+        'target': target_commit if is_snapshot else (ctx.input.provider or 'working-tree'),
         'scope': 'rendered-body-content',
-        'deletions': review.deletions,
+        'deletions': deletions,
         'renderer': 'currently installed engine and plugins for both versions',
         **counts,
     })
+    ctx.state['reviewed'] = True
     return data

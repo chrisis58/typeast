@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 
 from typeast.engine.diagnostics import DiagnosticError
-from typeast.engine.metadata import parse_overrides
+from typeast.engine.arguments import add_assignments
 from ._terminal import console_for, use_rich
 from .scaffold import STARTERS, _create_workspace
 
@@ -19,8 +19,27 @@ def _source_argument(command):
 
 def _entry_options(command):
     command.add_argument('--profile', help='Select an entry profile instead of build.profile')
-    command.add_argument('--set', dest='overrides', action='append', default=[], metavar='KEY=VALUE',
-                         help='Override an entry parameter with a YAML value (dotted key, repeatable)')
+    command.add_argument('--input', metavar='PROVIDER:SELECTOR',
+                         help='Select a registered document input (default: working files)')
+
+
+def _runtime_options(args):
+    return dict(overrides=args.overrides, input=args.input, skip_hooks=args.skip_hooks)
+
+
+def _help_options(argv):
+    # A plain --help remains usable outside a workspace. With --config, discover
+    # the same extensions as inspect without resolving an entry or starting Pandoc.
+    from .inspection import extension_registry
+    probe = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+    probe.add_argument('--config', type=Path)
+    args, _ = probe.parse_known_args(argv)
+    source = next((Path(s) for s in argv if not s.startswith('-') and s.lower().endswith('.md')), Path.cwd())
+    engine = extension_registry(source, config=args.config)
+    if argv[0] == 'render':
+        return {flag: option for flag, option in engine.cli_options.items()
+                if option.kind != 'hook' or engine._hooks[option.name].stage not in ('pre-publish', 'post-publish')}
+    return engine.cli_options
 
 
 def _document_arguments(command, *, config_default=None):
@@ -83,13 +102,12 @@ def _query(args):
     if args.command == 'check':
         from .pipeline import _checked_entry
         path, profile = _checked_entry(args.source, config=args.config, profile=args.profile,
-                                       overrides=parse_overrides(args.overrides))
+                                       **_runtime_options(args))
         return dict(source=str(path), profile=profile)
     from .inspection import _pipeline_plan, inspect_extensions
     if args.kind == 'pipeline':
         plan, word_steps = _pipeline_plan(args.source, config=args.config, profile=args.profile,
-                                          overrides=parse_overrides(args.overrides),
-                                          output=args.output, no_diff=args.no_diff)
+                                          output=args.output, **_runtime_options(args))
         if not args.json:
             plan['word_steps'] = word_steps
         return plan
@@ -159,6 +177,7 @@ def _run_query(args):
 
 
 def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
     parser = argparse.ArgumentParser(description='Build Markdown using workspace configuration')
     commands = parser.add_subparsers(dest='command', required=True)
     init = commands.add_parser('init', help='Create a new workspace from the bundled starter template')
@@ -182,13 +201,6 @@ def main(argv=None):
     b.add_argument('--keep-intermediate', action='store_true',
                    help='Save the DOCX produced by post-render before publishing')
     _progress_arguments(b)
-    b.add_argument('--no-diff', action='store_true',
-                   help='Build current content without running Git comparison')
-    b.add_argument('--diff-base', metavar='COMMIT',
-                   help='Base Git commit (default: HEAD; no repository/commit renders without marks)')
-    b.add_argument('--diff-target', help='Target Git commit (default: working tree)')
-    b.add_argument('--diff-deletions', choices=('comments', 'strike'),
-                   help='Show deleted text as comments (default) or ordinary red strikethrough')
     render = commands.add_parser('render', help='Render and process an intermediate DOCX without publishing')
     _document_arguments(render)
     _progress_arguments(render)
@@ -207,7 +219,7 @@ def main(argv=None):
     language_help = 'Documentation language for extension details (default: en)'
     inspect.add_argument('--lang', choices=languages, default='en', help=language_help)
     kinds = inspect.add_subparsers(dest='kind')
-    for kind in ('parsers', 'renderers', 'layouts', 'hooks', 'styles'):
+    for kind in ('inputs', 'parsers', 'renderers', 'layouts', 'hooks', 'styles'):
         catalog = kinds.add_parser(kind, help=f'List registered {kind} or show one by name')
         _format_argument(catalog, inherit=True)
         catalog.add_argument('name', nargs='?', help='Show one extension or style set')
@@ -218,7 +230,6 @@ def main(argv=None):
     plan = kinds.add_parser('pipeline', help='Resolve queues and outputs through post-parse')
     _format_argument(plan, inherit=True)
     _document_arguments(plan, config_default=argparse.SUPPRESS)
-    plan.add_argument('--no-diff', action='store_true')
     plan.add_argument('--json', action='store_true', default=argparse.SUPPRESS)
     c = commands.add_parser('clean', help='Remove build products from the configured output directory')
     _format_argument(c)
@@ -227,6 +238,15 @@ def main(argv=None):
     verify.add_argument('source', type=Path)
     verify.add_argument('--config', type=Path, help=CONFIG_HELP)
     _progress_arguments(verify)
+    registry = None
+    if (argv and (argv[0] in ('publish', 'render', 'check') or (argv[0] == 'inspect' and 'pipeline' in argv))
+            and ('-h' in argv or '--help' in argv)):
+        try:
+            registry = _help_options(argv)
+        except (ValueError, ImportError, OSError) as error:
+            parser.error(str(error))
+    for command in (b, render, check, plan):
+        add_assignments(command, argv, registry=registry)
     args = parser.parse_args(argv)
     if args.command == 'inspect' and args.builtins and (args.config or args.kind == 'pipeline'):
         inspect.error('--builtins cannot be combined with --config or pipeline')
@@ -241,23 +261,16 @@ def main(argv=None):
                                    source=args.source)
         if args.command == 'publish':
             from .api import publish
-            review = {'diff_target': args.diff_target, 'diff_deletions': args.diff_deletions}
-            if args.no_diff:
-                if any(value is not None for value in (args.diff_base, args.diff_target, args.diff_deletions)):
-                    b.error('--no-diff cannot be combined with --diff-base, --diff-target or --diff-deletions')
-                review['diff_base'] = None
-            elif args.diff_base is not None:
-                review['diff_base'] = args.diff_base
             with progress:
                 result = publish(args.source, output=args.output, config=args.config,
-                                 progress=progress, profile=args.profile, overrides=parse_overrides(args.overrides),
-                                 keep_intermediate=args.keep_intermediate, **review)
+                                 progress=progress, profile=args.profile, keep_intermediate=args.keep_intermediate,
+                                 **_runtime_options(args))
             print('DOCX: ' + str(result))
         elif args.command == 'render':
             from .pipeline import render
             with progress:
                 result = render(args.source, output=args.output, config=args.config, profile=args.profile,
-                                overrides=parse_overrides(args.overrides), progress=progress)
+                                progress=progress, **_runtime_options(args))
             print('DOCX: ' + str(result))
         elif args.command == 'verify':
             from .config import load_callable, resolve_workspace

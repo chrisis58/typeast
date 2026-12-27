@@ -23,7 +23,7 @@ Children can compose other files. Cycles are reported with the path chain. Each 
 
 Use a `::: {layout="page-layout"}` Div to group paragraphs and composition links. Expansion retains nested [layout bindings](layout.md).
 
-With `provide: {theme: {ink: blue}}` on an assembly, descendants can call `ctx.inject("theme.ink", default="black")`. Profiles can override `provide`. Expansion stores intermediate providers from outer to inner in each branch's generated `typeast.context.providers`. Handwritten templates use `provide`. Replacing a mapping with `null` clears inherited fields even if a deeper scope creates another mapping. Repeated leaves have independent scopes. Exported Markdown and nested compositions retain these scopes. Local parameters belong to their declaring template.
+With `provide: {theme: {ink: blue}}` on an assembly, descendants can call `ctx.meta.inject("theme.ink", default="black")`. Profiles can override `provide`. Expansion stores intermediate providers from outer to inner in each branch's generated `typeast.context.providers`. Handwritten templates use `provide`. Replacing a mapping with `null` clears inherited fields even if a deeper scope creates another mapping. Repeated leaves have independent scopes. Exported Markdown and nested compositions retain these scopes. Local parameters belong to their declaring template.
 
 Each expanded leaf becomes a renderer-bound Div. Its leading `{.yaml .typeast-params}` block carries local parameters and `typeast.context.source`. Children can override local values for the selected profile. See [Local profiles and source paths](markdown.md#local-profiles-and-source-paths).
 

@@ -123,7 +123,7 @@ class BuildOptionsTests(unittest.TestCase):
             for command in ('render', 'publish'):
                 with self.subTest(command=command, source=entry.name, options=options):
                     result = StringIO()
-                    flags = ('--no-diff', '--quiet') if command == 'publish' else ()
+                    flags = ('--skip-hook', 'git-review', '--quiet') if command == 'publish' else ()
                     with redirect_stdout(result), redirect_stderr(StringIO()):
                         main([command, str(entry), '--config', str(config), *options, *flags])
                     stdout = result.getvalue().strip()
@@ -144,7 +144,7 @@ class BuildOptionsTests(unittest.TestCase):
         for source, profile, filename in cases:
             with self.subTest(source=source.name, profile=profile):
                 intermediate = render(source, profile=profile)
-                published = publish(source, profile=profile, diff_base=None)
+                published = publish(source, profile=profile, skip_hooks={'git-review'})
                 self.assertEqual(intermediate, self.root / 'output/intermediate/nested' / filename)
                 self.assertEqual(published, self.root / 'output/nested' / filename)
                 self.assertTrue(intermediate.is_file())
@@ -156,7 +156,7 @@ class BuildOptionsTests(unittest.TestCase):
             'profiles': {'edit': {'build': {'read-only': False, 'output-subdir': 'edit'}}},
         })
         rendered = render(source)
-        published = publish(source, diff_base=None, keep_intermediate=True)
+        published = publish(source, skip_hooks={'git-review'}, keep_intermediate=True)
         report = json.loads(published.with_suffix('.build.json').read_text(encoding='utf-8'))
         retained = Path(report['intermediate_output'])
         self.assertTrue(report['output_read_only'])
@@ -165,7 +165,7 @@ class BuildOptionsTests(unittest.TestCase):
 
         editable = render(source, profile='edit')
         self.assertTrue(editable.stat().st_mode & stat.S_IWRITE)
-        self.assertEqual(publish(source, profile='edit', diff_base=None, output=published), published)
+        self.assertEqual(publish(source, profile='edit', skip_hooks={'git-review'}, output=published), published)
         self.assertTrue(published.stat().st_mode & stat.S_IWRITE)
         self.assertFalse(json.loads(published.with_suffix('.build.json').read_text(encoding='utf-8'))
                          ['output_read_only'])
@@ -196,7 +196,7 @@ class BuildOptionsTests(unittest.TestCase):
             replace(temporary, target)
 
         with patch('typeast.workspace.pipeline.os.replace', side_effect=occupied), self.assertWarns(RuntimeWarning):
-            published = publish(source, diff_base=None)
+            published = publish(source, skip_hooks={'git-review'})
         self.assertEqual(published, destination.with_stem('Report-1'))
         self.assertEqual(destination.read_bytes(), previous)
         report = json.loads(published.with_suffix('.build.json').read_text(encoding='utf-8'))

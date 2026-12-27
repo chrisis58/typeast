@@ -18,11 +18,11 @@ def inspect_size(ctx: PostRenderContext) -> bytes:
 
 | 阶段 | 可用上下文字段 |
 | --- | --- |
-| `post-render` | `ctx.data`（DOCX `bytes`）、`ctx.log`、`ctx.report` |
-| `pre-publish` | `ctx.data`、`ctx.entry`（入口 `Path`）、`ctx.entry_metadata`（入口有效元数据的独立副本）、`ctx.profile`、`ctx.destination`（计划输出 `Path`）、`ctx.config_path`、`ctx.writers`（按顺序记录非只读写入者名称的元组）、`ctx.document`（常规 Word 步骤为已打开 COM 文档，其余为 `None`）、`ctx.log`、`ctx.report` |
-| `post-publish` | `ctx.workspace`、`ctx.profile`、`ctx.docx`（实际发布的 `Path`）、`ctx.build_report`（实际 `.build.json` 路径）、`ctx.log`、`ctx.report` |
+| `post-render` | `ctx.meta`、`ctx.data`（DOCX `bytes`）、`ctx.log`、`ctx.report` |
+| `pre-publish` | `ctx.data`、`ctx.entry`（入口 `Path`）、`ctx.meta`、`ctx.input`、`ctx.render_bytes`、`ctx.state`、`ctx.profile`、`ctx.destination`（计划输出 `Path`）、`ctx.config_path`、`ctx.writers`（按顺序记录非只读写入者名称的元组）、`ctx.document`（常规 Word 步骤为已打开 COM 文档，其余为 `None`）、`ctx.log`、`ctx.report` |
+| `post-publish` | `ctx.meta`、`ctx.workspace`、`ctx.profile`、`ctx.docx`（实际发布的 `Path`）、`ctx.build_report`（实际 `.build.json` 路径）、`ctx.log`、`ctx.report` |
 
-Typeast 在 `pre-render` 和样式解析完成后、渲染器回调开始前生成 `ctx.entry_metadata` 快照。它保留源码和 AST 步骤的修改、`provide`、`docx` 及剩余的 `build` 设置，省去已消费的队列和 profile 定义。每个 `pre-publish` 回调收到独立的深拷贝。请通过 `ctx.profile` 获取有效 profile。
+三个阶段都能读取 `pre-render` 后的入口字段，包括源码和 AST 步骤的修改。每个回调通过独立的 `ctx.meta` 视图读取普通字段，使用 `ctx.meta.param("key")` 读取本 Hook 的专用参数，使用 `ctx.meta.inject("key", default=None)` 读取共享值。发布前可以通过 `ctx.render_bytes(input="git:HEAD", profile=ctx.profile)` 将另一个输入渲染到 `post-render`。详见[元数据与命令行参数](./metadata-and-cli)。
 
 - 只读校验或外部动作（如 `close-output`）可声明 `@pre_publish("name", read_only=True)`；若返回了修改后的字节流会导致发布失败（不可与 `requires_word=True` 共用）。
 - 执行顺序完全由入口 `build.pre-publish` 列表决定，与插件注册顺序无关。

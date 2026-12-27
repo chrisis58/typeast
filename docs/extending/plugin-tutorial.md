@@ -38,7 +38,7 @@ build-backend = "setuptools.build_meta"
 name = "typeast-demo-notes"
 version = "0.1.0"
 requires-python = ">=3.10"
-dependencies = ["typeast>=0.2.0a3.dev0,<0.3", "python-docx>=1.1,<2"]
+dependencies = ["typeast>=0.2.0a4.dev0,<0.3", "python-docx>=1.1,<2"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -49,7 +49,7 @@ where = ["src"]
 Save as `src/demo_notes/handlers.py`. The renderer defines a reusable `StyleSet`, prepends a styled title, and preserves inline emphasis, links, and nested blocks in the body:
 
 ```python
-from typeast import StyleSet, StyleSpec, renderer
+from typeast import CliOption, StyleSet, StyleSpec, renderer
 
 TITLE = StyleSpec(
     "Guide Note Title",
@@ -59,9 +59,11 @@ TITLE = StyleSpec(
 NOTE_STYLES = StyleSet("guide.notes", (TITLE,))
 
 
-@renderer("guide-note", styles=(NOTE_STYLES,), summary="Add a title to each note.")
+@renderer("guide-note", styles=(NOTE_STYLES,), summary="Add a title to each note.",
+          cli={"--guide-label": CliOption("label", help="Default note label")})
 def render_note(ctx):
-    label = ctx.params.get("label", ctx.inject("guide.label", default="Note"))
+    fallback = ctx.meta.inject("guide.label", default="Note")
+    label = ctx.meta.param("label", fallback)
     if not isinstance(label, str) or not label.strip():
         raise ValueError(f"{ctx.path}: guide-note requires a nonempty text label")
     title = {"t": "Para", "c": [{"t": "Str", "c": label.strip()}]}
@@ -74,7 +76,7 @@ Key concepts here:
 - `ctx.blocks` holds the node's Pandoc AST blocks (inner renderers run first and pass their results upward).
 - `TITLE.wrap([title])` wraps the title paragraph in a Pandoc Div naming the Word style.
 - `styles=(NOTE_STYLES,)` activates the style set automatically whenever `guide-note` is used.
-- `ctx.params` holds local parameters; `ctx.inject("guide.label", default="Note")` reads shared `provide` values with a mandatory explicit `default`.
+- `ctx.meta.param("label", fallback)` reads `params.renderer.guide-note.label` or a local label. `ctx.meta.inject("guide.label", default="Note")` supplies the shared fallback. Use `ctx.meta.get("title")` for a document field. See [metadata and CLI options](./metadata-and-cli).
 
 ### 3. Register the renderer and publication check
 
@@ -251,7 +253,7 @@ def render_intro(ctx):
 
 @renderer("guide-page", section=True, page_break="none")
 def render_page(ctx):
-    title = ctx.params.get("short-title")
+    title = ctx.meta.get("short-title")
     if not isinstance(title, str) or not title.strip():
         raise ValueError(f"{ctx.path}: guide-page requires a valid short-title")
     ctx.section.export("guide-title", title.strip())
@@ -315,8 +317,8 @@ uv run typeast publish manuscript/main.md
 
 | Need | Interface | Scope |
 | --- | --- | --- |
-| Current note label or local option | `ctx.params["label"]` | Single template or Div binding |
-| Shared defaults for a subtree | `provide` & `ctx.inject("guide.label", default=...)` | Current binding and descendants, isolated from siblings |
+| Current note label or local option | `ctx.meta.param("label")` | Single template or Div binding |
+| Shared defaults for a subtree | `provide` & `ctx.meta.inject("guide.label", default=...)` | Current binding and descendants, isolated from siblings |
 | Mutable counters or cross-part lookup tables | `ctx.state` | Single render pass (prefix keys with plugin name) |
 | Validation after all parts finish rendering | `ctx.defer(callback)` | Zero-argument callback run at end of rendering |
 | Passing section data from renderer to layout | `ctx.section.export(...)` → `ctx.exports` | One write per key per logical section |

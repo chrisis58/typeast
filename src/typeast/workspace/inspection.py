@@ -9,6 +9,7 @@ from pathlib import Path
 from typeast.engine.diagnostics import DiagnosticError
 from typeast.engine.extensions import HOOK_KINDS
 from .config import resolve_workspace
+from .inputs import open_input
 from .pipeline import WorkspaceEngine, initialize_workspace
 
 
@@ -125,6 +126,10 @@ def _style_set(engine, name, *, detail=False):
 
 
 def _detail(engine, kind, name):
+    if kind == 'inputs' and name in engine.input_providers:
+        callback = engine.input_providers[name]
+        return dict(kind='input', **_metadata(callback.__typeast_input__, callback, detail=True),
+                    **_implementation(callback))
     if kind == 'parsers' and name in engine.parsers:
         return dict(kind='parser', **_parser(engine, name, detail=True))
     if kind == 'renderers':
@@ -140,10 +145,23 @@ def _detail(engine, kind, name):
         return dict(kind='hook', **_hook(engine, engine._hooks[name], detail=True))
     if kind == 'styles' and name in engine._styles.groups:
         return dict(kind='style_set', **_style_set(engine, name, detail=True))
-    item = {'parsers': 'parser', 'renderers': 'renderer', 'layouts': 'layout', 'hooks': 'hook', 'styles': 'style_set'}[kind]
+    item = {'inputs': 'input', 'parsers': 'parser', 'renderers': 'renderer', 'layouts': 'layout', 'hooks': 'hook', 'styles': 'style_set'}[kind]
     label = item.replace('_', ' ')
     raise DiagnosticError(f'unknown_{item}', f'Unknown {label}: {name!r}', field=item,
                           path=engine.config_path, hint=f'List registered names with typeast inspect {kind}.')
+
+
+def extension_registry(source, *, config=None, builtins=False):
+    project = None
+    if not builtins:
+        try:
+            project = resolve_workspace(source, config)
+        except DiagnosticError as error:
+            if config is not None or error.code != 'workspace_not_found':
+                raise
+    path = project.path if project else None
+    root = path.parent if path else Path.cwd()
+    return WorkspaceEngine(root, None, project.settings if project else {}, config_path=path)
 
 
 def inspect_extensions(kind=None, *, name=None, config=None, builtins=False, compact=True, lang='en'):
@@ -155,27 +173,28 @@ def inspect_extensions(kind=None, *, name=None, config=None, builtins=False, com
     """
     if lang not in ('en', 'zh', 'zh-CN'):
         raise ValueError('Expected documentation language en, zh-CN or zh')
-    if kind not in (None, 'parsers', 'renderers', 'layouts', 'hooks', 'styles') or (kind is None and name is not None):
+    if kind not in (None, 'inputs', 'parsers', 'renderers', 'layouts', 'hooks', 'styles') or (kind is None and name is not None):
         raise ValueError('Expected parsers, renderers, layouts, hooks or styles for extension details')
     if builtins and config is not None:
         raise ValueError('Choose either --builtins or --config')
-    project = None
-    if not builtins:
-        try:
-            project = resolve_workspace(Path.cwd(), config)
-        except DiagnosticError as error:
-            if config is not None or error.code != 'workspace_not_found':
-                raise
-    path = project.path if project else None
-    root = path.parent if path else Path.cwd()
-    engine = WorkspaceEngine(root, None, project.settings if project else {}, config_path=path)
+    engine = extension_registry(Path.cwd(), config=config, builtins=builtins)
+    path = engine.config_path
     result = {'config': str(path) if path else None}
     if name is not None:
         detail = _detail(engine, kind, name)
+        options = {flag: dict(path=bound.path, type=bound.option.type.__name__,
+                              choices=list(bound.option.choices), metavar=bound.option.metavar, help=bound.option.help)
+                   for flag, bound in engine.cli_options.items()
+                   if bound.kind == detail['kind'] and bound.name == name}
+        if options:
+            detail['cli'] = options
         if detail.get('docs'):
             detail['docs'], detail['documentation'] = _read_docs(detail['docs'], lang, engine.local_packages)
         result['detail'] = detail
         return result
+    if kind in (None, 'inputs'):
+        result['inputs'] = [dict(**_metadata(handler.__typeast_input__, handler), **_implementation(handler))
+                            for _, handler in sorted(engine.input_providers.items())]
     if kind in (None, 'parsers'):
         result['parsers'] = [_parser(engine, name) for name in sorted(engine.parsers)]
     if kind in (None, 'renderers'):
@@ -189,7 +208,7 @@ def inspect_extensions(kind=None, *, name=None, config=None, builtins=False, com
     if kind in (None, 'styles'):
         result['styles'] = [_style_set(engine, key) for key in sorted(engine._styles.groups)]
     if kind is None and compact:
-        for group in ('parsers', 'renderers', 'aliases', 'layouts', 'hooks', 'styles'):
+        for group in ('inputs', 'parsers', 'renderers', 'aliases', 'layouts', 'hooks', 'styles'):
             result[group] = [{key: item[key] for key in ('name', 'summary', 'stage', 'target', 'parser') if key in item}
                              for item in result[group]]
     return result
@@ -231,20 +250,26 @@ class _PlanEngine(WorkspaceEngine):
         return result
 
 
-def inspect_pipeline(source, *, config=None, profile=None, overrides=None, output=None, no_diff=False):
+def inspect_pipeline(source, *, config=None, profile=None, overrides=None, output=None, input=None, skip_hooks=()):
     """Execute check through post-parse and return a JSON-compatible plan for publication."""
     plan, _ = _pipeline_plan(source, config=config, profile=profile, overrides=overrides,
-                             output=output, no_diff=no_diff)
+                             output=output, input=input, skip_hooks=skip_hooks)
     return plan
 
 
-def _pipeline_plan(source, *, config, profile, output, no_diff, overrides=None):
+def _pipeline_plan(source, *, config, profile, output, input=None, skip_hooks=(), overrides=None):
     """Collect per-hook Word requirements in the same pass, outside the public plan."""
-    engine, source_root, version = initialize_workspace(source, config, profile=profile, engine_type=_PlanEngine)
-    engine.no_diff = no_diff
+    with open_input(source, config, input) as (selected, project):
+        engine, source_root, version = initialize_workspace(selected.source, project, profile=profile,
+                                                            engine_type=_PlanEngine)
+        engine.skip_hooks = skip_hooks
+        return _inspect_plan(engine, source_root, version, selected, output, overrides)
+
+
+def _inspect_plan(engine, source_root, version, selected, output, overrides):
     engine.check_assembly(overrides=overrides)
     relative = engine.entry.relative_to(source_root)
-    destination = (Path(output) if output else engine.output_path(relative)).resolve()
+    destination = (Path(output) if output else engine.output_path(relative, root=selected.original.root)).resolve()
     if destination.suffix.lower() != '.docx':
         raise DiagnosticError('invalid_output', 'output must use .docx', path=destination,
                               field='output', hint='Choose a DOCX path.')
@@ -263,11 +288,30 @@ def _pipeline_plan(source, *, config, profile, output, no_diff, overrides=None):
                 output_read_only=engine.output_read_only, pandoc=version,
                 requires_word=bool(word_steps),
                 plugins=[item['factory'] for item in engine.config.get('plugins', [])])
+    if selected.provider:
+        plan['input'] = {'provider': selected.provider, 'identity': selected.identity}
+        plan['source'], plan['config'] = str(selected.original.source), str(selected.original.config)
+        def original(path):
+            path = Path(path)
+            if path.is_relative_to(selected.root):
+                return str(selected.original.root / path.relative_to(selected.root))
+            return str(path)
+
+        for group in ('templates', 'layouts', 'bindings', 'parts'):
+            for item in plan[group]:
+                if 'path' in item:
+                    item['path'] = original(item['path'])
+        for steps in plan['ast_schedule'].values():
+            for step in steps:
+                step['paths'] = [original(path) for path in step['paths']]
     return plan, word_steps
 
 
 def _detail_fields(item):
     yield 'Source', item['source'] + (item.get('signature') or '')
+    for flag, option in item.get('cli', {}).items():
+        values = ', '.join(map(str, option['choices'])) or option['type']
+        yield 'CLI', f"{flag} ({values}) -> {option['path']}"
     if item.get('writes'):
         yield 'Writes', 'dynamic' if item['writes'] == 'dynamic' else ', '.join(item['writes'])
     if 'target' in item:
@@ -327,6 +371,10 @@ def _print_table(header, rows, *, numeric=None):
 
 
 def _print_catalog(kind, result):
+    if kind in (None, 'inputs'):
+        _print_table(('INPUT', 'SUMMARY'), [(i['name'], i['summary'] or '-') for i in result['inputs']])
+        if kind is None:
+            print()
     if kind in (None, 'parsers'):
         _print_table(('PARSER', 'SUMMARY'), [(i['name'], i['summary'] or '-') for i in result['parsers']])
         if kind is None:
@@ -370,7 +418,7 @@ def format_inspection(kind, result):
     if kind != 'pipeline':
         _print_catalog(kind, result)
         if kind is None:
-            print('\nDetails  typeast inspect parsers NAME  |  typeast inspect renderers NAME  |  typeast inspect layouts NAME  |  typeast inspect hooks NAME  |  typeast inspect styles NAME')
+            print('\nDetails  typeast inspect inputs NAME  |  typeast inspect parsers NAME  |  typeast inspect renderers NAME  |  typeast inspect layouts NAME  |  typeast inspect hooks NAME  |  typeast inspect styles NAME')
         return
     print(f"{result['source']} -> {result['output']}")
     print("parser  " + result["parser"])

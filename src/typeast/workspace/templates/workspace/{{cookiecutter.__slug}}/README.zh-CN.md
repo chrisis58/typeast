@@ -65,6 +65,8 @@ poetry run typeast publish manuscript/main.md
 ## 修改本地插件
 
 [后续计划](manuscript/chapters/next-steps.md) 使用了 `reading-note`。在 [renderers.py](src/{{ cookiecutter.__module }}/renderers.py) 中修改样式，在 [__init__.py](src/{{ cookiecutter.__module }}/__init__.py) 注册扩展。`path = "src"` 让 Typeast 直接加载本地插件。包内请使用相对导入。
+
+`manuscript/defaults.yml` 里的 `params.renderer.reading-note.label` 设置默认标签。运行 `uv run typeast publish manuscript/main.md --note-label "本次讨论"` 可临时更改。单个 Div 的 `label` 优先级更高。两者都未设置时，渲染器读取 `provide.reading.label`，最后使用内置标签。
 {% elif cookiecutter.starter == 'plugin' %}
 ## 在其他工作区中使用
 
@@ -76,6 +78,8 @@ factory = "{{ cookiecutter.__module }}::Plugin"
 ```
 
 在目标工作区中使用以下 Markdown。
+
+在目标工作区通过 `--note-label "本次讨论"` 设置 `params.renderer.reading-note.label`。去掉下面 Div 的局部 `label` 即可使用该默认值。
 
 ```markdown
 ::: {renderer="reading-note" label="会前准备"}

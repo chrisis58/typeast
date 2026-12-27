@@ -12,7 +12,7 @@ from ._rich_output import ACCENT, display_path
 from ._terminal import supports_symbols
 from .inspection import _detail_fields
 
-_TITLES = {'parsers': 'Parser', 'renderers': 'Renderer', 'layouts': 'Layout',
+_TITLES = {'inputs': 'Input', 'parsers': 'Parser', 'renderers': 'Renderer', 'layouts': 'Layout',
            'hooks': 'Hook', 'styles': 'Style set'}
 
 

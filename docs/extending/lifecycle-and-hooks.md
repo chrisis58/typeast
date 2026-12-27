@@ -2,6 +2,8 @@
 
 This guide covers all extension decorators, context objects, `StyleSet` dependency management, parameter validation, resource helpers, and packaging bilingual help inside your plugin wheel.
 
+All nine callback contexts expose `ctx.meta`. Read shared fields with `ctx.meta.get("title")`, private defaults with `ctx.meta.param("key")` and inherited values with `ctx.meta.inject("key", default=None)`. See [Metadata and CLI options](./metadata-and-cli) for `CliOption` declarations, input providers and nested rendering.
+
 ## Registration basics
 
 Import decorators and context types directly from `typeast`, and register handlers in a single atomic batch inside `Plugin.install(engine)`:
@@ -38,6 +40,7 @@ chapters = template_alias("chapters", parser="chapter-list", renderer="markdown"
 ```
 
 - `ParserContext` provides `ctx.template`, `ctx.profile`, `ctx.log`, `ctx.report`, `ctx.load_template(source, relative_to=...)`, and `ctx.parse(child)`.
+- Child parsers inherit the current template’s `provide`. In a custom parser, `ctx.parse(child, providers=(outer, inner))` adds enclosing maps from outermost to innermost. The child’s own `provide` applies last. Each occurrence has its own scope.
 - Return a valid Pandoc JSON dictionary (`pandoc-api-version`, `meta`, `blocks`). Call `typeast.engine.parse_markdown(text, base_dir)` to parse ordinary Markdown.
 - `template_alias(name, parser=..., renderer=...)` lets templates select a parser and renderer together with `renderer: chapters`. A conflicting explicit `parser:` declaration fails preflight.
 
@@ -152,7 +155,7 @@ engine.register_parameter_check(validate_params)
 ```
 
 - `renderers` contains all renderer names retained in the entry during entry validation (empty when validating an isolated binding or removed intermediate template).
-- Raise `ValueError` for conflicts. To flag removed legacy fields during historical Git review snapshots, raise `typeast.engine.metadata.LegacyConfigurationError`.
+- Raise `ValueError` for conflicts. Apply the same validation rules to working trees and Git snapshots.
 
 ### Assets & Pandoc image targets
 

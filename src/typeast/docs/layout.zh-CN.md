@@ -16,7 +16,7 @@ page-numbering:
 ---
 ```
 
-Renderer 与 Layout 读取同一个节点的局部参数，各自取用所需字段。`renderer`、`layout`、`provide`、`build`、`profiles`、`render-disable-section` 和 `docx` 不进入局部参数。引擎给两者分别传入副本，Renderer 修改参数不会改写 Layout 的输入。
+同一处绑定的渲染器和布局通过 `ctx.meta` 读取相同的普通字段，用 `ctx.meta.param(key, default)` 读取各自的专用参数。例如 `params.layout.page-layout.header` 提供默认页眉，Div 上的局部 `header` 优先。共享给后代的值通过 `ctx.meta.inject(key, default=...)` 读取。
 
 文档块级 Div 可以同时声明 `renderer` 和 `layout`。已经指定 `renderer` 的 Div 也可在首个 `.yaml .typeast-params` 块里设置 `layout`，组合引用与 Markdown 导出均保留该绑定。独立 Layout Div 可包住普通 Markdown、多个 Renderer Div 或其他 Layout 容器。也可用 Layout Div 包围[组合链接](compose.zh-CN.md)。表格单元格和 Renderer Div 内部的嵌套节点不能切换物理节。普通 class 仍保持 Pandoc 语义。
 
@@ -131,7 +131,7 @@ from typeast import LayoutContext, LayoutTarget, RendererContext, RendererResult
 
 @renderer("chapter", section=True, page_break="all")
 def chapter(ctx: RendererContext) -> RendererResult:
-    ctx.section.export("header-title", ctx.params["short-title"])
+    ctx.section.export("header-title", ctx.meta["short-title"])
     return ctx.blocks
 
 @layout("running-title", writes=LayoutTarget.HEADER)
@@ -146,7 +146,7 @@ def running_title(ctx: LayoutContext):
 - 同一节内所有 Renderer 的数据按键合并。重复键将报告两个来源，即使值相同也会拒绝。父节点只能写入，无法读取子节点已提交的数据。
 - 没有所属节的容器调用 `ctx.section.export` 会得到 `missing_section` 诊断。既可作为容器又可单独使用的 Renderer 可以先检查 `if ctx.section is not None`。
 - 每个 Layout 通过 `ctx.exports` 读取当前节的只读快照。映射只读，列表变为元组。`ctx.section` 是可供排版的原生 Word Section。Layout 没有数据写入接口。
-- `ctx.params` 与 `ctx.inject(key, default=...)` 读取局部参数和共享配置。两者均不覆盖节数据。每次渲染都会重新计算运行时数据。
+- `ctx.meta` 与 `ctx.meta.inject(key, default=...)` 读取局部参数和共享配置。两者均不覆盖节数据。每次渲染都会重新计算运行时数据。
 - `.build.json` 的 `renderers` 调用树保留每次调用的 `exports`。`report` 继续记录诊断和统计。导出数据应避免包含敏感信息，尤其是发布前才脱敏的内容。
 
 ## 开发扩展
@@ -158,15 +158,15 @@ from typeast import LayoutContext, LayoutTarget, layout
 def label(ctx: LayoutContext) -> None:
     header = ctx.section.header
     header.is_linked_to_previous = False
-    header.paragraphs[0].text = ctx.params["text"]
+    header.paragraphs[0].text = ctx.meta.param("text", ctx.meta.get("text"))
     ctx.report["section"] = ctx.section_index
 ```
 
-用 `engine.register(label)` 注册，也可通过扩展文件发现。用 `::: {layout="label" text="Notes"}` 绑定。简单属性为字符串，布尔值、列表和嵌套对象可用第一个 `.yaml .typeast-params` 块声明。两种来源不能重复定义同一参数。局部 profile 由入口选择，局部 build 不调度。`ctx.inject("theme.color", default="black")` 按绑定处读取共享值。`provide` 对后代生效。
+用 `engine.register(label)` 注册，也可通过扩展文件发现。用 `::: {layout="label" text="Notes"}` 绑定。简单属性为字符串，布尔值、列表和嵌套对象可用第一个 `.yaml .typeast-params` 块声明。两种来源不能重复定义同一参数。局部 profile 由入口选择，局部 build 不调度。`ctx.meta.inject("theme.color", default="black")` 按绑定处读取共享值。`provide` 对后代生效。
 
 - `@layout` 接受 `summary`、`docs`、`styles`。`validate(params)` 可在预检时检查参数。可用 `style_keys(params)` 返回参数引用的 Word 样式键，以激活相关样式集。Layout 对每个覆盖的物理节执行一次。
 - CONTENT 渲染内容并记录边界。WRITE 经 Pandoc 生成 DOCX，在内存中建立物理节。LAYOUT 按物理节顺序从外向内调用，每个绑定在覆盖的每个物理节上执行一次。重复绑定独立计数。`check`、展开和纯 AST 渲染不调用原生 Layout。`post-render` 收到已经排版的 DOCX。
-- `ctx.document`、`ctx.section` 是原生 python-docx 对象。直接修改当前节，返回 `None`，保持节的数量和顺序。修改页眉页脚前按需断开与上一节的链接。`ctx.is_first` 标记本次绑定的首次调用，`ctx.section_index` 从零开始。`ctx.path`、`ctx.params`、`ctx.styles` 提供来源、局部参数和样式。具体 Word 排版操作由各扩展实现。
+- `ctx.document`、`ctx.section` 是原生 python-docx 对象。直接修改当前节，返回 `None`，保持节的数量和顺序。修改页眉页脚前按需断开与上一节的链接。`ctx.is_first` 标记本次绑定的首次调用，`ctx.section_index` 从零开始。`ctx.path`、`ctx.meta`、`ctx.styles` 提供来源、局部参数和样式。具体 Word 排版操作由各扩展实现。
 - `ctx.log.info(...)` 与 `ctx.report` 记录本节的调用。`typeast inspect layouts` 查询清单，`typeast inspect layouts page-layout --json` 查看详情。`inspect pipeline` 列出逻辑绑定和写入范围，物理节数在写出后确定。
 
 ## 构建报告

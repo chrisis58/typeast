@@ -18,11 +18,11 @@ def inspect_size(ctx: PostRenderContext) -> bytes:
 
 | Stage | Available context attributes |
 | --- | --- |
-| `post-render` | `ctx.data` (DOCX `bytes`), `ctx.log`, `ctx.report` |
-| `pre-publish` | `ctx.data`, `ctx.entry` (`Path`), `ctx.entry_metadata` (isolated copy of effective entry metadata), `ctx.profile`, `ctx.destination` (planned `Path`), `ctx.config_path`, `ctx.writers` (tuple of non-`read_only` writer names in order), `ctx.document` (Word COM doc for ordinary Word hooks, else `None`), `ctx.log`, `ctx.report` |
-| `post-publish` | `ctx.workspace`, `ctx.profile`, `ctx.docx` (actual published `Path`), `ctx.build_report` (actual `.build.json` `Path`), `ctx.log`, `ctx.report` |
+| `post-render` | `ctx.meta`, `ctx.data` (DOCX `bytes`), `ctx.log`, `ctx.report` |
+| `pre-publish` | `ctx.data`, `ctx.entry` (`Path`), `ctx.meta`, `ctx.input`, `ctx.render_bytes`, `ctx.state`, `ctx.profile`, `ctx.destination` (planned `Path`), `ctx.config_path`, `ctx.writers` (tuple of non-`read_only` writer names in order), `ctx.document` (Word COM doc for ordinary Word hooks, else `None`), `ctx.log`, `ctx.report` |
+| `post-publish` | `ctx.meta`, `ctx.workspace`, `ctx.profile`, `ctx.docx` (actual published `Path`), `ctx.build_report` (actual `.build.json` `Path`), `ctx.log`, `ctx.report` |
 
-Typeast snapshots `ctx.entry_metadata` after `pre-render` and style resolution, before renderer callbacks. It includes source and AST edits, `provide`, `docx` and any remaining `build` settings. It omits consumed queues and profile definitions. Each `pre-publish` callback receives its own deep copy. Read the selected profile from `ctx.profile`.
+All three phases see the entry fields after `pre-render`, including edits to the source and AST. Read ordinary fields through `ctx.meta`, the hook’s private options through `ctx.meta.param("key")` and shared values through `ctx.meta.inject("key", default=None)`. Each callback receives an independent view. During `pre-publish`, `ctx.render_bytes(input="git:HEAD", profile=ctx.profile)` renders a second input through `post-render` only. See [metadata and CLI options](./metadata-and-cli).
 
 - Declare `@pre_publish("name", read_only=True)` for read-only validators or side-effect steps like `close-output` that must not alter DOCX bytes (returning modified bytes fails publication; cannot be combined with `requires_word=True`).
 - Execution order is controlled strictly by the entry's `build.pre-publish` list (plugin registration order does not schedule hooks).

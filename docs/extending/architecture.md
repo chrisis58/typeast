@@ -53,7 +53,10 @@ Create `manuscript/chapters/card.md`. The diagram shows only the Markdown body. 
 ```md
 ---
 renderer: reading-note
-label: This week
+params:
+  renderer:
+    reading-note:
+      label: This week
 layout: page-layout
 header:
   text: Book club
@@ -73,16 +76,16 @@ Open `output/chapters/card.docx`. The header reads “Book club” and the label
 
 ### How the card takes shape
 
-The built-in parser declared with `@parser("markdown", ...)` uses Pandoc to parse the body. The `Para` block contains a `Strong` node for the book title. In the expanded AST, `meta` carries the selected `renderer` and `layout` along with `label` and `header`.
+The built-in parser declared with `@parser("markdown", ...)` uses Pandoc to parse the body. The `Para` block contains a `Strong` node for the book title. In the expanded AST, `meta` carries the selected `renderer` and `layout` along with `params.renderer.reading-note.label` and `header`.
 
 Read the two rows in the rendering box from top to bottom.
 
-1. The workspace plugin declares `render_note` with `@renderer("reading-note", ...)`. It reads `ctx.params["label"]` and inserts a paragraph styled as `Reading Note Label` before the original blocks in `ctx.blocks`.
+1. The workspace plugin declares `render_note` with `@renderer("reading-note", ...)`. It reads `ctx.meta.param("label")` and inserts a paragraph styled as `Reading Note Label` before the original blocks in `ctx.blocks`.
 2. Once Pandoc creates the DOCX, the built-in function decorated with `@layout("page-layout", ...)` writes `header.text` to the Word section’s header.
 
 To see what each extension controls, change only `renderer: reading-note` to `renderer: markdown` and publish again. The label disappears, while the title stays bold and the header remains. Restore `reading-note` and remove `layout` and `header` to keep the label without the header.
 
-To customize the label, edit `render_note` in `src/typeast_book_club_plugin/renderers.py`. The plugin registers it with `engine.register(render_note)` in the adjacent `__init__.py`.
+To change the label for a single build, append `--note-label Today` to the publication command. To change the formatting, edit `render_note` in `src/typeast_book_club_plugin/renderers.py`. The plugin registers it with `engine.register(render_note)` in the adjacent `__init__.py`.
 
 ## Parser output and Markdown export {#parser-output}
 

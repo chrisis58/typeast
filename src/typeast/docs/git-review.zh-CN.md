@@ -7,22 +7,52 @@
 ```yaml
 build:
   pre-publish: [git-review]
+params:
+  hook:
+    git-review:
+      deletions: comments
 ```
 
-```text
+```sh
 typeast publish layout.md
-typeast publish layout.md --diff-base HEAD~1 --diff-target HEAD
-typeast publish layout.md --no-diff
+typeast publish layout.md --diff-base HEAD~1 --input git:HEAD
+typeast publish layout.md --diff-deletions strike
+typeast publish layout.md --skip-hook git-review
+typeast inspect hooks git-review --json
 ```
 
-两次构建采用目标入口选中的 profile 和同一组 `--set` 或 Python `overrides` 参数。各版本使用各自的 frontmatter 和默认配置。若历史基准没有目标入口选择的 profile，Typeast 会记录提示并采用该基准的基础配置。
+`--diff-base` 和 `--diff-deletions` 由 Hook 自行声明，分别设置本次构建的 `params.hook.git-review.base` 与 `params.hook.git-review.deletions`。省略 `base` 时自动查找 HEAD。显式指定的版本必须能解析到提交。在 YAML 中给形似数字的提交哈希加引号。传入审阅参数不会把 Hook 加入队列。
+
+独立的 `git` 输入提供器打开目标版本。`check`、`render` 和 `inspect pipeline` 也支持 `--input git:HEAD`。如果只需发布该版本的内容，可同时传入 `--skip-hook git-review`。输出保存在当前工作区。上面比较两次提交的命令也可以用 Python 表达。
+
+```python
+from typeast.workspace import publish
+
+publish("layout.md", input="git:HEAD", overrides={
+    "params": {"hook": {"git-review": {"base": "HEAD~1"}}},
+})
+```
+
+## 比较时如何选择 profile
+
+目标先按常规构建规则选择 profile。`git-review` 根据目标的实际选择决定基准使用的配置。两边各自读取对应版本的 frontmatter、引入的 YAML 和工作区默认值，并应用相同的 `--set` 或 Python `overrides`。
+
+| 目标的实际选择 | 基准的处理方式 |
+| --- | --- |
+| 未选择 profile | 使用基础配置，即使基准的 `build.profile` 指定了默认值 |
+| 选择了 `draft`，基准也有 `draft` | 应用基准版本自己的 `draft` 定义 |
+| 选择了 `draft`，基准没有 `draft` | 使用基础配置并记录回退原因，忽略基准的其他默认 profile |
+
+`git-review` 的报告用 `target_profile` 和 `base_profile` 记录两边的选择，`null` 表示基础配置。仅在基准缺少目标所选的名称时，报告才会包含 `profile_fallback: missing-in-base`。如果目标本身指定了不存在的名称，构建会报 `unknown_profile`。
+
+## 选择版本与处理快照
 
 默认比较 HEAD 与工作树。工作树干净时，仍从本地文件渲染，报告保留 `target: working-tree`，并将 `target_commit` 记为当前 HEAD 的完整 SHA。仓库中有已暂存、未暂存或未忽略的未跟踪文件时，`target_commit` 为 `null`，会正常渲染基准并比对。Git 忽略的输出等文件不影响判断，请将审阅所需的输入纳入版本管理。
 
-当目标与基准 SHA 相同且审阅之前没有可能修改文档的发布步骤时，跳过基准渲染和比对，报告记录 `skipped: identical-commits`。此规则也适用于显式指定的目标提交。没有仓库或提交时自动跳过。删除内容默认以批注展示，使用 `--diff-deletions strike` 改为删除线。`--no-diff` 跳过比对，不能同时指定其他差异选项。
+当两个 SHA 一致且此前没有可能修改文档的写入步骤时，Hook 跳过基准渲染，报告记录 `skipped: identical-commits`。没有仓库、Git 命令或首个提交时，自动审阅会跳过。删除内容默认以批注展示，使用 `--diff-deletions strike` 可改成红色删除线。同一队列重复安排审阅时，后续调用记录 `skipped: already-reviewed`。
 
-基准和目标版本都必须在仓库内相同的相对路径下包含入口和带有 `[tool.typeast]` 的 TOML 文件。各版本分别读取自己的 `pyproject.toml` 或 `--config` 指定的文件。缺少文件、缺少配置表或配置无效都会中止审阅。比较旧项目时，请选择已迁移的提交作为基准或目标。工作树迁移后，在新配置提交到 HEAD 前，可用 `--no-diff` 跳过审阅。
+基准和目标版本都必须在仓库内相同的相对路径下包含入口和带有 `[tool.typeast]` 的 TOML 文件。各版本分别读取自己的 `pyproject.toml` 或 `--config` 指定的文件。缺少文件、缺少配置表或配置无效都会中止审阅。比较旧项目时，请选择已迁移的提交作为基准或目标。工作树迁移后，在新配置提交到 HEAD 前，可用 `--skip-hook git-review` 跳过审阅。
 
-对于声明了 `path` 的本地插件，审阅使用当前工作区的 Python 代码，按各版本的 `options` 初始化。历史配置中的 `factory` 和 `path` 必须与当前工作区启用的声明一致。Typeast 不会从 Git 快照导入本地插件。
+两个版本均使用当前引擎与插件代码，按各版本自己的 `options` 初始化。历史配置里的每个 `factory` 及可选的 `path` 都必须与当前工作区已启用的插件一致。Typeast 不会从快照导入 Python 代码。
 
-兼容旧快照时，若组合入口没有声明 `pre-render` 且子模板曾启用 `svg-rasterize`，历史渲染会对全文运行一次 SVG 转换。当前工作树只使用入口的有效队列。
+工作树与提交快照使用相同的模板语法和 Hook 队列规则。只有入口的有效队列能安排 `svg-rasterize` 等步骤。审阅不会拆分旧队列、转换命名布局或提升子模板中的 Hook。自动审阅和显式审阅遇到无效的渲染配置都会报错。

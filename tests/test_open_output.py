@@ -69,7 +69,7 @@ class OutputActionTests(unittest.TestCase):
                 self.assertEqual(template.renderer, 'markdown')
                 self.assertEqual(events, [])
                 with redirect_stdout(StringIO()):
-                    main(['publish', str(source), '--profile', 'edition', '--no-diff', '--quiet'])
+                    main(['publish', str(source), '--profile', 'edition', '--skip-hook', 'git-review', '--quiet'])
             output = root / 'output/editions/custom.docx'
             self.assertEqual(events, [('alias', source), ('close', output), ('open', output)])
 

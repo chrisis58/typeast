@@ -1,5 +1,5 @@
 """Convert and validate Pandoc metadata and resolve local YAML includes."""
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from copy import deepcopy
 from pathlib import Path
 import re
@@ -125,21 +125,12 @@ def merge_metadata(defaults, overrides, *, path=()):
     return result
 
 
-class LegacyConfigurationError(ValueError):
-    """Configuration uses an option that has been removed and needs migration."""
-
-
-class LegacyBuildQueueError(LegacyConfigurationError):
-    """A template still declares a processing queue at the top level."""
-
-
 def build_metadata(params, where):
     for old, new in (('preprocess', 'pre-parse, build.post-parse or build.pre-render'), ('postprocess', 'post-render')):
         if old in params:
-            raise LegacyBuildQueueError(f'{where}: move top-level {old} to build.{new}')
+            raise DiagnosticError('unknown_build_option', f'move top-level {old} to build.{new}',
+                                  path=where, field=old)
     build = metadata_mapping(params.get('build', {}), f'{where}: build')
-    if 'preprocess' in build or 'postprocess' in build:
-        raise LegacyBuildQueueError(f'{where}: use the named build lifecycle queues for processing steps')
     unknown = build.keys() - {'pre-parse', 'post-parse', 'pre-render', 'post-render', 'pre-publish', 'post-publish',
                               'profile', 'pre-publish-append', 'output-subdir', 'output-filename', 'read-only'}
     if unknown:
@@ -174,8 +165,11 @@ def _override_tree(value, field='overrides'):
     raise DiagnosticError('invalid_override', 'Expected a YAML parameter value', field=field)
 
 
-def resolve_profile(params, where, requested=None, *, overrides=None, optional=False):
-    """Choose once, then apply per-run entry values over the selected overlay."""
+ProfileSelector = Callable[[frozenset[str]], str | None]
+
+
+def resolve_profile(params, where, requested: str | ProfileSelector | None = None, *, overrides=None):
+    """Select once before applying per-run values. A selector returning None forces the base settings."""
     if overrides is not None and not isinstance(overrides, Mapping):
         raise DiagnosticError('invalid_override', 'overrides must be a mapping', path=where, field='overrides')
     extra = _override_tree(overrides or {})
@@ -192,19 +186,19 @@ def resolve_profile(params, where, requested=None, *, overrides=None, optional=F
         if 'profile' in layer and (not isinstance(layer['profile'], str) or not layer['profile'].strip()):
             raise DiagnosticError('invalid_profile', 'build.profile must be a nonempty name',
                                   path=where, field='build.profile')
-    if requested is not None and (not isinstance(requested, str) or not requested.strip()):
-        raise DiagnosticError('invalid_profile', 'Expected a nonempty profile name', path=where, field='profiles')
-    selected = requested if requested is not None else override_build.get('profile', build.get('profile'))
+    if requested is None:
+        selected = override_build.get('profile', build.get('profile'))
+    else:
+        selected = requested(frozenset(profiles)) if callable(requested) else requested
+        if selected is not None and (not isinstance(selected, str) or not selected.strip()):
+            raise DiagnosticError('invalid_profile', 'Expected a nonempty profile name', path=where, field='profiles')
     effective = {key: node for key, node in params.items() if key != 'profiles'}
     if selected is not None:
-        if selected in profiles:
-            effective = merge_metadata(effective, profiles[selected])
-        elif optional and requested is not None:
-            selected = None
-        else:
+        if selected not in profiles:
             raise DiagnosticError('unknown_profile', f'unknown build profile {selected!r}', path=where,
                                   field='profiles' if requested is not None else 'build.profile',
                                   hint='Choose a configured profile: ' + (', '.join(sorted(profiles)) or 'omit the selection'))
+        effective = merge_metadata(effective, profiles[selected])
     effective = merge_metadata(effective, extra)
     # A selector is consumed here, before any queue or child can see it.
     if 'build' in effective:

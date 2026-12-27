@@ -5,6 +5,7 @@
 - 在工作区根目录运行 `typeast check manuscript/main.md` 检查全文，运行 `typeast publish manuscript/main.md` 发布全文。
 - 在 `manuscript/chapters/` 下新增章节后，在 `manuscript/main.md` 中插入独立成段的 `[结果](chapters/results.md){.compose}`，前后留空行。图片和附件路径相对于所在章节文件。
 - 保留作者的事实、引用、语气与未提交修改；不要替作者虚构内容。
+- 标题等正文信息写在顶层。扩展专用默认值写在 `params.<类别>.<名称>` 下，局部 Div 参数只影响当前实例。用 `provide` 为子树提供共享值。
 - 共享页面设置与样式放在 `manuscript/defaults.yml`，整篇文档的构建队列由入口文件控制；常规排版优先使用 Markdown 语法和样式配置。
 {% else -%}
 # Manuscript authoring guidelines (`manuscript/`)
@@ -13,5 +14,6 @@
 - From the workspace root, check the full document with `typeast check manuscript/main.md` and publish it with `typeast publish manuscript/main.md`.
 - Create new chapters as `.md` files under `manuscript/chapters/` and insert `[Results](chapters/results.md){.compose}` in `manuscript/main.md` as a separate paragraph with blank lines around it. Resolve images and attachments relative to their declaring chapter.
 - Preserve the author's facts, citations, wording, and unrelated edits; never fabricate content.
+- Keep fields such as `title` at the top level. Put extension defaults under `params.<kind>.<name>`, override a single instance on its Div and use `provide` to share values with descendants.
 - Keep shared page settings and styles in `manuscript/defaults.yml` and build queues on the entry file. Prefer standard Markdown and style settings for routine formatting.
 {% endif -%}

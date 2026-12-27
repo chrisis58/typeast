@@ -21,6 +21,10 @@ class PackageBoundaryTests(unittest.TestCase):
         self.assertNotIn("typeast/engine.py", files)
         self.assertNotIn("typeast/builtins.py", files)
         self.assertNotIn("typeast/_compat.py", files)
+        self.assertNotIn("typeast/workspace/review.py", files)
+        for module in ("engine/parameters", "engine/options", "engine/arguments", "engine/inputs",
+                       "workspace/inputs", "builtins/git_input"):
+            self.assertIn(f"typeast/{module}.py", files)
         self.assertNotIn("typeast/builtins/parsers/composable_markdown.py", files)
         scripts = {ep.name: ep.value for ep in distribution.entry_points if ep.group == 'console_scripts'}
         self.assertEqual(scripts, {'typeast': 'typeast.workspace.cli:main'})
@@ -63,7 +67,7 @@ class PackageBoundaryTests(unittest.TestCase):
             for module in ('typeast', 'typeast.workspace', 'typeast.engine'):
                 with self.subTest(module=module):
                     args = ['entry.md', '-o', module + '.md'] if module == 'typeast.engine' else [
-                        'publish', 'entry.md', '--no-diff', '-o', module + '.docx']
+                        'publish', 'entry.md', '--skip-hook', 'git-review', '-o', module + '.docx']
                     result = subprocess.run([sys.executable, '-I', '-m', module, *args],
                                             cwd=root, capture_output=True, text=True, encoding='utf-8')
                     self.assertEqual(result.returncode, 0, result.stderr)

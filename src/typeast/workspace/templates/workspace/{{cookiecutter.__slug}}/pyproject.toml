@@ -8,7 +8,7 @@ build-backend = "setuptools.build_meta"
 name = "typeast-{{ cookiecutter.__slug }}"
 version = "0.1.0"
 requires-python = ">=3.10"
-dependencies = ["typeast>=0.2.0a3.dev0,<0.3"]
+dependencies = ["typeast>=0.2.0a4.dev0,<0.3"]
 {% if cookiecutter.starter != 'manuscript' %}
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -1,5 +1,4 @@
 """Named DOCX/Word postprocessing honors the effective entry queue."""
-from contextlib import nullcontext
 from io import BytesIO
 import json
 from pathlib import Path
@@ -12,7 +11,7 @@ from unittest.mock import patch
 from docx import Document
 from typeast import RenderEngine, post_render, pre_publish
 from typeast.workspace import publish, render_bytes, WorkspaceEngine
-from typeast.workspace.review import Review, snapshot as git_snapshot
+from typeast.builtins.git_input import snapshot as git_snapshot
 from typeast.workspace.word import update_with_word
 
 
@@ -29,6 +28,13 @@ class PostprocessQueueTests(unittest.TestCase):
         path = self.root / name
         path.write_text(text, encoding='utf-8', newline='\n')
         return path
+
+    def baseline(self):
+        self.write('entry.md', 'Previous content.')
+        for args in (('init', '-q'), ('add', 'entry.md', 'pyproject.toml'),
+                     ('-c', 'user.name=Synthetic', '-c', 'user.email=fixture@example.invalid',
+                      'commit', '-qm', 'Synthetic baseline')):
+            subprocess.run(['git', '-C', str(self.root), *args], check=True, capture_output=True)
 
     def plugin(self, *callbacks):
         return patch('typeast.workspace.pipeline.load_callable', return_value=lambda root, options:
@@ -62,7 +68,7 @@ profiles:
         draft = publish(source, profile='draft')
         self.assertEqual(draft.name, 'Draft.docx')
         self.assertEqual(Document(draft).paragraphs[0].text, '文字')
-        output = publish(source, profile='selected', diff_base=None)
+        output = publish(source, profile='selected', skip_hooks={'git-review'})
         self.assertEqual(output.name, 'Named [profile].docx')
         self.assertEqual(Document(output).paragraphs[0].text, '文 字')
         draft_report = json.loads(draft.with_suffix('.build.json').read_text(encoding='utf-8'))
@@ -84,7 +90,7 @@ profiles:
             with self.subTest(config=config):
                 source = self.write('entry.md', f'---\n{config}\n---\n[Missing](missing.md){{.compose}}')
                 with self.assertRaisesRegex(ValueError, expected):
-                    publish(source, diff_base=None, **options)
+                    publish(source, skip_hooks={'git-review'}, **options)
 
     def test_registered_order_does_not_control_byte_and_word_handoffs(self):
         events = []
@@ -133,12 +139,12 @@ profiles:
         handlers = [byte('final'), layout, byte('plain-b'),
                     word('once-b'), word('once-a'), byte('plain-a', post_render)]
         with self.plugin(*handlers), patch('typeast.workspace.word.update_with_word', side_effect=update):
-            output = publish(entry, diff_base=None)
+            output = publish(entry, skip_hooks={'git-review'})
             self.assertEqual(events, ['plain-a', 'open-2', 'once-a', 'once-b', 'plain-b',
                                       'layout-factory', 'layout-pass', 'layout-pass', 'final'])
             self.assertTrue(output.read_bytes().endswith(b'plain-aonce-aonce-bplain-blayoutfinal'))
             events.clear()
-            output = publish(entry, profile='draft', diff_base=None)
+            output = publish(entry, profile='draft', skip_hooks={'git-review'})
             self.assertEqual(events, ['plain-a', 'open-1', 'once-a', 'plain-b'])
             self.assertTrue(output.read_bytes().endswith(b'plain-aonce-aplain-b'))
 
@@ -163,16 +169,16 @@ profiles:
         self.write('child.md', '---\nbuild:\n  post-render: [child]\n---\nChild')
         with self.plugin(child, parent), patch('typeast.workspace.word.update_with_word') as word:
             entry = self.write('entry.md', '[Child](child.md){.compose}')
-            publish(entry, diff_base=None)
+            publish(entry, skip_hooks={'git-review'})
             self.assertEqual(events, ['parent'])
             events.clear()
             self.write('child.md', '---\nbuild:\n  post-render: [not-registered-here]\n---\nChild')
             entry = self.write('entry.md', '---\nbuild:\n  post-render: []\n'
                                '---\n[Child](child.md){.compose}')
-            publish(entry, diff_base=None)
+            publish(entry, skip_hooks={'git-review'})
             self.assertEqual(events, [])
             with self.assertRaisesRegex(ValueError, "unknown postprocessor 'not-registered-here'"):
-                publish(self.root / 'child.md', diff_base=None)
+                publish(self.root / 'child.md', skip_hooks={'git-review'})
             word.assert_not_called()
 
     def test_unknown_and_malformed_queue_are_reported_before_word(self):
@@ -182,7 +188,7 @@ profiles:
             with self.subTest(queue=queue), self.plugin(), patch('typeast.workspace.word.update_with_word') as word:
                 source = self.write('entry.md', f'---\nbuild:\n  post-render: {queue}\n---\nText')
                 with self.assertRaisesRegex(ValueError, expected):
-                    publish(source, diff_base=None)
+                    publish(source, skip_hooks={'git-review'})
                 word.assert_not_called()
 
     def test_explicit_git_review_runs_at_selected_position(self):
@@ -204,22 +210,20 @@ profiles:
             self.assertTrue(data.endswith(b'before'))
             return data + b'-review', {}
 
+        self.baseline()
         entry = self.write('entry.md', '---\nbuild:\n  post-render: [before]\n  pre-publish: [git-review, after]\n---\nEntry')
-        review = Review(b'old', 'b' * 40, None, self.root)
-        with self.plugin(after, before), patch('typeast.builtins.hooks.docx_diff.compare_docx', side_effect=compare), \
-                patch('typeast.workspace.api.review_source', return_value=nullcontext((entry, None, review))):
-            publish(entry, diff_base='HEAD')
+        with self.plugin(after, before), patch('typeast.builtins.hooks.docx_diff.compare_docx', side_effect=compare):
+            publish(entry, overrides={'params': {'hook': {'git-review': {'base': 'HEAD'}}}})
         self.assertEqual(calls, ['before', 'compare', 'after'])
 
     def test_git_review_receives_preceding_word_output(self):
         self.write('pyproject.toml', '[tool.typeast]\nsource-root = "."\n')
+        self.baseline()
         source = self.write('entry.md', '---\nbuild: {pre-publish: [word-update, git-review]}\n---\nText')
-        review = Review(b'old', 'b' * 40, None, self.root)
         with patch('typeast.workspace.word.update_with_word',
                    side_effect=lambda data, **kw: (data + b'word', {'status': 'passed'})), \
-                patch('typeast.workspace.api.review_source', return_value=nullcontext((source, None, review))), \
                 patch('typeast.builtins.hooks.docx_diff.compare_docx', side_effect=lambda base, data, **kw: (data, {})) as compare:
-            publish(source, diff_base='HEAD')
+            publish(source, overrides={'params': {'hook': {'git-review': {'base': 'HEAD'}}}})
         self.assertTrue(compare.call_args.args[1].endswith(b'word'))
 
     def test_default_registration_scopes_do_not_schedule_steps(self):
@@ -262,30 +266,30 @@ Text
         @post_render('start')
         def start(ctx):
             self.assertIsInstance(ctx.data, bytes)
-            self.assertEqual(set(vars(ctx)), {'data', 'log', 'report'})
+            self.assertEqual(set(vars(ctx)), {'data', 'log', 'report', 'meta'})
             ctx.report['count'] = 1
             return ctx.data
 
         @pre_publish('observe', read_only=True)
         def observe(ctx):
             self.assertEqual(ctx.writers, ('write', 'write'))
-            self.assertEqual(ctx.entry_metadata['settings'], {'color': 'blue'})
+            self.assertEqual(ctx.meta['settings'], {'color': 'blue'})
             calls.append(ctx.destination)
             return ctx.data
 
         @pre_publish('write')
         def write(ctx):
             self.assertIsNone(ctx.document)
-            self.assertEqual(ctx.entry_metadata['settings'], {'color': 'blue'})
+            self.assertEqual(ctx.meta['settings'], {'color': 'blue'})
             self.assertFalse(ctx.report)
-            ctx.entry_metadata['settings'].clear()
+            ctx.meta['settings'].clear()
             self.assertFalse(hasattr(ctx, 'build_fields'))
             writes.append(ctx.entry)
             ctx.report['n'] = len(writes)
             return ctx.data
 
         with self.plugin(start, observe, write):
-            output = publish(entry, diff_base=None)
+            output = publish(entry, skip_hooks={'git-review'})
         self.assertEqual(calls, [output])
         report = json.loads(output.with_suffix('.build.json').read_text(encoding='utf8'))
         self.assertNotIn('count', report)
@@ -317,16 +321,16 @@ Text
         git('-c', 'user.name=Synthetic', '-c', 'user.email=fixture@example.invalid',
             'commit', '-qm', 'Synthetic baseline')
         self.write('entry.md', '---\nbuild:\n  post-render: []\n---\nCurrent text.')
-        with patch('typeast.workspace.review.snapshot', wraps=git_snapshot) as snapshot:
+        with patch('typeast.builtins.git_input.snapshot', wraps=git_snapshot) as snapshot:
             output = publish(source)
             report = json.loads(output.with_suffix('.build.json').read_text(encoding='utf-8'))
             self.assertNotIn('git_diff', report)
             self.assertEqual(Document(output).paragraphs[0].text, 'Current text.')
-            with self.assertRaisesRegex(ValueError, 'Git comparison requires git-review'):
-                publish(source, diff_base='HEAD')
+            with self.assertRaisesRegex(ValueError, 'git-review is not scheduled'):
+                publish(source, overrides={'params': {'hook': {'git-review': {'base': 'HEAD'}}}})
             self.write('entry.md', '---\nbuild:\n  pre-publish: [git-review]\n  finalize-with-word: false\n---\n[Missing](missing.md){.compose}')
             with self.assertRaisesRegex(ValueError, 'unknown option finalize-with-word'):
-                publish(source, diff_base='HEAD')
+                publish(source, overrides={'params': {'hook': {'git-review': {'base': 'HEAD'}}}})
             snapshot.assert_not_called()
 
     def test_named_word_action_does_not_bypass_word_on_plain_document(self):
@@ -342,8 +346,9 @@ Text
         @pre_publish('observe')
         def observe(ctx):
             from typeast import plain
-            meta = ctx.entry_metadata
-            seen.append((plain(meta['custom']), plain(meta['docx']['page-size'])))
+            meta = ctx.meta
+            self.assertNotIn('docx', meta)
+            seen.append(plain(meta['custom']))
             return ctx.data
 
         source = self.write('entry.md', '---\nbuild: {pre-publish: [observe]}\n'
@@ -352,5 +357,5 @@ Text
         self.write('child.md', '---\ncustom: child\n---\nText.')
         plugin = SimpleNamespace(install=lambda engine: engine.register(observe))
         with patch('typeast.workspace.pipeline.load_callable', return_value=lambda *args: plugin):
-            publish(source, profile='edition', diff_base=None)
-        self.assertEqual(seen, [('override', 'A4')])
+            publish(source, profile='edition', skip_hooks={'git-review'})
+        self.assertEqual(seen, ['override'])

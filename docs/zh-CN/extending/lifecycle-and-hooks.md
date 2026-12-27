@@ -2,6 +2,8 @@
 
 本页汇总扩展注册规则、六阶段 Hook 契约、`StyleSet` 自动依赖收集、参数校验、资源路径工具以及随 wheel 分发双语帮助的最佳实践。
 
+九类上下文都提供 `ctx.meta`。通过 `ctx.meta.get("title")` 读取普通字段，`ctx.meta.param("key")` 读取专用参数，`ctx.meta.inject("key", default=None)` 读取继承值。`CliOption` 声明、输入提供器和嵌套渲染见[元数据与命令行参数](./metadata-and-cli)。
+
 ## 统一注册原则
 
 从顶层 `typeast` 导入装饰器与上下文类型，并在 `Plugin.install(engine)` 中通过 `engine.register(...)` 一次性批量注册：
@@ -38,6 +40,7 @@ chapters = template_alias("chapters", parser="chapter-list", renderer="markdown"
 ```
 
 - `ParserContext` 提供 `ctx.template`、`ctx.profile`、`ctx.log`、`ctx.report`、`ctx.load_template(source, relative_to=...)` 和 `ctx.parse(child)`。
+- 子解析器默认继承当前模板的 `provide`。自定义解析器可通过 `ctx.parse(child, providers=(outer, inner))` 依次加入外层和内层绑定的共享值。子模板自身的 `provide` 最后生效。同一个文件每次引用均独立计算作用域。
 - 返回完整的 Pandoc JSON 字典（含 `pandoc-api-version`、`meta`、`blocks`）；解析普通 Markdown 可调用 `typeast.engine.parse_markdown(text, base_dir)`。
 - `template_alias(name, parser=..., renderer=...)` 让模板只需写 `renderer: chapters` 即可同时选中解析器与渲染器；若同时显式指定了冲突的 `parser:`，预检会报错。
 
@@ -152,7 +155,7 @@ engine.register_parameter_check(validate_params)
 ```
 
 - 校验整篇入口时，`renderers` 包含入口留存的全部渲染器名称（校验单个绑定或已被展开移除的中间模板时为空集合）。
-- 发现冲突时抛出 `ValueError`。若需在自动 Git 历史审阅快照中优雅标记已移除的旧字段，可抛出 `typeast.engine.metadata.LegacyConfigurationError`。
+- 发现冲突时抛出 `ValueError`。工作树与 Git 快照遵循相同的校验规则。
 
 ### 包内素材与 Pandoc 图片目标
 

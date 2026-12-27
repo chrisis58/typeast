@@ -151,13 +151,13 @@ with publish_lock(Path(sys.argv[1])) as acquired:
 
     @unittest.skipUnless(os.name == 'nt', 'Windows read-only replacement rules')
     def test_changed_read_only_file_with_old_report_is_preserved(self):
-        self.assertEqual(publish(self.source, diff_base=None), self.target)
+        self.assertEqual(publish(self.source, skip_hooks={'git-review'}), self.target)
         self.target.chmod(stat.S_IREAD | stat.S_IWRITE)
         self.target.write_bytes(b'external contents')
         self.target.chmod(stat.S_IREAD)
 
         with self.assertWarnsRegex(RuntimeWarning, 'original was kept'):
-            other = publish(self.source, diff_base=None)
+            other = publish(self.source, skip_hooks={'git-review'})
 
         self.assertEqual(other, self.target.with_stem('chapter-1'))
         self.assertEqual(self.target.read_bytes(), b'external contents')

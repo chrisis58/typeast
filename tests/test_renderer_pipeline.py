@@ -110,7 +110,7 @@ class RendererPipelineTests(unittest.TestCase):
         @renderer('leaf')
         class LeafRenderer:
             def render(self, ctx):
-                events.append(('render', plain(ctx.params['name']), hasattr(ctx, 'layout_groups')))
+                events.append(('render', plain(ctx.meta['name']), hasattr(ctx, 'layout_groups')))
                 return ctx.blocks
 
         def recorder(name):
@@ -200,7 +200,8 @@ build:
 
         @pre_parse('select')
         def select(ctx):
-            self.assertEqual(set(vars(ctx)), {'template', 'log', 'report'})
+            self.assertEqual(set(vars(ctx)), {'template', 'log', 'report', 'meta'})
+            self.assertFalse(hasattr(ctx, 'params') or hasattr(ctx, 'inject'))
             return replace(ctx.template, body='Changed', parser='custom')
 
         @pre_parse('rewrite')

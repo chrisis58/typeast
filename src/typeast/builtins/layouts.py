@@ -35,8 +35,10 @@ def page_targets(params):
 def page_layout(ctx, *, defaults=None):
     """Render this binding using the native document's effective defaults."""
     settings = defaults or PageDefaults()
-    numbers, header = group_layout(to_meta({k: v for k, v in ctx.params.items()
-                                           if k in ('header', 'page-numbering')}), 'page-layout')
+    missing = object()
+    values = {key: value for key in ('header', 'page-numbering')
+              if (value := ctx.meta.param(key, ctx.meta.get(key, missing))) is not missing}
+    numbers, header = group_layout(to_meta(values), 'page-layout')
     if header:
         settings.header(ctx, header)
     if numbers:

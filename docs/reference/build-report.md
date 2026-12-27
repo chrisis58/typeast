@@ -24,6 +24,10 @@ Build reports may contain local filesystem paths. Review or exclude `.build.json
 - `post_publish` — completed and failed post-publication actions and derived `outputs`.
 - `intermediate_output` — retained intermediate path when `--keep-intermediate` is passed.
 
+When the command selects an input, the report includes `input.provider` and `input.identity`. For `--input git:HEAD` the identity is the resolved full commit hash. Builds from working files omit this field.
+
+In the `hooks.pre-publish` array, [Git review](../builtins/git-review) records `target_profile` and `base_profile` in `git-review.report`. A value of `null` denotes base settings. If the baseline lacks the selected profile, the report also includes `profile_fallback: missing-in-base`.
+
 ### Example excerpt
 
 ```json
@@ -113,6 +117,10 @@ for name, record in renderer_calls(data["renderers"]):
 | `output_exists`, `invalid_option`, `scaffold_error` | Existing `[tool.typeast]`, directory or starter path conflict, invalid `init` option or workspace generation failure |
 | `workspace_not_found`, `invalid_workspace`, `invalid_toml` | Check the `pyproject.toml` path, TOML syntax, `[tool.typeast]` and field types |
 | `invalid_template` | Check the reported template error, including YAML syntax in `defaults.yml`, included files or Markdown front matter |
+| `invalid_params` | Check `params.<kind>.<name>` and the extension’s expected values |
+| `unknown_option`, `invalid_option` | Inspect the declared CLI option, its type and choices |
+| `unknown_hook`, `inactive_hook` | Verify registration, profile queues and `--skip-hook` selections |
+| `unknown_input`, `invalid_input`, `missing_source` | Check the input provider, selector and entry path |
 | `invalid_renderer_params` | `.typeast-params` mapping structure, key types, and Div attribute conflicts |
 | `plugin_load_error`, `plugin_init_error` | Local plugin `path` and relative imports, installed packages for external plugins, `module::callable` factory syntax and `options` |
 | `documentation_error` | Package name, `docs` resource path, and UTF-8 encoding |

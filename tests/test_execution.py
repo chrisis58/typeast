@@ -52,7 +52,7 @@ class ExecutionTests(unittest.TestCase):
 
         source = self.write('doc.md', '---\nrenderer: frame\n---\n::: {renderer="empty"}\nBody\n:::')
         with self.install(frame, empty):
-            output = publish(source, diff_base=None)
+            output = publish(source, skip_hooks={'git-review'})
         data = json.loads(output.with_suffix('.build.json').read_text('utf8'))
         record = data['renderers'][0]['frame']
         self.assertEqual(record['exports'], {'title': '反馈', 'flags': [False, None, 3]})
@@ -88,7 +88,7 @@ Untouched
 
         @renderer('frame')
         def frame(ctx):
-            seen.append((plain(ctx.params['kind']), plain(ctx.blocks)))
+            seen.append((plain(ctx.meta['kind']), plain(ctx.blocks)))
             return ctx.blocks
 
         with self.install(frame, mark):
@@ -236,8 +236,8 @@ Text
 
         @renderer('card')
         def card(ctx):
-            seen.append((dict(ctx.params), plain(ctx.blocks)))
-            self.assertIsNone(ctx.inject('tags', default=None))
+            seen.append((dict(ctx.meta), plain(ctx.blocks)))
+            self.assertIsNone(ctx.meta.inject('tags', default=None))
             return ctx.blocks
 
         engine = RenderEngine(card)
@@ -296,8 +296,8 @@ Body
 
         @renderer('card')
         def card(ctx):
-            seen.append((plain(ctx.params['kind']), ctx.params['tags'],
-                         ctx.params['enabled'], plain(ctx.blocks)))
+            seen.append((plain(ctx.meta['kind']), ctx.meta['tags'],
+                         ctx.meta['enabled'], plain(ctx.blocks)))
             return ctx.blocks
 
         engine = RenderEngine(card)
@@ -358,9 +358,9 @@ profiles:
         @renderer('card')
         def card(ctx):
             self.assertEqual(ctx.path, self.root / 'leaf.md')
-            self.assertEqual(ctx.inject('edition', default=None), 'Draft')
-            self.assertIsNone(ctx.inject('look', default=None))
-            seen.append(ctx.params)
+            self.assertEqual(ctx.meta.inject('edition', default=None), 'Draft')
+            self.assertIsNone(ctx.meta.inject('look', default=None))
+            seen.append(ctx.meta)
             return ctx.blocks
 
         engine = RenderEngine(card, observe)
@@ -409,7 +409,7 @@ typeast: {context: {source: "more/file.md"}}
         @renderer('panel')
         def panel(ctx):
             paths.append(ctx.path.relative_to(self.root).as_posix())
-            self.assertEqual(ctx.params, {})
+            self.assertEqual(ctx.meta, {})
             image, = nodes(ctx.blocks, 'Image')
             self.assertTrue(image[2][0].endswith('/sub/more/photo.png'))
             return ctx.blocks
@@ -469,14 +469,14 @@ example: x
 
         @renderer('card')
         def card(ctx):
-            if 'number' in ctx.params:
-                self.assertIs(ctx.params['number'], True)
-                self.assertIs(ctx.params['flags'][0], False)
-                self.assertIs(ctx.params['copied'][0], False)
-                self.assertIsInstance(ctx.params['size'], float)
-                self.assertEqual(ctx.params['text'], 'TrUe')
+            if 'number' in ctx.meta:
+                self.assertIs(ctx.meta['number'], True)
+                self.assertIs(ctx.meta['flags'][0], False)
+                self.assertIs(ctx.meta['copied'][0], False)
+                self.assertIsInstance(ctx.meta['size'], float)
+                self.assertEqual(ctx.meta['text'], 'TrUe')
             else:
-                self.assertEqual(ctx.params, {})
+                self.assertEqual(ctx.meta, {})
                 self.assertEqual(ctx.blocks[0]['c'][1], 'example: x')
             return ctx.blocks
 
@@ -531,7 +531,7 @@ typeast: {context: {source: more/file.md}}
 
         @renderer('card')
         def card(ctx):
-            seen.append((plain(ctx.params['kind']), ctx.params['important']))
+            seen.append((plain(ctx.meta['kind']), ctx.meta['important']))
             return ctx.blocks
 
         engine = RenderEngine(card)
@@ -556,7 +556,7 @@ typeast: {context: {source: more/file.md}}
 
         @renderer('card')
         def card(ctx):
-            seen.append(plain(ctx.params['kind']))
+            seen.append(plain(ctx.meta['kind']))
             return ctx.blocks
 
         engine = RenderEngine(first, second, card)
@@ -592,7 +592,7 @@ typeast: {context: {source: more/file.md}}
 
         @renderer('leaf')
         def leaf(ctx):
-            seen.append((plain(ctx.params['value']), ctx.inject('value', default=None)))
+            seen.append((plain(ctx.meta['value']), ctx.meta.inject('value', default=None)))
             return ctx.blocks
 
         engine = RenderEngine(change, observe, leaf)

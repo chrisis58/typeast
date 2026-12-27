@@ -92,7 +92,7 @@ page-numbering:
 typeast check manuscript/main.md                      # 预检组合链接、循环引用与队列
 typeast publish manuscript/main.md --profile draft    # 快速草稿（不调用 Word 或差异比对）
 typeast publish manuscript/main.md                    # 完整发布并输出构建报告
-typeast publish manuscript/main.md --no-diff          # 生成不带 Git 审阅标记的干净终稿
+typeast publish manuscript/main.md --skip-hook git-review          # 生成不带 Git 审阅标记的干净终稿
 ```
 
 ## 子包结构

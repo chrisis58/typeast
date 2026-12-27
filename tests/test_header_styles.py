@@ -8,7 +8,6 @@ import unittest
 from docx import Document
 import yaml
 from typeast import expanded_markdown, render_docx
-from typeast.workspace.pipeline import migrate_layout_groups
 from typeast.workspace import configure_pandoc
 
 
@@ -26,7 +25,7 @@ class HeaderStyleTests(unittest.TestCase):
         Document().save(self.root / 'reference.docx')
         self.styles = {'Header': {'font-east-asian': '宋体', 'font-latin': '宋体'},
             'Header EN': {'type': 'paragraph', 'font-east-asian': '宋体', 'font-latin': 'Times New Roman'}}
-        self.groups = {
+        self.layouts = {
             'outer': {'header': {'left': 'Institution', 'right': {'title': True}}},
             'front': {'page-numbering': {'format': 'upperRoman', 'start': 1}},
             'english': {'header': {'style': 'Header EN'}},
@@ -39,9 +38,14 @@ class HeaderStyleTests(unittest.TestCase):
         path.write_text('---\n' + yaml.safe_dump(meta, allow_unicode=True) + '---\n\n' + body + '\n', encoding='utf-8', newline='\n')
         return path
 
+    def scope(self, name, body, fence=':::'):
+        params = yaml.safe_dump(self.layouts[name], allow_unicode=True)
+        return (f'{fence} {{layout="page-layout"}}\n\n```{{.yaml .typeast-params}}\n'
+                f'{params}```\n\n{body}\n{fence}')
+
     def entry(self, body):
         return self.write('any-name.md', {'docx': {
-            'reference-doc': 'reference.docx', 'styles': self.styles}}, migrate_layout_groups(body, self.groups))
+            'reference-doc': 'reference.docx', 'styles': self.styles}}, body)
 
     def snapshot(self, data):
         result = []
@@ -52,9 +56,10 @@ class HeaderStyleTests(unittest.TestCase):
         return result
 
     def scoped(self):
-        return self.entry('::::: outer\n:::: front\n[Before](before.md){.compose}\n\n'
-            '::: english\n[Inside](inside.md){.compose}\n\n[More](more.md){.compose}\n:::\n\n'
-            '[After](after.md){.compose}\n::::\n:::::')
+        english = self.scope('english', '[Inside](inside.md){.compose}\n\n[More](more.md){.compose}')
+        front = self.scope('front', '[Before](before.md){.compose}\n\n' + english
+                           + '\n\n[After](after.md){.compose}', '::::')
+        return self.entry(self.scope('outer', front, ':::::'))
 
     def test_style_only_scope_inherits_titles_and_restores_without_restart(self):
         data = render_docx(self.scoped())
@@ -71,17 +76,20 @@ class HeaderStyleTests(unittest.TestCase):
         self.assertEqual(doc.styles['Header'].font.name, '宋体')
 
     def test_duplicate_header_content_is_rejected(self):
-        path = self.entry(':::: outer\n::: review\n[Before](before.md){.compose}\n:::\n::::')
+        review = self.scope('review', '[Before](before.md){.compose}')
+        path = self.entry(self.scope('outer', review, '::::'))
         with self.assertRaisesRegex(ValueError, 'both write.*header.content'):
             render_docx(path)
 
     def test_text_and_heading_modes_inherit_style_and_restore_columns(self):
-        self.groups['outer']['header']['style'] = 'Header EN'
-        self.groups['literal'] = {'header': {'text': 'Literal'}}
-        self.groups['field'] = {'header': {'heading': '1'}}
+        self.layouts['outer']['header']['style'] = 'Header EN'
+        self.layouts['literal'] = {'header': {'text': 'Literal'}}
+        self.layouts['field'] = {'header': {'heading': '1'}}
         self.write('inside.md', {}, '# Inside')
-        path = self.entry(':::: english\n::: literal\n[Before](before.md){.compose}\n:::\n\n'
-            '::: field\n[Inside](inside.md){.compose}\n:::\n::::\n\n::: outer\n[After](after.md){.compose}\n:::')
+        literal = self.scope('literal', '[Before](before.md){.compose}')
+        field = self.scope('field', '[Inside](inside.md){.compose}')
+        english = self.scope('english', literal + '\n\n' + field, '::::')
+        path = self.entry(english + '\n\n' + self.scope('outer', '[After](after.md){.compose}'))
         doc = Document(BytesIO(render_docx(path)))
         self.assertEqual(doc.sections[0].header.paragraphs[0].text, 'Literal')
         self.assertTrue(doc.sections[1].header._element.xpath('.//w:fldSimple[contains(@w:instr,"STYLEREF 1")]'))
@@ -101,16 +109,16 @@ class HeaderStyleTests(unittest.TestCase):
                        {'style': 'Header EN', 'unknown': 'x'}, {'text': 'a', 'heading': '1'},
                        {'text': 'a', 'left': 'b'}, {}):
             with self.subTest(header=header):
-                self.groups['english']['header'] = header
+                self.layouts['english']['header'] = header
                 with self.assertRaisesRegex(ValueError, 'header'):
                     render_docx(self.scoped())
 
     def local_entry(self, *, static=False):
         if static:
-            self.groups['outer']['header']['right'] = 'Fixed'
+            self.layouts['outer']['header']['right'] = 'Fixed'
         self.write('inside.md', {'header-title': 'inside', 'docx': {'header-style': 'Header EN'}}, 'Text.')
-        return self.entry(':::: outer\n::: front\n[Before](before.md){.compose}\n\n'
-            '[Inside](inside.md){.compose}\n\n[More](more.md){.compose}\n\n[After](after.md){.compose}\n:::\n::::')
+        parts = '\n\n'.join(f'[{name.title()}]({name}.md){{.compose}}' for name in ('before', 'inside', 'more', 'after'))
+        return self.entry(self.scope('outer', self.scope('front', parts), '::::'))
 
     def test_frontmatter_style_is_local_and_preserves_numbering(self):
         rows = self.snapshot(render_docx(self.local_entry()))
@@ -209,7 +217,7 @@ class HeaderStyleTests(unittest.TestCase):
                     path = self.write('inside.md', {'docx': {'header-style': value,
                         'reference-doc': 'reference.docx', 'styles': self.styles}}, 'Text.')
                     if assembled:
-                        path = self.entry('::: outer\n[Inside](inside.md){.compose}\n:::')
+                        path = self.entry(self.scope('outer', '[Inside](inside.md){.compose}'))
                     with self.assertRaisesRegex(ValueError, 'header.style|header-style'):
                         render_docx(path)
 

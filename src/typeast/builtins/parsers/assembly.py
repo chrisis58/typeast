@@ -22,6 +22,7 @@ from .composition import directives, is_layout
 @dataclass
 class _Part:
     template: Template
+    providers: tuple = ()
     children: list["_Part"] = field(default_factory=list)
     link_attr: list | None = None
     block: dict = field(default_factory=dict)
@@ -73,18 +74,23 @@ class Assembly:
             part.block = block
             leaf = part.template
             if leaf.parser != 'markdown':
-                block['c'][1] = self.ctx.parse(leaf)['blocks']
+                block['c'][1] = self.ctx.parse(leaf, providers=part.providers)['blocks']
                 nested_origins(block['c'][1], leaf.path, self.ctx.profile, origins)
             else:
                 # The joint read resolves references and notes across files. Match
                 # original slots. The ID belongs to the declaring source until
                 # repeated anchors and local links have been disambiguated.
-                slots = directives(block['c'][1], leaf.path)
-                for (slot, path, link), child in zip(slots, part.children, strict=True):
+                # Parts are in preorder. The entry's providers already live on ctx.meta.
+                layers = part.providers
+                if part is not entry and part.children and (local := provided(leaf.params, leaf.path)):
+                    layers = (*layers, local)
+                slots = directives(block['c'][1], leaf.path, providers=layers, profile=self.ctx.profile)
+                for (slot, path, link, providers), child in zip(slots, part.children, strict=True):
                     if (leaf.path.parent / path).resolve() != child.template.path:
                         raise DiagnosticError('invalid_template', 'Composition changed during joint reading',
                                               path=leaf.path)
                     self.slots[id(slot)] = child
+                    child.providers = providers
                     child.link_attr = link[0]
                     link[1] = []
         resolve_instance_ids(self.parts, origins)

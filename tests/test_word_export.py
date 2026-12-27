@@ -52,11 +52,12 @@ class WordExportTests(unittest.TestCase):
             self.assertEqual(z.read('word/media/image.bin'), b'preserved media')
 
     def test_failed_word_update_preserves_published_output(self):
-        engine = SimpleNamespace(root=ROOT / 'examples', effective_profile=None,
+        engine = SimpleNamespace(_options=lambda values: values, root=ROOT / 'examples', effective_profile=None,
                                  entry=ROOT / 'examples/pages/report.md',
                                  report={}, trace=ExecutionTrace(None), active_style_sets=[],
                                  post_publish=(), finish_docx=lambda data, **kwargs: data,
-                                 entry_metadata={}, config_path=None,
+                                 _published_meta={}, _hook_states={}, config_path=None,
+                                 _hook_meta=lambda *args: {},
                                  pre_publish=(hook_registration(word_update),),
                                  notify=lambda message: None, _load=lambda source, **kwargs: source,
                                  _parse_loaded_template=lambda template: None, output_read_only=True)
@@ -68,12 +69,12 @@ class WordExportTests(unittest.TestCase):
                  patch('typeast.workspace.pipeline._render_docx_from_ast', return_value=fixture()), \
                  patch('typeast.workspace.word.update_with_word', side_effect=RuntimeError('Word unavailable')):
                 with self.assertRaisesRegex(RuntimeError, 'Word unavailable'):
-                    publish(ROOT / 'examples/pages/report.md', output=path, diff_base=None)
+                    publish(ROOT / 'examples/pages/report.md', output=path, skip_hooks={'git-review'})
             self.assertEqual(path.read_bytes(), b'previous output')
             self.assertFalse(path.with_suffix('.build.json').exists())
 
     def test_disabled_word_update_does_not_start_word(self):
-        engine = SimpleNamespace(root=ROOT / 'examples', effective_profile=None,
+        engine = SimpleNamespace(_options=lambda values: values, root=ROOT / 'examples', effective_profile=None,
                                  entry=ROOT / 'examples/pages/notes.md',
                                  report={}, trace=ExecutionTrace(None), active_style_sets=[],
                                  post_publish=(), finish_docx=lambda data, **kwargs: data,
@@ -86,7 +87,7 @@ class WordExportTests(unittest.TestCase):
                  patch('typeast.workspace.pipeline.WorkspaceEngine', return_value=engine), \
                  patch('typeast.workspace.pipeline._render_docx_from_ast', return_value=fixture()), \
                  patch('typeast.workspace.word.update_with_word') as word:
-                publish(ROOT / 'examples/pages/notes.md', output=path, diff_base=None)
+                publish(ROOT / 'examples/pages/notes.md', output=path, skip_hooks={'git-review'})
                 word.assert_not_called()
             self.assertTrue(path.is_file())
 

@@ -7,8 +7,8 @@
 | Command | Pipeline scope | Result |
 | --- | --- | --- |
 | `typeast init [PROJECT_SLUG]` | Bundled workspace starter | Creates a new workspace interactively or with explicit flags |
-| `typeast inspect` | Registered extensions | Overview tables of parsers, renderers, aliases, layouts, hooks, and style sets |
-| `typeast inspect parsers\|renderers\|layouts\|hooks [NAME]` | One category or item | Summary table or full implementation & Markdown help |
+| `typeast inspect` | Registered extensions | Overview tables of input providers, parsers, renderers, aliases, layouts, hooks, and style sets |
+| `typeast inspect inputs\|parsers\|renderers\|layouts\|hooks [NAME]` | One category or item | Summary table or full implementation & Markdown help |
 | `typeast inspect styles [NAME]` | Named style sets | Counts & users, or style keys & Python default definitions |
 | `typeast inspect pipeline entry.md` | Through `post-parse` and binding validation | Effective queues, part sources, bindings, and planned output |
 | `typeast check entry.md` | Through `post-parse` and binding validation | Validates assembly, bindings, cycles, renderers, and effective queues |
@@ -32,6 +32,8 @@ Replace `entry.md` with the required Markdown template path, such as `manuscript
 | `--config file.toml` | Workspace commands | Use only the selected file’s `[tool.typeast]` table. By default, search upward for a `pyproject.toml` with that table |
 | `--profile NAME` | `inspect pipeline`, `check`, `render`, `publish` | Select a profile in place of `build.profile` |
 | `--set KEY=VALUE` | `inspect pipeline`, `check`, `render`, `publish` | Override a dotted entry field with a YAML value. Repeat for multiple fields |
+| `--input PROVIDER:SELECTOR` | `inspect pipeline`, `check`, `render`, `publish` | Choose an input, such as `git:HEAD`. Defaults to working files |
+| `--skip-hook NAME` | `inspect pipeline`, `check`, `render`, `publish` | Remove a hook from this run, including appended entries. Repeat for more names |
 | `-o, --output file.docx` | `inspect pipeline`, `render`, `publish` | Override final output path |
 | `--format {auto,rich,plain}` | `inspect`, `check`, `init`, `clean` | Choose how to display results and diagnostics |
 | `--json` | `init`, `inspect`, `check` | Emit a single UTF-8 JSON object (`schema_version: 1`) to stdout |
@@ -44,6 +46,8 @@ Replace `entry.md` with the required Markdown template path, such as `manuscript
 typeast check manuscript/main.md --set build.read-only=false --json
 typeast inspect pipeline manuscript/main.md --set 'build.pre-publish=[]' --set build.output-filename=proof
 ```
+
+Extensions can [declare typed CLI flags](../extending/metadata-and-cli) for their own `params` namespace. Use `typeast publish --config pyproject.toml --help` to list available flags. Use `typeast inspect renderers reading-note --json` in a combined starter to see `detail.cli`. Flags and `--set` are applied in the order written. A local binding can override the resulting default.
 
 ## Result formatting
 
@@ -169,19 +173,17 @@ In `--json` mode:
 
 ```sh
 typeast publish manuscript/main.md --profile draft
-typeast publish manuscript/main.md --keep-intermediate --no-diff
-typeast publish manuscript/main.md --diff-base HEAD~1 --diff-target HEAD --diff-deletions strike
+typeast publish manuscript/main.md --keep-intermediate --skip-hook git-review
+typeast publish manuscript/main.md --diff-base HEAD~1 --input git:HEAD --diff-deletions strike
 ```
 
 | Option | Behavior |
 | --- | --- |
 | `--keep-intermediate` | Also save the post-render DOCX under `<output-dir>/intermediate/` before `pre-publish` (recorded in `intermediate_output`) |
-| `--no-diff` | Skip `git-review` for this run (also accepted by `inspect pipeline`; mutually exclusive with other diff flags) |
-| `--diff-base COMMIT` | Git baseline commit (automatic `git-review` defaults to `HEAD`) |
-| `--diff-target COMMIT` | Git target commit (defaults to working tree) |
-| `--diff-deletions {comments,strike}` | Render deletions as Word comments (default) or red strikethroughs |
 
-Explicit diff options require `git-review` in `build.pre-publish`.
+`--diff-base COMMIT` and `--diff-deletions {comments,strike}` are declared by [`git-review`](../builtins/git-review). They set `params.hook.git-review.base` and `params.hook.git-review.deletions`. Without an explicit base, the hook tries HEAD. Deletions default to comments. Both flags require the hook in the effective `build.pre-publish` queue.
+
+`--input git:REV` selects the content independently of review. `--skip-hook git-review` removes the comparison for that run and can be combined with `--input`. Use `typeast inspect inputs git` to read the input provider’s documentation.
 
 ## Cleanup (`clean`)
 

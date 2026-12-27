@@ -229,7 +229,7 @@ class InspectionTests(unittest.TestCase):
 
     def test_installed_builtins_have_readable_docs(self):
         config = Path(__file__).resolve().parents[1] / 'examples/pyproject.toml'
-        for kind in ('parsers', 'renderers', 'layouts', 'hooks'):
+        for kind in ('inputs', 'parsers', 'renderers', 'layouts', 'hooks'):
             result = inspect_extensions(kind, config=config)
             for record in result[kind] + result.get('aliases', []):
                 with self.subTest(name=record['name']):
@@ -285,7 +285,7 @@ class InspectionTests(unittest.TestCase):
         self.assertEqual(parsers[0].split(), ['PARSER', 'SUMMARY'])
         self.assertEqual([row.split()[0] for row in parsers[1:]], ['markdown'])
         overview = self.catalog(*config)
-        self.assertEqual(overview[:-2], [*parsers, '', *renderers, '', *self.catalog('layouts', *config), '', *hooks, '', *styles])
+        self.assertEqual(overview[:-2], [*self.catalog('inputs', *config), '', *parsers, '', *renderers, '', *self.catalog('layouts', *config), '', *hooks, '', *styles])
         self.assertTrue(overview[-1].startswith('Details  '))
         combined = self.query('inspect', *config)
         self.assertTrue(all(set(item) == {'name', 'summary'} for item in combined['styles']))
@@ -466,7 +466,7 @@ class InspectionTests(unittest.TestCase):
             self.assertTrue(result['requires_word'])
             self.assertEqual(result['output'], str(self.root / 'output/drafts/entry.docx'))
             custom = self.root / 'custom.docx'
-            plan = self.query(*args, '--no-diff', '-o', custom)
+            plan = self.query(*args, '--skip-hook', 'git-review', '-o', custom)
             self.assertEqual(plan['output'], str(custom))
             self.assertEqual(plan['queues']['pre-publish'], ['word-update', 'close-output'])
             self.assertFalse(custom.exists())

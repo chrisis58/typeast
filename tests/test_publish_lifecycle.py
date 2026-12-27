@@ -66,7 +66,7 @@ class PublishLifecycleTests(unittest.TestCase):
             self.assertTrue(ctx.build_report.exists())
 
         with self.install(pause):
-            publish(self.source, diff_base=None)
+            publish(self.source, skip_hooks={'git-review'})
 
     def test_invalid_plugin_report_preserves_previous_publication(self):
         self.write_template('build: {post-render: [bad-report]}')
@@ -81,7 +81,7 @@ class PublishLifecycleTests(unittest.TestCase):
         report = self.output.with_suffix('.build.json')
         report.write_bytes(b'{}')
         with self.install(bad_report), self.assertRaisesRegex(ValueError, 'Invalid build report'):
-            publish(self.source, diff_base=None)
+            publish(self.source, skip_hooks={'git-review'})
         self.assertEqual(self.output.read_bytes(), b'previous')
         self.assertEqual(report.read_bytes(), b'{}')
 
@@ -96,13 +96,13 @@ class PublishLifecycleTests(unittest.TestCase):
 
         with self.install(), patch('typeast.workspace.pipeline.atomic_write', side_effect=fail_report):
             with self.assertRaisesRegex(PermissionError, 'report locked'):
-                publish(self.source, diff_base=None)
+                publish(self.source, skip_hooks={'git-review'})
             self.assertFalse(self.output.exists())
             self.output.write_bytes(b'previous')
             mode = self.output.stat().st_mode
             report.write_bytes(b'{}')
             with self.assertRaisesRegex(PermissionError, 'report locked'):
-                publish(self.source, diff_base=None)
+                publish(self.source, skip_hooks={'git-review'})
             self.assertEqual(self.output.read_bytes(), b'previous')
             self.assertEqual(self.output.stat().st_mode, mode)
             self.assertEqual(report.read_bytes(), b'{}')
@@ -136,7 +136,7 @@ class PublishLifecycleTests(unittest.TestCase):
         with self.install(unused, inspect), patch('typeast.workspace.pipeline.atomic_write', side_effect=locked), \
                 patch('typeast.workspace.open_output.close_open') as closer, \
                 patch('typeast.workspace.open_output.open_path') as opener, self.assertWarns(RuntimeWarning):
-            result = publish(self.source, profile='review', diff_base=None)
+            result = publish(self.source, profile='review', skip_hooks={'git-review'})
         closer.assert_called_once_with(self.output)
         self.assertEqual(result, self.output.with_name('entry-1.docx'))
         self.assertEqual(self.output.read_bytes(), b'old')
@@ -169,7 +169,7 @@ class PublishLifecycleTests(unittest.TestCase):
             return append_paragraph(ctx.data, 'Publish stage')
 
         with self.install(layout, seal):
-            default = publish(self.source, profile='draft', diff_base=None)
+            default = publish(self.source, profile='draft', skip_hooks={'git-review'})
             self.assertFalse((self.output.parent / 'intermediate').exists())
             default_report = json.loads(default.with_suffix('.build.json').read_text(encoding='utf-8'))
             self.assertNotIn('intermediate_output', default_report)
@@ -180,7 +180,7 @@ class PublishLifecycleTests(unittest.TestCase):
             final = self.root / 'manual.docx'
             with redirect_stdout(StringIO()) as stdout:
                 main(['publish', str(self.source), '--profile', 'draft', '-o', str(final),
-                      '--keep-intermediate', '--no-diff', '--quiet'])
+                      '--keep-intermediate', '--skip-hook', 'git-review', '--quiet'])
             self.assertIn(f'DOCX: {final}', stdout.getvalue())
 
         report = json.loads(final.with_suffix('.build.json').read_text(encoding='utf-8'))
@@ -209,7 +209,7 @@ class PublishLifecycleTests(unittest.TestCase):
         with self.install(entry_check), patch('typeast.workspace.open_output.close_open',
                 side_effect=lambda *args: events.append('close-output')), patch(
                 'typeast.workspace.open_output.open_path', side_effect=lambda path: events.append('open-output')):
-            publish(self.source, profile='interactive', diff_base=None)
+            publish(self.source, profile='interactive', skip_hooks={'git-review'})
         self.assertEqual(events, ['entry-check', 'close-output', 'open-output'])
 
     def test_kept_intermediate_survives_failed_pre_publish_and_avoids_final_path(self):
@@ -221,7 +221,7 @@ class PublishLifecycleTests(unittest.TestCase):
             raise RuntimeError('pre-publish failed')
 
         with self.install(reject), self.assertRaisesRegex(RuntimeError, 'pre-publish failed'):
-            publish(self.source, output=final, diff_base=None, keep_intermediate=True)
+            publish(self.source, output=final, skip_hooks={'git-review'}, keep_intermediate=True)
 
         self.assertFalse(final.exists())
         self.assertEqual(Document(final.with_stem('entry-1')).paragraphs[0].text, 'Chapter')
@@ -266,11 +266,11 @@ class PublishLifecycleTests(unittest.TestCase):
             return PostPublishResult('Read the first document')
 
         with self.install(pause), ThreadPoolExecutor(2) as pool:
-            first = pool.submit(publish, self.source, output=self.output, diff_base=None)
+            first = pool.submit(publish, self.source, output=self.output, skip_hooks={'git-review'})
             try:
                 self.assertTrue(entered.wait(15))
                 with self.assertWarnsRegex(RuntimeWarning, 'publishing'):
-                    other = pool.submit(publish, second, output=self.output, diff_base=None).result(15)
+                    other = pool.submit(publish, second, output=self.output, skip_hooks={'git-review'}).result(15)
             finally:
                 release.set()
             original = first.result(15)
@@ -307,7 +307,7 @@ class PublishLifecycleTests(unittest.TestCase):
     def test_publish_read_only_failure_preserves_previous_document_and_report(self):
         self.write_template('build: {}')
         with self.install():
-            original = publish(self.source, diff_base=None)
+            original = publish(self.source, skip_hooks={'git-review'})
         report = original.with_suffix('.build.json')
         previous = (original.read_bytes(), report.read_bytes(), original.stat().st_mode)
         self.source.write_text('# Revised chapter\n', encoding='utf-8')
@@ -318,7 +318,7 @@ class PublishLifecycleTests(unittest.TestCase):
 
         with self.install(), patch('typeast.workspace.pipeline._make_read_only', side_effect=fail_read_only):
             with self.assertRaisesRegex(PermissionError, 'simulated file mode failure'):
-                publish(self.source, diff_base=None)
+                publish(self.source, skip_hooks={'git-review'})
         self.assertEqual((original.read_bytes(), report.read_bytes(), original.stat().st_mode), previous)
         self.assertEqual(list(original.parent.glob('*.docx')), [original])
         self.assertEqual(list(original.parent.glob('*.tmp')), [])
@@ -373,7 +373,7 @@ class PublishLifecycleTests(unittest.TestCase):
 
         with self.install(reject), patch('typeast.workspace.open_output.open_path') as opener:
             with self.assertRaisesRegex(RuntimeError, 'invalid document'):
-                publish(self.source, diff_base=None)
+                publish(self.source, skip_hooks={'git-review'})
         opener.assert_not_called()
         self.assertTrue(self.output.is_file())
         report = json.loads(self.output.with_suffix('.build.json').read_text(encoding='utf-8'))
@@ -392,7 +392,7 @@ class PublishLifecycleTests(unittest.TestCase):
             ctx.report['value'] = float('nan')
 
         with self.install(invalid), self.assertRaisesRegex(RuntimeError, 'invalid-stats'):
-            publish(self.source, diff_base=None)
+            publish(self.source, skip_hooks={'git-review'})
         report = json.loads(self.output.with_suffix('.build.json').read_text(encoding='utf-8'))
         failed, = report['hooks']['post-publish']
         self.assertEqual(failed['invalid-stats']['status'], 'failed')
@@ -518,7 +518,7 @@ class PublishLifecycleTests(unittest.TestCase):
         raw = self.root / 'intermediate.docx'
         with self.install(source_step, parse_step, prepare_step, render_part,
                           docx_step, publish_step, report_step), \
-                patch('typeast.workspace.review.default_base', side_effect=find_base) as git, \
+                patch('typeast.builtins.hooks.git_review.default_base', side_effect=find_base) as git, \
                 patch('typeast.workspace.word.update_with_word', side_effect=update_word) as word:
             self.assertEqual(check(self.source), self.source)
             self.assertEqual(calls, parsed)

@@ -25,15 +25,16 @@ class LocalPluginTests(unittest.TestCase):
             )
             entry = root / "main.md"
             entry.write_text(
+                '::: {renderer="reading-note"}\nFirst note.\n:::\n\n'
                 '::: {renderer="reading-note" label="Check"}\n'
                 "Keep **formatted** body text.\n"
                 ":::\n",
                 encoding="utf-8",
             )
-            output = publish(entry)
+            output = publish(entry, overrides={"params": {"renderer": {"reading-note": {"label": "Default"}}}})
             doc = Document(output)
             labels = [p.text for p in doc.paragraphs if p.style.name == "Reading Note Label"]
-            self.assertEqual(labels, ["Check"])
+            self.assertEqual(labels, ["Default", "Check"])
             report = json.loads(output.with_suffix(".build.json").read_bytes())
             self.assertIn("reading.notes", report["style_sets"])
 

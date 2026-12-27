@@ -36,7 +36,7 @@ Read this first.
 :::
 ```
 
-Inner bindings run first. Each parent receives the rendered children in `ctx.blocks` and string attributes such as `kind` in `ctx.params`. The engine consumes `renderer` and keeps IDs, classes and other attributes. A Div with only `renderer` is replaced by its result. A class alone does not trigger dispatch.
+Inner bindings run first. Each parent receives the rendered children in `ctx.blocks` and string attributes such as `kind` through `ctx.meta.param("kind")`. The engine consumes `renderer` and keeps IDs, classes and other attributes. A Div with only `renderer` is replaced by its result. A class alone does not trigger dispatch.
 
 ### Lists, booleans and nested parameters
 
@@ -58,7 +58,9 @@ Read this first.
 :::
 ````
 
-The renderer reads `level`, `tags`, `icon` and `collapsible` from `ctx.params`. Only the body reaches `ctx.blocks`. Each nested Div has its own parameters and leaves document metadata untouched.
+The renderer reads `level`, `tags`, `icon` and `collapsible` with `ctx.meta.param("level")` and the corresponding keys. Only the body reaches `ctx.blocks`. Each nested Div has its own parameters and leaves document metadata untouched.
+
+A renderer can keep shared document fields such as `ctx.meta.get("title")` separate from its private defaults. For example, `params.renderer.note.level` supplies `ctx.meta.param("level")` in `note`. Local Div fields and child front matter take precedence for that occurrence. A local `params.renderer.note.level` is more specific still.
 
 > **Only the entry's effective `build` settings control the build.** Div settings cannot change queues, output paths or read-only status. For example, set `build: {pre-render: [svg-rasterize]}` in entry front matter to enable SVG conversion.
 
@@ -86,7 +88,7 @@ Note text
 ::::
 ````
 
-With `panel` and `note` registered, both can call `ctx.inject("theme.ink", default="black")` to get `"blue"`. Siblings outside the panel are unaffected. Descendants can override selected fields with their own `provide`. This mapping stays outside `ctx.params`. Only missing paths use the required default. Null and false values survive. Shared mappings are read-only and lists become tuples.
+With `panel` and `note` registered, both can call `ctx.meta.inject("theme.ink", default="black")` to get `"blue"`. Siblings outside the panel are unaffected. Descendants can override selected fields with their own `provide`. This mapping stays outside `ctx.meta`. Only missing paths use the required default. Null and false values survive. Shared mappings are read-only and lists become tuples.
 
 ### Local profiles and source paths
 

@@ -92,7 +92,7 @@ From the workspace root, pass the Markdown template to each command. If your wor
 typeast check manuscript/main.md                      # Preflight bindings, cycles & queues
 typeast publish manuscript/main.md --profile draft    # Fast preview without Word/diff
 typeast publish manuscript/main.md                    # Full publication + build report
-typeast publish manuscript/main.md --no-diff          # Clean final copy without Git markup
+typeast publish manuscript/main.md --skip-hook git-review          # Clean final copy without Git markup
 ```
 
 ## Package overview

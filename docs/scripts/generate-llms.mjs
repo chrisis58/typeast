@@ -45,6 +45,7 @@ const SECTIONS = [
     pages: [
       'extending/architecture',
       'extending/plugin-tutorial',
+      'extending/metadata-and-cli',
       'extending/lifecycle-and-hooks',
       'extending/word-and-postprocess',
     ],

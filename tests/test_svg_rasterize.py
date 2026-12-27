@@ -56,13 +56,13 @@ class SvgRasterizeTests(unittest.TestCase):
         self.write('nested/figures/physical.svg', '<?xml version="1.0" encoding="UTF-16"?>' + physical,
                    encoding='utf-16')
 
-        output = publish(entry, diff_base=None)
+        output = publish(entry, skip_hooks={'git-review'})
         copy_path = self.root / 'expanded.md'
         copy_path.write_bytes(expanded_markdown(entry, self.root))
         self.assertEqual(svg.read_bytes(), original)
         self.assertIn(b'.SVG', copy_path.read_bytes())
         self.assertNotIn(b'data:image/png', copy_path.read_bytes())
-        for path in (output, publish(copy_path, diff_base=None)):
+        for path in (output, publish(copy_path, skip_hooks={'git-review'})):
             data = path.read_bytes()
             with ZipFile(BytesIO(data)) as archive:
                 media = [archive.read(name) for name in archive.namelist() if name.startswith('word/media/')]

@@ -48,8 +48,9 @@ Typeast 将 Markdown 转为可编辑的 Word 文档。你可以用 `@parser` 自
 ## 核心特性
 
 - **正文与排版分离** — 作者专注纯文本 Markdown 写作，纸张页边距、字体、三线表、分节页眉与页码集中维护在 YAML 与 Python `StyleSet` 中。
-- **多文件组合与构建 Profile** — 用独立成段的 `[引言](intro.md){.compose}` 插入章节，通过 YAML `include` 和 `provide`/`inject` 共享配置。用 `build.profile` 选择默认方案，`--profile` 切换方案，`--set build.read-only=false` 临时覆盖单项设置。
+- **多文件组合与构建 Profile** — 用独立成段的 `[引言](intro.md){.compose}` 插入章节，通过 YAML `include` 和 `provide`/`ctx.meta.inject()` 共享配置。用 `build.profile` 选择默认方案，`--profile` 切换方案，`--set build.read-only=false` 临时覆盖单项设置。
 - **面向 Git 与 AI 协作** — 用 Git 管理 Markdown 源稿，用 `typeast check manuscript/main.md --json` 自动检查，并通过 `git-review` 在 Word 中审阅变更。发布时同步生成 `.build.json` 构建报告。
+- **扩展参数** — 使用 `ctx.meta` 读取文档字段，`ctx.meta.param("label")` 读取当前扩展的参数。扩展可以声明自己的 CLI 选项，例如组合工作区中的 `--note-label`。
 - **可扩展的渲染流程** — 用 Python 编写解析器、渲染器、布局和 Hook。在 Windows 上可安装 `typeast[word]` 启用桌面 Word 自动化。
 
 ## 快速开始
@@ -126,7 +127,7 @@ poetry run typeast publish manuscript/main.md
 - [什么是 Typeast](https://chrisis58.github.io/typeast/zh-CN/guide/what-is-typeast) · [快速开始](https://chrisis58.github.io/typeast/zh-CN/guide/getting-started)
 - [工作区与推荐目录结构](https://chrisis58.github.io/typeast/zh-CN/guide/workspace-and-config) · [正文写作与多文件组合](https://chrisis58.github.io/typeast/zh-CN/guide/writing-and-composition) · [样式定义与页面布局](https://chrisis58.github.io/typeast/zh-CN/guide/styling-and-layout)
 - [内置扩展](https://chrisis58.github.io/typeast/zh-CN/builtins/)（亦可本地离线运行 `typeast inspect renderers markdown --lang zh-CN` 查阅）
-- [渲染管线与架构](https://chrisis58.github.io/typeast/zh-CN/extending/architecture) · [从零开发插件](https://chrisis58.github.io/typeast/zh-CN/extending/plugin-tutorial) · [生命周期 Hook 与打包](https://chrisis58.github.io/typeast/zh-CN/extending/lifecycle-and-hooks)
+- [渲染管线与架构](https://chrisis58.github.io/typeast/zh-CN/extending/architecture) · [从零开发插件](https://chrisis58.github.io/typeast/zh-CN/extending/plugin-tutorial) · [元数据与命令行参数](https://chrisis58.github.io/typeast/zh-CN/extending/metadata-and-cli) · [生命周期 Hook 与打包](https://chrisis58.github.io/typeast/zh-CN/extending/lifecycle-and-hooks)
 - [CLI 命令行参考](https://chrisis58.github.io/typeast/zh-CN/reference/cli) · [构建报告与诊断码](https://chrisis58.github.io/typeast/zh-CN/reference/build-report) · [DOCX 样式速查](https://chrisis58.github.io/typeast/zh-CN/reference/docx-options) · [Python API](https://chrisis58.github.io/typeast/zh-CN/reference/python-api)
 - **面向 AI Agent**：[llms.txt](https://chrisis58.github.io/typeast/zh-CN/llms.txt)（精简索引）· [llms-full.txt](https://chrisis58.github.io/typeast/zh-CN/llms-full.txt)（完整纯 Markdown 文档包）
 

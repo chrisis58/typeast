@@ -7,8 +7,8 @@
 | 命令 | 管线覆盖范围 | 结果 |
 | --- | --- | --- |
 | `typeast init [目录名]` | 包内工作区脚手架 | 交互式或通过参数直接创建新工作区 |
-| `typeast inspect` | 已注册扩展 | 解析器、渲染器、别名、布局、Hook 与样式集总览表 |
-| `typeast inspect parsers\|renderers\|layouts\|hooks [NAME]` | 单个分类或扩展 | 简介列表或完整实现与包内帮助正文 |
+| `typeast inspect` | 已注册扩展 | 输入提供器、解析器、渲染器、别名、布局、Hook 与样式集总览表 |
+| `typeast inspect inputs\|parsers\|renderers\|layouts\|hooks [NAME]` | 单个分类或扩展 | 简介列表或完整实现与包内帮助正文 |
 | `typeast inspect styles [NAME]` | 命名样式集 | 数量与使用方，或样式键与 Python 默认定义 |
 | `typeast inspect pipeline entry.md` | 至 `post-parse` 和绑定校验 | 有效队列、部件来源、绑定信息与计划输出路径 |
 | `typeast check entry.md` | 至 `post-parse` 和绑定校验 | 校验组合链接、绑定、循环引用、渲染器与有效队列 |
@@ -32,6 +32,8 @@
 | `--config file.toml` | 工作区命令 | 只读取指定文件中的 `[tool.typeast]`。省略时向上查找包含该表的 `pyproject.toml` |
 | `--profile NAME` | `inspect pipeline`、`check`、`render`、`publish` | 显式选择 profile，优先于 `build.profile` |
 | `--set KEY=VALUE` | `inspect pipeline`、`check`、`render`、`publish` | 用 YAML 值覆盖点号分隔的入口字段，可重复传入 |
+| `--input PROVIDER:SELECTOR` | `inspect pipeline`、`check`、`render`、`publish` | 选择输入，例如 `git:HEAD`。默认读取当前工作树 |
+| `--skip-hook NAME` | `inspect pipeline`、`check`、`render`、`publish` | 本次跳过指定 Hook，包括追加队列中的同名项。可多次传入 |
 | `-o, --output file.docx` | `inspect pipeline`、`render`、`publish` | 覆盖最终输出路径 |
 | `--format {auto,rich,plain}` | `inspect`、`check`、`init`、`clean` | 选择结果与诊断信息的显示方式 |
 | `--json` | `init`、`inspect`、`check` | 向 stdout 输出单个 UTF-8 JSON 对象（`schema_version: 1`） |
@@ -44,6 +46,7 @@
 typeast check manuscript/main.md --set build.read-only=false --json
 typeast inspect pipeline manuscript/main.md --set 'build.pre-publish=[]' --set build.output-filename=proof
 ```
+扩展可为自己的 `params` 命名空间[声明有类型的命令行选项](../extending/metadata-and-cli)。通过 `typeast publish --config pyproject.toml --help` 列出可用选项。在组合模板中使用 `typeast inspect renderers reading-note --json` 查看 `detail.cli`。扩展选项与 `--set` 按书写顺序应用，局部绑定仍可覆盖所得默认值。
 
 ## 结果展示
 
@@ -169,19 +172,17 @@ typeast inspect pipeline manuscript/main.md --profile draft --json
 
 ```sh
 typeast publish manuscript/main.md --profile draft
-typeast publish manuscript/main.md --keep-intermediate --no-diff
-typeast publish manuscript/main.md --diff-base HEAD~1 --diff-target HEAD --diff-deletions strike
+typeast publish manuscript/main.md --keep-intermediate --skip-hook git-review
+typeast publish manuscript/main.md --diff-base HEAD~1 --input git:HEAD --diff-deletions strike
 ```
 
 | 选项 | 行为 |
 | --- | --- |
 | `--keep-intermediate` | 在 `pre-publish` 之前额外保留中间稿到 `<output-dir>/intermediate/`（路径记入 `intermediate_output`） |
-| `--no-diff` | 本次构建跳过 `git-review`（`inspect pipeline` 也支持；与其他 diff 参数互斥） |
-| `--diff-base COMMIT` | 指定 Git 对比基准提交（自动 `git-review` 默认 `HEAD`） |
-| `--diff-target COMMIT` | 指定 Git 对比目标提交（默认当前工作树） |
-| `--diff-deletions {comments,strike}` | 删除内容默认以 Word 批注展示，或选 `strike` 改为红色删除线 |
 
-显式传入 diff 选项时，入口的 `build.pre-publish` 必须包含 `git-review`。
+`--diff-base COMMIT` 和 `--diff-deletions {comments,strike}` 由 [`git-review`](../builtins/git-review) 声明，分别设置 `params.hook.git-review.base` 与 `params.hook.git-review.deletions`。未指定基准时，Hook 自动查找 HEAD。删除内容默认以批注展示。两个选项均要求有效的 `build.pre-publish` 队列中已安排该 Hook。
+
+`--input git:REV` 单独选择正文版本。`--skip-hook git-review` 从本次构建中移除审阅步骤，可与 `--input` 同时使用。通过 `typeast inspect inputs git` 查看输入提供器的说明。
 
 ## 产物清理（`clean`）
 

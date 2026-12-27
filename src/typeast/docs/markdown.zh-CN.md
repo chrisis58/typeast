@@ -36,7 +36,7 @@ A paragraph with **emphasis**.
 :::
 ```
 
-无需额外的部件声明。引擎先处理内层绑定，再把结果交给外层和所在部件的渲染器。`ctx.blocks` 是 Div 内的块，`ctx.params` 以字符串接收 `kind` 等普通属性。引擎消费 `renderer`，保留 ID、类名及其他属性。只有 `renderer` 的容器会被渲染结果替换。普通正文里的类名不会触发分派。
+无需额外的部件声明。引擎先处理内层绑定，再把结果交给外层和所在部件的渲染器。`ctx.blocks` 是 Div 内的块，`ctx.meta.param("kind")` 以字符串读取 `kind` 属性。引擎消费 `renderer`，保留 ID、类名及其他属性。只有 `renderer` 的容器会被渲染结果替换。普通正文里的类名不会触发分派。
 
 ### 列表、布尔值和嵌套参数
 
@@ -58,7 +58,9 @@ collapsible: true
 :::
 ````
 
-渲染器通过 `ctx.params` 读取 `level`、`tags`、`icon` 和 `collapsible`。`ctx.blocks` 只收到提示内容。嵌套 Div 各自读取自己的参数，不会修改文档元数据。
+渲染器通过 `ctx.meta.param("level")` 等调用读取 `level`、`tags`、`icon` 和 `collapsible`。`ctx.blocks` 只收到提示内容。嵌套 Div 各自读取自己的参数，不会修改文档元数据。
+
+渲染器可以用 `ctx.meta.get("title")` 读取文档字段，用 `ctx.meta.param("level")` 读取专用参数。例如 `note` 的默认级别写在 `params.renderer.note.level`。Div 或子模板的局部字段可覆盖本次调用的默认值，局部显式声明的 `params.renderer.note.level` 优先级更高。
 
 > **只有入口的有效 `build` 配置参与构建。** 在 Div 属性或 `typeast-params` 参数块中设置 `build` 下的任何选项，都不会改变 hook 队列、输出路径或文件只读状态。例如，要启用 `svg-rasterize`，请在入口 Markdown 的 YAML frontmatter 中设置 `build: {pre-render: [svg-rasterize]}`。
 
@@ -86,7 +88,7 @@ provide:
 ::::
 ````
 
-示例假设已注册 `panel` 和 `note`。两个渲染器调用 `ctx.inject("theme.ink", default="black")` 都会得到 `"blue"`。外部的兄弟节点不受影响。子级可以在自己的参数块中声明 `provide`，只覆盖需要更改的字段。`provide` 不进入 `ctx.params`。路径缺失才使用必填的 `default`，空值和 `false` 会保留。共享映射只读，列表按元组返回。
+示例假设已注册 `panel` 和 `note`。两个渲染器调用 `ctx.meta.inject("theme.ink", default="black")` 都会得到 `"blue"`。外部的兄弟节点不受影响。子级可以在自己的参数块中声明 `provide`，只覆盖需要更改的字段。`provide` 不进入 `ctx.meta`。路径缺失才使用必填的 `default`，空值和 `false` 会保留。共享映射只读，列表按元组返回。
 
 ### 局部 profile 与来源路径
 

@@ -12,14 +12,18 @@ import yaml
 
 from typeast.engine import nodes
 from typeast import RenderEngine, expanded_markdown, render_docx, renderer
-from typeast.workspace.pipeline import migrate_layout_groups
 from typeast.workspace import publish, configure_pandoc
 
 
 @renderer('chapter', section=True)
 def chapter(ctx):
-    ctx.section.export('header-title', ctx.params['header-title'])
+    ctx.section.export('header-title', ctx.meta['header-title'])
     return ctx.blocks
+
+
+def page_layout(params, body, fence=':::'):
+    return (f'{fence} {{layout="page-layout"}}\n\n```{{.yaml .typeast-params}}\n'
+            f'{params}\n```\n\n{body}\n{fence}')
 
 
 class PageNumberingTests(unittest.TestCase):
@@ -37,9 +41,6 @@ class PageNumberingTests(unittest.TestCase):
 
     def write(self, name, params=None, body='Text'):
         path = self.root / name
-        groups = (params or {}).get('docx', {}).pop('layout-groups', {})
-        if groups:
-            body = migrate_layout_groups(body, groups)
         path.write_text('---\n' + yaml.safe_dump(params or {}) + '---\n\n' + body + '\n', encoding='utf-8')
         return path
 
@@ -94,42 +95,22 @@ class PageNumberingTests(unittest.TestCase):
             elif name == 'd':
                 params['docx'] = {'page-numbering': {'format': 'lowerRoman'}}
             self.write(name + '.md', params)
+        running = 'header: {left: Document, right: {title: true}}'
+        front = 'page-numbering: {format: upperRoman, start: 1}'
+        sections = [
+            page_layout(front, '[B](b.md){.compose}\n\n[C](c.md){.compose}'),
+            page_layout('page-numbering: {format: decimal, start: 1}', '[D](d.md){.compose}\n\n[E](e.md){.compose}'),
+            page_layout('page-numbering: {format: upperRoman}', '[F](f.md){.compose}'),
+        ]
+        body = '\n\n'.join([
+            '[Before](before.md){.compose}',
+            page_layout(running, '\n\n'.join(sections), '::::'),
+            '[After](after.md){.compose}',
+            page_layout(running, page_layout(front, '[C](c.md){.compose}'), '::::'),
+        ])
         return self.write('assembly.md', {'docx': {
             'page-numbering': {'format': 'lowerRoman', 'start': 7},
-            'reference-doc': 'reference.docx',
-            'layout-groups': {
-                'running': {'header': {'left': 'Document', 'right': {'title': True}}},
-                'front': {'page-numbering': {'format': 'upperRoman', 'start': 1}},
-                'resume': {'page-numbering': {'format': 'upperRoman'}},
-                'body': {'page-numbering': {'format': 'decimal', 'start': 1}},
-            }}}, """[Before](before.md){.compose}
-
-::::: running
-:::: front
-[B](b.md){.compose}
-
-[C](c.md){.compose}
-::::
-
-::: body
-[D](d.md){.compose}
-
-[E](e.md){.compose}
-:::
-
-:::: resume
-[F](f.md){.compose}
-::::
-:::::
-
-[After](after.md){.compose}
-
-:::: running
-::: front
-[C](c.md){.compose}
-:::
-::::
-""")
+            'reference-doc': 'reference.docx'}}, body)
 
     def test_nested_groups_local_priority_dynamic_headers_and_reentry(self):
         data = render_docx(self.grouped_entry(), engine=RenderEngine(chapter))
@@ -143,18 +124,17 @@ class PageNumberingTests(unittest.TestCase):
 
     def test_adjacent_repeated_group_restarts_but_dynamic_header_does_not(self):
         self.write('part.md', {'renderer': 'chapter', 'header-title': 'Same title'})
-        entry = self.write('assembly.md', {'docx': {'reference-doc': 'reference.docx', 'layout-groups': {
-            'segment': {'page-numbering': {'format': 'decimal', 'start': 1},
-                        'header': {'right': {'title': True}}}}}},
-            '::: segment\n[A](part.md){.compose}\n\n[B](part.md){.compose}\n:::\n\n'
-            '::: segment\n[C](part.md){.compose}\n:::')
+        segment = 'page-numbering: {format: decimal, start: 1}\nheader: {right: {title: true}}'
+        first = page_layout(segment, '[A](part.md){.compose}\n\n[B](part.md){.compose}')
+        second = page_layout(segment, '[C](part.md){.compose}')
+        entry = self.write('assembly.md', {'docx': {'reference-doc': 'reference.docx'}}, first + '\n\n' + second)
         self.assertEqual(self.sections(render_docx(entry, engine=RenderEngine(chapter))), [('decimal', '1'), ('decimal', None), ('decimal', '1')])
 
     def test_leaving_numbered_group_restores_unnumbered_default(self):
         self.write('part.md')
-        entry = self.write('assembly.md', {'docx': {'layout-groups': {
-            'numbered': {'page-numbering': {'format': 'decimal', 'start': 1}}}}},
-            '[Before](part.md){.compose}\n\n::: numbered\n[Inside](part.md){.compose}\n:::\n\n[After](part.md){.compose}')
+        numbered = page_layout('page-numbering: {format: decimal, start: 1}', '[Inside](part.md){.compose}')
+        entry = self.write('assembly.md', body='[Before](part.md){.compose}\n\n' + numbered
+                           + '\n\n[After](part.md){.compose}')
         data = render_docx(entry)
         self.assertEqual(self.sections(data), [None, ('decimal', '1'), None])
         doc = Document(BytesIO(data))
@@ -178,14 +158,12 @@ class PageNumberingTests(unittest.TestCase):
     def test_exported_flow_inside_another_layout_retains_sources_and_page_numbers(self):
         self.write('a.md', {'docx': {'page-numbering': {'start': 9}}})
         self.write('b.md')
-        inner = {'inner': {'page-numbering': {'format': 'upperRoman', 'start': 1}}}
-        entry = self.write('group.md', {'docx': {'layout-groups': inner}},
-                           '::: inner\n[A](a.md){.compose}\n\n[B](b.md){.compose}\n:::')
+        inner = page_layout('page-numbering: {format: upperRoman, start: 1}', '[A](a.md){.compose}\n\n[B](b.md){.compose}')
+        entry = self.write('group.md', body=inner)
         directory = self.root / 'copies'
         directory.mkdir()
         (directory / 'copy.md').write_bytes(expanded_markdown(entry, directory))
-        outer = {'docx': {'layout-groups': {'outer': {}, **inner}}}
-        book = self.write('book.md', outer, '::: outer\n[Group](copies/copy.md){.compose}\n:::')
+        book = self.write('book.md', body=page_layout('{}', '[Group](copies/copy.md){.compose}'))
         calls = []
 
         def observe(ctx, blocks):

@@ -53,7 +53,10 @@ uvx typeast init . --starter combined --lang zh-CN
 ```md
 ---
 renderer: reading-note
-label: 本周共读
+params:
+  renderer:
+    reading-note:
+      label: 本周共读
 layout: page-layout
 header:
   text: 读书会
@@ -73,16 +76,16 @@ uv run typeast publish manuscript/chapters/card.md
 
 ### 读书卡片的生成过程
 
-内置解析器通过 `@parser("markdown", ...)` 声明。它调用 Pandoc 解析正文，得到一个 `Para` 段落，其中的 `Strong` 节点表示加粗的书名。展开后的 AST 在 `meta` 中保留了选用的 `renderer` 和 `layout`，以及 `label` 和 `header` 参数。
+内置解析器通过 `@parser("markdown", ...)` 声明。它调用 Pandoc 解析正文，得到一个 `Para` 段落，其中的 `Strong` 节点表示加粗的书名。展开后的 AST 在 `meta` 中保留了选用的 `renderer` 和 `layout`，以及 `params.renderer.reading-note.label` 和 `header` 参数。
 
 图中的渲染框按从上到下的顺序展示两个扩展点。
 
-1. 工作区插件用 `@renderer("reading-note", ...)` 声明 `render_note` 函数。它读取 `ctx.params["label"]`，在 `ctx.blocks` 的原始段落前插入使用 `Reading Note Label` 样式的提示语。
+1. 工作区插件用 `@renderer("reading-note", ...)` 声明 `render_note` 函数。它读取 `ctx.meta.param("label")`，在 `ctx.blocks` 的原始段落前插入使用 `Reading Note Label` 样式的提示语。
 2. 内置布局通过 `@layout("page-layout", ...)` 声明。Pandoc 生成 DOCX 后，布局函数将 `header.text` 写入 Word 文档中对应节的页眉。
 
 只把 `renderer: reading-note` 改成 `renderer: markdown`，再次发布。“本周共读”会消失，书名仍然加粗，页眉保留。恢复 `reading-note`，再移除 `layout` 和 `header` 两项配置，重新发布后就能保留提示语、去掉页眉。
 
-要自定义提示语，修改 `src/typeast_book_club_plugin/renderers.py` 中的 `render_note` 函数。插件在同目录的 `__init__.py` 中通过 `engine.register(render_note)` 注册它。
+要临时修改提示语，可在发布命令末尾添加 `--note-label 今日共读`。要修改排版，可编辑 `src/typeast_book_club_plugin/renderers.py` 中的 `render_note` 函数。插件在同目录的 `__init__.py` 中通过 `engine.register(render_note)` 注册它。
 
 ## Parser 输出与 Markdown 导出 {#parser-output}
 

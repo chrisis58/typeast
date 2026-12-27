@@ -1,4 +1,4 @@
-"""Lexical configuration for renderers, independent of invocation order."""
+"""Lexical configuration for extension invocations, independent of execution order."""
 from collections.abc import Mapping
 from types import MappingProxyType
 
@@ -30,7 +30,7 @@ def provided(params, where):
 
 
 def overlay(parent, local):
-    """Merge provider maps only. Explicit nulls, lists and scalars replace values."""
+    """Merge nested configuration maps without mutating either layer. Explicit nulls, lists and scalars replace values."""
     result = dict(parent)
     for key, value in local.items():
         if isinstance(value, Mapping) and isinstance(parent.get(key), Mapping):

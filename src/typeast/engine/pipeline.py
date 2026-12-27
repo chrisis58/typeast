@@ -20,10 +20,12 @@ from .extensions import HOOK_KINDS, TemplateAlias, extension_handlers, hook_regi
 from .html_blocks import normalize_col_tags, normalize_html_blocks
 from .html_images import normalize_html_images
 from .bindings import (Binding, BindingPlan, arguments, binding_name, hook_views, owns_section,
-                       renderer_params, source_name, sync_edits, take_source, with_source)
-from .metadata import (LegacyConfigurationError, build_metadata, local_parameters,
+                       source_name, sync_edits, take_source, with_source)
+from .metadata import (build_metadata, local_parameters,
                        merge_metadata, metadata_mapping, resolve_metadata_includes, resolve_profile,
                        same_value, to_meta, yaml_mapping)
+from .options import bind_options
+from .parameters import Metadata, namespaces, view
 from .providers import Scope, provided
 from .sections import SectionNode, SectionWriter
 from .styles import ResolvedStyles, StyleRegistry, StyleSet, explicit_style_keys
@@ -141,17 +143,11 @@ class RendererContext(Execution):
     """Inputs and runtime services for one content renderer invocation."""
 
     path: Path
-    params: dict
     blocks: list
     styles: ResolvedStyles = field(default_factory=lambda: ResolvedStyles({}))
     section: SectionWriter | None = field(default=None, init=False, repr=False, compare=False)
-    _scope: Scope = field(default_factory=Scope, repr=False)
     state: dict = field(default_factory=dict)  # transient state shared within this render
     _deferred: list = field(default_factory=list, repr=False)
-
-    def inject(self, key, *, default):
-        """Look up a dotted provider key in this instance's subtree scope."""
-        return self._scope.get(key, default)
 
     def defer(self, callback):
         """Run a check or finish existing AST nodes after all parts are rendered."""
@@ -165,7 +161,7 @@ class LayoutScope:
     name: str
     path: Path
     params: dict
-    scope: Scope
+    meta: Metadata
     blocks: list
     index: int
     writes: tuple = ()
@@ -179,7 +175,7 @@ class PreParseContext(Execution):
 
 @dataclass
 class ParserContext(Execution):
-    """One parser invocation. Nested sources inherit only the entry's profile."""
+    """One parser invocation. Child sources inherit the entry profile and lexical providers."""
     template: Template
     profile: str | None
     _load: Callable = field(repr=False)
@@ -194,9 +190,10 @@ class ParserContext(Execution):
         path = (parent.parent / (source.path if isinstance(source, Template) else source)).resolve()
         return self._load(path, source)
 
-    def parse(self, template):
-        """Invoke the selected parser without scheduling another build or AST hooks."""
-        return self._parse(template)
+    def parse(self, template, *, providers=()):
+        """Parse a child, optionally passing enclosing provide maps from outermost to innermost."""
+        layers = tuple(provided({'provide': layer}, template.path) for layer in providers)
+        return self._parse(template, layers)
 
 
 @dataclass
@@ -256,6 +253,10 @@ def _renderer_result(blocks, name, path):
     return blocks
 
 
+def _queue_fields(stage):
+    return (stage, 'pre-publish-append') if stage == 'pre-publish' else (stage,)
+
+
 class RenderPipeline:
     """Load templates, run their ordered preprocessing, then render the leaves."""
 
@@ -269,10 +270,22 @@ class RenderPipeline:
         self.layouts = {}
         self._aliases = {}
         self._hooks = {}
+        self.input_providers = {}
+        self.skip_hooks = ()
         self._styles = StyleRegistry()
         self._parameter_checks = []
         self._reset_execution()
         self.register(*handlers)
+
+    @property
+    def skip_hooks(self):
+        return self._skip_hooks
+
+    @skip_hooks.setter
+    def skip_hooks(self, names):
+        if isinstance(names, (str, bytes)):
+            raise TypeError('skip_hooks must contain hook names, e.g. {"name"}')
+        self._skip_hooks = tuple(names)
 
     def _reset_execution(self):
         self.trace = ExecutionTrace(self.notify, progress=self._progress)
@@ -282,6 +295,7 @@ class RenderPipeline:
         self._reference_dirs = {}
         self.effective_profile = None
         self._entry_build = {}
+        self._entry_params = {}
         self._style_renderers = set()
         self._style_keys = set()
 
@@ -295,8 +309,8 @@ class RenderPipeline:
         self.register(*extension_handlers(paths))
 
     def register(self, *handlers, styles=(), scoped_styles=None):
-        """Register parsers, renderers, aliases, layouts, hooks and styles as one batch."""
-        parsers, renderers, hooks, aliases, layouts = self._extension_registry(
+        """Register inputs, parsers, renderers, aliases, layouts, hooks and styles as one batch."""
+        parsers, renderers, hooks, aliases, layouts, inputs = self._extension_registry(
             handler for handler in handlers if not isinstance(handler, StyleSet))
         registry = self._styles.copy()
         registry.add(handler for handler in handlers if isinstance(handler, StyleSet))
@@ -311,6 +325,8 @@ class RenderPipeline:
             if name not in renderers:
                 raise ValueError(f'Unknown style renderer: {name}')
             registry.add(specs, (name,))
+        self.cli_options = bind_options(parsers, renderers, layouts, hooks)
+        self.input_providers = inputs
         self.parsers, self.layouts = parsers, layouts
         self.renderers, self._hooks, self._aliases, self._styles = renderers, hooks, aliases, registry
 
@@ -364,7 +380,14 @@ class RenderPipeline:
         hooks = self._hooks.copy()
         aliases = self._aliases.copy()
         layouts = self.layouts.copy()
+        inputs = self.input_providers.copy()
         for handler in handlers:
+            provider = getattr(handler, '__typeast_input__', None)
+            if provider is not None:
+                if provider.name in inputs:
+                    raise ValueError(f'duplicate input provider {provider.name!r}')
+                inputs[provider.name] = handler
+                continue
             declaration = getattr(handler, "__typeast_parser__", None)
             if declaration is not None:
                 if declaration.name in parsers:
@@ -396,7 +419,7 @@ class RenderPipeline:
             if previous is not None:
                 raise ValueError(f"duplicate lifecycle hook {step.name!r} in {previous.stage} and {step.stage}")
             hooks[step.name] = step
-        return parsers, renderers, hooks, aliases, layouts
+        return parsers, renderers, hooks, aliases, layouts, inputs
 
     def _require_hook(self, stage, name):
         step = self._hooks.get(name)
@@ -420,8 +443,6 @@ class RenderPipeline:
                 template.params = self._child_parameters(template.params, path)
             return self.resolve_template(self._resolve_template(template, child=child, overrides=overrides,
                                                                 profile=profile))
-        except LegacyConfigurationError:
-            raise
         except DiagnosticError as error:
             error.at(path)
             raise
@@ -469,13 +490,45 @@ class RenderPipeline:
                                   field="renderer", hint="Check the renderer name and registered plugins.")
         return template
 
-    def _resolve_template(self, template, *, child=False, optional_profile=False, overrides=None, profile=None):
+    def _select_hooks(self, template, overrides, *, excluded=()):
+        """Filter the selected profile's queues before parsing, never add an implicit hook."""
+        requested = (overrides or {}).get('params', {}).get('hook', {})
+        if not self.skip_hooks and not requested:
+            return
+        build = build_metadata(template.params, template.path)
+        for name in self.skip_hooks:
+            if not isinstance(name, str) or name not in self._hooks:
+                raise DiagnosticError('unknown_hook', f'Unknown hook to skip: {name!r}',
+                                      path=template.path, field='skip_hooks')
+            stage = self._hooks[name].stage
+            for key in _queue_fields(stage):
+                if isinstance(build.get(key), list):
+                    build[key] = [item for item in build[key] if item != name]
+
+        # YAML can keep defaults for inactive hooks. An explicit runtime request
+        # must have an owner in this build so mistakes fail before any callbacks.
+        for name in requested:
+            step = self._hooks.get(name)
+            if step is None:
+                raise DiagnosticError('unknown_hook', f'Unknown hook: {name!r}', path=template.path,
+                                      field=f'params.hook.{name}')
+            if step.stage in excluded or not any(isinstance(build.get(key), list) and name in build[key]
+                                                  for key in _queue_fields(step.stage)):
+                raise DiagnosticError('inactive_hook', f'{name} is not scheduled in build.{step.stage}',
+                                      path=template.path, field=f'params.hook.{name}')
+
+    def _resolve_template(self, template, *, child=False, overrides=None, profile=None):
         if not child:
             template.params, self.effective_profile = resolve_profile(
                 template.params, template.path, self.build_profile if profile is None else profile,
-                overrides=overrides, optional=optional_profile)
+                overrides=overrides)
+            self._entry_params = namespaces(template.params, template.path)
+            self._select_hooks(template, overrides)
             template.renderer = template.params.pop('renderer', template.renderer)
         return template
+
+    def _hook_meta(self, name, fields, path):
+        return view(fields, 'hook', name, Scope(provided(fields, path)), entry=namespaces(fields, path))
 
     def source_parameters(self, template, tree):
         """Resolve local resources and return source/parameter pairs without running hooks."""
@@ -486,6 +539,7 @@ class RenderPipeline:
     def _scan(self, root, tree, *, resources=None, source=None):
         """Collect the renderer tree and layout scopes before assigning section ownership."""
         provided(root.params, root.path)
+        self._entry_params = namespaces(root.params, root.path)
         declaration = getattr(self.renderers.get(root.renderer), '__typeast_renderer__', None)
         entry = SectionNode(root.renderer, root.path, owns_section(declaration, root.params, root.path))
         bindings = BindingPlan(entry)
@@ -497,7 +551,9 @@ class RenderPipeline:
             if not isinstance(name, str) or name not in self.layouts:
                 raise DiagnosticError('unknown_layout', f'Unknown layout: {name!r}', path=path,
                                       field='layout', hint='See typeast inspect layouts.')
-            item = LayoutScope(name, path, renderer_params(params), scope, blocks, len(containers))
+            meta = view(params, 'layout', name, scope, entry=self._entry_params,
+                        local=namespaces(params, path) if key is not None else None)
+            item = LayoutScope(name, path, meta._layout_options(), meta, blocks, len(containers))
             declaration = self.layouts[name].__typeast_layout__
             try:
                 item.writes = declaration.targets(deepcopy(item.params))
@@ -534,6 +590,7 @@ class RenderPipeline:
                 if layouts or name:
                     kind = 'renderer' if name else 'layout'
                     child, params, blocks, providers = arguments(value, path, self.effective_profile, kind=kind)
+                    namespaces(params, child)
                     if name:
                         declaration = self.renderers[name].__typeast_renderer__
                         section = owns_section(declaration, params, child)
@@ -544,7 +601,7 @@ class RenderPipeline:
                         target = params.get('layout') if name else layouts[0]
                         if not blocks and not name:
                             raise DiagnosticError('invalid_layout', f'Empty layout {target!r}', path=child, field='layout')
-                        parent = scopes[-1].scope if scopes else entry_scope
+                        parent = scopes[-1].meta._scope if scopes else entry_scope
                         scope = parent.child(*providers, params.get('provide'))
                         item = bind(id(value), target, child, params, scope, blocks, scopes)
                         scopes = (*scopes, item)
@@ -653,15 +710,14 @@ class RenderPipeline:
                 template.params.pop("build", None)
             for name, prepare in steps:
                 with self.trace.run("pre-parse", name) as run:
-                    result = prepare(PreParseContext(template, log=run.log, report=run.report))
+                    meta = self._hook_meta(name, template.params, template.path)
+                    result = prepare(PreParseContext(template, meta=meta, log=run.log, report=run.report))
                     if not isinstance(result, Template):
                         raise DiagnosticError('invalid_source_result', f'{name}: pre-parse must return a Template',
                                               field='build.pre-parse', path=template.path)
                     self._check_entry_config(result.params, template.path, 'pre-parse', name)
                     template = self._resolve_names(result)
             return template
-        except LegacyConfigurationError:
-            raise
         except DiagnosticError as error:
             error.at(template.path)
             raise
@@ -669,16 +725,25 @@ class RenderPipeline:
             raise DiagnosticError("invalid_template", str(exc), path=template.path,
                                   hint="Check the template and its configured preprocessing steps.") from exc
 
-    def _parse_input(self, template, parents=()):
+    def _parse_input(self, template, parents=(), scope=None):
         path = template.path.resolve()
         if path in parents:
             raise DiagnosticError.template_cycle((*parents, path))
         name = self._resolve_names(template).parser
         with self.trace.parser(name, source=source_name(path, self._source.parent)) as run:
-            ctx = ParserContext(template, self.effective_profile, self._load_input,
-                                lambda child: self._parse_input(child, (*parents, path)),
+            options = namespaces(template.params, path)
+            if not parents:
+                self._entry_params = options
+            scope = (scope or Scope()).child(provided(template.params, path))
+            meta = view(template.params, 'parser', name, scope, entry=self._entry_params,
+                        local=options if parents else None)
+
+            def parse_child(child, providers):
+                return self._parse_input(child, (*parents, path), scope.child(*providers))
+
+            ctx = ParserContext(template, self.effective_profile, self._load_input, parse_child,
                                 self._check_parameters, self._parser_renderers, self._reference_dirs,
-                                log=run.log, report=run.report)
+                                meta=meta, log=run.log, report=run.report)
             try:
                 tree = self.parsers[name](ctx)
                 if not parents:
@@ -696,8 +761,6 @@ class RenderPipeline:
                                           field='parser', path=path,
                                           hint='Return the document produced by parse_markdown, including its API version.')
                 return tree
-            except LegacyConfigurationError:
-                raise
             except DiagnosticError as error:
                 error.at(path)
                 raise
@@ -723,7 +786,8 @@ class RenderPipeline:
         context_type = {'post-parse': PostParseContext, 'pre-render': PreRenderContext}[stage]
         for name, prepare in steps:
             with self.trace.run(stage, name) as run:
-                prepare(context_type(tree, root.path.parent, plan, log=run.log, report=run.report,
+                meta = self._hook_meta(name, tree['meta'], root.path)
+                prepare(context_type(tree, root.path.parent, plan, meta=meta, log=run.log, report=run.report,
                                      _progress=self._progress))
                 if not isinstance(tree.get('meta'), dict):
                     raise ValueError(f'{root.path}: {name} must leave ast.meta as a mapping')
@@ -809,10 +873,11 @@ class RenderPipeline:
                     self._dispatch_divs(item, ctx, base, plan, containers, wrap)
                     output.append(item)
                     continue
-                parent = binding.scopes[-1].scope if binding.outer and binding.scopes else ctx._scope
-                child = replace(ctx, blocks=binding.blocks, params=renderer_params(binding.params),
-                                _scope=parent.child(*binding.providers, binding.params.get('provide')),
-                                path=binding.path)
+                parent = binding.scopes[-1].meta._scope if binding.outer and binding.scopes else ctx.meta._scope
+                scope = parent.child(*binding.providers, binding.params.get('provide'))
+                meta = view(binding.params, 'renderer', binding.name, scope, entry=self._entry_params,
+                            local=binding.params.get('params', {}))
+                child = replace(ctx, blocks=binding.blocks, meta=meta, path=binding.path)
                 blocks = self._invoke_renderer(binding.node, child, base, plan, containers, wrap,
                                                div_id=binding.identifier)
                 identifier, classes, attrs = item['c'][0]
@@ -892,8 +957,9 @@ class RenderPipeline:
         root, tree, plan, containers = parsed
         meta = self._render_metadata(tree)
         styles = ResolvedStyles(meta.get('docx', {}).get('styles', {}))
-        ctx = RendererContext(self._source, renderer_params(meta), tree['blocks'],
-                              styles=styles, _scope=Scope(meta.pop('provide', {})))
+        fields = view(meta, 'renderer', root.renderer, Scope(meta.pop('provide', {})), entry=self._entry_params)
+        meta.pop('params', None)
+        ctx = RendererContext(self._source, tree['blocks'], styles=styles, meta=fields)
         self._rendered = 0
         emit_progress(self._progress, 'work', 'Renderers', current=0, total=len(plan) + 1)
         tree['blocks'] = self._invoke_renderer(plan.root, ctx, root.path.parent, plan, containers, wrap_part)

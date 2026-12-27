@@ -5,6 +5,7 @@ import re
 from urllib.parse import unquote, urlsplit
 
 from typeast.engine import Template, nodes
+from typeast.engine.bindings import arguments
 from typeast.engine.diagnostics import DiagnosticError
 from typeast.engine.pipeline import read_markdown
 
@@ -62,7 +63,7 @@ def is_layout(block):
     return 'layout' in keys and 'renderer' not in keys
 
 
-def directives(blocks, source):
+def directives(blocks, source, *, providers=None, profile=None):
     """Only whole paragraphs in document flow can be replaced by blocks."""
     for block in blocks:
         link = _directive(block)
@@ -70,9 +71,17 @@ def directives(blocks, source):
             (_, classes, attrs), _, (target, _) = link
             if classes != ['compose'] or attrs:
                 raise DiagnosticError('invalid_template', 'Expected {.compose} with an optional #id', path=source)
-            yield block, _target(target, source), link
+            yield block, _target(target, source), link, providers
         elif is_layout(block):
-            yield from directives(block['c'][1], source)
+            # Graph discovery only needs paths. Resolve each lexical layout once
+            # on the joint tree, before its child parsers run.
+            layers = providers
+            if layers is not None:
+                _, values, _, inherited = arguments(block, source, profile, kind='layout')
+                layers = (*layers, *inherited)
+                if values.get('provide'):
+                    layers = (*layers, values['provide'])
+            yield from directives(block['c'][1], source, providers=layers, profile=profile)
         elif any('compose' in attr[1] for attr, _, _ in nodes(block, 'Link')):
             raise DiagnosticError('invalid_template', 'A .compose link must occupy its own paragraph '
                                   'at document level or inside a layout', path=source,
@@ -87,7 +96,7 @@ def references(template):
     # An apparently unused note may be referenced in another file. The joint
     # reader checks warnings. Without edges, retry strictly only for diagnostics.
     tree, diagnostics = read_markdown(template.body, template.path.parent, fail_on_warnings=False)
-    paths = [path for _, path, _ in directives(tree['blocks'], template.path)]
+    paths = [path for _, path, _, _ in directives(tree['blocks'], template.path)]
     return paths, None if paths or diagnostics else tree
 
 

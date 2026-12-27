@@ -117,6 +117,7 @@ export default defineConfig({
               items: [
                 { text: 'Rendering Pipeline & Architecture', link: '/extending/architecture' },
                 { text: 'Build a Plugin (Tutorial)', link: '/extending/plugin-tutorial' },
+                { text: 'Metadata & CLI Options', link: '/extending/metadata-and-cli' },
                 { text: 'Lifecycle Hooks, Styles & Packaging', link: '/extending/lifecycle-and-hooks' },
                 { text: 'Postprocessing & Word Automation', link: '/extending/word-and-postprocess' },
               ],
@@ -208,6 +209,7 @@ export default defineConfig({
               items: [
                 { text: '渲染管线与核心架构', link: '/zh-CN/extending/architecture' },
                 { text: '从零开发插件（实战）', link: '/zh-CN/extending/plugin-tutorial' },
+                { text: '元数据与命令行参数', link: '/zh-CN/extending/metadata-and-cli' },
                 { text: '生命周期 Hook、样式集与打包', link: '/zh-CN/extending/lifecycle-and-hooks' },
                 { text: '后处理与 Word 自动化', link: '/zh-CN/extending/word-and-postprocess' },
               ],

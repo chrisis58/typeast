@@ -5,6 +5,8 @@ import logging
 from pathlib import Path
 from time import perf_counter
 
+from .parameters import Metadata
+
 
 @dataclass(frozen=True)
 class ProgressEvent:
@@ -53,6 +55,7 @@ def extension_logger(notify=None, label='typeast', *, progress=None):
 
 @dataclass(kw_only=True)
 class Execution:
+    meta: Metadata = field(default_factory=Metadata, repr=False, compare=False)
     log: logging.Logger = field(default_factory=extension_logger, repr=False, compare=False)
     report: dict = field(default_factory=dict, repr=False, compare=False)
 

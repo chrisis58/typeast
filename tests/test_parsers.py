@@ -163,7 +163,7 @@ class ParserTests(unittest.TestCase):
         self.assertIsNone(plan['requested_parser'])
         self.assertEqual(plan['templates'][1]['parser'], 'markdown')
         self.assertEqual(plan['queues']['pre-parse'], [])
-        path = publish(entry, config=self.config, diff_base=None)
+        path = publish(entry, config=self.config, skip_hooks={'git-review'})
         report = json.loads(path.with_suffix('.build.json').read_bytes())
         self.assertNotIn('pre-parse', report['hooks'])
         run, = report['parsers']

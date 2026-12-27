@@ -1,8 +1,10 @@
 """Per-invocation DOCX hook inputs. Workspace orchestration stays outside callbacks."""
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from .execution import Execution
+from .inputs import BuildInput
 
 
 @dataclass(kw_only=True)
@@ -18,7 +20,9 @@ class PrePublishContext(Execution):
 
     data: bytes = field(repr=False)
     entry: Path
-    entry_metadata: dict = field(default_factory=dict, repr=False)
+    input: BuildInput
+    render_bytes: Callable[..., bytes] = field(repr=False)
+    state: dict = field(default_factory=dict, repr=False)
     profile: str | None = None
     destination: Path | None = None
     config_path: Path | None = None

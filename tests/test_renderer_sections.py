@@ -81,7 +81,7 @@ class SectionTests(unittest.TestCase):
     def test_nested_isolation_error_and_instance_only_opt_out(self):
         @renderer('sheet', section=True)
         def sheet(ctx):
-            self.assertNotIn('render-disable-section', ctx.params)
+            self.assertNotIn('render-disable-section', ctx.meta)
             return ctx.blocks
 
         engine = RenderEngine(sheet)
@@ -122,7 +122,7 @@ class SectionTests(unittest.TestCase):
             self.assertFalse(hasattr(ctx.section, 'exports'))
             writers.append(ctx.section)
             value = [1]
-            ctx.section.export(ctx.params['key'], value)
+            ctx.section.export(ctx.meta['key'], value)
             value.append(2)
             return ctx.blocks
 
@@ -174,7 +174,7 @@ class SectionTests(unittest.TestCase):
         @renderer('leaf')
         def leaf(ctx):
             calls.append(('leaf', ctx.section is None))
-            ctx.section.export('name', ctx.params['value'])
+            ctx.section.export('name', ctx.meta['value'])
             return ctx.blocks
 
         @renderer('chapter', section=True)

@@ -84,7 +84,7 @@ docx:
 ![](wide.png){width=16cm}
 """)
         Image.new('RGB', (640, 200), 'black').save(entry.with_name('wide.png'))
-        doc = Document(publish(entry, diff_base=None))
+        doc = Document(publish(entry, skip_hooks={'git-review'}))
         section = doc.sections[0]
         self.assertEqual((section.page_width.twips, section.page_height.twips), (11906, 16838))
         self.assertAlmostEqual(section.header_distance.cm, 2.2, places=2)
@@ -110,7 +110,7 @@ docx:
             with self.subTest(option=option):
                 entry = self.write('manuscripts/doc.md', f'---\ndocx:\n  {option}\n---\nExample')
                 with self.assertRaisesRegex(ValueError, 'docx'):
-                    publish(entry, diff_base=None)
+                    publish(entry, skip_hooks={'git-review'})
 
     def test_font_color_overrides_reference_theme_without_plugin(self):
         reference = Document()

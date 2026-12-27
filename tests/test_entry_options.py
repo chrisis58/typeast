@@ -2,7 +2,7 @@
 from contextlib import redirect_stderr, redirect_stdout
 from copy import deepcopy
 from dataclasses import replace
-from io import StringIO
+from io import BytesIO, StringIO
 import json
 from pathlib import Path
 import subprocess
@@ -65,16 +65,17 @@ class EntryOptionsTests(unittest.TestCase):
 
         @renderer('note')
         def note(ctx):
-            self.assertEqual(ctx.params['label'], 'normalized')
-            self.assertEqual(ctx.params['details']['status'], 'ready')
-            self.assertEqual(ctx.inject('theme', default=None), 'local')
+            self.assertEqual(ctx.meta['label'], 'normalized')
+            self.assertEqual(ctx.meta['details']['status'], 'ready')
+            self.assertEqual(ctx.meta.inject('theme', default=None), 'local')
             return ctx.blocks
 
         @pre_publish('observe')
         def observe(ctx):
-            seen.append(('before', ctx.profile, deepcopy(ctx.entry_metadata)))
+            self.assertEqual(ctx.meta.inject('theme', default=None), 'local')
+            seen.append(('before', ctx.profile, dict(ctx.meta)))
             # A later hook must get its own copy, including nested containers.
-            ctx.entry_metadata['details'].clear()
+            ctx.meta['details'].clear()
             return ctx.data
 
         @post_publish('audit')
@@ -117,7 +118,7 @@ Text
                     main(['check', str(src), '--json'] + (['--profile', profile] if profile else []))
                 self.assertEqual(json.loads(console.getvalue())['profile'], 'draft')
                 seen.clear()
-                docx = publish(src, diff_base=None, profile=profile)
+                docx = publish(src, skip_hooks={'git-review'}, profile=profile)
                 self.assertEqual(docx.parent, self.root / 'output/preview')
                 self.assertEqual([p.text for p in Document(docx).paragraphs], ['Text', 'Stamp'])
                 report = json.loads(docx.with_suffix('.build.json').read_bytes())
@@ -128,11 +129,42 @@ Text
                 for _, _, meta in seen[:2]:
                     self.assertEqual(meta['label'], 'normalized')
                     self.assertEqual(meta['details'], {'status': 'ready'})
-                    self.assertEqual(meta['provide'], {'theme': 'local'})
+                    self.assertNotIn('provide', meta)
                     self.assertNotIn('profiles', meta)
                     self.assertNotIn('typeast', meta)
                     snapshots.append(meta)
         self.assertTrue(all(meta == snapshots[0] for meta in snapshots))
+
+    def test_selector_sees_all_profile_names_once_and_can_force_base_settings(self):
+        self.write('defaults.yml', 'build: {profile: draft}\nprofiles: {draft: {title: Draft}}\n')
+        self.write('config.yml', 'profiles: {final: {title: Final}}\n')
+        self.write('part.md', '---\nprofiles: {part: {}}\n---\nContent')
+        entry = self.write('entry.md', '---\ninclude: config.yml\ntitle: Plain\nprofiles: {entry: {}}\n'
+                           '---\n[Part](part.md){.compose}')
+        overrides = {'profiles': {'other': {'title': 'Other'}}, 'build': {'profile': 'other'}}
+        for selected, title in ((None, 'Plain'), ('final', 'Final'), ('other', 'Other')):
+            seen = []
+
+            def choose(available):
+                self.assertIsInstance(available, frozenset)
+                seen.append(available)
+                return selected
+
+            with self.subTest(selected=selected):
+                data = render_bytes(entry, profile=choose, overrides=overrides)
+                self.assertEqual(seen, [{'draft', 'final', 'entry', 'other'}])
+                self.assertEqual(Document(BytesIO(data)).paragraphs[0].text, title)
+        self.assertEqual(inspect_pipeline(entry, overrides=overrides)['profile'], 'other')
+        self.assertEqual(inspect_pipeline(entry)['profile'], 'draft')
+
+    def test_selector_does_not_relax_validation_or_enable_snapshot_options(self):
+        entry = self.write('entry.md', 'Text')
+        for selection, code in [('absent', 'unknown_profile'), (' ', 'invalid_profile'), (False, 'invalid_profile')]:
+            with self.subTest(selection=selection), self.assertRaises(DiagnosticError) as caught:
+                check(entry, profile=lambda available: selection)
+            self.assertEqual(caught.exception.code, code)
+        with self.assertRaisesRegex(TypeError, 'historical'):
+            render_bytes(entry, historical=True)
 
     def test_defaults_include_profile_and_cli_merge_once_at_the_entry(self):
         self.write('defaults.yml', 'build: {profile: draft, read-only: true}\n'
@@ -143,7 +175,7 @@ Text
 
         @renderer('sample')
         def sample(ctx):
-            seen.append(deepcopy(ctx.params))
+            seen.append(dict(ctx.meta))
             return ctx.blocks
 
         self.extensions.append(sample)
@@ -206,7 +238,7 @@ Text
         self.assertIn(b'Editor', out)
         copied = self.write('copy.md', out.decode())
         self.write('defaults.yml', 'build: {profile: edit}\nprofiles: {edit: {build: {output-subdir: changed}}}')
-        path = publish(copied, diff_base=None)
+        path = publish(copied, skip_hooks={'git-review'})
         self.assertEqual(path.parent.name, 'changed')
         self.assertEqual([p.text for p in Document(path).paragraphs], ['Editor', 'Changed', 'Tail'])
         self.assertEqual(events, ['source', 'source', 'append', 'finish'])
@@ -222,7 +254,7 @@ Text
         self.assertIn('One=Two', text)
         for mode in ('rich', 'plain'):
             with self.subTest(mode=mode), redirect_stderr(StringIO()) as log, redirect_stdout(StringIO()):
-                main(['publish', str(source), '--no-diff', '--progress', mode,
+                main(['publish', str(source), '--skip-hook', 'git-review', '--progress', mode,
                       '--set', 'build.profile=compact', '--set', 'build.output-filename=sample'])
                 self.assertIn('compact', log.getvalue())
         self.assertEqual(Document(self.root / 'output/sample.docx').paragraphs[0].text, '示例')
@@ -236,14 +268,14 @@ Text
 
         @renderer('typed')
         def typed(ctx):
-            self.assertEqual(ctx.params['custom'], expected)
-            calls.append(ctx.params['title'])
+            self.assertEqual(ctx.meta['custom'], expected)
+            calls.append(ctx.meta['title'])
             return ctx.blocks
 
         @pre_publish('record')
         def record(ctx):
-            opt = ctx.entry_metadata
-            self.assertEqual(opt['build']['pre-publish'], ['record'])
+            opt = ctx.meta
+            self.assertNotIn('build', opt)
             self.assertEqual(opt['custom'], expected)
             self.assertEqual(ctx.profile, 'proof')
             return ctx.data
@@ -257,15 +289,15 @@ Text
         self.assertEqual(json.loads(check_json.getvalue())['profile'], 'proof')
         dest = self.root / 'selected.docx'
         with redirect_stdout(StringIO()) as plan_json:
-            main(['inspect', 'pipeline', str(source), '--json', '--no-diff', '-o', str(dest), *flags])
+            main(['inspect', 'pipeline', str(source), '--json', '--skip-hook', 'git-review', '-o', str(dest), *flags])
         plan = json.loads(plan_json.getvalue())
         self.assertEqual(plan['queues']['pre-publish'], ['record'])
         self.assertEqual(plan['output'], str(dest))
         with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
-            main(['publish', str(source), '-o', str(dest), '--no-diff', *flags])
+            main(['publish', str(source), '-o', str(dest), '--skip-hook', 'git-review', *flags])
         self.assertTrue(dest.is_file())
         opts = {'custom': expected, 'renderer': 'typed', 'build': {'pre-publish': ['git-review', 'record']}}
-        publish(source, diff_base=None, overrides=opts)
+        publish(source, skip_hooks={'git-review'}, overrides=opts)
         self.assertTrue(render_docx(source, engine=RenderEngine(typed), overrides=opts).startswith(b'PK'))
         self.assertEqual(calls, ['Draft'] * 3)
         self.assertEqual(opts['build']['pre-publish'], ['git-review', 'record'])

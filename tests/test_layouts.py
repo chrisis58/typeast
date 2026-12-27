@@ -43,10 +43,10 @@ class LayoutTests(unittest.TestCase):
             self.assertIsInstance(ctx, LayoutContext)
             self.assertEqual(len(ctx.document.sections), 3)
             self.assertIn('Label', ctx.styles)
-            calls.append((ctx.section_index, ctx.params['name'], ctx.is_first, ctx.exports['header-title']))
+            calls.append((ctx.section_index, ctx.meta['name'], ctx.is_first, ctx.exports['header-title']))
             ctx.report['title'] = ctx.exports['header-title']
             ctx.log.info('called')
-            if ctx.params['name'] == 'parent':
+            if ctx.meta['name'] == 'parent':
                 ctx.section.header.is_linked_to_previous = False
                 ctx.section.header.paragraphs[0].text = ctx.exports['header-title']
 
@@ -137,7 +137,7 @@ class LayoutTests(unittest.TestCase):
         binding, = inspect_pipeline(entry, config=config)['layouts']
         self.assertEqual(binding['scope_index'], 0)
         self.assertIn('page-numbering', binding['writes'])
-        out = publish(entry, config=config, diff_base=None)
+        out = publish(entry, config=config, skip_hooks={'git-review'})
         row, = json.loads(out.with_suffix('.build.json').read_bytes())['layouts']
         record = row['page-layout']
         self.assertGreaterEqual(record.pop('elapsed_seconds'), 0)
@@ -148,11 +148,11 @@ class LayoutTests(unittest.TestCase):
 
         @layout('demo')
         def demo(ctx):
-            seen.append((ctx.params, ctx.inject('outer', default=None), ctx.inject('inner', default=None)))
+            seen.append((ctx.meta, ctx.meta.inject('outer', default=None), ctx.meta.inject('inner', default=None)))
 
         @renderer('leaf')
         def leaf(ctx):
-            self.assertEqual(ctx.inject('inner', default=None), 2)
+            self.assertEqual(ctx.meta.inject('inner', default=None), 2)
             return ctx.blocks
 
         self.write('leaf.md', '---\nrenderer: leaf\n---\nBody')
@@ -188,7 +188,7 @@ profiles:
 @layout("test")
 def label(ctx):
     ctx.section.footer.is_linked_to_previous = False
-    ctx.section.footer.paragraphs[0].text = ctx.params["text"]
+    ctx.section.footer.paragraphs[0].text = ctx.meta["text"]
 ''')
         engine = RenderEngine()
         engine.load_extensions(script)
@@ -217,13 +217,14 @@ def label(ctx):
 
         @renderer('text')
         def text(ctx):
-            seen.append(('text', dict(ctx.params)))
-            ctx.params['label'] = 'changed'
+            seen.append(('text', dict(ctx.meta)))
+            with self.assertRaises(TypeError):
+                ctx.meta['label'] = 'changed'
             return ctx.blocks
 
         @layout('note', writes=('header',))
         def note(ctx):
-            seen.append(('note', ctx.params))
+            seen.append(('note', ctx.meta))
 
         entry = self.write('entry.md', '---\nrenderer: text\nlayout: note\nlabel: same\n---\nHello')
         engine = RenderEngine(text, note)
@@ -335,7 +336,7 @@ def label(ctx):
         def special(ctx):
             ctx.document.settings.odd_and_even_pages_header_footer = True
             ctx.section.different_first_page_header_footer = True
-            if ctx.params.get('text'):
+            if ctx.meta.get('text'):
                 for key in keys:
                     story = getattr(ctx.section, key)
                     story.is_linked_to_previous = False
@@ -420,7 +421,7 @@ def label(ctx):
                 ctx.exports['key'] = 'bad'
             with self.assertRaises(AttributeError):
                 ctx.exports = {}
-            seen.append((ctx.is_first, ctx.exports['items'][0]['value'], ctx.inject('items', default=0)))
+            seen.append((ctx.is_first, ctx.exports['items'][0]['value'], ctx.meta.inject('items', default=0)))
 
         engine = RenderEngine(multi, probe)
         source = self.write('root.md', '---\nrenderer: multi\nlayout: probe\nprovide: {items: 7}\n---\nHi')
@@ -432,7 +433,7 @@ def label(ctx):
     def test_group_reads_the_current_section_even_inside_a_dynamic_header(self):
         @layout('group')
         def group(ctx):
-            self.assertEqual(ctx.inject('note', default=None), 'shared')
+            self.assertEqual(ctx.meta.inject('note', default=None), 'shared')
             self.assertEqual(ctx.exports['note'], 'local')
 
         @renderer('source')

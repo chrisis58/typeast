@@ -76,13 +76,15 @@ The [published build log][pipeline] records what actually ran. Nested blocks ren
 
 Use [uv](https://docs.astral.sh/uv/) with Python 3.10 or later. The commands below check out the same example tag as the previews. The workspace locks Typeast to `0.2.0a2`. Building DOCX files does not require Word.
 
+These commands reproduce the clean, pinned checkout. Its plugin code and lockfile belong together. For new workspaces on the current development version, see [metadata and CLI options](../extending/metadata-and-cli) and use `--skip-hook git-review` to omit review for one run.
+
 ```sh
 <!-- @include: @/.vitepress/article.inc#clone -->
 uv sync --locked
 uv run --locked typeast inspect pipeline manuscript/paper/index.md
 uv run --locked typeast check manuscript/paper/index.md
-uv run --locked typeast publish manuscript/paper/index.md --no-diff
-uv run --locked typeast publish manuscript/brief/index.md --no-diff
+uv run --locked typeast publish manuscript/paper/index.md
+uv run --locked typeast publish manuscript/brief/index.md
 uv run --locked python tools/verify.py
 ```
 
@@ -103,7 +105,7 @@ Table 1 now has five data rows. Table 2 still has two, and all four internal ref
 On Windows with desktop Word, the optional `word` dependencies and `pdf` profile enable [`export-pdf`](../builtins/export-pdf).
 
 ```sh
-uv run --locked --extra word typeast publish manuscript/paper/index.md --profile pdf --no-diff
+uv run --locked --extra word typeast publish manuscript/paper/index.md --profile pdf
 ```
 
 ## Extend the example

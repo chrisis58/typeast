@@ -58,7 +58,7 @@ If you have a `pyproject.toml`, add Typeast with your package manager and run `i
 ::: code-group
 
 ```sh [uv]
-uv add "typeast>=0.2.0a3.dev0,<0.3"
+uv add "typeast>=0.2.0a4.dev0,<0.3"
 uv run typeast init .
 ```
 
@@ -147,7 +147,7 @@ In existing workspaces, remove `entry` from `[tool.typeast]` and pass the templa
 
 ### Migrating an existing workspace
 
-Move the workspace keys from `workspace.yml` into `[tool.typeast]` and convert the plugin list to the tables shown above. Keep `defaults.yml`, YAML includes, profiles, and Markdown front matter in place. Set `defaults` explicitly to load the shared file. Remove the old workspace file after migration. [Git review](../builtins/git-review) requires the TOML configuration in both revisions. Use `--no-diff` for the first build if HEAD still uses the old format.
+Move the workspace keys from `workspace.yml` into `[tool.typeast]` and convert the plugin list to the tables shown above. Keep `defaults.yml`, YAML includes, profiles, and Markdown front matter in place. Set `defaults` explicitly to load the shared file. Remove the old workspace file after migration. [Git review](../builtins/git-review) requires the TOML configuration in both revisions. Use `--skip-hook git-review` for the first build if HEAD still uses the old format.
 
 ::: warning Security note
 Loading workspace plugins imports and executes Python code. Run `typeast` commands only on trusted workspaces and plugins.
@@ -282,11 +282,24 @@ typeast render manuscript/main.md --set 'title=Review copy' --set article.anonym
 
 Each `--set` takes a dotted path and a YAML value. Typeast reads assignments in order. Later values replace earlier scalars and lists, including `false`, `0` and `[]`. Mappings merge recursively. Quote the whole argument in your shell when it contains spaces. To pass the string `false`, use `--set 'label="false"'`.
 
-The effective selection is visible in `check --json`, `inspect pipeline --json`, parser and publication contexts and `build_profile` in the report. `-o` selects an explicit destination and `--no-diff` removes `git-review` from the effective publication queue. Terminal options such as `--quiet` remain local to the CLI.
+The effective selection is visible in `check --json`, `inspect pipeline --json`, parser and publication contexts and `build_profile` in the report. `-o` selects an explicit destination and `--skip-hook git-review` removes `git-review` from the effective publication queue. Terminal options such as `--quiet` remain local to the CLI.
 
-## Shared values (`provide` and `ctx.inject`)
+## Extension parameters
 
-Use `provide` to pass configuration downward through a template tree without polluting every child's local `ctx.params`:
+Leave document fields such as `title` and `author` at the top level. Give each extension private defaults under `params.<kind>.<name>`. The kind is `parser`, `renderer`, `layout` or `hook`. For example, the combined starter sets the label for its local renderer in `manuscript/defaults.yml`.
+
+```yaml
+params:
+  renderer:
+    reading-note:
+      label: Before the meeting
+```
+
+`typeast publish manuscript/main.md --note-label Discussion` sets `params.renderer.reading-note.label` for one run. A local `label` on a Div still wins. Extensions read the value with `ctx.meta.param("label")`. See [metadata and CLI options](../extending/metadata-and-cli).
+
+## Shared values (`provide` and `ctx.meta.inject`)
+
+Use `provide` to pass shared values down a template tree without copying them into every child’s ordinary fields.
 
 ```yaml
 provide:
@@ -304,14 +317,14 @@ profiles:
         strict: false
 ```
 
-Renderers and layouts read shared values with an explicit keyword `default`:
+Every extension reads shared values with the required `default` keyword.
 
 ```python
-ink = ctx.inject("theme.ink", default="black")
+ink = ctx.meta.inject("theme.ink", default="black")
 ```
 
 - Declarations apply to the current instance and all descendants; parent and sibling scopes are isolated.
 - Mappings merge recursively; lists, scalars, and `null` replace earlier values.
 - Only a missing path falls back to `default`. Values like `false`, `0`, `""`, `[]`, and `null` are preserved.
 - Returned mappings are read-only and lists are returned as tuples.
-- Typeast strips `build`, `profiles`, `docx`, and `provide` from `ctx.params`, keeping renderer local parameters clean.
+- `ctx.meta` exposes ordinary fields. It excludes `build`, `profiles`, `docx`, `params`, `provide` and structural selectors.
