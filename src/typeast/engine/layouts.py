@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from .bindings import source_name
-from .diagnostics import DiagnosticError
+from .diagnostics import DiagnosticError, extension_boundary
 from .execution import Execution
 from .metadata import from_meta, to_meta
 from .sections import SectionData
@@ -149,9 +149,10 @@ def dispatch_layouts(doc, sections, plan, config):
             name = scope.name
             first = scope not in seen
             seen.add(scope)
-            with plan.engine.trace.layout(name, scope_index=scope.index,
+            with (extension_boundary('layout', name, scope.path),
+                  plan.engine.trace.layout(name, scope_index=scope.index,
                                           source=source_name(scope.path, plan.source_dir),
-                                          section_index=index, section_id=current.data.section_id) as run:
+                                          section_index=index, section_id=current.data.section_id) as run):
                 context = LayoutContext(doc, section, first, styles, scope.path, index, exports,
                                         meta=scope.meta, log=run.log, report=run.report)
                 try:
@@ -162,6 +163,8 @@ def dispatch_layouts(doc, sections, plan, config):
                         raise ValueError('layout must modify the section in place and return None')
                     if tuple(s._sectPr for s in doc.sections) != expected:
                         raise ValueError('layout must preserve the number and order of Word sections')
+                except DiagnosticError:
+                    raise
                 except (ValueError, TypeError, KeyError) as error:
                     raise DiagnosticError('layout_failed', f'layout {name}: {error}', path=scope.path,
                                           field='layout') from error

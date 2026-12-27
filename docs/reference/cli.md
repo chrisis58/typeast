@@ -72,6 +72,24 @@ Set `NO_COLOR` to keep the layout without colors. For scripts, `--json` on `insp
 - `check` shows the source and profile on success. A failed check reports the diagnostic code, source, field and hint when available. Circular references appear as a path tree.
 - `clean` reports the removal count and output directory. It lists skipped active publications on stderr. **All formats perform the same cleanup.**
 
+### Extension diagnostics {#extension-diagnostics}
+
+`check --json` and `inspect pipeline --json` use the same preflight checks through `post-parse`. When a callback fails, look for `stage` and `extension` on its diagnostic. These fields are omitted for errors outside an extension. For example, a hook that writes a string in place of the first block produces a diagnostic like this in `diagnostics`.
+
+```json
+{
+  "code": "invalid_ast",
+  "stage": "post-parse",
+  "extension": "annotate",
+  "path": "manuscript/main.md",
+  "field": "blocks[0]",
+  "message": "blocks[0]: expected a Pandoc block",
+  "hint": "Check the extension output at this field against the Pandoc JSON structure."
+}
+```
+
+`invalid_parser_result` identifies a malformed parser document. `invalid_renderer_result` identifies a malformed block list returned by a renderer. Use `render` or `publish` to exercise `pre-render` hooks and renderers. See [extension boundaries](../extending/lifecycle-and-hooks#ast-validation).
+
 ## Build progress
 
 ```sh

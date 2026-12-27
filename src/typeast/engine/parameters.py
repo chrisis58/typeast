@@ -7,14 +7,14 @@ from .providers import Scope, overlay
 
 
 KINDS = ('parser', 'renderer', 'layout', 'hook')
-_CONTROL = {'build', 'docx', 'include', 'layout', 'params', 'parser', 'profiles', 'provide',
-            'render-disable-section', 'renderer', 'typeast'}
+CONTROL_FIELDS = {'build', 'docx', 'include', 'layout', 'params', 'parser', 'profiles', 'provide',
+                  'render-disable-section', 'renderer', 'typeast'}
 
 
 def namespaces(fields, path):
     """Check the shape even for unselected extensions, without requiring them to be installed."""
     def mapping(data, field):
-        if not isinstance(data, dict):
+        if not isinstance(data, Mapping):
             raise DiagnosticError('invalid_params', f'{field} must be a mapping', field=field, path=path)
         if not all(isinstance(k, str) and k.strip() and '.' not in k for k in data):
             raise DiagnosticError('invalid_params', f'{field} keys must be nonempty names without dots',
@@ -35,7 +35,7 @@ class Metadata(Mapping):
     """Read-only snapshot. Access returns independent YAML values, even for mutable fields."""
 
     def __init__(self, fields=None, *, params=None, scope=None):
-        values = {k: v for k, v in (fields or {}).items() if k not in _CONTROL}
+        values = {k: v for k, v in (fields or {}).items() if k not in CONTROL_FIELDS}
         # A local value can also be a parameter. Snapshot each shared subtree once.
         self._fields, self._params = deepcopy((values, params or {}))
         self._scope = scope if scope is not None else Scope()
@@ -74,7 +74,7 @@ def view(fields, kind, name, scope, *, entry=None, local=None):
     options = (entry or {}).get(kind, {}).get(name, {})
     if local is not None:
         # Explicit attributes and typeast-params belong to this occurrence only.
-        attrs = {k: v for k, v in fields.items() if k not in _CONTROL}
+        attrs = {k: v for k, v in fields.items() if k not in CONTROL_FIELDS}
         if attrs:
             options = overlay(options, attrs)
         own = local.get(kind, {}).get(name)

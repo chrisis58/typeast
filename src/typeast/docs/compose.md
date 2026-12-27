@@ -21,6 +21,8 @@ The next chapter presents the results.
 
 Children can compose other files. Cycles are reported with the path chain. Each child keeps its renderer and parameters. Only the entry's effective `build` queues run after defaults and profile overrides. A child uses its own queues when built independently.
 
+Pandoc title blocks and document metadata in a child stay local to that instance. A chapter's title can reach its renderer through `ctx.meta.get("title")` without replacing the book title. A `#part` ID on a composition remains a link target when the child groups several files under a layout.
+
 Use a `::: {layout="page-layout"}` Div to group paragraphs and composition links. Expansion retains nested [layout bindings](layout.md).
 
 With `provide: {theme: {ink: blue}}` on an assembly, descendants can call `ctx.meta.inject("theme.ink", default="black")`. Profiles can override `provide`. Expansion stores intermediate providers from outer to inner in each branch's generated `typeast.context.providers`. Handwritten templates use `provide`. Replacing a mapping with `null` clears inherited fields even if a deeper scope creates another mapping. Repeated leaves have independent scopes. Exported Markdown and nested compositions retain these scopes. Local parameters belong to their declaring template.

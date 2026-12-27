@@ -44,6 +44,27 @@ chapters = template_alias("chapters", parser="chapter-list", renderer="markdown"
 - Return a valid Pandoc JSON dictionary (`pandoc-api-version`, `meta`, `blocks`). Call `typeast.engine.parse_markdown(text, base_dir)` to parse ordinary Markdown.
 - `template_alias(name, parser=..., renderer=...)` lets templates select a parser and renderer together with `renderer: chapters`. A conflicting explicit `parser:` declaration fails preflight.
 
+### Parser metadata {#parser-metadata}
+
+Return Pandoc metadata nodes in `meta`. Return an empty mapping when the parser finds no metadata. The following parser supplies a fallback title.
+
+```python
+from typeast import parser
+from typeast.engine import parse_markdown
+
+@parser("report")
+def report(ctx):
+    doc = parse_markdown(ctx.template.body, ctx.template.path.parent)
+    doc["meta"].setdefault("title", {"t": "MetaString", "c": "Field report"})
+    return doc
+```
+
+The resolved template takes precedence over parser metadata. Missing map keys are filled recursively. An explicit scalar, list, or `null` wins as a whole. A composed child's fields stay on that child. The entry supplies the final document metadata.
+
+AST hooks see ordinary Python values in `ctx.ast["meta"]`. Subsequent extensions read a snapshot through `ctx.meta`. For example, an emphasized title reads as plain text. Typeast retains the original `MetaInlines` and `MetaBlocks` for unchanged values when emitting Pandoc JSON, including for DOCX. Editing or deleting a field in an AST hook changes the output.
+
+Reserve the returned `meta` for document content. Keep Typeast controls such as `build`, `profiles`, `include`, `params`, `provide`, `docx` and handler selection on the template. Returning those keys in Pandoc metadata raises `frozen_entry_config`. Only a source hook may switch the loaded template's parser or renderer.
+
 ## Lifecycle hook stages
 
 Decorators use underscores (`@pre_parse`), while YAML `build` queues use hyphens (`build.pre-parse`). Every hook receives one positional `ctx` argument:
@@ -62,6 +83,12 @@ Decorators use underscores (`@pre_parse`), while YAML `build` queues use hyphens
 At load time Typeast selects the profile, output options and hook queues. `pre-parse` can return a new `Template` with a different body, parser, renderer or content parameters. Use the `Template.parser` and `Template.renderer` attributes for structural choices. Parsers and AST hooks can edit content metadata, including `provide` and `docx`.
 
 Keep the remaining `build` values intact when replacing metadata. Changing them, adding consumed queues, or restoring `profiles` or `include` in an extension raises `frozen_entry_config`. The error identifies the callback and field. Put these choices in the entry or a profile before building.
+
+### Validation at extension boundaries {#ast-validation}
+
+Typeast checks each parser result, the document after every `post-parse` and `pre-render` hook, and each renderer's block list before passing it to the next consumer. Use a Pandoc API version array, a metadata mapping and a list of tagged blocks. Keep attribute triples, link targets and nested block lists intact. Pandoc handles the remaining document semantics.
+
+Edit `ctx.ast` in place and return `None` from AST hooks. A failure stops the current build. A [structured diagnostic](../reference/cli#extension-diagnostics) identifies the innermost failing extension, source and field, even when a parser calls another parser. In Python, catch `typeast.engine.DiagnosticError` and call `error.as_dict()` to read the same fields.
 
 ### Editing top-level bindings in AST hooks
 

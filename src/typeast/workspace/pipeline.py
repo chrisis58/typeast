@@ -140,11 +140,11 @@ class WorkspaceEngine(RenderEngine):
             self._apply_build_options(template)
         return template
 
-    def _select_hooks(self, template, overrides):
+    def _select_runtime(self, template, overrides):
         # Nested renders inherit defaults from their caller. They never request
         # publication or require the caller's hooks to exist in a different input.
         excluded = ('pre-publish', 'post-publish') if self.render_only else ()
-        super()._select_hooks(template, None if self._nested else overrides, excluded=excluded)
+        super()._select_runtime(template, None if self._nested else overrides, excluded=excluded)
 
     def _apply_build_options(self, template):
         where = str(template.path)

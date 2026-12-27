@@ -20,6 +20,8 @@ page-numbering:
 
 文档块级 Div 可以同时声明 `renderer` 和 `layout`。已经指定 `renderer` 的 Div 也可在首个 `.yaml .typeast-params` 块里设置 `layout`，组合引用与 Markdown 导出均保留该绑定。独立 Layout Div 可包住普通 Markdown、多个 Renderer Div 或其他 Layout 容器。也可用 Layout Div 包围[组合链接](compose.zh-CN.md)。表格单元格和 Renderer Div 内部的嵌套节点不能切换物理节。普通 class 仍保持 Pandoc 语义。
 
+例如，`::: {#part .chapter layout="page-layout" lang="en"}` 在渲染后保留 Pandoc 的 ID、class 和普通属性。`[阅读本章](#part)` 可以跳转到 Word 中对应的书签。Typeast 会移除已消费的 `layout`、`renderer` 和 `render-disable-section` 属性。没有剩余属性的容器可以直接展开。
+
 ````markdown
 ---
 docx:

@@ -18,6 +18,8 @@ A paragraph with **emphasis**.
 
 The built-in `markdown` parser uses Pandoc to read the text. The `markdown` renderer passes the parsed blocks through. Images resolve relative to their template.
 
+Pandoc title blocks at the start of the body can supply missing document fields. For example, `% A *short* report` followed by `% A. Writer` on the next line supplies a title and author. Explicit settings in the workspace, front matter, profile or run take precedence. Keep Typeast controls in front matter.
+
 ## Compose multiple files
 
 Put `[Introduction](chapters/intro.md){.compose}` in its own paragraph with blank lines around it. The default parser inserts the child at that position, between paragraphs or inside a layout Div. Ordinary links and link lists stay unchanged. Use `{.compose #intro}` to name an instance. See [composition links](compose.md).

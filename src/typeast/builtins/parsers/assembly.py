@@ -13,10 +13,17 @@ from typeast.engine.bindings import (arguments, binding_name, has_parameters, ow
                                      parameter_block, renderer_params, source_name, take_source, with_source)
 from typeast.engine.diagnostics import DiagnosticError
 from typeast.engine.html_blocks import normalize_col_tags
-from typeast.engine.pipeline import decode_markdown
+from typeast.engine.metadata import merge_parser_meta
+from typeast.engine.pipeline import decode_markdown, read_markdown, relative_target
 from typeast.engine.providers import provided
+from typeast.engine.validation import validate_native_meta
 
 from .composition import directives, is_layout
+
+
+# A generated Div would turn a leading Pandoc title block into body text.
+# Only identify its extent here. Pandoc still parses the title, authors and date.
+_TITLE = re.compile(r'\A(?:%[^\n]*(?:\n[ \t]+\S[^\n]*)*(?:\n|\Z)){1,3}')
 
 
 @dataclass
@@ -63,11 +70,19 @@ class Assembly:
             renderer = f' renderer="{leaf.renderer}"'
             # A longer outer fence also encloses tables, figures and nested Divs.
             text = leaf.body if leaf.parser == 'markdown' else ''
+            title = _TITLE.match(text)
+            prefix = ''
+            if title:
+                # The entry's title shares footnotes and link definitions with the body.
+                if part is entry:
+                    prefix = title[0].rstrip('\n') + '\n\n'
+                text = text[title.end():]
             inner = re.findall(r"^[ \t]*(:{3,})", text, re.M)
             fence = ":" * max(3, 1 + max(map(len, inner), default=0))
-            sections.append(f"{fence} {{#{identifier}{renderer}}}\n\n{text}\n\n{fence}")
+            sections.append(f"{prefix}{fence} {{#{identifier}{renderer}}}\n\n{text}\n\n{fence}")
         tree = (read_parts(sections, sources, self.base, self.ctx._reference_dirs)
                 if sections else parse_markdown("", self.base))
+        self._local_metadata(tree, entry, sections, sources)
         # Include independently parsed blocks in the same anchor and link pass.
         origins = {}
         for part, block in zip(self.parts, tree["blocks"], strict=True):
@@ -101,6 +116,50 @@ class Assembly:
             tree['blocks'] = [block for child in entry.children
                               for block in self._bind(child, in_layout, self.base, ())]
         return tree
+
+    def _local_metadata(self, tree, entry, sections, sources):
+        """A joint Pandoc read combines YAML blocks from every file. Undo that scope only."""
+        cache = {}
+        shadowed = set()
+        for part in self.parts:
+            leaf = part.template
+            if part is entry or leaf.parser != 'markdown':
+                continue
+            yaml_block = tree['meta'] and re.search(r'^---[ \t]*$', leaf.body, re.M)
+            if not leaf.body.startswith('%') and not yaml_block:
+                continue
+            key = leaf.path, leaf.body
+            if key not in cache:
+                # The joint read already checked cross-file notes and references.
+                local, _ = read_markdown(leaf.body, leaf.path.parent, fail_on_warnings=False)
+                try:
+                    validate_native_meta(local['meta'])
+                except DiagnosticError as error:
+                    raise error.at(leaf.path)
+                cache[key] = local['meta']
+            merge_parser_meta(leaf.params, cache[key])
+            if yaml_block:
+                shadowed.update(cache[key].keys() & tree['meta'].keys())
+
+        # Only child YAML can overwrite entry metadata in the joint document.
+        # Preserve all other original nodes, including cross-file references.
+        if not shadowed:
+            return
+        own = {}
+        if self.parts and entry is self.parts[0]:
+            text = entry.template.body
+            if text.startswith('%') and shadowed.intersection(('title', 'author', 'date')):
+                # A child may have replaced the whole title node. Reading the
+                # entry alone would lose notes and links defined in other files.
+                own = read_parts(sections, sources, self.base, {}, title_only=True)
+            if re.search(r'^---[ \t]*$', text, re.M):
+                local, _ = read_markdown(_TITLE.sub('', text), self.base, fail_on_warnings=False)
+                own.update(local['meta'])
+        for key in shadowed:
+            if key in own:
+                tree['meta'][key] = own[key]
+            else:
+                del tree['meta'][key]
 
     def _insert(self, blocks, in_layout, base):
         result = []
@@ -303,7 +362,7 @@ def resolve_instance_ids(parts, origins):
                 target[0] = "#" + renamed[fragment]
 
 
-def read_parts(sections, sources, base, reference_dirs):
+def read_parts(sections, sources, base, reference_dirs, *, title_only=False):
     """Let Pandoc resolve cross-file definitions with the defining source name."""
     with TemporaryDirectory(prefix="pandoc-parts-") as folder:
         work = Path(folder)
@@ -319,18 +378,29 @@ def read_parts(sections, sources, base, reference_dirs):
             files[filename] = path
         # A defaults file avoids a command-line length limit for large assemblies.
         (work / "inputs.json").write_text(json.dumps({"input-files": list(files)}), encoding="utf-8")
-        args = [pandoc_executable(), "--defaults=inputs.json", "-f", PANDOC_FORMAT + "+rebase_relative_paths",
+        reader = PANDOC_FORMAT + "+rebase_relative_paths"
+        if title_only:
+            reader += "-yaml_metadata_block"
+        args = [pandoc_executable(), "--defaults=inputs.json", "-f", reader,
                 "-t", "json", "--log=reader.json"]
         result = subprocess.run(args, cwd=work, input=b"", capture_output=True)
         events = [] if result.returncode else json.loads((work / "reader.json").read_text(encoding="utf-8"))
-        if result.returncode or any(e["verbosity"] == "WARNING" and e["type"] != "DuplicateIdentifier"
-                                    for e in events):
+        warnings = any(e["verbosity"] == "WARNING" and e["type"] != "DuplicateIdentifier" for e in events)
+        if result.returncode or (warnings and not title_only):
             message = result.stderr.decode("utf-8", errors="replace").strip()
             for filename, path in files.items():
                 message = message.replace(filename, str(path))
             raise ValueError(message)
 
-    tree = decode_markdown(result.stdout, base)
+    tree = json.loads(result.stdout) if title_only else decode_markdown(result.stdout, base)
+    # Metadata is emitted at entry scope and does not pass through the binding scan.
+    for kind in ('Image', 'Link'):
+        for _, _, target in nodes(tree['meta'], kind):
+            alias, slash, remainder = target[0].partition('/')
+            if slash and alias in origins:
+                target[0] = relative_target(remainder, origins[alias], base)
+    if title_only:
+        return tree['meta']
     blocks = tree["blocks"]
     if [b["c"][0][0] if b["t"] == "Div" else None for b in blocks] != list(sources):
         raise ValueError("Expansion lost a template boundary")

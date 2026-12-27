@@ -1,13 +1,16 @@
 """Structured diagnostics shared by library callers and the CLI."""
+from contextlib import contextmanager
 
 
 class DiagnosticError(ValueError):
-    def __init__(self, code, message, *, path=None, field=None, hint=None):
+    def __init__(self, code, message, *, path=None, field=None, hint=None, stage=None, extension=None):
         self.code = code
         self.message = message
         self.path = str(path) if path is not None else None
         self.field = field
         self.hint = hint
+        self.stage = stage
+        self.extension = extension
         self.cycle = ()
         super().__init__(message)
 
@@ -20,9 +23,10 @@ class DiagnosticError(ValueError):
         return error
 
     def __str__(self):
-        if self.path and not self.message.startswith(self.path):
-            return f'{self.path}: {self.message}'
-        return self.message
+        message = self.message
+        if self.path and not message.startswith(self.path):
+            message = f'{self.path}: {message}'
+        return f'[{self.stage} {self.extension}] {message}' if self.stage else message
 
     def at(self, path):
         if self.path is None:
@@ -30,4 +34,26 @@ class DiagnosticError(ValueError):
         return self
 
     def as_dict(self):
-        return dict(code=self.code, message=self.message, path=self.path, field=self.field, hint=self.hint)
+        result = dict(code=self.code, message=self.message, path=self.path, field=self.field, hint=self.hint)
+        if self.stage:
+            result.update(stage=self.stage, extension=self.extension)
+        return result
+
+
+@contextmanager
+def extension_boundary(stage, name, path):
+    """Attach the innermost invocation to errors without hiding an existing diagnostic."""
+    try:
+        yield
+    except DiagnosticError as error:
+        error.at(path)
+        if error.stage is None:
+            error.stage, error.extension = stage, name
+            if error.code == 'invalid_ast' and stage in ('parser', 'renderer'):
+                error.code = f'invalid_{stage}_result'
+        raise
+    except Exception as error:
+        code = 'io_error' if isinstance(error, OSError) else 'extension_failed'
+        raise DiagnosticError(code, str(error) or type(error).__name__, path=path,
+                              stage=stage, extension=name,
+                              hint='Check this extension and its input values.') from error

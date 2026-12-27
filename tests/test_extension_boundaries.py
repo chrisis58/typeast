@@ -1,0 +1,424 @@
+"""Extension contracts shared by the core, workspace checks and CLI diagnostics."""
+from contextlib import redirect_stderr, redirect_stdout
+from io import BytesIO, StringIO
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from zipfile import ZipFile
+
+from lxml import etree
+
+from typeast import RenderEngine, parser, post_parse, pre_parse, pre_render, renderer, render_docx
+from typeast.engine import DiagnosticError, nodes, parse_markdown
+from typeast.workspace import WorkspaceEngine, check, inspect_pipeline
+from typeast.workspace.cli import main
+
+
+class BoundaryTests(unittest.TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        self.write('pyproject.toml', '[tool.typeast]\n')
+        self.entry = self.write('main.md', 'Body')
+
+    def write(self, name, contents):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(contents, encoding='utf-8')
+        return path
+
+    def query_error(self, *args):
+        out = StringIO()
+        with redirect_stdout(out), redirect_stderr(StringIO()), self.assertRaises(SystemExit) as caught:
+            main([*args, '--json'])
+        self.assertEqual(caught.exception.code, 1)
+        response = json.loads(out.getvalue())
+        self.assertFalse(response['ok'])
+        error, = response['diagnostics']
+        return error
+
+    def test_layout_attributes_and_docx_bookmarks_survive_dispatch(self):
+        self.write('part.md', '---\nlayout: page-layout\n---\n[leaf](leaf.md){.compose}')
+        self.write('leaf.md', '# Heading\n\nBody')
+        for content in ('::: {#part .chapter layout="page-layout" lang="en"}\n\n# Heading\n\n:::',
+                        '[part](part.md){.compose #part}'):
+            with self.subTest(content=content):
+                self.write('main.md', '[Go](#part)\n\n' + content)
+                engine = RenderEngine()
+                before = engine.expand(self.entry)['blocks']
+                after = engine.render(self.entry)['blocks']
+                attr, = [a for a, _ in nodes(before, 'Div') if a[0] == 'part']
+                kept, = [a for a, _ in nodes(after, 'Div') if a[0] == 'part']
+                self.assertEqual(kept, [attr[0], attr[1], [pair for pair in attr[2] if pair[0] != 'layout']])
+                self.assertFalse(list(nodes(after, 'CodeBlock')))
+                with ZipFile(BytesIO(render_docx(self.entry))) as doc:
+                    xml = etree.fromstring(doc.read('word/document.xml'))
+                self.assertIn('part', xml.xpath('//w:hyperlink/@w:anchor', namespaces=xml.nsmap))
+                self.assertEqual(xml.xpath('//w:bookmarkStart/@w:name', namespaces=xml.nsmap).count('part'), 1)
+
+    def test_pandoc_title_survives_assembly_and_docx(self):
+        self.write('leaf.md', '% Local title\n% Local author\n\nBody')
+        for body in ('Body', '[leaf](leaf.md){.compose}'):
+            with self.subTest(body=body):
+                self.write('main.md', '% A *book*\n% Writer\n\n' + body)
+                engine = RenderEngine()
+                for build in (engine.expand, engine.render):
+                    tree = build(self.entry)
+                    self.assertEqual(tree['meta']['title']['c'][-1]['t'], 'Emph')
+                    self.assertEqual(tree['meta']['author']['c'][0]['c'][0]['c'], 'Writer')
+                    self.assertNotIn('%', list(nodes(tree['blocks'], 'Str')))
+                with ZipFile(BytesIO(render_docx(self.entry))) as doc:
+                    xml = etree.fromstring(doc.read('docProps/core.xml'))
+                    self.assertEqual(xml.xpath('//dc:creator/text()', namespaces=xml.nsmap), ['Writer'])
+                    self.assertEqual(xml.xpath('//dc:title/text()', namespaces=xml.nsmap), ['A book'])
+
+    def test_parser_metadata_is_lowest_priority_and_hook_edits_win(self):
+        observed = []
+
+        @parser('extract')
+        def extract(ctx):
+            tree = parse_markdown('% *Document*\n% Writer\n\nBody', self.root)
+            tree['meta']['info'] = {'t': 'MetaMap', 'c': {
+                key: {'t': 'MetaString', 'c': 'parser'} for key in ('a', 'b', 'c', 'd', 'e')}}
+            tree['meta']['abstract'] = {'t': 'MetaBlocks', 'c': tree['blocks']}
+            return tree
+
+        @post_parse('review')
+        def review(ctx):
+            observed.append((ctx.meta['title'], ctx.meta['info'], ctx.meta['author']))
+            ctx.ast['meta']['title'] = 'Edited'
+            del ctx.ast['meta']['author']
+
+        self.write('pyproject.toml', '[tool.typeast]\ndefaults = "defaults.yml"\n')
+        self.write('defaults.yml', 'info: {b: defaults, c: defaults}\n')
+        self.write('main.md', '---\nparser: extract\nbuild: {profile: paper, post-parse: [review]}\n'
+                   'info: {c: entry, d: entry}\nprofiles: {paper: {info: {d: profile, e: profile}}}\n---\nBody')
+        engine = WorkspaceEngine(self.root, self.entry)
+        engine.register(extract, review)
+        expanded = engine.expand(self.entry)
+        self.assertEqual(expanded['meta']['title']['c'][0]['t'], 'Emph')
+        tree = engine.render(self.entry, overrides={'info': {'e': 'runtime'}})
+        self.assertEqual(observed, [('Document', dict(a='parser', b='defaults', c='entry', d='profile',
+                                                     e='runtime'), ['Writer'])])
+        self.assertEqual(tree['meta']['title'], {'t': 'MetaString', 'c': 'Edited'})
+        self.assertNotIn('author', tree['meta'])
+        self.assertEqual(tree['meta']['abstract']['t'], 'MetaBlocks')
+        self.write('main.md', '---\ntitle: Document\n---\nBody')
+        self.assertEqual(engine.render(self.entry)['meta']['title']['t'], 'MetaString')
+
+    def test_parser_child_metadata_stays_local(self):
+        seen = []
+
+        @parser('extract')
+        def extract(ctx):
+            return parse_markdown('% *Child*\n\nBody', self.root)
+
+        @renderer('note')
+        def note(ctx):
+            seen.append(ctx.meta['title'])
+            return ctx.blocks
+
+        self.write('main.md', '---\ntitle: Parent\n---\n[leaf](leaf.md){.compose}')
+        self.write('leaf.md', '---\nparser: extract\nrenderer: note\n---\nBody')
+        tree = RenderEngine(extract, note).render(self.entry)
+        self.assertEqual(seen, ['Child'])
+        self.assertEqual(tree['meta']['title']['c'], 'Parent')
+
+    def test_invalid_ast_is_attributed_to_the_callback_before_the_next_consumer(self):
+        for stage, decorator in [('post-parse', post_parse), ('pre-render', pre_render)]:
+            for kind, value, field in [
+                    ('blocks', ['bad'], 'blocks[0]'), ('blocks', None, 'blocks'),
+                    ('blocks', [{'t': 'Invalid'}], 'blocks[0].t'),
+                    ('blocks', [{'t': 'Div', 'c': [[], []]}], 'blocks[0].c[0]'),
+                    ('blocks', [{'t': 'Para', 'c': [{'t': 'Image', 'c': []}]}], 'blocks[0].c[0].c'),
+                    ('meta', [], 'meta'), ('pandoc-api-version', [True, 23], 'pandoc-api-version')]:
+                with self.subTest(stage=stage, field=field):
+                    @decorator('broken')
+                    def broken(ctx):
+                        if value is None:
+                            del ctx.ast[kind]
+                        else:
+                            ctx.ast[kind] = value
+
+                    self.write('main.md', f'---\nbuild: {{{stage}: [broken]}}\n---\nBody')
+                    engine = WorkspaceEngine(self.root, self.entry)
+                    engine.register(broken)
+                    with self.assertRaises(DiagnosticError) as caught:
+                        if stage == 'post-parse':
+                            engine.check_assembly()
+                        else:
+                            engine.render(self.entry)
+                    error = caught.exception
+                    self.assertEqual((error.code, error.stage, error.extension, error.field),
+                                     ('invalid_ast', stage, 'broken', field))
+                    self.assertEqual(error.path, str(self.entry))
+                    self.assertEqual(engine.trace.hooks[stage][0]['broken']['status'], 'failed')
+                    self.assertFalse(engine.trace.renderers)
+
+    def test_parser_result_and_structural_configuration_are_checked_at_source(self):
+        @parser('broken')
+        def broken(ctx):
+            doc = {'blocks': [], 'meta': {}, 'pandoc-api-version': [1, 23]}
+            change(ctx, doc)
+            return doc
+
+        self.write('main.md', '---\nparser: broken\n---\nText')
+        for change, code, field in [
+                (lambda ctx, d: d.pop('meta'), 'invalid_parser_result', 'meta'),
+                (lambda ctx, d: d.update(meta=1), 'invalid_parser_result', 'meta'),
+                (lambda ctx, d: d.update(meta={'title': 42}), 'invalid_parser_result', 'meta.title'),
+                (lambda ctx, d: d.update(meta={'build': {'t': 'MetaMap', 'c': {}}}),
+                 'frozen_entry_config', 'meta.build'),
+                (lambda ctx, d: setattr(ctx.template, 'renderer', 'oops'), 'frozen_entry_config', 'renderer'),
+                (lambda ctx, d: setattr(ctx.template, 'parser', 'oops'), 'frozen_entry_config', 'parser')]:
+            with self.subTest(field=field):
+                with self.assertRaises(DiagnosticError) as caught:
+                    RenderEngine(broken).expand(self.entry)
+                error = caught.exception
+                self.assertEqual((error.code, error.field, error.stage, error.extension),
+                                 (code, field, 'parser', 'broken'))
+
+    def test_cli_check_and_inspect_return_the_same_diagnostic(self):
+        self.write('pyproject.toml', '[tool.typeast]\nplugins=[{factory="local::Plugin",path="src"}]\n')
+        self.write('src/local/__init__.py', '''from typeast import post_parse
+
+@post_parse("broken")
+def broken(ctx):
+    ctx.ast["blocks"] = ["bad"]
+
+class Plugin:
+    def __init__(self, root, options):
+        pass
+    def install(self, engine):
+        engine.register(broken)
+''')
+        self.write('main.md', '---\nbuild: {post-parse: [broken]}\n---\nBody')
+        failure = self.query_error('check', str(self.entry))
+        self.assertEqual(self.query_error('inspect', 'pipeline', str(self.entry)), failure)
+        self.assertEqual(failure['path'], str(self.entry))
+        self.assertEqual(failure['field'], 'blocks[0]')
+        self.assertEqual(failure['stage'], 'post-parse')
+        self.assertEqual(failure['extension'], 'broken')
+        self.assertEqual(failure['code'], 'invalid_ast')
+        self.assertTrue(failure['hint'])
+
+    def test_nested_callback_errors_keep_the_innermost_source_and_cause(self):
+        @parser('outer')
+        def outer(ctx):
+            return ctx.parse(ctx.load_template('leaf.md'))
+
+        @parser('inner')
+        def inner(ctx):
+            raise KeyError('label')
+
+        self.write('main.md', '---\nparser: outer\n---\nBody')
+        leaf = self.write('leaf.md', '---\nparser: inner\n---\nBody')
+        with self.assertRaises(DiagnosticError) as caught:
+            RenderEngine(outer, inner).render(self.entry)
+        error = caught.exception
+        self.assertIsInstance(error.__cause__, KeyError)
+        self.assertEqual((error.stage, error.extension, error.path), ('parser', 'inner', str(leaf)))
+        self.assertIn('inner', str(error))
+
+    def test_renderer_result_has_a_precise_block_path(self):
+        @renderer('broken')
+        def broken(ctx):
+            return [{'t': 'BlockQuote', 'c': [None]}]
+
+        self.write('main.md', '---\nrenderer: broken\n---\nBody')
+        with self.assertRaises(DiagnosticError) as caught:
+            RenderEngine(broken).render(self.entry)
+        error = caught.exception
+        self.assertEqual((error.stage, error.extension, error.code, error.field),
+                         ('renderer', 'broken', 'invalid_renderer_result', 'blocks[0].c[0]'))
+
+    def test_explicit_namespaces_require_an_owner_before_callbacks_but_presets_can_be_shared(self):
+        @pre_parse('observe')
+        def observe(ctx):
+            seen.append(ctx.template.path)
+            return ctx.template
+
+        seen = []
+        self.write('main.md', '---\nparams:\n  renderer: {not-installed: {label: test}}\n---\nText')
+        check(self.entry)
+        engine = RenderEngine(observe)
+        for kind in ('parser', 'renderer', 'layout', 'hook'):
+            field = f'params.{kind}.not-installed'
+            with self.subTest(kind=kind):
+                options = {'params': {kind: {'not-installed': {'label': 'a'}}}}
+                for command in (check, inspect_pipeline):
+                    with self.assertRaises(DiagnosticError) as caught:
+                        command(self.entry, overrides=options)
+                    self.assertEqual((caught.exception.code, caught.exception.field), (f'unknown_{kind}', field))
+                diagnostic = self.query_error('check', str(self.entry), '--set', f'{field}.label=a')
+                self.assertEqual((diagnostic['code'], diagnostic['field']), (f'unknown_{kind}', field))
+                with self.assertRaises(DiagnosticError):
+                    engine.render(self.entry, overrides={**options, 'build': {'pre-parse': ['observe']}})
+        self.assertEqual(seen, [])
+        check(self.entry, overrides={'params': {'layout': {'page-layout': {'header': {'text': 'Example'}}}}})
+
+    def test_composed_yaml_metadata_does_not_cross_template_boundaries(self):
+        seen = []
+
+        @renderer('chapter')
+        def chapter(ctx):
+            seen.append((ctx.meta['lang'], ctx.meta['title']))
+            return ctx.blocks
+
+        self.write('main.md', '% *Book*\n  title\n% Writer\n\nIntro\n\n---\nlang: en\n---\n\n'
+                   '[A](a.md){.compose}\n\n[B](a.md){.compose}\n\n[ref]: https://example.org\n')
+        self.write('a.md', '---\nrenderer: chapter\n---\n% Local\n\n[ref]\n\n---\nlang: fr\n---\n')
+        tree = RenderEngine(chapter).render(self.entry)
+        self.assertEqual(seen, [('fr', 'Local'), ('fr', 'Local')])
+        self.assertEqual(tree['meta']['lang']['c'][0]['c'], 'en')
+        self.assertEqual(tree['meta']['title']['c'][0]['t'], 'Emph')
+        self.assertEqual([link[2][0] for link in nodes(tree['blocks'], 'Link')], ['https://example.org'] * 2)
+
+    def test_explicit_values_win_even_when_false_empty_or_same_plain_text(self):
+        @parser('extract')
+        def extract(ctx):
+            text = {'t': 'MetaInlines', 'c': [{'t': 'Emph', 'c': [{'t': 'Str', 'c': 'Title'}]}]}
+            fields = {key: text for key in ('title', 'subtitle', 'enabled', 'count', 'other')}
+            fields['author'] = {'t': 'MetaList', 'c': [text]}
+            fields['info'] = {'t': 'MetaMap', 'c': {'caption': text, 'omit': text}}
+            return {'pandoc-api-version': [1, 23], 'meta': fields, 'blocks': []}
+
+        self.write('main.md', '---\nparser: extract\ntitle: Title\nsubtitle: null\nauthor: []\n'
+                   'enabled: false\ncount: 0\nother: ""\ninfo: {omit: null}\n---\n')
+        meta = RenderEngine(extract).render(self.entry)['meta']
+        self.assertEqual(meta['title'], {'t': 'MetaString', 'c': 'Title'})
+        self.assertEqual(meta['subtitle']['c'], '')
+        self.assertEqual(meta['author']['c'], [])
+        self.assertEqual(meta['enabled'], {'t': 'MetaBool', 'c': False})
+        self.assertEqual(meta['count']['c'], '0')
+        self.assertEqual(meta['other']['c'], '')
+        self.assertEqual(meta['info']['c']['omit']['c'], '')
+        self.assertEqual(meta['info']['c']['caption']['c'][0]['t'], 'Emph')
+
+    def test_invalid_nested_blocks_do_not_reach_pandoc(self):
+        @post_parse('break-table')
+        def break_table(ctx):
+            table, = nodes(ctx.ast['blocks'], 'Table')
+            table[4][0][3][0][1][0][4].append('oops')
+
+        self.write('main.md', '---\nbuild: {post-parse: [break-table]}\n---\n'
+                   '| A | B |\n|---|---|\n| X | Y |\n')
+        with self.assertRaises(DiagnosticError) as caught:
+            RenderEngine(break_table).render(self.entry)
+        self.assertEqual(caught.exception.field, 'blocks[0].c[4][0][3][0][1][0][4][1]')
+        self.assertEqual(caught.exception.extension, 'break-table')
+
+    def test_ast_hooks_edit_the_document_in_place(self):
+        @post_parse('replace')
+        def replace(ctx):
+            ctx.ast = {}
+
+        @post_parse('return')
+        def return_ast(ctx):
+            return ctx.ast
+
+        for name in ('replace', 'return'):
+            self.write('main.md', f'---\nbuild: {{post-parse: [{name}]}}\n---\nText')
+            with self.subTest(name=name):
+                with self.assertRaises(DiagnosticError) as caught:
+                    RenderEngine(replace, return_ast).render(self.entry)
+                self.assertEqual((caught.exception.code, caught.exception.extension), ('invalid_ast', name))
+
+    def test_selected_explicit_profile_targets_are_validated(self):
+        options = {'profiles': {'paper': {'params': {'layout': {'undefined': {'number': 1}}}}}}
+        check(self.entry, overrides=options)
+        with self.assertRaises(DiagnosticError) as caught:
+            check(self.entry, profile='paper', overrides=options)
+        self.assertEqual(caught.exception.field, 'params.layout.undefined')
+        options['profiles']['paper']['params'] = None
+        options['params'] = {'layout': {'page-layout': {}}}
+        with self.assertRaises(DiagnosticError) as caught:
+            check(self.entry, profile='paper', overrides=options)
+        self.assertEqual(caught.exception.code, 'invalid_params')
+
+    def test_configuration_errors_belong_to_the_writer(self):
+        @pre_parse('start')
+        def start(ctx):
+            if stage == 'pre-parse':
+                ctx.template.params['params'] = {'layout': {'bad': None}}
+            return ctx.template
+
+        @parser('extract')
+        def extract(ctx):
+            if stage == 'parser':
+                ctx.template.params['params'] = {'layout': {'bad': None}}
+            return parse_markdown(ctx.template.body, self.root)
+
+        self.write('main.md', '---\nparser: extract\nbuild: {pre-parse: [start]}\n---\nBody')
+        for stage, name in [('pre-parse', 'start'), ('parser', 'extract')]:
+            engine = RenderEngine(start, extract)
+            with self.assertRaises(DiagnosticError) as caught:
+                engine.render(self.entry)
+            error = caught.exception
+            self.assertEqual((error.stage, error.extension, error.field), (stage, name, 'params.layout.bad'))
+            record = engine.trace.parsers if stage == 'parser' else engine.trace.hooks[stage]
+            self.assertEqual(record[0][name]['status'], 'failed')
+
+    def test_callback_exceptions_have_a_cause_and_an_owner(self):
+        @post_parse('broken')
+        def broken(ctx):
+            raise cause
+
+        self.write('main.md', '---\nbuild: {post-parse: [broken]}\n---\nText')
+        for cause, code in [(FileNotFoundError('sample'), 'io_error'), (ZeroDivisionError(), 'extension_failed')]:
+            with self.assertRaises(DiagnosticError) as caught:
+                RenderEngine(broken).render(self.entry)
+            error = caught.exception
+            self.assertEqual((error.code, error.stage, error.extension), (code, 'post-parse', 'broken'))
+            self.assertIs(error.__cause__, cause)
+
+    def test_unused_binding_warnings_wait_for_pre_render_and_reset_between_runs(self):
+        @renderer('card')
+        def card(ctx):
+            return ctx.blocks
+
+        @pre_render('add-layout')
+        def add_layout(ctx):
+            ctx.ast['meta']['layout'] = 'page-layout'
+
+        messages = []
+        engine = RenderEngine(card, add_layout, progress=messages.append)
+        overrides = {'params': {'renderer': {'card': {'label': 'A'}},
+                                'layout': {'page-layout': {'header': {'text': 'Example'}}}}}
+        self.write('main.md', '---\nbuild: {pre-render: [add-layout]}\n---\nText')
+        engine.render(self.entry, overrides=overrides)
+        self.assertEqual(len([s for s in messages if 'params.renderer.card' in s]), 1)
+        self.assertFalse(any('params.layout.page-layout' in s for s in messages))
+        messages.clear()
+        self.write('main.md', '---\nparams: {renderer: {card: {label: preset}}}\n---\nText')
+        engine.render(self.entry)
+        self.assertFalse(any('params.renderer.card' in s for s in messages))
+        engine.render(self.entry, overrides=overrides)
+        self.assertEqual(len([s for s in messages if 'params.layout.page-layout' in s]), 1)
+
+    def test_entry_title_uses_joint_notes_and_relative_link_definitions(self):
+        self.write('main.md', '% [Book][guide][^n]\n% Writer\n\n[part](chapters/part.md){.compose}')
+        for extra in ('', '---\ntitle: Chapter\n---\n\n'):
+            with self.subTest(extra=extra):
+                self.write('chapters/part.md', '% Child\n\nText\n\n' + extra +
+                           '[guide]: guide.pdf\n\n[^n]: Note text\n')
+                tree = RenderEngine().render(self.entry)
+                title = tree['meta']['title']
+                link, = nodes(title, 'Link')
+                self.assertEqual(link[2][0], 'chapters/guide.pdf')
+                note, = nodes(title, 'Note')
+                self.assertIn('Note', list(nodes(note, 'Str')))
+
+    def test_child_yaml_cannot_replace_an_entry_title_or_schedule_a_build(self):
+        self.write('main.md', '% *Book*\n\n[part](part.md){.compose}')
+        self.write('part.md', 'Chapter\n\n---\ntitle: Chapter\nlocal: only\n---\n\nText')
+        tree = RenderEngine().expand(self.entry)
+        self.assertEqual(tree['meta']['title']['c'][0]['t'], 'Emph')
+        self.assertNotIn('local', tree['meta'])
+        leaf = self.write('part.md', 'Chapter\n\n---\nbuild: {post-parse: [other]}\n---\n\nText')
+        with self.assertRaises(DiagnosticError) as caught:
+            RenderEngine().expand(self.entry)
+        self.assertEqual(caught.exception.code, 'frozen_entry_config')
+        self.assertEqual(caught.exception.path, str(leaf))

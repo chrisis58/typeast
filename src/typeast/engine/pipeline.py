@@ -14,15 +14,15 @@ import subprocess
 from types import MappingProxyType
 from urllib.parse import quote, unquote, urlsplit
 
-from .diagnostics import DiagnosticError
-from .execution import Execution, ExecutionTrace, emit_progress
+from .diagnostics import DiagnosticError, extension_boundary
+from .execution import Execution, ExecutionTrace, emit_progress, extension_logger
 from .extensions import HOOK_KINDS, TemplateAlias, extension_handlers, hook_registration
 from .html_blocks import normalize_col_tags, normalize_html_blocks
 from .html_images import normalize_html_images
 from .bindings import (Binding, BindingPlan, arguments, binding_name, hook_views, owns_section,
                        source_name, sync_edits, take_source, with_source)
 from .metadata import (build_metadata, local_parameters,
-                       merge_metadata, metadata_mapping, resolve_metadata_includes, resolve_profile,
+                       merge_metadata, merge_parser_meta, metadata_mapping, resolve_metadata_includes, resolve_profile,
                        same_value, to_meta, yaml_mapping)
 from .options import bind_options
 from .parameters import Metadata, namespaces, view
@@ -30,6 +30,7 @@ from .providers import Scope, provided
 from .sections import SectionNode, SectionWriter
 from .styles import ResolvedStyles, StyleRegistry, StyleSet, explicit_style_keys
 from .resources import image_target, relative_image
+from .validation import validate_blocks, validate_document
 
 PANDOC_FORMAT = "markdown+fenced_divs"
 FRONT_MATTER = re.compile(r"\A(?:[ \t]*\n)*---[ \t]*\n(?P<yaml>.*?)^(?:---|\.\.\.)[ \t]*(?:\n|\Z)", re.M | re.S)
@@ -245,11 +246,12 @@ def rebase_resources(blocks, directory, base, *, kinds=("Image", "Link")):
             target[0] = relative_target(target[0], directory, base)
 
 
-def _renderer_result(blocks, name, path):
-    if not isinstance(blocks, list) or any(not isinstance(b, dict) or not isinstance(b.get('t'), str)
-                                           for b in blocks):
-        raise DiagnosticError('invalid_renderer_result', f'renderer {name!r}: expected a list of Pandoc blocks',
-                              path=path, field='renderer')
+def _unbind(div, blocks):
+    """Consume the binding, preserving Pandoc anchors, classes and other attributes."""
+    identifier, classes, attrs = div['c'][0]
+    attrs = [pair for pair in attrs if pair[0] not in ('renderer', 'layout', 'render-disable-section')]
+    if identifier or classes or attrs:
+        return [{'t': 'Div', 'c': [[identifier, classes, attrs], blocks]}]
     return blocks
 
 
@@ -297,6 +299,8 @@ class RenderPipeline:
         self.effective_profile = None
         self._entry_build = {}
         self._entry_params = {}
+        self._native_meta = None
+        self._binding_overrides = set()
         self._style_renderers = set()
         self._style_keys = set()
 
@@ -491,9 +495,25 @@ class RenderPipeline:
                                   field="renderer", hint="Check the renderer name and registered plugins.")
         return template
 
-    def _select_hooks(self, template, overrides, *, excluded=()):
-        """Filter the selected profile's queues before parsing, never add an implicit hook."""
-        requested = (overrides or {}).get('params', {}).get('hook', {})
+    def _select_runtime(self, template, overrides, *, excluded=()):
+        """Check explicitly targeted extensions before running any callbacks."""
+        owners = {'parser': self.parsers, 'renderer': self.renderers, 'layout': self.layouts, 'hook': self._hooks}
+        overrides = overrides or {}
+        profile = overrides.get('profiles', {}).get(self.effective_profile, {})
+        requested = set()
+        # Only explicit runtime values require registration. Presets can supply
+        # defaults shared by several workspaces with different plugin sets.
+        for source in (profile, overrides):
+            for kind, entries in namespaces(source, template.path).items():
+                for name in entries:
+                    if name not in owners[kind]:
+                        raise DiagnosticError(f'unknown_{kind}', f'Unknown {kind}: {name!r}', path=template.path,
+                                              field=f'params.{kind}.{name}',
+                                              hint=f'List registered {kind}s with typeast inspect {kind}s.')
+                    if kind == 'hook':
+                        requested.add(name)
+                    elif kind in ('renderer', 'layout'):
+                        self._binding_overrides.add((kind, name))
         if not self.skip_hooks and not requested:
             return
         build = build_metadata(template.params, template.path)
@@ -508,15 +528,13 @@ class RenderPipeline:
 
         # YAML can keep defaults for inactive hooks. An explicit runtime request
         # must have an owner in this build so mistakes fail before any callbacks.
-        for name in requested:
-            step = self._hooks.get(name)
-            if step is None:
-                raise DiagnosticError('unknown_hook', f'Unknown hook: {name!r}', path=template.path,
-                                      field=f'params.hook.{name}')
+        for name in sorted(requested):
+            step = self._hooks[name]
             if step.stage in excluded or not any(isinstance(build.get(key), list) and name in build[key]
                                                   for key in _queue_fields(step.stage)):
                 raise DiagnosticError('inactive_hook', f'{name} is not scheduled in build.{step.stage}',
-                                      path=template.path, field=f'params.hook.{name}')
+                                      path=template.path, field=f'params.hook.{name}',
+                                      hint=f'Schedule {name!r} in build.{step.stage} or remove the override.')
 
     def _resolve_template(self, template, *, child=False, overrides=None, profile=None):
         if not child:
@@ -524,7 +542,7 @@ class RenderPipeline:
                 template.params, template.path, self.build_profile if profile is None else profile,
                 overrides=overrides, packages=self._include_packages)
             self._entry_params = namespaces(template.params, template.path)
-            self._select_hooks(template, overrides)
+            self._select_runtime(template, overrides)
             template.renderer = template.params.pop('renderer', template.renderer)
         return template
 
@@ -682,25 +700,30 @@ class RenderPipeline:
             template = self._load(path, child=True)
         return template
 
-    def _check_entry_config(self, params, path, stage, name):
+    def _check_entry_config(self, params, path, stage, name, *, child=False):
         """Extensions may rewrite content, but cannot reschedule a loaded entry."""
         if not isinstance(params, dict):
             raise DiagnosticError('invalid_template', f'{stage} {name!r} must leave entry parameters as a mapping',
                                   path=path)
         field = next((key for key in ('profiles', 'include', 'parser', 'renderer') if key in params), None)
         build = params.get('build', {})
-        if not same_value(self._entry_build, build):
+        expected = {} if child else self._entry_build
+        if not same_value(expected, build):
             field = 'build'
             if isinstance(build, dict) and 'build' in params:
-                for key in sorted(self._entry_build.keys() | build.keys(), key=str):
-                    if (key not in build or key not in self._entry_build
-                            or not same_value(build[key], self._entry_build[key])):
+                for key in sorted(expected.keys() | build.keys(), key=str):
+                    if key not in build or key not in expected or not same_value(build[key], expected[key]):
                         field = f'build.{key}'
                         break
         if field:
             raise DiagnosticError('frozen_entry_config', f'{stage} {name!r} changed {field} after loading',
                                   field=field, path=path,
                                   hint='Set build options and profiles on the source entry before expansion.')
+        # Source callbacks can edit the template directly. Diagnose a bad edit
+        # before the next extension reads it. AST hooks are rescanned immediately.
+        if stage in ('pre-parse', 'parser'):
+            namespaces(params, path)
+            provided(params, path)
 
     def _prepare_source(self, template):
         try:
@@ -710,7 +733,7 @@ class RenderPipeline:
             if not build:
                 template.params.pop("build", None)
             for name, prepare in steps:
-                with self.trace.run("pre-parse", name) as run:
+                with extension_boundary('pre-parse', name, template.path), self.trace.run('pre-parse', name) as run:
                     meta = self._hook_meta(name, template.params, template.path)
                     result = prepare(PreParseContext(template, meta=meta, log=run.log, report=run.report))
                     if not isinstance(result, Template):
@@ -731,7 +754,8 @@ class RenderPipeline:
         if path in parents:
             raise DiagnosticError.template_cycle((*parents, path))
         name = self._resolve_names(template).parser
-        with self.trace.parser(name, source=source_name(path, self._source.parent)) as run:
+        with (extension_boundary('parser', name, path),
+              self.trace.parser(name, source=source_name(path, self._source.parent)) as run):
             options = namespaces(template.params, path)
             if not parents:
                 self._entry_params = options
@@ -745,28 +769,18 @@ class RenderPipeline:
             ctx = ParserContext(template, self.effective_profile, self._load_input, parse_child,
                                 self._check_parameters, self._parser_renderers, self._reference_dirs,
                                 meta=meta, log=run.log, report=run.report)
-            try:
-                tree = self.parsers[name](ctx)
-                if not parents:
-                    self._check_entry_config(template.params, path, 'parser', name)
-                version = tree.get('pandoc-api-version') if isinstance(tree, dict) else None
-                blocks = tree.get('blocks') if isinstance(tree, dict) else None
-                if not isinstance(blocks, list) or any(
-                        not isinstance(block, dict) or not isinstance(block.get('t'), str) or not block['t']
-                        for block in blocks):
-                    raise DiagnosticError('invalid_parser_result', f'{name}: expected a list of Pandoc blocks',
-                                          field='parser', path=path)
-                if (not isinstance(version, list) or len(version) < 2
-                        or any(type(n) is not int or n < 0 for n in version)):
-                    raise DiagnosticError('invalid_parser_result', f'{name}: expected a valid pandoc-api-version',
-                                          field='parser', path=path,
-                                          hint='Return the document produced by parse_markdown, including its API version.')
-                return tree
-            except DiagnosticError as error:
-                error.at(path)
-                raise
-            except ValueError as exc:
-                raise DiagnosticError('invalid_template', str(exc), path=path, field='parser') from exc
+            structural = {'parser': name, 'renderer': template.renderer, 'path': template.path}
+            tree = self.parsers[name](ctx)
+            for field, expected in structural.items():
+                if getattr(template, field) != expected:
+                    raise DiagnosticError('frozen_entry_config', f'Parser {name!r} changed {field} after loading',
+                                          field=field, hint='Choose the source and its handlers before parsing.')
+            self._check_entry_config(template.params, path, 'parser', name, child=bool(parents))
+            validate_document(tree, native=True)
+            retained = merge_parser_meta(template.params, tree['meta'])
+            if not parents and retained:
+                self._native_meta = {'t': 'MetaMap', 'c': retained}
+            return tree
 
     def _parse_queue(self, build, stage):
         queue = build.pop(stage, [])
@@ -786,12 +800,14 @@ class RenderPipeline:
         root, tree, plan, containers = parsed
         context_type = {'post-parse': PostParseContext, 'pre-render': PreRenderContext}[stage]
         for name, prepare in steps:
-            with self.trace.run(stage, name) as run:
+            with extension_boundary(stage, name, root.path), self.trace.run(stage, name) as run:
                 meta = self._hook_meta(name, tree['meta'], root.path)
-                prepare(context_type(tree, root.path.parent, plan, meta=meta, log=run.log, report=run.report,
-                                     _progress=self._progress))
-                if not isinstance(tree.get('meta'), dict):
-                    raise ValueError(f'{root.path}: {name} must leave ast.meta as a mapping')
+                ctx = context_type(tree, root.path.parent, plan, meta=meta, log=run.log, report=run.report,
+                                   _progress=self._progress)
+                if prepare(ctx) is not None or ctx.ast is not tree:
+                    raise DiagnosticError('invalid_ast', 'AST hooks must edit ctx.ast in place and return None',
+                                          field='ast', hint='Edit ctx.ast["blocks"] or ctx.ast["meta"] directly.')
+                validate_document(tree)
                 self._check_entry_config(tree['meta'], root.path, stage, name)
                 root.params = tree['meta']
                 # Rebuild inside this hook's trace. The next consumer can use
@@ -854,7 +870,7 @@ class RenderPipeline:
         """Return the parser's Pandoc JSON without running AST hooks or renderers."""
         base = Path(source_base).resolve() if source_base else Path(target).resolve().parent
         _, tree = self._parser_output(target, base, overrides=overrides, profile=profile)
-        tree['meta'] = to_meta(tree['meta'])['c']
+        tree['meta'] = to_meta(tree['meta'], native=self._native_meta)['c']
         return tree
 
     def _dispatch_divs(self, value, ctx, base, plan, containers, wrap):
@@ -867,7 +883,7 @@ class RenderPipeline:
                 if id(item) in containers and id(item) not in plan:
                     body = containers[id(item)].blocks
                     self._dispatch_divs(body, ctx, base, plan, containers, wrap)
-                    output.extend(body)
+                    output.extend(_unbind(item, body))
                     continue
                 binding = plan.get(id(item))
                 if binding is None:
@@ -881,10 +897,7 @@ class RenderPipeline:
                 child = replace(ctx, blocks=binding.blocks, meta=meta, path=binding.path)
                 blocks = self._invoke_renderer(binding.node, child, base, plan, containers, wrap,
                                                div_id=binding.identifier)
-                identifier, classes, attrs = item['c'][0]
-                attrs = [pair for pair in attrs if pair[0] not in ('renderer', 'layout', 'render-disable-section')]
-                if identifier or classes or attrs:
-                    blocks = [{'t': 'Div', 'c': [[identifier, classes, attrs], blocks]}]
+                blocks = _unbind(item, blocks)
                 output.extend(wrap(binding, child, blocks) if wrap else blocks)
             value[:] = output
 
@@ -897,7 +910,7 @@ class RenderPipeline:
         with self.trace.renderer(name, **details) as callback_timer:
             if plan or containers:
                 self._dispatch_divs(ctx.blocks, ctx, base, plan, containers, wrap)
-            with callback_timer as run:
+            with extension_boundary('renderer', name, ctx.path), callback_timer as run:
                 ctx.log, ctx.report = run.log, run.report
                 writer = ctx.section = SectionWriter() if node.data is not None else None
                 try:
@@ -924,7 +937,7 @@ class RenderPipeline:
         # A decorated method's .render attribute is the original unbound function.
         callback = handler if ismethod(handler) else handler.render
         if name == "markdown":
-            return _renderer_result(callback(ctx), name, ctx.path)
+            return validate_blocks(callback(ctx))
         # Markdown images already use the entry's resource base. Resolve them
         # before dispatch so extensions can copy or wrap the original blocks.
         for _, _, target in nodes(ctx.blocks, "Image"):
@@ -932,7 +945,7 @@ class RenderPipeline:
                 url = urlsplit(target[0])
                 path = (base / unquote(url.path)).resolve()
                 target[0] = url._replace(path=image_target(path)).geturl()
-        blocks = _renderer_result(callback(ctx), name, ctx.path)
+        blocks = validate_blocks(callback(ctx))
         for _, _, target in nodes(blocks, "Image"):
             if relative_image(target[0]):
                 raise ValueError(f"{ctx.path}: renderer {name!r} returned relative image {target[0]!r}; "
@@ -956,6 +969,14 @@ class RenderPipeline:
 
     def _render_ast(self, parsed, *, wrap_part=None):
         root, tree, plan, containers = parsed
+        # A pre-render hook can still introduce a binding after preflight.
+        if self._binding_overrides:
+            active = {('renderer', root.renderer)}
+            active.update(('renderer', b.name) for b in plan.values())
+            active.update(('layout', scope.name) for scope in containers.values())
+            for kind, name in sorted(self._binding_overrides - active):
+                extension_logger(self.notify, progress=self._progress).warning(
+                    'Unused override: params.%s.%s has no binding in this document', kind, name)
         meta = self._render_metadata(tree)
         styles = ResolvedStyles(meta.get('docx', {}).get('styles', {}))
         fields = view(meta, 'renderer', root.renderer, Scope(meta.pop('provide', {})), entry=self._entry_params)
@@ -967,5 +988,5 @@ class RenderPipeline:
         self.notify("Resolve references and deferred renderers")
         for callback in ctx._deferred:
             callback()
-        tree['meta'] = to_meta(tree['meta'])['c']
+        tree['meta'] = to_meta(tree['meta'], native=self._native_meta)['c']
         return tree

@@ -20,6 +20,8 @@ The renderer and layout share the same ordinary fields through `ctx.meta`. Each 
 
 A document-level Div can declare both `renderer` and `layout`. A renderer-bound Div can also set `layout` in its first `.yaml .typeast-params` block. Composition and Markdown export preserve the binding. A layout-only Div can contain ordinary Markdown, renderer Divs or nested layouts. It can also group [composition links](compose.md). Nested nodes inside table cells or renderer Divs cannot switch physical sections. Ordinary classes retain Pandoc semantics.
 
+A Div such as `::: {#part .chapter layout="page-layout" lang="en"}` keeps its Pandoc ID, classes and ordinary attributes after rendering. The link `[Read the chapter](#part)` can target the resulting Word bookmark. Typeast consumes the `layout`, `renderer` and `render-disable-section` attributes. A container with no remaining attributes can be unwrapped.
+
 ````markdown
 ---
 docx:

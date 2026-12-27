@@ -31,7 +31,8 @@ def print_error(console, error, *, title='Error'):
             body = Group(tree, Text(f'Hint  {error.hint}'))
         else:
             body = Text(error.message)
-            for label, value in [('Source', error.path), ('Field', error.field), ('Hint', error.hint)]:
+            for label, value in [('Stage', error.stage), ('Extension', error.extension),
+                                 ('Source', error.path), ('Field', error.field), ('Hint', error.hint)]:
                 if value:
                     body.append(f'\n{label}  ', style='bold')
                     body.append(str(value))

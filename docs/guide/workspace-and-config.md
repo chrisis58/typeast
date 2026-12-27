@@ -177,6 +177,8 @@ For a source entry, Typeast applies these settings in order of increasing priori
 
 Mappings merge recursively by key. Lists and scalars replace earlier values (including `false` and `[]`).
 
+The parser runs after these settings have been resolved. Its Pandoc document metadata fills only missing content fields, including keys inside mappings. For example, a title from a Pandoc `%` title block is used when the entry has no configured title. An explicit `title: null` suppresses that fallback. See [Parser metadata](../extending/lifecycle-and-hooks#parser-metadata).
+
 ::: info Entry-only build control
 Only the **entry's** effective `build` configuration controls hook queues, output paths, and read-only status. Child templates and Div bindings cannot schedule or alter `build` steps when assembled—they use their own `build` settings only when built directly as the entry.
 :::

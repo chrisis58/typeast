@@ -44,6 +44,27 @@ chapters = template_alias("chapters", parser="chapter-list", renderer="markdown"
 - 返回完整的 Pandoc JSON 字典（含 `pandoc-api-version`、`meta`、`blocks`）；解析普通 Markdown 可调用 `typeast.engine.parse_markdown(text, base_dir)`。
 - `template_alias(name, parser=..., renderer=...)` 让模板只需写 `renderer: chapters` 即可同时选中解析器与渲染器；若同时显式指定了冲突的 `parser:`，预检会报错。
 
+### 解析器元数据 {#parser-metadata}
+
+在返回值的 `meta` 中使用 Pandoc 元数据节点。没有元数据时返回空映射。下面的解析器为缺少标题的文稿提供默认标题。
+
+```python
+from typeast import parser
+from typeast.engine import parse_markdown
+
+@parser("report")
+def report(ctx):
+    doc = parse_markdown(ctx.template.body, ctx.template.path.parent)
+    doc["meta"].setdefault("title", {"t": "MetaString", "c": "现场报告"})
+    return doc
+```
+
+模板中已生效的字段优先。解析器只补充缺失的键，映射按层递归处理。显式设置的标量、列表或 `null` 整体生效。组合时子模板的字段留在当前实例，整篇文档的元数据取自入口。
+
+AST Hook 从 `ctx.ast["meta"]` 读取普通 Python 值，后续扩展通过 `ctx.meta` 读取快照。例如，带斜体的标题在扩展中可按纯文本读取。写出 Pandoc JSON 和生成 DOCX 时，Typeast 会为未改动的值保留原始 `MetaInlines` 和 `MetaBlocks`。AST Hook 修改或删除字段后，输出也会相应改变。
+
+解析器返回的 `meta` 只用于文档内容。`build`、`profiles`、`include`、`params`、`provide`、`docx` 和扩展选择等 Typeast 控制字段保留在模板上。把这些字段放进 Pandoc 元数据会触发 `frozen_entry_config`。加载模板后，只有源码 Hook 可以切换解析器或渲染器。
+
 ## 六阶段生命周期 Hook
 
 Python 装饰器使用下划线（`@pre_parse`），YAML 队列名使用连字符（`build.pre-parse`）。所有 Hook 均按位置接收单个参数 `ctx`：
@@ -62,6 +83,12 @@ Python 装饰器使用下划线（`@pre_parse`），YAML 队列名使用连字�
 Typeast 在加载时确定 profile、输出选项和 Hook 队列。`pre-parse` 可返回新的 `Template` 来替换正文、解析器、渲染器或内容参数。切换解析器和渲染器时，请设置 `Template.parser` 和 `Template.renderer` 属性。解析器和 AST Hook 可以修改内容元数据，包括 `provide` 和 `docx`。
 
 整体替换元数据时，请保留剩余的 `build` 配置。扩展若修改这些值、补回已消费的队列、重新声明 `profiles` 或 `include`，会触发 `frozen_entry_config`。错误信息会指出回调名称和字段。请在构建前通过入口或 profile 确定这些配置。
+
+### 扩展执行边界校验 {#ast-validation}
+
+每次解析器返回文档、`post-parse` 或 `pre-render` Hook 处理完文档、渲染器返回块列表时，Typeast 都会先检查结构，再交给下一个扩展。文档要包含 Pandoc API 版本数组、元数据映射和带类型标记的块列表。修改节点时保留属性三元组、链接目标和嵌套块列表的结构。其余文档语义由 Pandoc 处理。
+
+AST Hook 应就地修改 `ctx.ast` 并返回 `None`。校验失败会中止本次构建。[结构化诊断](../reference/cli#extension-diagnostics)会指出出错的最内层扩展、源文件和字段，嵌套调用解析器时也能定位子模板。Python 调用方可捕获 `typeast.engine.DiagnosticError`，通过 `error.as_dict()` 获取相同字段。
 
 ### 在 AST Hook 中编辑顶层绑定
 

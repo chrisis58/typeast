@@ -21,6 +21,8 @@
 
 子模板可以继续组合文件。出现循环引用时，错误信息会给出路径链。子模板保留自己的渲染器与参数。构建队列只读取入口合并默认配置和 profile 后的 `build`。子模板独立构建时才使用自己的队列。
 
+子模板的 Pandoc 标题块和文档元数据仅在当前实例中生效。章节的渲染器可通过 `ctx.meta.get("title")` 读取本章标题，整篇文档的标题仍取自入口。子模板在同一布局中组合多个文件时，组合链接的 `#part` 仍可作为跳转目标。
+
 用 `::: {layout="page-layout"}` 容器包围正文与组合链接，展开后保留嵌套[布局绑定](layout.zh-CN.md)。
 
 在组合模板的 frontmatter 里声明 `provide: {theme: {ink: blue}}` 后，后代可以调用 `ctx.meta.inject("theme.ink", default="black")`。入口选择的 profile 也可覆盖 `provide`。展开时，中间组合模板的声明按从外到内的顺序保存在对应分支的 `typeast.context.providers` 中。此字段由 Markdown 解析器生成，手写模板使用 `provide` 即可。若某层以 `null` 替换整个映射，更深层重新提供映射时不会恢复原有字段，重复引用同一叶模板不会串用配置。导出 Markdown 或嵌入其他组合模板时保留这些作用域。普通局部参数只属于声明它的模板。

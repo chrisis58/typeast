@@ -77,6 +77,8 @@ publish("manuscript/main.md", overrides={
 - 子模板或 Div 中直接写出的局部字段可以覆盖入口默认值，且只影响本次调用。局部显式声明的 `params.<类别>.<名称>` 优先于局部简写。有类型的值可以放在开头的 [`.typeast-params` 块](../builtins/markdown)中。需要向后代传递值时使用 `provide`。
 - `ctx.meta` 是当前节点普通字段的只读快照。嵌套字段可用 `ctx.meta["author"]["name"]` 读取。`build`、`docx`、`profiles`、`params` 和 `provide` 等控制字段不在普通字段中。整篇文档的 Hook 看到的是入口。源码 Hook 可修改 `ctx.template`，AST Hook 可修改 `ctx.ast`，修改结果对后续阶段可见。
 - `param(key, default=None)` 与 `inject(key, *, default)` 均接受点路径。仅在键缺失时使用默认值。显式的 `null`、`false`、零和空值均保留。普通字段和专用参数返回独立的值。注入的映射只读，列表会转成元组。同一文件沿不同组合路径引用时，可以继承不同的共享值。
+- 通过 `--set` 或 Python `overrides` 显式指定扩展时，名称必须已在对应类别中注册。Typeast 在第一个源码 Hook 运行前检查名称。例如，`--set params.renderer.markdwon.label=Note` 会在 `params.renderer.markdwon` 报告 `unknown_renderer`。已注册的渲染器或布局可在绑定前接收默认值。若 `pre-render` 结束后显式覆盖的目标仍未绑定，构建日志会提示警告并继续执行。共享 YAML 预设和 frontmatter 可为当前工作区未安装的扩展保留默认值。所有来源都要符合命名空间的结构要求。
+
 - 给 Hook 传参不会自动调度它。显式为未调度的 Hook 传入覆盖值会在解析前报错。共享 YAML 可以为未启用的 Hook 预设值。`--skip-hook NAME` 从本次构建的队列中移除指定 Hook，也会处理追加的发布步骤。
 
 ### 类型与冲突

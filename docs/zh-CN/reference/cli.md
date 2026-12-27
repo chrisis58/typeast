@@ -71,6 +71,24 @@ typeast check manuscript/main.md --json
 - `check` 成功时显示入口与所选 profile。失败时列出诊断码，以及可用的来源文件、字段和修复提示。遇到循环引用时，用树形结构展示引用路径。
 - `clean` 显示删除数量和输出目录。正在发布而跳过的文件列在 stderr 中。**所有显示模式都会执行相同的清理操作。**
 
+### 扩展诊断 {#extension-diagnostics}
+
+`check --json` 和 `inspect pipeline --json` 执行相同的预检，直到 `post-parse` 结束。回调失败时，可从诊断对象的 `stage` 和 `extension` 定位执行阶段和扩展名称。扩展之外的错误省略这两个字段。例如，某个 Hook 把第一个块替换成字符串，`diagnostics` 中就会出现如下诊断。
+
+```json
+{
+  "code": "invalid_ast",
+  "stage": "post-parse",
+  "extension": "annotate",
+  "path": "manuscript/main.md",
+  "field": "blocks[0]",
+  "message": "blocks[0]: expected a Pandoc block",
+  "hint": "Check the extension output at this field against the Pandoc JSON structure."
+}
+```
+
+`invalid_parser_result` 表示解析器返回的文档结构有误，`invalid_renderer_result` 表示渲染器返回的块列表有误。请使用 `render` 或 `publish` 检查 `pre-render` Hook 和渲染器。详见[扩展执行边界](../extending/lifecycle-and-hooks#ast-validation)。
+
 ## 构建进度
 
 ```sh

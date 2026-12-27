@@ -10,14 +10,19 @@ from .diagnostics import DiagnosticError
 from .resources import PackagePath
 
 
-def to_meta(value):
-    """Convert plain Python metadata into Pandoc metadata nodes."""
+def to_meta(value, *, native=None):
+    """Encode Python fields, retaining the markup of unchanged Pandoc values."""
     if isinstance(value, Mapping):
-        return {'t': 'MetaMap', 'c': {key: to_meta(item) for key, item in value.items()}}
+        children = native['c'] if native and native['t'] == 'MetaMap' else {}
+        return {'t': 'MetaMap', 'c': {key: to_meta(item, native=children.get(key)) for key, item in value.items()}}
     if isinstance(value, (list, tuple)):
-        return {'t': 'MetaList', 'c': [to_meta(item) for item in value]}
+        children = native['c'] if native and native['t'] == 'MetaList' else []
+        return {'t': 'MetaList', 'c': [to_meta(item, native=children[i] if i < len(children) else None)
+                                       for i, item in enumerate(value)]}
     if isinstance(value, bool):
         return {'t': 'MetaBool', 'c': value}
+    if native and native['t'] in ('MetaInlines', 'MetaBlocks') and value == plain(native):
+        return native
     return {'t': 'MetaString', 'c': '' if value is None else str(value)}
 
 
@@ -56,6 +61,18 @@ def from_meta(node):
     if kind == "MetaBool":
         return value
     return plain(node)
+
+
+def merge_parser_meta(params, native):
+    """Fill gaps in resolved template fields. Keep native nodes only where they won."""
+    retained = {}
+    for key, node in native.items():
+        if key not in params:
+            params[key] = from_meta(node)
+            retained[key] = node
+        elif node['t'] == 'MetaMap' and isinstance(params[key], dict):
+            retained[key] = {'t': 'MetaMap', 'c': merge_parser_meta(params[key], node['c'])}
+    return retained
 
 
 def metadata_mapping(node, where, keys=None):
