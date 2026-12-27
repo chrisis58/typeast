@@ -27,6 +27,12 @@ def inspect_size(ctx: PostRenderContext) -> bytes:
 - 只读校验或外部动作（如 `close-output`）可声明 `@pre_publish("name", read_only=True)`；若返回了修改后的字节流会导致发布失败（不可与 `requires_word=True` 共用）。
 - 执行顺序完全由入口 `build.pre-publish` 列表决定，与插件注册顺序无关。
 
+## DOCX 包校验 {#docx-integrity}
+
+`render_docx()`、工作区渲染和发布都会检查生成的 DOCX。字节 Hook 或 Word 步骤替换文档时，引擎在下一个使用者接收这些字节前再次检查。校验包括 ZIP 条目和 CRC、`[Content_Types].xml` 中的主文档类型、`_rels/.rels` 中的内部主文档关系，以及 `word/document.xml` 的文档根节点和正文。版面、分页和域结果仍由相应的验收步骤核对。
+
+例如，插件只把 `word/document.xml` 写回一个新 ZIP 时，构建会以 `invalid_docx` 中止，`field` 指向缺失的 `[Content_Types].xml`。发布前失败会保留上一次的 DOCX 和构建报告。`post-publish` 运行时成品已发布，动作失败会停止后续动作，并把结构化诊断写入现有报告的 `post_publish` 记录。
+
 ## Windows 桌面 Word 自动化（`requires_word=True`）
 
 桌面 Word Hook 需要 Windows、Microsoft Word 以及 `typeast[word]`（`pywin32`）。按项目环境选择 `uv add "typeast[word]"`、`poetry add "typeast[word]"` 或 `python -m pip install --pre "typeast[word]"` 安装可选依赖。

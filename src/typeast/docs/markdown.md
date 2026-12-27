@@ -16,7 +16,7 @@ renderer: markdown
 A paragraph with **emphasis**.
 ```
 
-The built-in `markdown` parser uses Pandoc to read the text. The `markdown` renderer passes the parsed blocks through. Images resolve relative to their template.
+The built-in `markdown` parser uses Pandoc to read the text. The `markdown` renderer passes the parsed blocks through. Images resolve relative to their template. The expanded AST keeps paths relative to the entry. All renderers, including `markdown`, receive encoded absolute paths for local images in the body.
 
 Pandoc title blocks at the start of the body can supply missing document fields. For example, `% A *short* report` followed by `% A. Writer` on the next line supplies a title and author. Explicit settings in the workspace, front matter, profile or run take precedence. Keep Typeast controls in front matter.
 

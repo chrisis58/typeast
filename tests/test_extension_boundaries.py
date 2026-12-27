@@ -9,8 +9,9 @@ from zipfile import ZipFile
 
 from lxml import etree
 
-from typeast import RenderEngine, parser, post_parse, pre_parse, pre_render, renderer, render_docx
-from typeast.engine import DiagnosticError, nodes, parse_markdown
+from typeast import (RenderEngine, Template, image_target, layout, parser, post_parse, pre_parse, pre_render,
+                     render_docx, renderer, template_alias)
+from typeast.engine import DiagnosticError, RenderPipeline, nodes, parse_markdown
 from typeast.workspace import WorkspaceEngine, check, inspect_pipeline
 from typeast.workspace.cli import main
 
@@ -422,3 +423,288 @@ class Plugin:
             RenderEngine().expand(self.entry)
         self.assertEqual(caught.exception.code, 'frozen_entry_config')
         self.assertEqual(caught.exception.path, str(leaf))
+
+    def test_defer_failure_has_its_renderer_child_path_and_failed_trace(self):
+        @renderer('resolve')
+        def resolve(ctx):
+            ctx.defer(lambda: {}['undefined'])
+            ctx.defer(lambda: self.fail('callbacks after failure must not run'))
+            return ctx.blocks
+
+        child = self.write('part/chapter.md', '---\nrenderer: resolve\n---\nText')
+        self.write('main.md', '[Chapter](part/chapter.md){.compose}')
+        engine = RenderEngine(resolve)
+        with self.assertRaises(DiagnosticError) as caught:
+            engine.render(self.entry)
+        error = caught.exception
+        self.assertEqual((error.code, error.stage, error.extension, error.path),
+                         ('extension_failed', 'defer', 'resolve', str(child)))
+        self.assertIsInstance(error.__cause__, KeyError)
+        record = engine.trace.renderers[0]['markdown']['children'][0]['resolve']
+        self.assertEqual(record['status'], 'failed')
+        self.assertEqual(record['deferred']['status'], 'failed')
+        self.assertIn('undefined', record['deferred']['error'])
+        self.write('main.md', 'Second run')
+        engine.render(self.entry)
+        self.assertNotIn('deferred', engine.trace.renderers[0]['markdown'])
+
+    def test_defer_revalidates_the_final_tree_before_json_or_docx(self):
+        @renderer('broken')
+        def broken(ctx):
+            ctx.defer(lambda: ctx.blocks[0].clear())
+            return ctx.blocks
+
+        self.write('main.md', '---\nrenderer: broken\n---\nBody')
+        engine = RenderEngine(broken)
+        for action in (engine.render, lambda source: render_docx(source, engine=engine)):
+            with self.subTest(action=action):
+                with self.assertRaises(DiagnosticError) as caught:
+                    action(self.entry)
+                error = caught.exception
+                self.assertEqual((error.code, error.stage, error.extension, error.field),
+                                 ('invalid_ast', 'defer', 'broken', 'blocks[0].t'))
+                self.assertEqual(engine.trace.renderers[0]['broken']['status'], 'failed')
+
+    def test_defer_runs_in_registration_order_and_validates_only_after_the_queue(self):
+        calls = []
+
+        @renderer('child')
+        def child(ctx):
+            node = ctx.blocks[0]
+            ctx.defer(lambda: calls.append('child'))
+            ctx.defer(lambda: node.clear())
+            return ctx.blocks
+
+        @renderer('parent')
+        def parent(ctx):
+            def finish():
+                calls.append('parent')
+                ctx.blocks[0].update(t='Para', c=[dict(t='Str', c='resolved')])
+            ctx.defer(finish)
+            return ctx.blocks
+
+        self.write('main.md', '---\nrenderer: parent\n---\n::: {renderer="child"}\nBody\n:::')
+        engine = RenderEngine(child, parent)
+        tree = engine.render(self.entry)
+        self.assertEqual(list(nodes(tree, 'Str')), ['resolved'])
+        self.assertEqual(calls, ['child', 'parent'])
+        record = engine.trace.renderers[0]['parent']
+        self.assertEqual(record['deferred']['status'], 'completed')
+        self.assertEqual(record['children'][0]['child']['deferred']['count'], 2)
+
+    def test_defer_cannot_schedule_more_callbacks_while_draining(self):
+        @renderer('recursive')
+        def recursive(ctx):
+            ctx.defer(lambda: ctx.defer(lambda: None))
+            return ctx.blocks
+
+        with self.assertRaises(DiagnosticError) as caught:
+            RenderEngine(recursive).render(self.entry, overrides={'renderer': 'recursive'})
+        self.assertEqual((caught.exception.stage, caught.exception.extension), ('defer', 'recursive'))
+
+    def test_bare_pipeline_uses_registered_defaults_for_templates_aliases_and_layout_runs(self):
+        @parser('source')
+        def source(ctx):
+            return parse_markdown(ctx.template.body, ctx.template.path.parent)
+
+        @renderer('prose')
+        def prose(ctx):
+            return ctx.blocks
+
+        @renderer('aside')
+        def aside(ctx):
+            return ctx.blocks
+
+        @layout('frame')
+        def frame(ctx):
+            pass
+
+        self.write('main.md', 'Lead\n\n::: {layout="frame"}\nBody\n:::\n\nEnd')
+        engine = RenderPipeline(source, prose, frame)
+        self.assertEqual([*nodes(engine.render(self.entry), 'Str')], ['Lead', 'Body', 'End'])
+        self.assertEqual([binding['renderer'] for binding in engine.bindings], ['prose'] * 3)
+        self.assertNotIn('renderer', engine.expand(self.entry)['meta'])
+        self.assertTrue(render_docx(self.entry, engine=engine).startswith(b'PK'))
+
+        engine = RenderPipeline(source, aside, prose, frame, template_alias('book'),
+                                default_parser='source', default_renderer='prose')
+        engine.render(self.entry, overrides={'renderer': 'book'})
+        self.assertEqual([binding['renderer'] for binding in engine.bindings], ['prose'] * 3)
+        self.assertEqual(engine.expand(self.entry, overrides={'renderer': 'aside'})['meta']['renderer']['c'], 'aside')
+        with self.assertRaises(DiagnosticError) as caught:
+            RenderPipeline(source, aside, prose).render(self.entry)
+        self.assertEqual(caught.exception.field, 'renderer')
+
+    def test_image_contract_does_not_depend_on_renderer_name(self):
+        @parser('text')
+        def text(ctx):
+            return parse_markdown(ctx.template.body, ctx.template.path.parent)
+
+        for name in ('markdown', 'ordinary'):
+            with self.subTest(renderer=name):
+                @renderer(name)
+                def show(ctx):
+                    target, = nodes(ctx.blocks, 'Image')
+                    self.assertEqual(target[2][0], image_target(self.root / 'my fig.png') + '?v=1#detail')
+                    return ctx.blocks
+
+                @renderer(name)
+                def broken(ctx):
+                    image, = nodes(ctx.blocks, 'Image')
+                    image[2][0] = 'unresolved.png'
+                    return ctx.blocks
+
+                self.write('main.md', 'Text ![Alt](my%20fig.png?v=1#detail)')
+                engine = RenderPipeline(text, show)
+                self.assertEqual(next(nodes(engine.expand(self.entry), 'Image'))[2][0], 'my%20fig.png?v=1#detail')
+                engine.render(self.entry)
+                with self.assertRaisesRegex(DiagnosticError, 'relative image') as caught:
+                    RenderPipeline(text, broken).render(self.entry)
+                self.assertEqual(caught.exception.extension, name)
+
+    def test_layout_declaration_errors_identify_the_layout_even_during_a_hook(self):
+        def fail(params):
+            raise ZeroDivisionError('bad setting')
+
+        @post_parse('attach')
+        def attach(ctx):
+            ctx.ast['meta']['layout'] = 'frame'
+
+        for option in ('writes', 'validate', 'style_keys'):
+            @layout('frame', **{option: fail})
+            def frame(ctx):
+                pass
+
+            for params in ('layout: frame', 'build: {post-parse: [attach]}'):
+                self.write('main.md', f'---\n{params}\n---\nBody')
+                with self.subTest(option=option, params=params):
+                    with self.assertRaises(DiagnosticError) as caught:
+                        RenderEngine(frame, attach).render(self.entry)
+                    error = caught.exception
+                    self.assertEqual((error.code, error.stage, error.extension, error.path),
+                                     ('extension_failed', 'layout', 'frame', str(self.entry)))
+                    self.assertIsInstance(error.__cause__, ZeroDivisionError)
+
+    def test_nodes_yields_one_value_per_tag_including_nodes_without_content(self):
+        tree = parse_markdown('One two three\nline\n\n---\n', self.root)
+        self.assertEqual(list(nodes(tree, 'Space')), [None, None])
+        self.assertEqual(list(nodes(tree, 'SoftBreak')), [None])
+        self.assertEqual(list(nodes(tree, 'HorizontalRule')), [None])
+        self.assertEqual(list(nodes(tree, 'Str')), ['One', 'two', 'three', 'line'])
+        self.assertEqual(list(nodes(tree, 'Image')), [])
+
+    def test_docx_embeds_composed_image_with_unicode_spaces_and_fragment_character(self):
+        from docx import Document
+        from PIL import Image
+
+        child = self.write('章节 1/part.md', '![Title](fig%20%231.png)\n')
+        image = child.parent / 'fig #1.png'
+        Image.new('RGB', (10, 10), 'red').save(image)
+        self.write('main.md', '[Chapter](章节%201/part.md){.compose}\n')
+        target, = nodes(RenderEngine().render(self.entry), 'Image')
+        self.assertEqual(target[2][0], image_target(image))
+        doc = Document(BytesIO(render_docx(self.entry)))
+        self.assertEqual(len(doc.inline_shapes), 1)
+
+    def test_layout_dynamic_error_is_named_in_check_json(self):
+        self.write('pyproject.toml', '[tool.typeast]\nplugins = [{factory = "sample::plugin", path = "src"}]\n')
+        self.write('src/sample/__init__.py', '''from typeast import layout
+
+@layout("frame", writes=lambda params: 1/0)
+def frame(ctx): pass
+
+class plugin:
+    def __init__(self, root, options): pass
+    def install(self, engine): engine.register(frame)
+''')
+        self.write('main.md', '---\nlayout: frame\n---\nText')
+        error = self.query_error('check', str(self.entry))
+        self.assertEqual((error['stage'], error['extension'], error['code'], error['path']),
+                         ('layout', 'frame', 'extension_failed', str(self.entry)))
+
+    def test_alias_defaults_do_not_depend_on_the_registration_batch(self):
+        @parser('source')
+        def source(ctx):
+            return parse_markdown(ctx.template.body, ctx.template.path.parent)
+
+        @renderer('first')
+        def first(ctx):
+            return ctx.blocks
+
+        @renderer('second')
+        def second(ctx):
+            return ctx.blocks
+
+        alias = template_alias('book')
+        self.write('main.md', '---\nrenderer: book\n---\nText')
+        for a, b in ((first, second), (second, first)):
+            engine = RenderPipeline(source, a, alias)
+            engine.render(self.entry)
+            engine.register(b)
+            with self.assertRaises(DiagnosticError) as caught:
+                engine.render(self.entry)
+            self.assertEqual(caught.exception.code, 'missing_renderer')
+            engine = RenderPipeline(source, a, alias, default_renderer='first')
+            engine.register(b)
+            engine.render(self.entry)
+            self.assertIn('first', engine.trace.renderers[0])
+
+    def test_multiple_deferred_writers_do_not_blame_the_last_renderer_for_a_bad_shared_node(self):
+        @renderer('damage')
+        def damage(ctx):
+            ctx.defer(lambda: ctx.blocks[0].clear())
+            return ctx.blocks
+
+        @renderer('observer')
+        def observer(ctx):
+            ctx.defer(lambda: None)
+            return ctx.blocks
+
+        self.write('main.md', '---\nrenderer: observer\n---\n::: {renderer="damage"}\nBody\n:::')
+        with self.assertRaises(DiagnosticError) as caught:
+            RenderEngine(damage, observer).render(self.entry)
+        error = caught.exception
+        self.assertEqual((error.code, error.stage, error.extension, error.path),
+                         ('invalid_ast', 'defer', None, str(self.entry)))
+        self.assertNotIn('None', str(error))
+
+    def test_fresh_template_and_composed_layout_share_the_pipeline_defaults(self):
+        from typeast.builtins import markdown
+
+        @pre_parse('replace')
+        def replace_source(ctx):
+            return Template(ctx.template.path, ctx.template.params, '[Part](part.md){.compose}')
+
+        @renderer('body')
+        def body(ctx):
+            return ctx.blocks
+
+        @layout('frame')
+        def frame(ctx):
+            pass
+
+        self.write('main.md', '---\nbuild: {pre-parse: [replace]}\n---\nPlaceholder')
+        self.write('part.md', 'Intro\n\n::: {layout="frame"}\nInside\n:::\n\n[End](chapter.md){.compose}')
+        self.write('chapter.md', 'End')
+        engine = RenderPipeline(markdown, body, frame, replace_source)
+        tree = engine.render(self.entry)
+        self.assertEqual(list(nodes(tree['blocks'], 'Str')), ['Intro', 'Inside', 'End'])
+        self.assertEqual([part['renderer'] for part in engine.parts], ['body'] * 3)
+        self.assertNotIn('markdown', engine.renderers)
+        ordinary = self.write('default.md', 'Text')
+        self.assertEqual(inspect_pipeline(ordinary)['requested_renderer'], 'markdown')
+
+    def test_deferred_image_target_uses_the_same_rule_as_renderer_output(self):
+        @renderer('delayed')
+        def delayed(ctx):
+            image, = nodes(ctx.blocks, 'Image')
+            def edit():
+                image[2][0] = 'new.png'
+            ctx.defer(edit)
+            return ctx.blocks
+
+        self.write('main.md', '---\nrenderer: delayed\n---\nAn image ![Alt](original.png)')
+        with self.assertRaisesRegex(DiagnosticError, 'new.png') as caught:
+            RenderEngine(delayed).render(self.entry)
+        error = caught.exception
+        self.assertEqual((error.code, error.stage, error.extension), ('invalid_ast', 'defer', 'delayed'))

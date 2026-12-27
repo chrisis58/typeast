@@ -27,6 +27,12 @@ All three phases see the entry fields after `pre-render`, including edits to the
 - Declare `@pre_publish("name", read_only=True)` for read-only validators or side-effect steps like `close-output` that must not alter DOCX bytes (returning modified bytes fails publication; cannot be combined with `requires_word=True`).
 - Execution order is controlled strictly by the entry's `build.pre-publish` list (plugin registration order does not schedule hooks).
 
+## DOCX package checks {#docx-integrity}
+
+`render_docx()`, workspace rendering and publishing check the generated DOCX. When a byte hook or Word step replaces the document, Typeast checks the new bytes before the next consumer receives them. Checks cover ZIP entries and CRCs, the main content type in `[Content_Types].xml`, the internal main-document relationship in `_rels/.rels`, and the document root and body in `word/document.xml`. Use a separate verification step for layout, pagination or field results.
+
+For example, a hook that writes only `word/document.xml` to a new ZIP stops the build with `invalid_docx`. The `field` points to the missing `[Content_Types].xml`. A failure before publication leaves the previous DOCX and build report in place. A `post-publish` failure happens after publication. It stops subsequent actions and adds a structured diagnostic to the existing report's `post_publish` records.
+
 ## Windows Word automation (`requires_word=True`)
 
 Desktop Word hooks require Windows, Microsoft Word, and `typeast[word]` (`pywin32`). Install the optional dependencies with `uv add "typeast[word]"`, `poetry add "typeast[word]"` or `python -m pip install --pre "typeast[word]"`, depending on your environment.

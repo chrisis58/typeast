@@ -14,7 +14,8 @@ import warnings
 from tempfile import NamedTemporaryFile
 from time import perf_counter
 
-from typeast.engine.diagnostics import DiagnosticError
+from typeast.engine.diagnostics import DiagnosticError, extension_boundary
+from typeast.engine.docx_validation import validate_docx
 from typeast.engine.execution import emit_progress
 from typeast.engine import (PostPublishContext, PostPublishResult, PostRenderContext, PrePublishContext,
                             RenderEngine, pandoc_executable)
@@ -88,17 +89,18 @@ class WorkspaceEngine(RenderEngine):
                 # that name is ambiguous, not the existing plugin registrations.
                 if self._include_packages.setdefault(name, module) is not module:
                     self._include_packages[name] = None
-            try:
-                plugin = factory(self.root, declaration.get('options', {}))
-                install = getattr(plugin, 'install', None)
-                if install is not None:
-                    install(self)
-                    for name in self._aliases.keys() - self.alias_sources.keys():
-                        self.alias_sources[name] = spec
-            except (KeyError, TypeError, AttributeError) as error:
-                raise DiagnosticError('plugin_init_error', f'Cannot initialize {spec}: {error}',
-                                      path=self.config_path, field=f'plugins[{index}]',
-                                      hint='Check the plugin factory signature and options.') from error
+            with extension_boundary('plugin', spec, self.config_path):
+                try:
+                    plugin = factory(self.root, declaration.get('options', {}))
+                    install = getattr(plugin, 'install', None)
+                    if install is not None:
+                        install(self)
+                        for name in self._aliases.keys() - self.alias_sources.keys():
+                            self.alias_sources[name] = spec
+                except (KeyError, TypeError, AttributeError) as error:
+                    raise DiagnosticError('plugin_init_error', f'Cannot initialize {spec}: {error}',
+                                          path=self.config_path, field=f'plugins[{index}]',
+                                          hint='Check the plugin factory signature and options.') from error
             self.plugins.append(plugin)
         self._validate_extensions()
 
@@ -184,6 +186,7 @@ class WorkspaceEngine(RenderEngine):
 
     def finish_docx(self, data, *, measure=None):
         """Run the entry's post-render queue, stopping at the render boundary."""
+        validate_docx(data, path=self.entry)
         for step in self.post_render:
             if measure is None:
                 data = _byte_step(step, data, self)
@@ -205,17 +208,48 @@ def _docx_context(step, data, engine, run, *, document=None):
 
 
 def _byte_step(step, data, engine):
-    with engine.trace.run(step.stage, step.name) as run:
+    with (extension_boundary(step.stage, step.name, engine.entry),
+          engine.trace.run(step.stage, step.name) as run):
         changed = step.callback(_docx_context(step, data, engine, run))
         return _validate_bytes(step, data, changed)
 
 
 def _validate_bytes(step, data, changed):
     if not isinstance(changed, bytes):
-        raise RuntimeError(f'Postprocessor {step.name!r} must return DOCX bytes')
-    if step.read_only and changed != data:
-        raise RuntimeError(f'Postprocessor {step.name!r} declared read_only=True but changed the DOCX')
+        raise DiagnosticError('invalid_docx', f'Postprocessor {step.name!r} must return DOCX bytes', field='data')
+    if changed != data:
+        if step.read_only:
+            raise DiagnosticError('read_only_violation', f'{step.name!r} declared read_only=True but changed the DOCX',
+                                  field='data')
+        validate_docx(changed)
     return changed
+
+
+def _word_result(data, result, *, pagination=False):
+    from .word import AppliedWordLayout
+
+    if result is not None:
+        changed = result.data if isinstance(result, AppliedWordLayout) else result
+        if not isinstance(changed, bytes) or (pagination and changed == data):
+            raise DiagnosticError('invalid_docx', 'Expected changed DOCX bytes, AppliedWordLayout or None',
+                                  field='data')
+        if changed != data:
+            validate_docx(changed)
+    return result
+
+
+def _checked_pagination(callback, step, entry):
+    if not callable(callback):
+        raise DiagnosticError('invalid_pagination', 'Expected a pagination callback or None', field='pagination')
+
+    def apply(saved, document):
+        with extension_boundary(step.stage, step.name, entry):
+            return _word_result(saved, callback(saved, document), pagination=True)
+
+    for name in ('page_number_verification', 'accepts_loaded_docx', 'max_layout_changes'):
+        if hasattr(callback, name):
+            setattr(apply, name, getattr(callback, name))
+    return apply
 
 
 def _run_pre_publish(data, engine, measure):
@@ -230,8 +264,10 @@ def _run_pre_publish(data, engine, measure):
     def action(step):
         def apply(saved, document):
             engine.notify(f'Pre-publish in Word: {step.name}')
-            with engine.trace.run(step.stage, step.name) as run:
-                return step.callback(_docx_context(step, saved, engine, run, document=document))
+            with (extension_boundary(step.stage, step.name, engine.entry),
+                  engine.trace.run(step.stage, step.name) as run):
+                result = step.callback(_docx_context(step, saved, engine, run, document=document))
+                return _word_result(saved, result)
         return apply
 
     for kind, grouped in groupby(engine.pre_publish, mode):
@@ -245,17 +281,27 @@ def _run_pre_publish(data, engine, measure):
             options['display_style_ids'] = engine.display_style_ids
         if kind == 'layout':
             for step in group:
-                with engine.trace.run(step.stage, step.name) as run:
+                with (extension_boundary(step.stage, step.name, engine.entry),
+                      engine.trace.run(step.stage, step.name) as run):
                     pagination = step.callback(_docx_context(step, data, engine, run))
-                    data, result = measure(f'Pre-publish: {step.name}',
-                                           lambda: update_with_word(data, pagination=pagination, **options))
+                    if pagination is not None:
+                        pagination = _checked_pagination(pagination, step, engine.entry)
+                    updated, result = measure(f'Pre-publish: {step.name}',
+                                              lambda: update_with_word(data, pagination=pagination, **options))
+                    data = _validate_bytes(step, data, updated)
                     run.report['word_export'] = result
                 if word_report is None or result['status'] != 'not-applicable':
                     word_report = result
         else:
-            data, word_report = measure('Word pre-publish: ' + ', '.join(step.name for step in group),
-                                        lambda: update_with_word(data, actions=tuple(map(action, group)),
-                                                                 refresh=False, **options))
+            # Actions share a Word session. A session failure does not identify
+            # a single writer, but a callback failure keeps its own diagnostic.
+            owner = group[0].name if len(group) == 1 else None
+            with extension_boundary('pre-publish', owner, engine.entry):
+                updated, word_report = measure('Word pre-publish: ' + ', '.join(step.name for step in group),
+                                               lambda: update_with_word(data, actions=tuple(map(action, group)),
+                                                                        refresh=False, **options))
+                if updated is not data:
+                    data = validate_docx(updated)
     return data, word_report
 
 
@@ -454,7 +500,8 @@ def _run_post_publish(engine, context, report, notify):
             name = step.name
             notify(f'Post-publish: {name}')
             try:
-                with engine.trace.run(step.stage, name) as run:
+                with (extension_boundary(step.stage, name, context.docx),
+                      engine.trace.run(step.stage, name) as run):
                     try:
                         meta = engine._hook_meta(name, engine._published_meta, engine.entry)
                         result = step.callback(replace(context, meta=meta, log=run.log, report=run.report))
@@ -478,12 +525,10 @@ def _run_post_publish(engine, context, report, notify):
                 for output in record.get('outputs', ()):
                     path = Path(output)
                     emit_progress(engine.trace.progress, 'output', path.suffix[1:].upper() or name, path=path)
-            except Exception as error:
-                executed.append({'name': name, 'status': 'failed', 'error': str(error)})
-                detail = f'Post-publish {name!r} failed for {context.docx}: {error}'
-                if isinstance(error, OSError):
-                    raise OSError(detail) from error
-                raise RuntimeError(detail) from error
+            except DiagnosticError as error:
+                executed.append({'name': name, 'status': 'failed', 'error': error.message,
+                                 'diagnostic': error.as_dict()})
+                raise
     finally:
         report['hooks']['post-publish'] = engine.trace.hooks.get('post-publish', [])
         atomic_write(context.build_report, json.dumps(report, ensure_ascii=False, indent=2).encode())
@@ -569,9 +614,11 @@ def _build_document(selected, project, *, output, progress, profile, overrides, 
     emit_progress(progress, 'stage', 'PUBLISH')
     if keep_intermediate:
         path = engine.output_path(relative, root=output_root, retained=True).resolve()
+        intermediate = rebase_docx_links(data, destination.parent, path.parent)
+        if intermediate is not data:
+            validate_docx(intermediate, path=path)
         saved = measure('Keep intermediate DOCX', lambda: _retain_intermediate(
-            path, rebase_docx_links(data, destination.parent, path.parent), destination,
-            read_only=engine.output_read_only))
+            path, intermediate, destination, read_only=engine.output_read_only))
         emit_progress(progress, 'output', 'Intermediate', path=saved)
         notify(f'Intermediate DOCX: {saved}')
 

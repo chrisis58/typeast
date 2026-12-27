@@ -180,7 +180,7 @@ class Assembly:
         values = dict(leaf.params)
         origin = take_source(values, leaf.path)
         in_layout = in_layout or 'layout' in values
-        if leaf.renderer == 'markdown':
+        if leaf.renderer == self.ctx._default_renderer:
             flow = self._has_document_flow(body, origin, in_layout)
             if part.children:
                 self.ctx._check(leaf.renderer, leaf.params, leaf.path)
@@ -244,7 +244,7 @@ class Assembly:
                 if pending:
                     values = {k: v for k, v in template.params.items() if k not in ('layout', 'provide', 'typeast')}
                     values = with_source(values, source_name(source, base), inherited)
-                    result.append({'t': 'Div', 'c': [['', [], [['renderer', 'markdown']]],
+                    result.append({'t': 'Div', 'c': [['', [], [['renderer', template.renderer]]],
                                                       [parameter_block(values), *pending]]})
                     pending.clear()
 

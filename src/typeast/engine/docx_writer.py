@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
 from .pipeline import pandoc, rebase_resources, relative_target
+from .docx_validation import validate_docx
 from .layouts import LayoutPlan, dispatch_layouts
 from .keep_together import apply_groups, mark_groups
 from .metadata import metadata_mapping, metadata_text, plain
@@ -848,7 +849,7 @@ def render_docx(source, *, engine=None, output_dir=None, overrides=None, profile
 
     engine = engine or RenderEngine()
     parsed = engine._parse_document(source, overrides=overrides, profile=profile)
-    return _write_docx(parsed, engine, output_dir)
+    return validate_docx(_write_docx(parsed, engine, output_dir), path=source)
 
 
 def _render_docx_from_ast(parsed, *, engine, output_dir, link_base):

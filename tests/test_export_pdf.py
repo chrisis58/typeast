@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
+from typeast.engine import DiagnosticError
 from typeast.workspace.clean import clean
 from typeast.workspace.inspection import inspect_extensions, inspect_pipeline
 from typeast.workspace.locking import publish_lock
@@ -68,12 +69,12 @@ class ExportPdfTests(unittest.TestCase):
         self.pdf.parent.mkdir()
         self.pdf.write_bytes(b'previous')
         with patch('typeast.workspace.word.export_pdf_with_word', lambda source, target: target.write_bytes(b'bad')):
-            with self.assertRaisesRegex(RuntimeError, 'did not produce a PDF'):
+            with self.assertRaisesRegex(DiagnosticError, 'did not produce a PDF'):
                 publish(self.source, profile='pdf')
         self.assertEqual(self.pdf.read_bytes(), b'previous')
         with patch('typeast.workspace.word.export_pdf_with_word', fake_export), \
                 patch.object(Path, 'replace', side_effect=PermissionError('locked')):
-            with self.assertRaisesRegex(OSError, 'Cannot replace PDF'):
+            with self.assertRaisesRegex(DiagnosticError, 'Cannot replace PDF'):
                 publish(self.source, profile='pdf')
         self.assertFalse(list(self.pdf.parent.glob('.typeast-pdf-*')))
         self.assertEqual(self.report(self.docx)['post_publish'][0]['status'], 'failed')

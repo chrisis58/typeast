@@ -90,6 +90,14 @@ Typeast checks each parser result, the document after every `post-parse` and `pr
 
 Edit `ctx.ast` in place and return `None` from AST hooks. A failure stops the current build. A [structured diagnostic](../reference/cli#extension-diagnostics) identifies the innermost failing extension, source and field, even when a parser calls another parser. In Python, catch `typeast.engine.DiagnosticError` and call `error.as_dict()` to read the same fields.
 
+Layout declarations run `writes`, `validate` and `style_keys` inside the layout's own boundary. If a hook adds a layout and a declaration callback fails, the diagnostic names the layout. Parameter checks use the `parameter-check` stage. Opening and closing an input provider use `input`. Nested calls keep the innermost diagnostic.
+
+### Deferred edits and checks {#deferred-rendering}
+
+Use `ctx.defer(callback)` for work that depends on the whole document, such as resolving references across chapters. Register a zero-argument callback during a renderer invocation. Children render before their parents. Once every renderer has returned, callbacks run in registration order. They can finish existing nodes in place. Registering another callback at that point raises an error.
+
+An exception stops the queue immediately. The diagnostic includes `stage="defer"`, the registering renderer's name and its source. After the queue finishes, Typeast checks the final AST and image targets once before returning Pandoc JSON or generating DOCX. If several renderer invocations contributed edits, a final validation failure identifies the field and entry with `extension` set to `null`. The [execution trace](../reference/build-report) shows which renderers registered callbacks.
+
 ### Editing top-level bindings in AST hooks
 
 `ctx.ast["blocks"]` contains Pandoc blocks including Div bindings and `.typeast-params` blocks. Use `edit_bindings` to inspect or edit top-level bindings during `post-parse` or `pre-render`.
@@ -195,6 +203,7 @@ pandoc_image = {"t": "Image", "c": [["", [], []], [], [image_target(LOGO), ""]]}
 ```
 
 - Resolve packaged plugin assets against `__file__` and author-supplied files against `ctx.path`.
+- `expand()` and AST hooks keep local image paths relative to the entry. Before renderer dispatch, Typeast resolves local images in the body to encoded absolute paths, preserving queries and fragments. This applies to every renderer. Remote URLs and data URIs stay unchanged.
 - Any Pandoc `Image` node constructed by a renderer must encode its absolute local path with `image_target(path)`.
 
 ## Extension metadata & packaged bilingual help

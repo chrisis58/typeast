@@ -26,7 +26,8 @@ class DiagnosticError(ValueError):
         message = self.message
         if self.path and not message.startswith(self.path):
             message = f'{self.path}: {message}'
-        return f'[{self.stage} {self.extension}] {message}' if self.stage else message
+        label = f'{self.stage} {self.extension}' if self.extension else self.stage
+        return f'[{label}] {message}' if label else message
 
     def at(self, path):
         if self.path is None:

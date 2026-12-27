@@ -11,7 +11,7 @@ from typeast import (RenderEngine, edit_bindings, expanded_markdown, plain, post
                      post_render, pre_parse, pre_publish, pre_render, renderer)
 from typeast.workspace.inspection import inspect_pipeline
 from typeast.workspace import check, configure_pandoc, publish
-from typeast.engine import RenderPipeline, nodes
+from typeast.engine import RenderPipeline, image_target, nodes
 from typeast.engine.diagnostics import DiagnosticError
 
 
@@ -182,6 +182,7 @@ Untouched
         root, = engine.trace.renderers
         child, = root['outer']['children']
         self.assertEqual((child['inner']['elapsed_seconds'], root['outer']['elapsed_seconds'], now), (5, 2, 18))
+        self.assertEqual(root['outer']['deferred']['elapsed_seconds'], 11)
 
     def test_failed_child_preserves_tree_without_running_parent(self):
         source = self.write('doc.md', '---\nrenderer: outer\n---\n::: {renderer="broken"}\nText\n:::\n')
@@ -505,7 +506,8 @@ typeast: {context: {source: more/file.md}}
         for path in (source, copy_path):
             blocks = engine.render(path)['blocks']
             self.assertEqual([t[0] for _, _, t in nodes(blocks, 'Link')], ['sub/more/own.md', 'defs/remote.md'])
-            self.assertEqual([t[0] for _, _, t in nodes(blocks, 'Image')], ['defs/pic.png'])
+            self.assertEqual([t[0] for _, _, t in nodes(blocks, 'Image')],
+                             [image_target(self.root.resolve() / 'defs/pic.png')])
 
     def test_invalid_yaml_parameters_fail_before_dispatch(self):
         @renderer('card')

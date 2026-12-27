@@ -172,7 +172,7 @@ def _document_order(console, plan, root):
             remaining[key] -= 1
         renderer = _resolved(console, child['requested_renderer'], child['renderer'])
         parser = _resolved(console, child['requested_parser'], child['parser'])
-        if not matched or renderer != child['renderer'] or parser != 'markdown':
+        if not matched or renderer != child['renderer'] or parser != plan['templates'][0]['parser']:
             description = f"{display_path(child['path'], root)}   {parser} / {renderer}"
             _field(console, 'Template', description)
 

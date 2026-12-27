@@ -49,16 +49,21 @@ def mark_flow(parsed, engine):
     if not containers or (len(containers) == 1 and None in containers and not any(b.outer for b in plan.values())):
         return parsed
 
+    default = engine.default_renderer
+
     def wrap(items, inside=False):
         result, pending = [], []
 
         def flush():
             if pending:
                 from .bindings import parameter_block, renderer_params
-                values = renderer_params(root.params) if root.renderer == 'markdown' else {}
+                if default is None:
+                    raise DiagnosticError('missing_renderer', 'Set default_renderer for unbound layout content',
+                                          field='renderer', path=root.path)
+                values = renderer_params(root.params) if root.renderer == default else {}
                 values.pop('typeast', None)
                 body = [parameter_block(values), *pending]
-                result.append({'t': 'Div', 'c': [['', [], [['renderer', 'markdown']]], body]})
+                result.append({'t': 'Div', 'c': [['', [], [['renderer', default]]], body]})
                 pending.clear()
 
         for block in items:
@@ -77,7 +82,7 @@ def mark_flow(parsed, engine):
         flush()
         return result
 
-    tree['blocks'] = wrap(tree['blocks'], inside=root.renderer == 'markdown')
+    tree['blocks'] = wrap(tree['blocks'], inside=root.renderer == default)
     return root, tree, *engine._scan(root, tree)
 
 

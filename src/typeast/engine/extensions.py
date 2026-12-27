@@ -177,15 +177,17 @@ def parser(name, *, summary='', docs=None, cli=None):
 
 @dataclass(frozen=True)
 class TemplateAlias(Extension):
-    parser: str
-    renderer: str
+    parser: str | None
+    renderer: str | None
 
 
-def template_alias(name, *, parser='markdown', renderer='markdown', summary='', docs=None):
+def template_alias(name, *, parser=None, renderer=None, summary='', docs=None):
     """Select a parser and a content renderer from a template's renderer field."""
     extension_name(name, 'template alias')
-    extension_name(parser, 'parser')
-    extension_name(renderer, 'renderer')
+    if parser is not None:
+        extension_name(parser, 'parser')
+    if renderer is not None:
+        extension_name(renderer, 'renderer')
     return TemplateAlias(name, parser, renderer, summary=summary, docs=docs)
 
 

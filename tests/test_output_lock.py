@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 import warnings
 
+from typeast.engine import DiagnosticError
 from typeast.workspace import publish
 from typeast.workspace.locking import publish_lock
 from typeast.workspace.pipeline import publish_document
@@ -143,8 +144,10 @@ with publish_lock(Path(sys.argv[1])) as acquired:
 
     def test_open_failure_reports_the_path_and_keeps_the_build(self):
         with patch('typeast.workspace.open_output.open_path', side_effect=OSError('No viewer')):
-            with self.assertRaisesRegex(OSError, 'Could not open the built document.*chapter\\.docx: No viewer'):
+            with self.assertRaisesRegex(DiagnosticError, 'Could not open the built document.*chapter\\.docx: No viewer') as caught:
                 publish(self.source, profile='view')
+            self.assertEqual(caught.exception.code, 'io_error')
+            self.assertIsInstance(caught.exception.__cause__, OSError)
         self.assertTrue(self.target.read_bytes().startswith(b'PK'))
         report = json.loads(self.target.with_suffix('.build.json').read_text(encoding='utf-8'))
         self.assertEqual(report['output'], str(self.target))

@@ -21,7 +21,7 @@ Typeast 提供两套面向脚本、CI 流水线和 AI Coding Agent 的结构化 
 - `hooks` — 按阶段分组记录实际执行的 Hook（重复步骤各自单独计时）。
 - `renderers` — 按文档顺序组织的渲染器调用树，以入口渲染器为根。
 - `layouts` — 按声明顺序记录执行的布局绑定，按绑定汇总覆盖的物理 Word 节与累计耗时。
-- `post_publish` — 已完成和失败的发布后动作及派生产物 `outputs`。
+- `post_publish` 记录发布后动作的状态和派生产物 `outputs`。失败的动作保留 `error` 文本和 `diagnostic` 结构化诊断。
 - `intermediate_output` — 启用 `--keep-intermediate` 时保留的中间稿路径。
 
 显式选择输入后，报告包含 `input.provider` 和 `input.identity`。使用 `--input git:HEAD` 时，标识为解析后的完整提交哈希。直接构建当前工作树时没有这一字段。
@@ -66,7 +66,7 @@ Typeast 提供两套面向脚本、CI 流水线和 AI Coding Agent 的结构化 
 
 ### 按执行顺序遍历 `renderers` 树
 
-子节点先于父节点执行；父节点的 `elapsed_seconds` 不包含子节点和 `ctx.defer()` 延迟回调耗时：
+子节点先于父节点执行。每个 Renderer 的 `elapsed_seconds` 只统计自身回调。登记了 [`ctx.defer()`](../extending/lifecycle-and-hooks#deferred-rendering) 的调用会额外记录 `deferred.count`、`deferred.elapsed_seconds` 和 `deferred.status`。回调失败后可在 `engine.trace.renderers` 查看所属调用及 `deferred.error`。
 
 ```python
 def renderer_calls(nodes):
@@ -121,6 +121,10 @@ for name, record in renderer_calls(data["renderers"]):
 | `unknown_option`、`invalid_option` | 核对 CLI 选项的声明、类型和可选值 |
 | `unknown_hook`、`inactive_hook` | 核对注册项、profile 队列和 `--skip-hook` 参数 |
 | `unknown_input`、`invalid_input`、`missing_source` | 核对输入提供器、选择值和入口路径 |
+| `missing_renderer`、`missing_parser` | 独立管线无法确定默认处理器，请指定注册名 |
+| `extension_failed`、`io_error` | 根据 `stage`、`extension` 和 `path` 定位失败回调和输入文件 |
+| `invalid_ast`、`invalid_renderer_result`、`invalid_parser_result` | 沿 `field` 定位结构错误，检查对应扩展或延迟回调 |
+| `invalid_docx`、`read_only_violation` | 检查 [DOCX 包](../extending/word-and-postprocess#docx-integrity)或只读 Hook 的返回值 |
 | `invalid_renderer_params` | `.typeast-params` 顶层映射结构、键名类型或与 Div 属性重名 |
 | `plugin_load_error`、`plugin_init_error` | 本地插件的 `path` 和包内相对导入，或外部插件的安装状态。核对 `module::callable` 工厂写法和 `options` |
 | `documentation_error` | 包名、`docs` 资源路径及 UTF-8 编码 |

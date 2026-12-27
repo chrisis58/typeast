@@ -1,9 +1,10 @@
 """Resolve a selected content tree, keeping executable extensions and output on the host."""
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
 from dataclasses import replace
 from pathlib import Path
 
 from typeast.engine import BuildInput, DiagnosticError
+from typeast.engine.diagnostics import extension_boundary
 from .config import WorkspaceConfig, resolve_workspace
 
 
@@ -43,11 +44,22 @@ def open_input(source, config, selector, *, providers=None):
         providers = registry.input_providers
     if name not in providers:
         raise DiagnosticError('unknown_input', f'Unknown input provider: {name}', field='input')
-    with providers[name](host, value) as selected:
-        if (not isinstance(selected, BuildInput) or selected.original != host or selected.provider != name
-                or not isinstance(selected.identity, str) or not selected.identity):
-            raise DiagnosticError('invalid_input', f'{name} must yield a relocated BuildInput', field='input')
-        if not selected.source.is_file():
-            raise DiagnosticError('missing_source', f'{selector} is missing {host.source.relative_to(host.root)}',
-                                  path=host.source, field='input')
+    # Attribute the provider's entry and cleanup separately. Errors in the
+    # build inside the context must keep their own origin.
+    with ExitStack() as stack:
+        with extension_boundary('input', name, host.source):
+            manager = providers[name](host, value)
+            selected = manager.__enter__()
+
+            @stack.push
+            def close(*exc):
+                with extension_boundary('input', name, host.source):
+                    return manager.__exit__(*exc)
+
+            if (not isinstance(selected, BuildInput) or selected.original != host or selected.provider != name
+                    or not isinstance(selected.identity, str) or not selected.identity):
+                raise DiagnosticError('invalid_input', f'{name} must yield a relocated BuildInput', field='input')
+            if not selected.source.is_file():
+                raise DiagnosticError('missing_source', f'{selector} is missing {host.source.relative_to(host.root)}',
+                                      path=host.source, field='input')
         yield selected, _content_project(selected, project)

@@ -28,9 +28,11 @@ class RenderEngine(RenderPipeline):
     """Assemble the default rendering extensions and caller-supplied handlers."""
 
     def __init__(self, *handlers, progress=None):
-        from ..builtins import RENDER_EXTENSIONS
+        from ..builtins import RENDER_EXTENSIONS, markdown, render_markdown
         from ..builtins.layouts import PageDefaults
 
         self._docx_defaults = PageDefaults
 
-        super().__init__(*RENDER_EXTENSIONS, *handlers, progress=progress)
+        super().__init__(*RENDER_EXTENSIONS, *handlers, progress=progress,
+                         default_parser=markdown.__typeast_parser__.name,
+                         default_renderer=render_markdown.__typeast_renderer__.name)

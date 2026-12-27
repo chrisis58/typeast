@@ -10,6 +10,8 @@ from zipfile import ZipFile
 
 from lxml import etree as ET
 
+from typeast.engine import DiagnosticError
+
 W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
 NS = {'w': W}
 
@@ -224,10 +226,20 @@ def update_with_word(data, *, progress=None, pagination=None, display_style_ids=
         import win32com.client
     except ImportError as error:
         raise RuntimeError('Word export requires pywin32; install the typeast[word] extra') from error
-    word = document = None
-    pythoncom.CoInitialize()
+    document = None
+
+    def close_document():
+        # Actions can replace the currently open document.
+        if document is not None:
+            document.Close(False)
+
     try:
-        with TemporaryDirectory(prefix='document-word-export-') as directory:
+        with ExitStack() as stack:
+            # Word must release the file before the temporary directory is
+            # removed, including when a callback fails mid-session.
+            directory = stack.enter_context(TemporaryDirectory(prefix='document-word-export-'))
+            pythoncom.CoInitialize()
+            stack.callback(pythoncom.CoUninitialize)
             working = Path(directory) / 'document.docx'
             # Suppress the old on-open request in this private copy. We explicitly
             # update all story fields and indexes below before publishing anything.
@@ -235,6 +247,8 @@ def update_with_word(data, *, progress=None, pagination=None, display_style_ids=
             working.write_bytes(loaded)
             notify('Word: start private instance and open document')
             word = win32com.client.DispatchEx('Word.Application')
+            stack.callback(word.Quit)
+            stack.callback(close_document)
             word.Visible = False
             word.ScreenUpdating = False
             word.DisplayAlerts = 0
@@ -397,17 +411,7 @@ def update_with_word(data, *, progress=None, pagination=None, display_style_ids=
                             'pagination': 'passed' if pagination is not None else 'not-applicable',
                             'layout_changes': layout_changes,
                             'in_place_layout_changes': in_place_changes, 'layout_reopens': layout_reopens}
-    except RuntimeError:
+    except (DiagnosticError, RuntimeError):
         raise
     except Exception as error:
         raise RuntimeError('Word directory export failed; previous output was kept: ' + str(error)) from error
-    finally:
-        try:
-            if document is not None:
-                document.Close(False)
-        finally:
-            try:
-                if word is not None:
-                    word.Quit()
-            finally:
-                pythoncom.CoUninitialize()

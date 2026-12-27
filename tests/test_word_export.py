@@ -8,6 +8,7 @@ from unittest.mock import Mock, patch
 from zipfile import ZipFile
 
 from lxml import etree as ET
+from typeast.engine import DiagnosticError
 from typeast.workspace import publish
 from typeast.workspace.word import clear_refresh_requests, index_results, update_with_word, NS, W
 
@@ -60,7 +61,7 @@ class WordExportTests(unittest.TestCase):
         path = entry.with_suffix('.docx')
         path.write_bytes(b'previous output')
         with patch('typeast.workspace.word.update_with_word', side_effect=RuntimeError('Word unavailable')) as word:
-            with self.assertRaisesRegex(RuntimeError, 'Word unavailable'):
+            with self.assertRaisesRegex(DiagnosticError, 'Word unavailable'):
                 publish(entry, output=path, overrides={'build': {'pre-publish': ['word-update']}})
             word.assert_called_once()
         self.assertEqual(path.read_bytes(), b'previous output')

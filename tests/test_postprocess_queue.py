@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from docx import Document
 from typeast import RenderEngine, post_render, pre_publish
+from typeast.engine import DiagnosticError
 from typeast.workspace import publish, render_bytes, WorkspaceEngine
 from typeast.builtins.git_input import snapshot as git_snapshot
 from typeast.workspace.word import update_with_word
@@ -303,8 +304,10 @@ Text
             return ctx.data + b'unexpected'
 
         source = self.write('entry.md', '---\nbuild: {pre-publish: [observe]}\n---\nText')
-        with self.plugin(observe), self.assertRaisesRegex(RuntimeError, 'read_only=True'):
+        with self.plugin(observe), self.assertRaisesRegex(DiagnosticError, 'read_only=True') as caught:
             publish(source)
+        error = caught.exception
+        self.assertEqual((error.code, error.stage, error.extension), ('read_only_violation', 'pre-publish', 'observe'))
         self.assertFalse((self.root / 'output').exists())
         with self.assertRaisesRegex(ValueError, 'only byte hooks'):
             pre_publish('unsafe', requires_word=True, read_only=True)

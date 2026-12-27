@@ -95,9 +95,10 @@ def parse_markdown(text, directory, *, fail_on_warnings=True):
 
 
 def nodes(value, kind):
+    """Yield each matching Pandoc payload in document order, or None for a tag without c."""
     if isinstance(value, dict):
         if value.get("t") == kind:
-            yield value["c"]
+            yield value.get("c")
         # Metadata maps have arbitrary keys. Only containers can hold more nodes.
         children = value.values()
     elif isinstance(value, list):
@@ -114,7 +115,7 @@ class Template:
     path: Path
     params: dict  # YAML values, excluding structural parser and renderer fields
     body: str
-    renderer: str = 'markdown'
+    renderer: str | None = None
     parser: str | None = None
     identifier: str | None = None
 
@@ -130,9 +131,10 @@ class Template:
                 header = None
             else:
                 meta = resolve_metadata_includes(yaml_mapping(raw, path), path, packages=packages)
-        name = meta.pop('renderer', 'markdown')
-        if not isinstance(name, str) or not name.strip():
-            raise ValueError('renderer must be a nonempty name')
+        if 'renderer' in meta and (not isinstance(meta['renderer'], str) or not meta['renderer'].strip()):
+            raise DiagnosticError('invalid_renderer', 'renderer must be a nonempty name',
+                                  field='renderer', path=path)
+        name = meta.pop('renderer', None)
         if 'parser' in meta and (not isinstance(meta['parser'], str) or not meta['parser'].strip()):
             raise DiagnosticError('invalid_parser', 'parser must be a nonempty name', field='parser', path=path)
         parser = meta.pop('parser', None)
@@ -148,12 +150,15 @@ class RendererContext(Execution):
     styles: ResolvedStyles = field(default_factory=lambda: ResolvedStyles({}))
     section: SectionWriter | None = field(default=None, init=False, repr=False, compare=False)
     state: dict = field(default_factory=dict)  # transient state shared within this render
-    _deferred: list = field(default_factory=list, repr=False)
+    _pending: list = field(default_factory=list, repr=False)  # shared, in renderer completion order
+    _deferred: list | None = field(default=None, init=False, repr=False)
 
     def defer(self, callback):
         """Run a check or finish existing AST nodes after all parts are rendered."""
         if not callable(callback):
             raise TypeError('deferred callback must be callable')
+        if self._deferred is None:
+            raise RuntimeError('defer is only available during renderer execution')
         self._deferred.append(callback)
 
 
@@ -183,6 +188,7 @@ class ParserContext(Execution):
     _parse: Callable = field(repr=False)
     _check: Callable = field(repr=False)
     _renderers: Mapping = field(repr=False)
+    _default_renderer: str | None = field(repr=False)
     _reference_dirs: dict = field(repr=False)
 
     def load_template(self, source, *, relative_to=None):
@@ -246,6 +252,21 @@ def rebase_resources(blocks, directory, base, *, kinds=("Image", "Link")):
             target[0] = relative_target(target[0], directory, base)
 
 
+def _resolve_images(blocks, base):
+    for _, _, target in nodes(blocks, 'Image'):
+        if relative_image(target[0]):
+            url = urlsplit(target[0])
+            path = (base / unquote(url.path)).resolve()
+            target[0] = url._replace(path=image_target(path)).geturl()
+
+
+def _check_images(blocks):
+    for _, _, target in nodes(blocks, 'Image'):
+        if relative_image(target[0]):
+            raise DiagnosticError('invalid_ast', f'Renderer returned relative image {target[0]!r}',
+                                  field='blocks', hint='Use image_target(resource_path(__file__, ...)) for a bundled image.')
+
+
 def _unbind(div, blocks):
     """Consume the binding, preserving Pandoc anchors, classes and other attributes."""
     identifier, classes, attrs = div['c'][0]
@@ -253,6 +274,19 @@ def _unbind(div, blocks):
     if identifier or classes or attrs:
         return [{'t': 'Div', 'c': [[identifier, classes, attrs], blocks]}]
     return blocks
+
+
+@contextmanager
+def _layout_parameters(item):
+    """Keep a failing declaration distinct from the AST hook that bound it."""
+    with extension_boundary('layout', item.name, item.path):
+        try:
+            yield
+        except DiagnosticError:
+            raise
+        except (KeyError, TypeError, ValueError) as error:
+            raise DiagnosticError('invalid_layout_params', f'layout {item.name}: {error}',
+                                  field='layout', path=item.path) from error
 
 
 def _queue_fields(stage):
@@ -264,7 +298,9 @@ class RenderPipeline:
 
     _docx_defaults = None
 
-    def __init__(self, *handlers, progress=None):
+    def __init__(self, *handlers, progress=None, default_parser=None, default_renderer=None):
+        self._default_parser = default_parser
+        self._default_renderer = default_renderer
         self._progress = progress
         self.build_profile = None  # Requested by the caller, independent of the last entry.
         self.parsers = {}
@@ -279,6 +315,18 @@ class RenderPipeline:
         self._parameter_checks = []
         self._reset_execution()
         self.register(*handlers)
+
+    @property
+    def default_parser(self):
+        if self._default_parser is None and len(self.parsers) == 1:
+            return next(iter(self.parsers))
+        return self._default_parser
+
+    @property
+    def default_renderer(self):
+        if self._default_renderer is None and len(self.renderers) == 1:
+            return next(iter(self.renderers))
+        return self._default_renderer
 
     @property
     def skip_hooks(self):
@@ -335,12 +383,29 @@ class RenderPipeline:
         self.parsers, self.layouts = parsers, layouts
         self.renderers, self._hooks, self._aliases, self._styles = renderers, hooks, aliases, registry
 
+    def _resolve_alias(self, alias):
+        # Infer defaults from the complete registry, including later batches.
+        if alias.parser is not None and alias.renderer is not None:
+            return alias
+        return replace(alias, parser=alias.parser or self.default_parser,
+                       renderer=alias.renderer or self.default_renderer)
+
     def _validate_extensions(self):
-        for alias in self._aliases.values():
-            if alias.renderer not in self.renderers:
-                raise ValueError(f"template alias {alias.name!r} targets unregistered renderer {alias.renderer!r}")
-            if alias.parser not in self.parsers:
-                raise ValueError(f"template alias {alias.name!r} targets unregistered parser {alias.parser!r}")
+        for kind, name, registry in (('parser', self.default_parser, self.parsers),
+                                     ('renderer', self.default_renderer, self.renderers)):
+            if name is not None and (not isinstance(name, str) or name not in registry):
+                raise DiagnosticError(f'unknown_{kind}', f'Unknown default {kind}: {name!r}', field=kind)
+        for declaration in self._aliases.values():
+            alias = self._resolve_alias(declaration)
+            for kind, name, registry in (('renderer', alias.renderer, self.renderers),
+                                         ('parser', alias.parser, self.parsers)):
+                if name is None:
+                    raise DiagnosticError(f'missing_{kind}', f'Select a {kind} for template alias {alias.name!r}',
+                                          field=kind)
+                if name not in registry:
+                    raise DiagnosticError(f'unknown_{kind}',
+                                          f"template alias {alias.name!r} targets unregistered {kind} {name!r}",
+                                          field=kind)
 
     def register_parameter_check(self, callback):
         """Check local configuration, including templates removed by expansion."""
@@ -350,7 +415,8 @@ class RenderPipeline:
 
     def _check_parameters(self, name, params, path, *, renderers=()):
         for check in self._parameter_checks:
-            check(name, params, path, renderers=renderers)
+            with extension_boundary('parameter-check', getattr(check, '__qualname__', type(check).__name__), path):
+                check(name, params, path, renderers=renderers)
 
     def register_styles(self, *specs, renderers=()):
         """Register styles before rendering, optionally limited to named renderers."""
@@ -472,18 +538,27 @@ class RenderPipeline:
         return resolved
 
     def _resolve_names(self, template):
+        if template.renderer is None:
+            template.renderer = self.default_renderer
+        if template.renderer is None:
+            raise DiagnosticError('missing_renderer', 'Select a renderer or set default_renderer on the pipeline',
+                                  field='renderer', path=template.path)
         if not isinstance(template.renderer, str) or not template.renderer.strip():
             raise DiagnosticError('invalid_renderer', 'renderer must be a nonempty name',
                                   field='renderer', path=template.path)
         alias = self._aliases.get(template.renderer)
         if alias is not None:
+            alias = self._resolve_alias(alias)
             if template.parser is not None and template.parser != alias.parser:
                 raise DiagnosticError('parser_conflict',
                                       f'parser {template.parser!r} conflicts with alias {alias.name!r} '
                                       f'which selects {alias.parser!r}', field='parser', path=template.path)
             template.parser, template.renderer = alias.parser, alias.renderer
         if template.parser is None:
-            template.parser = 'markdown'
+            template.parser = self.default_parser
+        if template.parser is None:
+            raise DiagnosticError('missing_parser', 'Select a parser or set default_parser on the pipeline',
+                                  field='parser', path=template.path)
         if not isinstance(template.parser, str) or not template.parser.strip():
             raise DiagnosticError('invalid_parser', 'parser must be a nonempty name',
                                   field='parser', path=template.path)
@@ -543,7 +618,11 @@ class RenderPipeline:
                 overrides=overrides, packages=self._include_packages)
             self._entry_params = namespaces(template.params, template.path)
             self._select_runtime(template, overrides)
-            template.renderer = template.params.pop('renderer', template.renderer)
+            if 'renderer' in template.params:
+                template.renderer = template.params.pop('renderer')
+                if template.renderer is None:
+                    raise DiagnosticError('invalid_renderer', 'renderer must be a nonempty name',
+                                          field='renderer', path=template.path)
         return template
 
     def _hook_meta(self, name, fields, path):
@@ -574,10 +653,8 @@ class RenderPipeline:
                         local=namespaces(params, path) if key is not None else None)
             item = LayoutScope(name, path, meta._layout_options(), meta, blocks, len(containers))
             declaration = self.layouts[name].__typeast_layout__
-            try:
+            with _layout_parameters(item):
                 item.writes = declaration.targets(deepcopy(item.params))
-            except (KeyError, TypeError, ValueError) as error:
-                raise DiagnosticError('invalid_layout_params', f'layout {name}: {error}', field='layout', path=path) from error
             for parent in parents:
                 for outer in parent.writes:
                     for inner in item.writes:
@@ -670,14 +747,11 @@ class RenderPipeline:
             self.layout_bindings.append(dict(layout=item.name, path=str(item.path), scope_index=item.index,
                                              writes=list(item.writes)))
             declaration = self.layouts[item.name].__typeast_layout__
-            try:
+            with _layout_parameters(item):
                 if declaration.validate:
                     declaration.validate(deepcopy(item.params))
                 if declaration.style_keys:
                     self._style_keys.update(declaration.style_keys(deepcopy(item.params)))
-            except (KeyError, TypeError, ValueError) as error:
-                raise DiagnosticError('invalid_layout_params', f'layout {item.name}: {error}',
-                                      field='layout', path=item.path) from error
         for item in plan.values():
             self._check_parameters(item.name, item.params, item.path)
             self._style_renderers.add(item.name)
@@ -767,7 +841,8 @@ class RenderPipeline:
                 return self._parse_input(child, (*parents, path), scope.child(*providers))
 
             ctx = ParserContext(template, self.effective_profile, self._load_input, parse_child,
-                                self._check_parameters, self._parser_renderers, self._reference_dirs,
+                                self._check_parameters, self._parser_renderers, self.default_renderer,
+                                self._reference_dirs,
                                 meta=meta, log=run.log, report=run.report)
             structural = {'parser': name, 'renderer': template.renderer, 'path': template.path}
             tree = self.parsers[name](ctx)
@@ -861,7 +936,7 @@ class RenderPipeline:
         entry = self._load_entry(target, overrides=overrides, profile=profile)
         root, tree, _, _ = self._parse_source(entry)
         meta = with_source(tree['meta'], source_name(self._source, base))
-        if root.renderer != 'markdown':
+        if root.renderer != self.default_renderer:
             meta['renderer'] = root.renderer
         tree['meta'] = meta
         return root, tree
@@ -907,14 +982,16 @@ class RenderPipeline:
                        section_role=node.role, section_id=node.section_id)
         if div_id is not None:
             details['div_id'] = div_id
-        with self.trace.renderer(name, **details) as callback_timer:
+        source = ctx.path
+        with self.trace.renderer(name, details) as callback_timer:
             if plan or containers:
                 self._dispatch_divs(ctx.blocks, ctx, base, plan, containers, wrap)
             with extension_boundary('renderer', name, ctx.path), callback_timer as run:
                 ctx.log, ctx.report = run.log, run.report
                 writer = ctx.section = SectionWriter() if node.data is not None else None
+                callbacks = ctx._deferred = []
                 try:
-                    blocks = self._call_renderer(name, ctx, base)
+                    blocks = self._call_renderer(name, ctx)
                 except AttributeError as error:
                     if writer is None and error.name == 'export' and error.obj is None:
                         raise DiagnosticError('missing_section', f'Renderer {name!r} has no section to export to',
@@ -922,7 +999,10 @@ class RenderPipeline:
                                               hint='Declare section=True or export from an owned descendant.') from error
                     raise
                 finally:
+                    ctx._deferred = None
                     exports = writer._close() if writer is not None else {}
+                if callbacks:
+                    ctx._pending.append((name, source, details, callbacks))
                 if exports:
                     origin = f'{name!r} ({ctx.path}, invocation {node.ordinal}, div {div_id!r})'
                     node.data.include(origin, ctx.path, exports)
@@ -931,26 +1011,39 @@ class RenderPipeline:
                 emit_progress(self._progress, 'work', 'Renderers', current=self._rendered, total=len(plan) + 1)
                 return blocks
 
-    def _call_renderer(self, name, ctx, base):
+    def _call_renderer(self, name, ctx):
         self.notify(f"Render {name}: {ctx.path}")
         handler = self.renderers[name]
         # A decorated method's .render attribute is the original unbound function.
         callback = handler if ismethod(handler) else handler.render
-        if name == "markdown":
-            return validate_blocks(callback(ctx))
-        # Markdown images already use the entry's resource base. Resolve them
-        # before dispatch so extensions can copy or wrap the original blocks.
-        for _, _, target in nodes(ctx.blocks, "Image"):
-            if relative_image(target[0]):
-                url = urlsplit(target[0])
-                path = (base / unquote(url.path)).resolve()
-                target[0] = url._replace(path=image_target(path)).geturl()
         blocks = validate_blocks(callback(ctx))
-        for _, _, target in nodes(blocks, "Image"):
-            if relative_image(target[0]):
-                raise ValueError(f"{ctx.path}: renderer {name!r} returned relative image {target[0]!r}; "
-                                 "use image_target(resource_path(__file__, ...)) for a bundled image")
+        _check_images(blocks)
         return blocks
+
+    def _finish_deferred(self, tree, pending):
+        """Allow callbacks to complete one another's edits. Validate once after all of them."""
+        for name, path, record, callbacks in pending:
+            with self.trace.deferred(record, len(callbacks)), extension_boundary('defer', name, path):
+                for callback in callbacks:
+                    callback()
+
+        # Without deferred edits the root renderer already validated the final blocks.
+        if not pending:
+            return
+        # With multiple producers there is no reliable way to attribute a bad
+        # shared node to the last callback. Report the document boundary instead.
+        name, path, owner = None, self._source, None
+        if len(pending) == 1:
+            name, path, owner, _ = pending[0]
+        try:
+            with extension_boundary('defer', name, path):
+                validate_document(tree)
+                _check_images(tree['blocks'])
+        except DiagnosticError as error:
+            if owner is not None:
+                owner.update(status='failed', error=str(error))
+                owner['deferred'].update(status='failed', error=str(error))
+            raise
 
     def render(self, target, *, wrap_part=None, overrides=None, profile=None):
         """Render a source document to Pandoc JSON."""
@@ -984,9 +1077,13 @@ class RenderPipeline:
         ctx = RendererContext(self._source, tree['blocks'], styles=styles, meta=fields)
         self._rendered = 0
         emit_progress(self._progress, 'work', 'Renderers', current=0, total=len(plan) + 1)
-        tree['blocks'] = self._invoke_renderer(plan.root, ctx, root.path.parent, plan, containers, wrap_part)
-        self.notify("Resolve references and deferred renderers")
-        for callback in ctx._deferred:
-            callback()
+        # Resolve entry-relative inputs once, before the first renderer can copy them.
+        _resolve_images(tree['blocks'], root.path.parent)
+        try:
+            tree['blocks'] = self._invoke_renderer(plan.root, ctx, root.path.parent, plan, containers, wrap_part)
+            self.notify("Resolve references and deferred renderers")
+            self._finish_deferred(tree, ctx._pending)
+        finally:
+            ctx._pending.clear()
         tree['meta'] = to_meta(tree['meta'], native=self._native_meta)['c']
         return tree

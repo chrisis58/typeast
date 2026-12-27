@@ -117,7 +117,7 @@ class ExecutionTrace:
                 record.update(status='failed', failed_section=section_index, error=call['error'])
 
     @contextmanager
-    def renderer(self, name, **details):
+    def renderer(self, name, details):
         """Open a node before descent and time only its own renderer callback."""
         parent = self._renderer_parent
         siblings = self.renderers if parent is None else parent.setdefault('children', [])
@@ -132,6 +132,22 @@ class ExecutionTrace:
             raise
         finally:
             self._renderer_parent = parent
+
+    @contextmanager
+    def deferred(self, renderer, count):
+        """Record late work separately from the renderer's own callback time."""
+        record = renderer['deferred'] = dict(count=count)
+        start = perf_counter()
+        try:
+            yield
+        except Exception as error:
+            record.update(status='failed', error=str(error))
+            renderer.update(status='failed', error=str(error))
+            raise
+        else:
+            record['status'] = 'completed'
+        finally:
+            record['elapsed_seconds'] = round(perf_counter() - start, 6)
 
     @contextmanager
     def _measure(self, stage, name, record):

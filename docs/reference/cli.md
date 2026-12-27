@@ -91,6 +91,8 @@ Set `NO_COLOR` to keep the layout without colors. For scripts, `--json` on `insp
 
 `invalid_parser_result` identifies a malformed parser document. `invalid_renderer_result` identifies a malformed block list returned by a renderer. Use `render` or `publish` to exercise `pre-render` hooks and renderers. See [extension boundaries](../extending/lifecycle-and-hooks#ast-validation).
 
+`check --json` also reports errors from layout declaration callbacks. During `render` or `publish`, the `defer` stage identifies deferred work or final AST validation. `invalid_docx` indicates a failed [DOCX package check](../extending/word-and-postprocess#docx-integrity). In Python, catch `typeast.DiagnosticError`, use `as_dict()` for the diagnostic and inspect `__cause__` for the original exception.
+
 ## Build progress
 
 ```sh

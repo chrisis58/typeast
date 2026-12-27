@@ -21,7 +21,7 @@ Build reports may contain local filesystem paths. Review or exclude `.build.json
 - `hooks` — executed hooks grouped by stage in execution order (repeated steps are timed separately).
 - `renderers` — invocation tree in document order rooted at the entry renderer.
 - `layouts` — executed layout bindings in declaration order, aggregating calls per binding across covered physical Word sections.
-- `post_publish` — completed and failed post-publication actions and derived `outputs`.
+- `post_publish` records post-publication actions and their derived `outputs`. Failed actions include an `error` message and a structured `diagnostic`.
 - `intermediate_output` — retained intermediate path when `--keep-intermediate` is passed.
 
 When the command selects an input, the report includes `input.provider` and `input.identity`. For `--input git:HEAD` the identity is the resolved full commit hash. Builds from working files omit this field.
@@ -66,7 +66,7 @@ In the `hooks.pre-publish` array, [Git review](../builtins/git-review) records `
 
 ### Traversing the `renderers` tree in execution order
 
-Children run before parents; `elapsed_seconds` on a parent excludes children and deferred `ctx.defer()` work:
+Children run before parents. A renderer's `elapsed_seconds` measures its own callback. Invocations that use [`ctx.defer()`](../extending/lifecycle-and-hooks#deferred-rendering) also record `deferred.count`, `deferred.elapsed_seconds` and `deferred.status`. If a callback fails, inspect `engine.trace.renderers` for the invocation and its `deferred.error`.
 
 ```python
 def renderer_calls(nodes):
@@ -121,6 +121,10 @@ for name, record in renderer_calls(data["renderers"]):
 | `unknown_option`, `invalid_option` | Inspect the declared CLI option, its type and choices |
 | `unknown_hook`, `inactive_hook` | Verify registration, profile queues and `--skip-hook` selections |
 | `unknown_input`, `invalid_input`, `missing_source` | Check the input provider, selector and entry path |
+| `missing_renderer`, `missing_parser` | Specify a registered handler when a standalone pipeline cannot infer the default |
+| `extension_failed`, `io_error` | Use `stage`, `extension` and `path` to locate the callback and its input |
+| `invalid_ast`, `invalid_renderer_result`, `invalid_parser_result` | Follow `field` to the malformed node and check the extension or deferred edits |
+| `invalid_docx`, `read_only_violation` | Check the [DOCX package](../extending/word-and-postprocess#docx-integrity) or the value returned by a read-only hook |
 | `invalid_renderer_params` | `.typeast-params` mapping structure, key types, and Div attribute conflicts |
 | `plugin_load_error`, `plugin_init_error` | Local plugin `path` and relative imports, installed packages for external plugins, `module::callable` factory syntax and `options` |
 | `documentation_error` | Package name, `docs` resource path, and UTF-8 encoding |

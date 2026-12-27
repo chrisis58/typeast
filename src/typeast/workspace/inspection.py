@@ -88,6 +88,7 @@ def _layout(engine, name, *, detail=False):
 
 
 def _alias(engine, alias, *, detail=False):
+    alias = engine._resolve_alias(alias)
     return dict(target=alias.renderer, parser=alias.parser,
                 source=engine.alias_sources[alias.name], **_metadata(alias, detail=detail))
 
@@ -136,9 +137,8 @@ def _detail(engine, kind, name):
         if name in engine.renderers:
             return dict(kind='renderer', **_renderer(engine, name, detail=True))
         if name in engine._aliases:
-            alias = engine._aliases[name]
-            target = _renderer(engine, alias.renderer)
-            return dict(kind='alias', **_alias(engine, alias, detail=True), target_renderer=target)
+            alias = _alias(engine, engine._aliases[name], detail=True)
+            return dict(kind='alias', **alias, target_renderer=_renderer(engine, alias['target']))
     if kind == 'layouts' and name in engine.layouts:
         return dict(kind='layout', **_layout(engine, name, detail=True))
     if kind == 'hooks' and name in engine._hooks:
@@ -224,7 +224,8 @@ class _PlanEngine(WorkspaceEngine):
         super().__init__(*args, **kwargs)
 
     def resolve_template(self, template):
-        requested, requested_parser = template.renderer, template.params.get("parser", template.parser)
+        requested = template.renderer if template.renderer is not None else self.default_renderer
+        requested_parser = template.params.get("parser", template.parser)
         template = super().resolve_template(template)
         queues = {stage: [] for stage in ('pre-parse', 'post-parse', 'pre-render')}
         self.templates.append(dict(path=str(template.path), requested_renderer=requested,

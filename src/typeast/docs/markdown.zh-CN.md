@@ -16,7 +16,7 @@ renderer: markdown
 A paragraph with **emphasis**.
 ```
 
-内置解析器 `markdown` 用 Pandoc 读取正文，渲染器 `markdown` 传递已解析的块。图片路径相对于所在模板。
+内置解析器 `markdown` 用 Pandoc 读取正文，渲染器 `markdown` 传递已解析的块。图片路径相对于所在模板。展开后的 AST 以入口为基准保留相对路径。渲染前，引擎将正文中的本地图片路径统一解析为编码后的绝对路径，包括传给内置 `markdown` 渲染器的图片。
 
 正文开头的 Pandoc 标题块可补充缺失的文档字段。例如，第一行写 `% 一份*简短*的报告`，下一行写 `% 作者`，即可提供标题和作者。工作区、frontmatter、profile 和本次运行中显式配置的字段优先。Typeast 控制字段写在 frontmatter 中。
 

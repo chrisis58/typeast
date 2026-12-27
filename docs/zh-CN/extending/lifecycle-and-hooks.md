@@ -90,6 +90,14 @@ Typeast 在加载时确定 profile、输出选项和 Hook 队列。`pre-parse` �
 
 AST Hook 应就地修改 `ctx.ast` 并返回 `None`。校验失败会中止本次构建。[结构化诊断](../reference/cli#extension-diagnostics)会指出出错的最内层扩展、源文件和字段，嵌套调用解析器时也能定位子模板。Python 调用方可捕获 `typeast.engine.DiagnosticError`，通过 `error.as_dict()` 获取相同字段。
 
+布局声明的 `writes`、`validate` 和 `style_keys` 回调也在布局自身的执行边界内运行。即使某个 Hook 刚刚插入布局，声明回调抛出的错误仍指向对应的 Layout。参数检查器使用 `parameter-check` 阶段，输入提供器的打开和关闭使用 `input` 阶段。嵌套调用保留最内层的诊断。
+
+### 延迟回填与校验 {#deferred-rendering}
+
+使用 `ctx.defer(callback)` 回填需要等到全文渲染完成才能确定的内容，例如章节间的交叉引用。只在 Renderer 执行期间登记无参回调。子 Renderer 先于父 Renderer 执行，所有 Renderer 返回后，回调按登记顺序运行。回调可以原地补全已有节点，不能继续登记回调。
+
+回调抛出异常会立即停止队列。诊断包含 `stage="defer"`、登记它的 Renderer 名称和源文件。整批回调执行完毕后，引擎统一校验最终 AST 和图片路径，再返回 Pandoc JSON 或生成 DOCX。若多个 Renderer 都参与了回填，最终校验只能确定损坏字段和入口，`extension` 为 `null`。可以通过[执行记录](../reference/build-report)查看哪些 Renderer 登记了回调。
+
 ### 在 AST Hook 中编辑顶层绑定
 
 `ctx.ast["blocks"]` 包含带绑定的 Div 和 `.typeast-params` 参数块。在 `post-parse` 或 `pre-render` 中可以通过 `edit_bindings` 查看和修改顶层绑定。
@@ -195,6 +203,7 @@ pandoc_image = {"t": "Image", "c": [["", [], []], [], [image_target(LOGO), ""]]}
 ```
 
 - 随插件分发的素材基于 `__file__` 解析；作者在文稿中传入的相对文件基于 `ctx.path` 解析。
+- `expand()` 和 AST Hook 保留相对入口的本地图片路径。分派 Renderer 前，引擎统一把正文里的本地图片路径解析为编码后的绝对路径，保留查询串和片段。所有 Renderer 遵循相同规则。远程 URL 和数据 URI 保持原样。
 - 扩展自行构造 Pandoc `Image` 节点时，必须使用 `image_target(path)` 编码绝对本地路径。
 
 ## 扩展元数据与双语包内文档

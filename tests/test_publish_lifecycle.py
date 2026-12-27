@@ -12,7 +12,8 @@ from tempfile import NamedTemporaryFile, TemporaryDirectory
 from threading import Barrier, Event
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
+from zipfile import ZipFile
 
 from docx import Document
 
@@ -21,7 +22,8 @@ from typeast import (
     PostPublishResult, post_parse, post_publish, post_render, pre_parse, pre_publish, pre_render, renderer,
 )
 from typeast.workspace.cli import main
-from typeast.workspace import WorkspaceEngine, check, publish, render
+from typeast.engine import DiagnosticError
+from typeast.workspace import WorkspaceEngine, check, publish, render, render_bytes
 from typeast.workspace.pipeline import _make_read_only, atomic_write
 from typeast.workspace.verification import verify_existing, verify_published
 
@@ -220,7 +222,7 @@ class PublishLifecycleTests(unittest.TestCase):
         def reject(ctx):
             raise RuntimeError('pre-publish failed')
 
-        with self.install(reject), self.assertRaisesRegex(RuntimeError, 'pre-publish failed'):
+        with self.install(reject), self.assertRaisesRegex(DiagnosticError, 'pre-publish failed'):
             publish(self.source, output=final, skip_hooks={'git-review'}, keep_intermediate=True)
 
         self.assertFalse(final.exists())
@@ -372,12 +374,16 @@ class PublishLifecycleTests(unittest.TestCase):
             raise ValueError('invalid document')
 
         with self.install(reject), patch('typeast.workspace.open_output.open_path') as opener:
-            with self.assertRaisesRegex(RuntimeError, 'invalid document'):
+            with self.assertRaisesRegex(DiagnosticError, 'invalid document'):
                 publish(self.source, skip_hooks={'git-review'})
         opener.assert_not_called()
         self.assertTrue(self.output.is_file())
         report = json.loads(self.output.with_suffix('.build.json').read_text(encoding='utf-8'))
-        self.assertEqual(report['post_publish'], [{'name': 'reject', 'status': 'failed', 'error': 'invalid document'}])
+        action, = report['post_publish']
+        self.assertEqual((action['name'], action['status'], action['error']), ('reject', 'failed', 'invalid document'))
+        detail = action['diagnostic']
+        self.assertEqual((detail['stage'], detail['extension'], detail['path']),
+                         ('post-publish', 'reject', str(self.output)))
 
         failed, = report['hooks']['post-publish']
         self.assertEqual(failed['reject']['status'], 'failed')
@@ -391,7 +397,7 @@ class PublishLifecycleTests(unittest.TestCase):
         def invalid(ctx):
             ctx.report['value'] = float('nan')
 
-        with self.install(invalid), self.assertRaisesRegex(RuntimeError, 'invalid-stats'):
+        with self.install(invalid), self.assertRaisesRegex(DiagnosticError, 'invalid-stats'):
             publish(self.source, skip_hooks={'git-review'})
         report = json.loads(self.output.with_suffix('.build.json').read_text(encoding='utf-8'))
         failed, = report['hooks']['post-publish']
@@ -537,3 +543,156 @@ class PublishLifecycleTests(unittest.TestCase):
             self.assertEqual(calls, rendered + ['pre-publish', 'git-review', 'word-update', 'post-publish'])
         git.assert_called_once()
         word.assert_called_once()
+
+    def test_invalid_post_render_never_reaches_memory_file_or_publication(self):
+        self.write_template('build: {post-render: [corrupt]}')
+
+        @post_render('corrupt')
+        def corrupt(ctx):
+            return b'not a zip'
+
+        with self.install(corrupt):
+            for action in (render_bytes, render, publish):
+                with self.subTest(action=action):
+                    with self.assertRaises(DiagnosticError) as caught:
+                        action(self.source)
+                    error = caught.exception
+                    self.assertEqual((error.code, error.stage, error.extension, error.path),
+                                     ('invalid_docx', 'post-render', 'corrupt', str(self.source)))
+        self.assertFalse(self.output.parent.exists())
+
+    def test_incomplete_zip_cannot_replace_a_valid_publication_or_report(self):
+        self.write_template('title: Original')
+        with self.install():
+            publish(self.source)
+        files = [self.output, self.output.with_suffix('.build.json')]
+        original = [p.read_bytes() for p in files]
+        self.assertTrue(Document(self.output).paragraphs)
+        for stage, decorator in [('post-render', post_render), ('pre-publish', pre_publish)]:
+            @decorator('truncate')
+            def truncate(ctx):
+                data = BytesIO()
+                with ZipFile(BytesIO(ctx.data)) as source, ZipFile(data, 'w') as archive:
+                    archive.writestr('word/document.xml', source.read('word/document.xml'))
+                return data.getvalue()
+
+            @decorator('unreachable')
+            def unreachable(ctx):
+                self.fail('invalid output reached the next consumer')
+
+            self.write_template(f'build: {{{stage}: [truncate, unreachable]}}')
+            with self.subTest(stage=stage), self.install(truncate, unreachable):
+                with self.assertRaises(DiagnosticError) as caught:
+                    publish(self.source)
+                error = caught.exception
+                self.assertEqual((error.code, error.stage, error.extension, error.field),
+                                 ('invalid_docx', stage, 'truncate', '[Content_Types].xml'))
+                self.assertEqual([p.read_bytes() for p in files], original)
+
+    def test_post_render_pre_and_post_publish_preserve_innermost_diagnostics(self):
+        for stage, decorator in [('post-render', post_render), ('pre-publish', pre_publish),
+                                 ('post-publish', post_publish)]:
+            @decorator('explode')
+            def explode(ctx):
+                raise KeyError('missing')
+
+            self.write_template(f'build: {{{stage}: [explode]}}')
+            with self.subTest(stage=stage), self.install(explode):
+                with self.assertRaises(DiagnosticError) as caught:
+                    publish(self.source)
+                error = caught.exception
+                path = self.output if stage == 'post-publish' else self.source
+                self.assertEqual((error.code, error.stage, error.extension, error.path),
+                                 ('extension_failed', stage, 'explode', str(path)))
+                self.assertIsInstance(error.__cause__, KeyError)
+                self.assertEqual(self.output.exists(), stage == 'post-publish')
+
+    def test_word_session_preserves_the_failing_callback_and_closes_on_error(self):
+        @pre_publish('bad-action', requires_word=True)
+        def action(ctx):
+            return b'cannot reopen'
+
+        @pre_publish('later', requires_word=True)
+        def later(ctx):
+            self.fail('Word must not consume a broken replacement')
+
+        @pre_publish('paginate', requires_word=True, layout=True)
+        def paginate(ctx):
+            def fail(data, document):
+                raise OSError('resource unavailable')
+            return fail
+
+        for queue, code in [(['bad-action', 'later'], 'invalid_docx'), (['paginate'], 'io_error')]:
+            self.write_template(f'build: {{pre-publish: {queue}}}')
+            word = Mock()
+            document = word.Documents.Open.return_value
+            document.TablesOfContents.Count = document.TablesOfFigures.Count = 0
+
+            def close(save):
+                self.assertTrue(Path(word.Documents.Open.call_args.args[0]).is_file())
+
+            document.Close.side_effect = close
+            pythoncom = Mock()
+            client = SimpleNamespace(DispatchEx=Mock(return_value=word))
+            modules = {'pythoncom': pythoncom, 'win32com': SimpleNamespace(client=client), 'win32com.client': client}
+            with (self.subTest(queue=queue), self.install(action, later, paginate), patch.dict(sys.modules, modules),
+                  patch('typeast.workspace.word.os', SimpleNamespace(name='nt')),
+                  patch('typeast.workspace.word.update_story_fields')):
+                with self.assertRaises(DiagnosticError) as caught:
+                    publish(self.source)
+                error = caught.exception
+                self.assertEqual((error.code, error.stage, error.extension), (code, 'pre-publish', queue[0]))
+                if code == 'io_error':
+                    self.assertIsInstance(error.__cause__, OSError)
+                self.assertFalse(self.output.exists())
+                word.Documents.Open.assert_called_once()
+                document.Close.assert_called_once_with(False)
+                word.Quit.assert_called_once_with()
+                pythoncom.CoUninitialize.assert_called_once_with()
+                self.assertFalse(Path(word.Documents.Open.call_args.args[0]).parent.exists())
+
+    @unittest.skipUnless(os.environ.get('TYPEAST_TEST_WORD') == '1', 'Requires Windows desktop Word')
+    def test_desktop_word_releases_the_file_before_reporting_invalid_docx(self):
+        @pre_publish('invalid', requires_word=True)
+        def invalid(ctx):
+            return b'not a document'
+
+        @pre_publish('later', requires_word=True)
+        def later(ctx):
+            self.fail('invalid replacement reached another action')
+
+        with self.install(invalid, later):
+            self.write_template('title: First')
+            publish(self.source)
+            files = [self.output, self.output.with_suffix('.build.json')]
+            previous = [p.read_bytes() for p in files]
+            self.write_template('build: {pre-publish: [invalid, later]}')
+            with self.assertRaises(DiagnosticError) as caught:
+                publish(self.source)
+        error = caught.exception
+        self.assertEqual((error.code, error.stage, error.extension), ('invalid_docx', 'pre-publish', 'invalid'))
+        self.assertEqual([p.read_bytes() for p in files], previous)
+
+    def test_pagination_checks_changed_bytes_and_keeps_options(self):
+        @pre_publish('paginate', requires_word=True, layout=True)
+        def paginate(ctx):
+            def fix(data, document):
+                return b'broken document'
+            fix.accepts_loaded_docx = True
+            fix.page_number_verification = True
+            fix.max_layout_changes = 2
+            return fix
+
+        def update(data, *, pagination, **kwargs):
+            self.assertTrue(pagination.accepts_loaded_docx)
+            self.assertTrue(pagination.page_number_verification)
+            self.assertEqual(pagination.max_layout_changes, 2)
+            return pagination(data, object()), {}
+
+        self.write_template('build: {pre-publish: [paginate]}')
+        with self.install(paginate), patch('typeast.workspace.word.update_with_word', update):
+            with self.assertRaises(DiagnosticError) as caught:
+                publish(self.source)
+        error = caught.exception
+        self.assertEqual((error.code, error.stage, error.extension), ('invalid_docx', 'pre-publish', 'paginate'))
+        self.assertFalse(self.output.exists())

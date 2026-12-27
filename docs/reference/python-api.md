@@ -118,11 +118,35 @@ output.write_bytes(
 ```
 
 - **`RenderEngine(progress=None)`** — pre-registers `RENDER_EXTENSIONS` (`markdown`, `page-layout`, `blank-compact`, `svg-rasterize`).
-- **`RenderPipeline(...)`** (`from typeast.engine.pipeline import RenderPipeline`) — minimal pipeline with zero pre-registered extensions.
+- **`RenderPipeline(*handlers, default_parser=None, default_renderer=None, progress=None)`** is available from `typeast.engine`. It starts with an empty registry and accepts handlers from the caller.
 - **`render_docx(source, *, engine=None, output_dir=None)`** — renders DOCX bytes and rebases local attachment links relative to `output_dir` (defaults to the entry directory).
 - **`engine.trace`** — in-memory trace exposing `.parsers`, `.hooks`, `.renderers`, and `.layouts` after a render (including partial failure traces on exceptions).
 - **`engine.active_style_sets`** — set of active style set names after resolution.
 - **`engine.source_parameters(template, tree)`** — extracts `(source_path, parameters)` pairs for the entry and bindings in order without running hooks or renderers.
+
+### Defaults for a standalone pipeline {#pipeline-defaults}
+
+`RenderEngine` selects the built-in `markdown` parser and renderer. A standalone `RenderPipeline` can use any registered names.
+
+```python
+from typeast import parser, renderer
+from typeast.engine import RenderPipeline, parse_markdown
+
+@parser("source")
+def source(ctx):
+    return parse_markdown(ctx.template.body, ctx.template.path.parent)
+
+@renderer("body")
+def body(ctx):
+    return ctx.blocks
+
+engine = RenderPipeline(source, body, default_parser="source", default_renderer="body")
+tree = engine.render("note.md")
+```
+
+With a single registered parser or renderer, you may omit its default. When several are available, specify a default name or make the selection in the template. Omitted alias targets use the pipeline defaults. Unbound text inside a local layout uses the default renderer. Registration order never determines the choice.
+
+`typeast.engine.nodes(tree, kind)` yields each matching node's `c` value in document order. A tag without `c`, such as `Space`, `SoftBreak` or `HorizontalRule`, yields one `None` per occurrence. For example, `sum(1 for _ in nodes(tree, "Space"))` counts space nodes.
 
 ## Extension decorators & types (`typeast`)
 

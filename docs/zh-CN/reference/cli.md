@@ -90,6 +90,8 @@ typeast check manuscript/main.md --json
 
 `invalid_parser_result` 表示解析器返回的文档结构有误，`invalid_renderer_result` 表示渲染器返回的块列表有误。请使用 `render` 或 `publish` 检查 `pre-render` Hook 和渲染器。详见[扩展执行边界](../extending/lifecycle-and-hooks#ast-validation)。
 
+`check --json` 也会报告 Layout 声明回调的错误。执行 `render` 或 `publish` 时，`defer` 表示延迟回调或最终 AST 校验失败，`invalid_docx` 表示 [DOCX 包校验](../extending/word-and-postprocess#docx-integrity)失败。Python 调用方可捕获 `typeast.DiagnosticError`，通过 `as_dict()` 读取诊断字段，通过 `__cause__` 查看原始异常。
+
 ## 构建进度
 
 ```sh

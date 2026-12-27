@@ -10,7 +10,7 @@ from docx import Document
 from docx.shared import Cm
 from typeast import RenderEngine, expanded_markdown
 from typeast.workspace import publish, check, configure_pandoc, render
-from typeast.engine import nodes
+from typeast.engine import image_target, nodes
 from typeast.builtins.hooks.svg_rasterize import read_svg
 
 
@@ -104,7 +104,8 @@ class SvgRasterizeTests(unittest.TestCase):
         entry = self.write('body.md', f'---\n{QUEUE}---\n' + body)
         images = list(nodes(RenderEngine().render(entry), 'Image'))
         self.assertEqual([target[0] for _, _, target in images],
-                         ['https://example.invalid/vector.svg', 'image.svg#part', 'image.png'])
+                         ['https://example.invalid/vector.svg', image_target(entry.parent.resolve() / 'image.svg') + '#part',
+                          image_target(entry.parent.resolve() / 'image.png')])
         disabled = self.write('disabled.md', '![SVG](missing.svg)\n')
         image, = nodes(RenderEngine().expand(disabled), 'Image')
         self.assertEqual(image[2][0], 'missing.svg')

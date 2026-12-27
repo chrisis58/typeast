@@ -469,3 +469,48 @@ def draw(ctx):
                 text = file.read_text(encoding='utf-8')
                 self.assertNotIn('git-review', text)
                 self.assertNotIn('--diff-base', text)
+
+    def test_provider_errors_are_limited_to_its_own_entry_and_exit(self):
+        @input_provider('temp')
+        @contextmanager
+        def source(host, selector):
+            if selector == 'open':
+                raise KeyError('open')
+            yield host.relocate(host.root, provider='temp', identity=selector)
+            if selector == 'close':
+                raise KeyError('close')
+
+        @renderer('bad')
+        def bad(ctx):
+            raise KeyError('render')
+
+        self.handlers.extend([source, bad])
+        for selector in ('open', 'close'):
+            with self.subTest(selector=selector):
+                with self.assertRaises(DiagnosticError) as caught:
+                    check(self.entry, input='temp:' + selector)
+                error = caught.exception
+                self.assertEqual((error.stage, error.extension, error.path), ('input', 'temp', str(self.entry)))
+                self.assertIsInstance(error.__cause__, KeyError)
+        with self.assertRaises(DiagnosticError) as caught:
+            render_bytes(self.entry, input='temp:valid', overrides={'renderer': 'bad'})
+        self.assertEqual((caught.exception.stage, caught.exception.extension), ('renderer', 'bad'))
+
+    def test_plugin_initialization_and_parameter_checks_identify_the_callback(self):
+        with patch('typeast.workspace.pipeline.load_callable', return_value=lambda root, options: 1/0):
+            with self.assertRaises(DiagnosticError) as caught:
+                check(self.entry)
+        error = caught.exception
+        self.assertEqual((error.stage, error.extension, error.path), ('plugin', 'sample::Plugin', str(self.config)))
+        self.assertIsInstance(error.__cause__, ZeroDivisionError)
+
+        def validate(name, params, path, *, renderers):
+            raise KeyError('option')
+
+        engine = RenderEngine()
+        engine.register_parameter_check(validate)
+        with self.assertRaises(DiagnosticError) as caught:
+            engine.render(self.entry)
+        error = caught.exception
+        self.assertEqual((error.stage, error.path), ('parameter-check', str(self.entry)))
+        self.assertEqual(error.extension, validate.__qualname__)

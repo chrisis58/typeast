@@ -118,11 +118,35 @@ output.write_bytes(
 ```
 
 - **`RenderEngine(progress=None)`** — 预注册 `RENDER_EXTENSIONS`（`markdown`、`page-layout`、`blank-compact`、`svg-rasterize`）。
-- **`RenderPipeline(...)`**（`from typeast.engine.pipeline import RenderPipeline`）— 零预注册的极简核心管线。
+- **`RenderPipeline(*handlers, default_parser=None, default_renderer=None, progress=None)`** 从 `typeast.engine` 导入。初始注册表为空，按需传入处理器。
 - **`render_docx(source, *, engine=None, output_dir=None)`** — 返回 DOCX 字节，并将本地附件链接重算为相对 `output_dir`（默认入口所在目录）。
 - **`engine.trace`** — 渲染后的内存追踪对象，包含 `.parsers`、`.hooks`、`.renderers` 和 `.layouts`（抛出异常时保留失败位置与已收集的部分统计）。
 - **`engine.active_style_sets`** — 样式解析后实际激活的样式集名称集合。
 - **`engine.source_parameters(template, tree)`** — 在不调用 Hook 与渲染器的前提下，按顺序提取入口及各绑定的 `(source_path, parameters)` 对。
+
+### 独立管线的默认处理器 {#pipeline-defaults}
+
+`RenderEngine` 为解析和渲染选择内置的 `markdown`。直接构造 `RenderPipeline` 时可以使用其他注册名。
+
+```python
+from typeast import parser, renderer
+from typeast.engine import RenderPipeline, parse_markdown
+
+@parser("source")
+def source(ctx):
+    return parse_markdown(ctx.template.body, ctx.template.path.parent)
+
+@renderer("body")
+def body(ctx):
+    return ctx.blocks
+
+engine = RenderPipeline(source, body, default_parser="source", default_renderer="body")
+tree = engine.render("note.md")
+```
+
+每类只有一个注册项时可以省略相应默认值。存在多个候选时，在管线中指定默认名称，或在模板中明确选择。模板别名省略的目标也使用默认值。局部 Layout 中没有显式绑定的正文使用默认 Renderer。注册顺序不参与选择。
+
+`typeast.engine.nodes(tree, kind)` 按文档顺序逐个返回匹配节点的 `c` 值。`Space`、`SoftBreak`、`HorizontalRule` 等没有 `c` 的节点每次返回一个 `None`。例如 `sum(1 for _ in nodes(tree, "Space"))` 可以统计空格节点。
 
 ## 扩展装饰器与类型（`typeast`）
 
