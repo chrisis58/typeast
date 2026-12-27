@@ -15,7 +15,7 @@
 | `typeast render entry.md` | Through `post-render` | Intermediate DOCX (requires an unused path) |
 | `typeast publish entry.md` | Full pipeline (`pre-publish` + `post-publish`) | Final DOCX, matching `.build.json`, and post-publish actions |
 | `typeast verify file.docx` | Configured `validator` | Runs standalone validation callback on an existing DOCX |
-| `typeast clean` | Workspace `output-dir` | Removes build artifacts and empty subdirectories, preserving the root |
+| `typeast clean` | Workspace `output-dir` | Empties the directory. Preview with `--dry-run`. |
 
 Replace `entry.md` with the required Markdown template path, such as `manuscript/main.md`. `--config` selects only the workspace configuration. Omitting the template gives exit code `2`. See [Select a template](../guide/workspace-and-config#template-path).
 
@@ -35,6 +35,7 @@ Replace `entry.md` with the required Markdown template path, such as `manuscript
 | `--input PROVIDER:SELECTOR` | `inspect pipeline`, `check`, `render`, `publish` | Choose an input, such as `git:HEAD`. Defaults to working files |
 | `--skip-hook NAME` | `inspect pipeline`, `check`, `render`, `publish` | Remove a hook from this run, including appended entries. Repeat for more names |
 | `-o, --output file.docx` | `inspect pipeline`, `render`, `publish` | Override final output path |
+| `--dry-run` | `clean` | List every file, link and subdirectory that would be removed |
 | `--format {auto,rich,plain}` | `inspect`, `check`, `init`, `clean` | Choose how to display results and diagnostics |
 | `--json` | `init`, `inspect`, `check` | Emit a single UTF-8 JSON object (`schema_version: 1`) to stdout |
 | `--progress {auto,rich,plain}` | `publish`, `render`, `verify` | Choose how to display progress on stderr |
@@ -70,7 +71,7 @@ Set `NO_COLOR` to keep the layout without colors. For scripts, `--json` on `insp
 
 - `init` lists the files written. Rich adds a directory tree and next steps for the selected starter. `--format` alone keeps interactive prompts.
 - `check` shows the source and profile on success. A failed check reports the diagnostic code, source, field and hint when available. Circular references appear as a path tree.
-- `clean` reports the removal count and output directory. It lists skipped active publications on stderr. **All formats perform the same cleanup.**
+- `clean` reports the item count and output directory. The preview lists each path on stdout. Warnings and errors go to stderr in every format.
 
 ### Extension diagnostics {#extension-diagnostics}
 
@@ -203,17 +204,24 @@ typeast publish manuscript/main.md --diff-base HEAD~1 --input git:HEAD --diff-de
 
 `--input git:REV` selects the content independently of review. `--skip-hook git-review` removes the comparison for that run and can be combined with `--input`. Use `typeast inspect inputs git` to read the input provider’s documentation.
 
-## Cleanup (`clean`)
+## Cleanup (`clean`) {#clean}
+
+::: danger Use a dedicated output directory
+`typeast clean` deletes **everything inside `output-dir`**, including hand-edited DOCX files, unrelated PDFs, hidden files, links and empty directories. Keep manuscripts, review copies and other irreplaceable files elsewhere.
+:::
 
 ```sh
+typeast clean --dry-run
 typeast clean
-typeast clean --config pyproject.toml
+typeast clean --config pyproject.toml --dry-run
 ```
 
-- Removes `.docx`, `.build.json`, `*-word.pdf`, and `*-word-check.json` under `output-dir` (including previews and intermediates).
-- Ordinary `.pdf` files are deleted **only** when their matching `.build.json` records a successful `export-pdf` targeting that file.
-- Removes empty subdirectories deepest-first while preserving `output-dir` itself, non-empty directories (including `.gitkeep`), symlinks/junctions, and `.typeast-verify-*` staging folders.
-- Coordinates via `.typeast/locks/outputs.lock` and skips busy output groups with a warning.
+The preview uses the same traversal and checks as cleanup. It lists children before their directories and counts each entry once, without changing permissions, creating locks or deleting anything. The root directory stays in place. A missing directory stays absent.
+
+- The path comes from [`[tool.typeast]`](../guide/workspace-and-config) and defaults to `output/` beside `pyproject.toml`. An `-o` destination outside this tree survives cleanup.
+- Cleanup uses the directory boundary alone. It neither loads plugins nor reads `.build.json`. Put disposable files from any build stage inside this directory.
+- Typeast removes links and junctions inside the tree without following them. It rejects an output root that redirects through a link, contains the workspace or source root, or points into the workspace’s Git or Typeast state.
+- During `render`, `publish` or `verify`, cleanup skips the whole workspace with a warning. If another program locks a file, Typeast continues with other entries, reports the failure and exits nonzero. Close the file and rerun the command.
 
 ## Low-level standalone CLI (`typeast.engine`)
 

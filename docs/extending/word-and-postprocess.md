@@ -105,9 +105,10 @@ def export_archive(ctx):
 
 ## Output locking & atomic publishing
 
-Publication and `typeast clean` coordinate via a shared lock file at `.typeast/locks/outputs.lock` in the workspace root:
+Place disposable outputs anywhere under the workspace’s `output-dir`. [`typeast clean`](../reference/cli#clean) empties this directory without consulting the publication report. `PostPublishResult.outputs` tells users where to find the files. To keep a deliverable, write or copy it outside this tree.
 
-- Each normalized absolute output path hashes to a 31-bit byte offset for a non-blocking single-byte OS lock.
+- `render`, `publish` and `verify` can run concurrently. Cleanup needs exclusive access through `.typeast/locks/outputs.lock`. A busy workspace skips cleanup. A writer that starts during cleanup reports an error.
+- Individual publications also lock their actual output paths.
 - The publisher holds the lock through the initial `.build.json` write and validates JSON serializability (string paths, finite numbers) before replacing the DOCX.
 - If the destination is busy or locked by another publisher or Word window, `publish` automatically selects a numbered filename (`report-1.docx`) and reports the actual path.
 - If the initial report write fails, Typeast attempts to restore the previous DOCX or remove the newly created file under the lock.

@@ -105,9 +105,10 @@ def export_archive(ctx):
 
 ## 输出锁与原子发布
 
-发布与 `typeast clean` 通过工作区根目录下的共享锁文件 `.typeast/locks/outputs.lock` 协调并发：
+插件可将任何阶段生成的可丢弃文件写到工作区的 `output-dir` 下。[`typeast clean`](../reference/cli#clean) 清空整个目录，无需读取发布报告。`PostPublishResult.outputs` 只用于告知用户文件位置。需要保留的交付物应写入或复制到输出目录之外。
 
-- 规范化后的绝对输出路径映射到 31 位字节偏移，使用非阻塞单字节系统锁。
+- `render`、`publish` 和 `verify` 可以并发执行。清理通过 `.typeast/locks/outputs.lock` 独占工作区的输出。工作区繁忙时会跳过清理，清理期间新启动的写入操作会报错。
+- 各个发布任务还会单独锁定实际输出路径。
 - 发布器在整个替换与初始 `.build.json` 写入期间持锁，并在替换 DOCX 前校验报告数据的 JSON 可序列化性（字符串路径、有限数值）。
 - 目标被其他发布进程或 Word 占用时，`publish` 自动改用编号文件名（如 `report-1.docx`）并报告实际路径。
 - 若初始报告写入失败，构建器会在锁保护下尝试恢复旧 DOCX 或清理新文件。

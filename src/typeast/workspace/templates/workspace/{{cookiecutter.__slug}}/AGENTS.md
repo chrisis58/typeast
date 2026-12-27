@@ -7,6 +7,7 @@ Run commands from the project root. Read `[tool.typeast]` in `pyproject.toml` fi
 
 - Read `manuscript/AGENTS.md` before editing chapters or assets. Review `manuscript/main.md` and `manuscript/defaults.yml`.
 - Run `uv run typeast check manuscript/main.md` and `uv run typeast publish manuscript/main.md`. Verify `output/main.docx` and `output/main.build.json`. Keep generated documents and reports out of Git.
+- Preview cleanup with `uv run typeast clean --dry-run`. Cleaning removes everything in `output/`, including manual edits and review copies.
 {% endif -%}
 {% if cookiecutter.starter != 'manuscript' %}
 ## Plugins
@@ -29,6 +30,7 @@ With uv, use `uv sync --locked` for a checked-in lockfile. With Poetry, run `poe
 
 - 编辑正文或资源前阅读 `manuscript/AGENTS.md`，核对 `manuscript/main.md` 和 `manuscript/defaults.yml`。
 - 运行 `uv run typeast check manuscript/main.md` 和 `uv run typeast publish manuscript/main.md`，核对 `output/main.docx` 与 `output/main.build.json`。成品和报告不提交到 Git。
+- 用 `uv run typeast clean --dry-run` 预览清理范围。清理会删除 `output/` 内的所有内容，包括手工修改的文档和审阅副本。
 {% endif -%}
 {% if cookiecutter.starter != 'manuscript' %}
 ## 插件

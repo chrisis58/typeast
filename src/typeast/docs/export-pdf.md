@@ -17,6 +17,6 @@ Use `post-publish: [export-pdf, open-output]` to open the DOCX after export. Thi
 
 The hook opens the published DOCX read-only in a separate Word instance, exports and closes without saving. It skips the workspace validator. Only `publish` runs this action.
 
-- The PDF follows the actual DOCX path. For example, `layout-1.docx` produces `layout-1.pdf`. A successful export atomically replaces a PDF of that name. Rename any copy you want to keep.
+- The PDF follows the actual DOCX path. For example, `layout-1.docx` produces `layout-1.pdf`. A successful export atomically replaces a PDF of that name. Move any copy you want to keep outside `output-dir`.
 - Check `post_publish[].outputs` for the PDF path. If export or replacement fails, the published DOCX and previous PDF remain intact. The report records the failure and later actions stop. Close any program locking the PDF and publish again.
-- `clean` removes a matching PDF only when the current report records a successful export. An earlier PDF may remain after a later build without this action.
+- `typeast clean` deletes every PDF inside `output-dir`, including older and manually edited copies. Preview the full list with `typeast clean --dry-run`.

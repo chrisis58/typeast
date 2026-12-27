@@ -59,9 +59,10 @@ class ExportPdfTests(unittest.TestCase):
         self.assertEqual(pdf.read_bytes(), b'%PDF-1.7\n' + sha256(actual.read_bytes()).digest())
         step, = self.report(actual)['post_publish']
         self.assertEqual((step['name'], step['status'], step['outputs']), ('export-pdf', 'completed', [str(pdf)]))
+        self.assertEqual(self.pdf.read_bytes(), b'unrelated')
         clean(self.config)
         self.assertFalse(pdf.exists())
-        self.assertEqual(self.pdf.read_bytes(), b'unrelated')
+        self.assertFalse(self.pdf.exists())
 
     def test_failed_export_or_locked_pdf_preserves_previous_pdf_and_docx(self):
         self.pdf.parent.mkdir()
@@ -77,8 +78,9 @@ class ExportPdfTests(unittest.TestCase):
         self.assertFalse(list(self.pdf.parent.glob('.typeast-pdf-*')))
         self.assertEqual(self.report(self.docx)['post_publish'][0]['status'], 'failed')
         self.assertEqual(self.report(self.docx)['output_sha256'], sha256(self.docx.read_bytes()).hexdigest())
-        clean(self.config)
         self.assertEqual(self.pdf.read_bytes(), b'previous')
+        clean(self.config)
+        self.assertFalse(self.pdf.exists())
 
     def test_clean_accepts_mixed_case_docx_suffix(self):
         with patch('typeast.workspace.word.export_pdf_with_word', fake_export):
@@ -86,18 +88,6 @@ class ExportPdfTests(unittest.TestCase):
         self.assertTrue(doc.with_suffix('.pdf').exists())
         self.assertEqual(clean(self.config)[1], 3)
         self.assertFalse(doc.with_suffix('.pdf').exists())
-
-    def test_clean_never_follows_paths_from_report(self):
-        self.pdf.parent.mkdir()
-        other = self.pdf.with_name('other.pdf')
-        other.write_bytes(b'unrelated')
-        self.pdf.write_bytes(b'manual')
-        report = {'output': str(self.docx), 'post_publish': [
-            {'name': 'export-pdf', 'status': 'completed', 'outputs': [str(other)]}]}
-        self.docx.with_suffix('.build.json').write_text(json.dumps(report), encoding='utf-8')
-        clean(self.config)
-        self.assertTrue(self.pdf.exists())
-        self.assertTrue(other.exists())
 
     @unittest.skipUnless(os.environ.get('TYPEAST_TEST_WORD') == '1', 'Requires Windows desktop Word')
     def test_export_with_desktop_word_replaces_pdf_without_resaving_docx(self):

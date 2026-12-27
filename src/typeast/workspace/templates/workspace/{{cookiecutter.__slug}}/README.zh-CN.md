@@ -57,6 +57,8 @@ poetry run typeast publish manuscript/main.md
 
 后续命令在 Poetry 环境中将 `uv run` 换成 `poetry run`，在 Conda 或 venv 环境中省略 `uv run`。
 {% if cookiecutter.starter != 'plugin' %}
+> `uv run typeast clean` 会清空 `output/`，包括在 Word 中手工修改过的文件。需要保留的副本请另存到目录外。先用 `uv run typeast clean --dry-run` 预览清理范围。
+
 ## 添加章节
 
 打开 `output/main.docx` 查看成品，构建记录在 `output/main.build.json`。新增 `manuscript/chapters/results.md` 后，在 [main.md](manuscript/main.md) 中加入独立成段的 `[结果](chapters/results.md){.compose}`。也可以用 `uv run typeast publish manuscript/chapters/results.md` 单独发布这一章。

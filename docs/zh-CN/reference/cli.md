@@ -15,7 +15,7 @@
 | `typeast render entry.md` | 至 `post-render` | 中间稿 DOCX（要求目标路径尚不存在） |
 | `typeast publish entry.md` | 全流程（含 `pre-publish` 与 `post-publish`） | 成品 DOCX、配套 `.build.json` 与发布后动作 |
 | `typeast verify file.docx` | 已配置的 `validator` | 对已有 DOCX 执行独立验收回调 |
-| `typeast clean` | 工作区 `output-dir` | 清理构建产物与空子目录，保留根目录 |
+| `typeast clean` | 工作区 `output-dir` | 清空目录内容，可用 `--dry-run` 预览 |
 
 `entry.md` 代表必填的 Markdown 模板路径，例如 `manuscript/main.md`。`--config` 只选择工作区配置。省略模板时命令以退出码 `2` 结束。详见[指定目标模板](../guide/workspace-and-config#template-path)。
 
@@ -35,6 +35,7 @@
 | `--input PROVIDER:SELECTOR` | `inspect pipeline`、`check`、`render`、`publish` | 选择输入，例如 `git:HEAD`。默认读取当前工作树 |
 | `--skip-hook NAME` | `inspect pipeline`、`check`、`render`、`publish` | 本次跳过指定 Hook，包括追加队列中的同名项。可多次传入 |
 | `-o, --output file.docx` | `inspect pipeline`、`render`、`publish` | 覆盖最终输出路径 |
+| `--dry-run` | `clean` | 列出拟删除的文件、链接和子目录 |
 | `--format {auto,rich,plain}` | `inspect`、`check`、`init`、`clean` | 选择结果与诊断信息的显示方式 |
 | `--json` | `init`、`inspect`、`check` | 向 stdout 输出单个 UTF-8 JSON 对象（`schema_version: 1`） |
 | `--progress {auto,rich,plain}` | `publish`、`render`、`verify` | 选择 stderr 上的进度显示方式 |
@@ -69,7 +70,7 @@ typeast check manuscript/main.md --json
 
 - `init` 列出本次写入的文件。Rich 视图还会按生成内容显示目录树和适用的后续命令。单独指定 `--format` 时保留交互提问。
 - `check` 成功时显示入口与所选 profile。失败时列出诊断码，以及可用的来源文件、字段和修复提示。遇到循环引用时，用树形结构展示引用路径。
-- `clean` 显示删除数量和输出目录。正在发布而跳过的文件列在 stderr 中。**所有显示模式都会执行相同的清理操作。**
+- `clean` 显示条目数量和输出目录，预览时在 stdout 逐项列出路径。所有显示模式都将警告与错误写到 stderr。
 
 ### 扩展诊断 {#extension-diagnostics}
 
@@ -202,17 +203,24 @@ typeast publish manuscript/main.md --diff-base HEAD~1 --input git:HEAD --diff-de
 
 `--input git:REV` 单独选择正文版本。`--skip-hook git-review` 从本次构建中移除审阅步骤，可与 `--input` 同时使用。通过 `typeast inspect inputs git` 查看输入提供器的说明。
 
-## 产物清理（`clean`）
+## 产物清理（`clean`） {#clean}
+
+::: danger 请使用专用输出目录
+`typeast clean` 会删除 **`output-dir` 内的全部内容**，包括手工修改的 DOCX、其他来源的 PDF、隐藏文件、链接和空目录。请将原稿、审阅副本和其他需要保留的文件放在目录外。
+:::
 
 ```sh
+typeast clean --dry-run
 typeast clean
-typeast clean --config pyproject.toml
+typeast clean --config pyproject.toml --dry-run
 ```
 
-- 清理 `output-dir` 下的 `.docx`、`.build.json`、`*-word.pdf` 与 `*-word-check.json`（含预览稿和中间稿）。
-- 普通 `.pdf` 仅在对应 `.build.json` 记录了指向该文件的成功 `export-pdf` 时才会被删除。
-- 按从深到浅顺序删除空子目录，保留 `output-dir` 根目录、非空目录（含 `.gitkeep`）、目录链接和 `.typeast-verify-*` 暂存目录。
-- 通过 `.typeast/locks/outputs.lock` 协调并发，遇到正在使用的输出组会发出警告并跳过。
+预览与实际清理共用同一套遍历和检查逻辑，先列出子项再列出目录，每个条目计数一次。预览不修改权限、不创建锁文件，也不删除任何内容。实际清理保留输出根目录，目录不存在时也不会创建。
+
+- 清理范围取自 [`[tool.typeast]`](../guide/workspace-and-config)，默认为 `pyproject.toml` 旁的 `output/`。通过 `-o` 写到该目录外的文件会保留。
+- 清理只看目录范围，不加载插件，也不读取 `.build.json`。插件在任何阶段生成的可丢弃文件都可以放入该目录。
+- 清理只移除目录内的链接和目录联接本身，不跟随它们访问目标。输出根目录不能经链接跳转，不能包含工作区或原稿根目录，也不能指向工作区的 Git 或 Typeast 内部目录。
+- 工作区正在执行 `render`、`publish` 或 `verify` 时，整次清理会跳过并发出提示。若其他程序占用某个文件，Typeast 会继续清理其余条目，报告失败并返回非零退出码。关闭占用文件的程序后可以重试。
 
 ## 底层独立命令（`typeast.engine`）
 

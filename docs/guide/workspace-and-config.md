@@ -116,6 +116,10 @@ strict = true
 
 Put workspace keys before the first plugin table. A `[tool.typeast.plugins.options]` table supplies options to the preceding factory. All workspace paths are relative to the directory containing the TOML file.
 
+::: warning Reserve `output-dir` for reproducible files
+[`typeast clean`](../reference/cli#clean) empties the entire directory, including files you copied or edited there. Use a separate directory for long-lived copies. Preview the scope with `typeast clean --dry-run`.
+:::
+
 ### Load a local plugin from the workspace {#local-plugins}
 
 Running `typeast init . --starter combined` in `my-report` generates this declaration. To extend an existing manuscript workspace, add the plugin code under `src/typeast_my_report_plugin/` and append this declaration to `pyproject.toml`.

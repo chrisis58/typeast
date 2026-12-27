@@ -57,6 +57,8 @@ poetry run typeast publish manuscript/main.md
 
 In the remaining examples, replace `uv run` with `poetry run` for Poetry or omit it in an active Conda or venv environment.
 {% if cookiecutter.starter != 'plugin' %}
+> `uv run typeast clean` empties `output/`, including files edited in Word. Save copies you want to keep elsewhere. Use `uv run typeast clean --dry-run` to preview the paths.
+
 ## Add a chapter
 
 Open `output/main.docx` to see the result and `output/main.build.json` for the build report. Create `manuscript/chapters/results.md` and add `[Results](chapters/results.md){.compose}` as a separate paragraph in [main.md](manuscript/main.md). Run `uv run typeast publish manuscript/chapters/results.md` to publish just that chapter.

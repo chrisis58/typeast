@@ -72,6 +72,7 @@ class WorkspaceTemplateTests(unittest.TestCase):
                         self.assertNotIn("pipx", guide)
                         self.assertEqual("manuscript/" in guide, writing)
                         self.assertEqual("uv run typeast publish manuscript/main.md" in guide, writing)
+                        self.assertEqual("uv run typeast clean --dry-run" in guide, writing)
                         self.assertEqual("src/" in guide, coding)
                         self.assertEqual("python -m unittest discover -s tests" in guide, coding)
                     reference = f"{module}::presets/reading.yml"

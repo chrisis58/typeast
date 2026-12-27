@@ -1,5 +1,5 @@
 """Build any Markdown entry using a declarative workspace and optional plugins."""
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from copy import deepcopy
 from dataclasses import replace
 from datetime import datetime, timezone
@@ -22,7 +22,7 @@ from typeast.engine.docx_writer import _render_docx_from_ast, rebase_docx_links
 from typeast.engine.options import OptionValues
 from typeast.builtins import WORKSPACE_EXTENSIONS
 from .inputs import open_input
-from .locking import publish_lock
+from .locking import publish_lock, writing_outputs
 from .config import (
     PROJECT_FILE, WorkspaceConfig, build_options, default_output_path, load_callable,
     load_config, local_namespace, merge_entry_defaults, plugin_packages, queue_names, resolve_source, resolve_workspace,
@@ -492,7 +492,8 @@ def _run_post_publish(engine, context, report, notify):
 def _build(source, *, output=None, config=None, progress=None, profile=None, overrides=None,
            input=None, skip_hooks=(), render_only=False, keep_intermediate=False, in_memory=False,
            _providers=None):
-    with open_input(source, config, input, providers=_providers) as (selected, project):
+    with (open_input(source, config, input, providers=_providers) as (selected, project),
+          nullcontext() if in_memory else writing_outputs(selected.original.root)):
         return _build_document(selected, project, output=output, progress=progress, profile=profile,
                                overrides=overrides, skip_hooks=skip_hooks, render_only=render_only,
                                keep_intermediate=keep_intermediate, in_memory=in_memory, nested=_providers is not None)

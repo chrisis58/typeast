@@ -116,6 +116,10 @@ strict = true
 
 工作区字段写在第一个插件表之前。`[tool.typeast.plugins.options]` 为紧邻的上一个插件工厂提供参数。工作区内的相对路径均以 TOML 文件所在目录为基准。
 
+::: warning `output-dir` 只存放可以重新生成的文件
+[`typeast clean`](../reference/cli#clean) 会清空整个输出目录，包括手动复制或修改的文件。需要长期保留的副本请另存到目录外。可先运行 `typeast clean --dry-run` 核对清理范围。
+:::
+
 ### 从工作区加载本地插件 {#local-plugins}
 
 在名为 `my-report` 的目录运行 `typeast init . --starter combined` 会生成以下声明。已有原稿工作区可以直接添加 `src/typeast_my_report_plugin/` 及其插件代码，然后在 `pyproject.toml` 末尾加入相同的声明。

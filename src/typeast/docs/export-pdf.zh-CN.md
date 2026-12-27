@@ -17,6 +17,6 @@ profiles:
 
 钩子在独立 Word 实例中只读打开本次发布的 DOCX，直接导出 PDF 并关闭文档，不保存更改。它不调用工作区验收器。`render`、`check` 和 `inspect` 不执行导出。
 
-- PDF 与实际 DOCX 同目录、同名。例如发布另存为 `layout-1.docx` 时生成 `layout-1.pdf`。成功后原子替换同名 PDF，请将需要单独保留的文件另行命名。
+- PDF 与实际 DOCX 同目录、同名。例如发布另存为 `layout-1.docx` 时生成 `layout-1.pdf`。成功后原子替换同名 PDF，请将需要保留的副本另存到 `output-dir` 之外。
 - 构建报告的 `post_publish[].outputs` 记录 PDF 路径。若导出或替换失败，已发布的 DOCX 和原有 PDF 保留，报告记录失败，后续动作停止。关闭占用 PDF 的程序后重新发布。
-- `clean` 根据当前构建报告中的成功记录清理同名 PDF。后续发布若未启用该动作，之前的 PDF 可能仍在原处，请根据本次报告确认产物。
+- `typeast clean` 会删除 `output-dir` 内的全部 PDF，包括旧版和手工修改的副本。可先运行 `typeast clean --dry-run` 预览完整列表。

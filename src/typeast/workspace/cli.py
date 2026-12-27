@@ -73,19 +73,28 @@ def _run_clean(args):
     from .clean import clean
 
     def warn(paths):
-        from ._rich_output import print_busy
-        print_busy(console_for(sys.stderr), paths)
+        if use_rich(args.format, sys.stderr):
+            from ._rich_output import print_busy
+            print_busy(console_for(sys.stderr), paths)
+        else:
+            print('Skipped cleanup of busy workspace outputs: ' + ', '.join(paths), file=sys.stderr)
 
+    preview = [] if args.dry_run else None
     try:
-        output, removed = clean(args.config, on_busy=warn if use_rich(args.format, sys.stderr) else None)
+        output, count = clean(args.config, dry_run=args.dry_run, on_busy=warn,
+                              on_remove=preview.append if preview is not None else None)
     except (ValueError, OSError, RuntimeError, ImportError) as error:
         _error(args, error)
         raise SystemExit(1) from None
     if use_rich(args.format, sys.stdout):
         from ._rich_output import print_cleanup
-        print_cleanup(console_for(sys.stdout), output, removed)
+        print_cleanup(console_for(sys.stdout), output, count, preview=preview)
     else:
-        print(f'Removed {removed} build file(s) from {output}')
+        if preview is not None:
+            for path in preview:
+                print(path)
+        action = 'Would remove' if args.dry_run else 'Removed'
+        print(f"{action} {count} item{'s' if count != 1 else ''} from {output}")
 
 
 def _query(args):
@@ -231,8 +240,10 @@ def main(argv=None):
     _format_argument(plan, inherit=True)
     _document_arguments(plan, config_default=argparse.SUPPRESS)
     plan.add_argument('--json', action='store_true', default=argparse.SUPPRESS)
-    c = commands.add_parser('clean', help='Remove build products from the configured output directory')
+    cleanup = 'Empty output-dir, including manual edits, hidden files and subdirectories. Keep the directory itself.'
+    c = commands.add_parser('clean', help=cleanup, description=cleanup)
     _format_argument(c)
+    c.add_argument('--dry-run', action='store_true', help='List files, links and directories without removing them')
     c.add_argument('--config', type=Path, help=CONFIG_HELP)
     verify = commands.add_parser('verify', help='Verify an existing DOCX using the configured validator')
     verify.add_argument('source', type=Path)
@@ -274,16 +285,18 @@ def main(argv=None):
             print('DOCX: ' + str(result))
         elif args.command == 'verify':
             from .config import load_callable, resolve_workspace
+            from .locking import writing_outputs
             from .verification import verify_existing
             from typeast.engine.execution import emit_progress
             with progress:
                 source = args.source.resolve()
-                config = resolve_workspace(source, args.config).settings
-                validator = config.get('validator')
+                project = resolve_workspace(source, args.config)
+                validator = project.settings.get('validator')
                 if not validator:
                     raise ValueError('Set validator = "module::callable" in [tool.typeast] to use this command')
                 progress('Verifying DOCX: ' + str(source))
-                output, report, pdf = verify_existing(source, load_callable(validator))
+                with writing_outputs(project.path.parent):
+                    output, report, pdf = verify_existing(source, load_callable(validator))
                 for name, path in [('DOCX', output), ('Report', report), ('PDF', pdf)]:
                     emit_progress(progress, 'output', name, path=path)
                 progress('Verification complete')

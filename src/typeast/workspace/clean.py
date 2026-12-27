@@ -1,27 +1,73 @@
-"""Remove generated documents and reports from a configured workspace."""
+"""Empty the dedicated workspace output directory without following links."""
 
-from contextlib import ExitStack
 import errno
-import json
 import os
-import warnings
 from pathlib import Path
 import stat
+import warnings
 
 from .config import output_directory, resolve_workspace
-from .locking import publish_lock
+from .locking import cleanup_lock
 
 
 def _is_link(info):
-    # Junctions on Windows are not always reported as symbolic links.
+    # Windows junctions may be reparse points without being symbolic links.
     return stat.S_ISLNK(info.st_mode) or bool(
         getattr(info, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
     )
 
 
-def _remove_product(path, info):
+def _output_root(root, settings):
+    configured = output_directory(root, settings)
+    output = configured.resolve()
+    source = (root / settings.get('source-root', '.')).resolve()
+    if root.is_relative_to(output) or source.is_relative_to(output):
+        raise ValueError(f'output-dir must not contain the workspace or the source directory: {output}')
+    if (output.is_relative_to(root / '.typeast') or output.is_relative_to(root / '.git')
+            or Path.home().is_relative_to(output)):
+        raise ValueError(f'Unsafe output-dir for cleanup: {output}')
+    # A configured link must not turn another directory into the cleanup root.
+    if output != Path(os.path.abspath(configured)):
+        raise ValueError(f'output-dir must not traverse a link or junction: {configured}')
+    if output.exists():
+        if not output.is_dir():
+            raise ValueError(f'output-dir is not a directory: {output}')
+        if _is_link(output.lstat()) or os.path.ismount(output):
+            raise ValueError(f'Unsafe output-dir for cleanup: {output}')
+    return output
+
+
+def _entries(directory, errors):
+    """Visit each entry once, children before parents, in reproducible order."""
+    try:
+        children = sorted(directory.iterdir())
+    except FileNotFoundError:
+        return
+    except OSError as error:
+        errors.append(error)
+        return
+    for path in children:
+        try:
+            info = path.lstat()
+            if stat.S_ISDIR(info.st_mode) and not _is_link(info):
+                if os.path.ismount(path) or path.resolve() != path:
+                    raise OSError(f'Refusing to traverse a mounted or redirected directory: {path}')
+                yield from _entries(path, errors)
+            yield path, info
+        except FileNotFoundError:
+            continue
+        except OSError as error:
+            errors.append(error)
+
+
+def _remove(path, info):
+    if stat.S_ISDIR(info.st_mode):
+        # rmdir removes a directory junction itself without inspecting its target.
+        path.rmdir()
+        return
     mode = stat.S_IMODE(info.st_mode)
-    if os.name == 'nt' and not mode & stat.S_IWRITE:
+    # Changing the read-only attribute of a hard link also affects its other names.
+    if os.name == 'nt' and info.st_nlink == 1 and not _is_link(info) and not mode & stat.S_IWRITE:
         path.chmod(mode | stat.S_IWRITE)
         try:
             path.unlink()
@@ -33,131 +79,45 @@ def _remove_product(path, info):
         path.unlink()
 
 
-def _products(parent, files):
-    """Gather each DOCX with its report and associated verification outputs."""
-    groups = {}
-    for name in files:
-        if name.startswith('~$'):
-            continue
-        for suffix in ('.build.json', '-word-check.json', '-word.pdf', '-word.docx', '.docx'):
-            if name.lower().endswith(suffix):
-                stem = name[:-len(suffix)]
-                if suffix == '.build.json' and stem.lower().endswith('-word'):
-                    stem = stem[:-5]
-                key = parent / (stem + '.docx')
-                groups.setdefault(key, []).append(parent / name)
-                break
-    return groups
-
-
-def _reported_pdf(report):
-    """Only consider the sibling PDF. Never take a deletion path from JSON."""
-    try:
-        info = report.lstat()
-        if _is_link(info) or not stat.S_ISREG(info.st_mode):
-            return None
-        data = json.loads(report.read_text(encoding='utf-8'))
-    except (FileNotFoundError, ValueError):
-        return None
-    docx = report.with_name(report.name[:-len('.build.json')] + '.docx')
-    pdf = docx.with_suffix('.pdf')
-    recorded = data.get('output') if isinstance(data, dict) else None
-    if not isinstance(recorded, str) or Path(recorded).suffix.lower() != '.docx':
-        return None
-    if Path(recorded).with_suffix('.docx') != docx:
-        return None
-    steps = data.get('post_publish')
-    if isinstance(steps, list) and any(
-        isinstance(step, dict) and step.get('name') == 'export-pdf'
-        and step.get('status') == 'completed' and step.get('outputs') == [str(pdf)]
-        for step in steps
-    ):
-        return pdf
-    return None
-
-
-def clean(config=None, *, on_busy=None):
+def clean(config=None, *, dry_run=False, on_remove=None, on_busy=None):
+    """Remove all entries under output-dir, keeping the root. Preview uses the same traversal."""
     project = resolve_workspace(Path.cwd(), config)
-    root, settings = project.path.parent, project.settings
-    output = output_directory(root, settings).resolve()
-    source = (root / settings.get('source-root', '.')).resolve()
-
-    if root.is_relative_to(output) or source.is_relative_to(output):
-        raise ValueError(f'output-dir must not contain the workspace or the source directory: {output}')
+    root = project.path.parent
+    output = _output_root(root, project.settings)
     if not output.exists():
         return output, 0
-    if not output.is_dir():
-        raise ValueError(f'output-dir is not a directory: {output}')
 
     errors = []
-    busy = []
-    subdirs = []
-    removed = 0
-    for folder, dirs, files in os.walk(output, onerror=errors.append):
-        parent = Path(folder)
-        if parent != output:
-            subdirs.append(parent)
-        for name in dirs[:]:
-            if name.startswith('.typeast-verify-'):
-                dirs.remove(name)
-                continue
+    count = 0
+    with cleanup_lock(root, dry_run=dry_run) as acquired:
+        if not acquired:
+            if on_busy is not None:
+                on_busy([str(output)])
+            else:
+                warnings.warn(f'Skipped cleanup of busy workspace outputs: {output}', RuntimeWarning, stacklevel=2)
+            return output, 0
+
+        # The directory may have been replaced between configuration and locking.
+        if not output.exists():
+            return output, 0
+        if output.resolve() != output or _is_link(output.lstat()) or os.path.ismount(output):
+            raise ValueError(f'Unsafe output-dir for cleanup: {output}')
+        for path, info in _entries(output, errors):
             try:
-                if not _is_link((parent / name).lstat()):
-                    continue
+                if not dry_run:
+                    _remove(path, info)
+                if on_remove is not None:
+                    on_remove(path)
+                count += 1
             except FileNotFoundError:
-                pass
+                continue
             except OSError as error:
-                errors.append(error)
-            dirs.remove(name)
+                # Report the original error instead of repeating it for every ancestor.
+                if not errors or error.errno not in (errno.ENOTEMPTY, errno.EEXIST):
+                    errors.append(error)
 
-        for doc, products in _products(parent, files).items():
-            # A name ending in -word.docx can itself be a publication. Hold
-            # both possible locks, as well as the parent of a verification set.
-            locks = {doc, *(p for p in products if p.suffix.lower() == '.docx')}
-            locks.update(p.with_name(p.name[:-len('.build.json')] + '.docx') for p in products
-                         if p.name.lower().endswith('.build.json'))
-            stem, sep, _ = parent.name.rpartition('-verified-')
-            if sep and stem and parent != output:
-                locks.add(parent.with_name(stem + '.docx'))
-            try:
-                with ExitStack() as stack:
-                    if not all(stack.enter_context(publish_lock(path, workspace=root)) for path in sorted(locks)):
-                        busy.append(str(doc))
-                        continue
-                    # Inspect reports under the publication lock and remove them last.
-                    reports = [p for p in products if p.name.lower().endswith('.build.json')]
-                    for report in reports:
-                        pdf = _reported_pdf(report)
-                        if pdf is not None and pdf not in products:
-                            products.append(pdf)
-                    for path in sorted(products, key=lambda p: (p in reports, p.suffix.lower() != '.docx')):
-                        try:
-                            info = path.lstat()
-                            if stat.S_ISREG(info.st_mode) and not _is_link(info):
-                                _remove_product(path, info)
-                                removed += 1
-                        except FileNotFoundError:
-                            continue
-            except OSError as error:
-                errors.append(error)
-
-    # Keep the top-down walk for pruning links and verification staging areas.
-    # rmdir checks emptiness atomically, including any newly created files.
-    for directory in reversed(subdirs):
-        try:
-            directory.rmdir()
-        except FileNotFoundError:
-            pass
-        except OSError as error:
-            if error.errno not in (errno.ENOTEMPTY, errno.EEXIST):
-                errors.append(error)
-
-    if busy:
-        if on_busy is not None:
-            on_busy(busy)
-        else:
-            warnings.warn('Skipped active publications: ' + ', '.join(busy), RuntimeWarning, stacklevel=2)
     if errors:
+        action = 'Would remove' if dry_run else 'Removed'
         details = '\n'.join(str(error) for error in errors)
-        raise OSError(f'Removed {removed} build file(s) from {output}, but cleanup was incomplete:\n{details}')
-    return output, removed
+        raise OSError(f'{action} {count} item(s) from {output}, but cleanup was incomplete:\n{details}')
+    return output, count

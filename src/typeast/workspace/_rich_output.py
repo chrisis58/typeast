@@ -80,11 +80,15 @@ def print_check(console, result):
     console.print(Text(f"  Through post-parse  /  profile {result['profile'] or 'default'}", style='dim'))
 
 
-def print_cleanup(console, output, count):
-    _success(console, f"Removed {count} build file{'s' if count != 1 else ''} from", output)
+def print_cleanup(console, output, count, *, preview=None):
+    if preview is not None:
+        for path in preview:
+            console.print(Text('  ' + display_path(path)))
+    action = 'Would remove' if preview is not None else 'Removed'
+    _success(console, f"{action} {count} item{'s' if count != 1 else ''} from", output)
 
 
 def print_busy(console, paths):
-    console.print(Text('Skipped active publications', style='bold yellow'))
+    console.print(Text('Skipped cleanup of busy workspace outputs', style='bold yellow'))
     for path in paths:
         console.print(Text('  ' + display_path(path)))

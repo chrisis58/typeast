@@ -59,8 +59,8 @@ class PublishLifecycleTests(unittest.TestCase):
             result = subprocess.run([sys.executable, '-I', '-m', 'typeast', 'clean',
                                      '--config', str(self.root / 'pyproject.toml')],
                                     capture_output=True, timeout=30, check=True)
-            self.assertIn(b'Skipped active publications', result.stderr)
-            self.assertFalse(other.exists())
+            self.assertIn(b'Skipped cleanup', result.stderr)
+            self.assertTrue(other.exists())
             self.assertTrue(verified.exists())
             self.assertTrue(ctx.docx.exists())
             self.assertTrue(ctx.build_report.exists())
