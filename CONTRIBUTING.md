@@ -74,6 +74,8 @@ For automated tests, create the inputs each test needs in a temporary directory.
 
 ### Test the distribution
 
+The Git review tests exercise Pandoc’s native SVG handling with the `svg-rasterize` hook disabled. Install `rsvg-convert` on the test machine (`librsvg2-bin` on Ubuntu) and check that `rsvg-convert --version` works.
+
 Return to the repository root and start with an empty `dist/`. The suite checks packaged files, so build the wheel from the sdist and install it over the locked dependencies. Keep `--no-sync` on test commands to avoid restoring the editable checkout before the tests run.
 
 ```sh

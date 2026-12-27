@@ -74,6 +74,8 @@ typeast publish manuscript/main.md
 
 ### 验证发行包
 
+Git 审阅测试会在未启用 `svg-rasterize` Hook 时检查 Pandoc 对原生 SVG 的处理。请在测试环境中安装 `rsvg-convert`，并确认能运行 `rsvg-convert --version`。Ubuntu 对应的软件包为 `librsvg2-bin`。
+
 回到引擎仓库根目录，先确保 `dist/` 为空。测试会检查实际打包的文件，因此要从 sdist 构建 wheel，再将它装入已同步锁定依赖的环境。测试命令保留 `--no-sync`，避免 uv 提前切回可编辑安装。
 
 ```sh

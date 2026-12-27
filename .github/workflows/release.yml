@@ -25,6 +25,12 @@ jobs:
           python-version: '3.12'
           enable-cache: true
 
+      - name: Install Pandoc's native SVG converter for the Git review tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends librsvg2-bin
+          rsvg-convert --version
+
       - name: Install locked dependencies without the source checkout
         run: uv sync --locked --no-install-project
 
