@@ -9,12 +9,7 @@ from zipfile import ZipFile
 
 from lxml import etree as ET
 from typeast.workspace import publish
-from typeast.engine.execution import ExecutionTrace
-from typeast.engine.extensions import hook_registration
-from typeast.builtins.hooks.pre_publish import word_update
 from typeast.workspace.word import clear_refresh_requests, index_results, update_with_word, NS, W
-
-ROOT = Path(__file__).resolve().parents[1]
 
 
 def fixture():
@@ -51,45 +46,32 @@ class WordExportTests(unittest.TestCase):
             self.assertFalse(settings.xpath('.//w:updateFields', namespaces=NS))
             self.assertEqual(z.read('word/media/image.bin'), b'preserved media')
 
+    def publication_entry(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name).resolve()
+        (root / 'pyproject.toml').write_text('[tool.typeast]\n', encoding='utf-8')
+        entry = root / 'main.md'
+        entry.write_text('# Report\n', encoding='utf-8')
+        return entry
+
     def test_failed_word_update_preserves_published_output(self):
-        engine = SimpleNamespace(_options=lambda values: values, root=ROOT / 'examples', effective_profile=None,
-                                 entry=ROOT / 'examples/pages/report.md',
-                                 report={}, trace=ExecutionTrace(None), active_style_sets=[],
-                                 post_publish=(), finish_docx=lambda data, **kwargs: data,
-                                 _published_meta={}, _hook_states={}, config_path=None,
-                                 _hook_meta=lambda *args: {},
-                                 pre_publish=(hook_registration(word_update),),
-                                 notify=lambda message: None, _load=lambda source, **kwargs: source,
-                                 _parse_loaded_template=lambda template: None, output_read_only=True)
-        with TemporaryDirectory() as directory:
-            path = Path(directory) / 'output.docx'
-            path.write_bytes(b'previous output')
-            with patch('typeast.workspace.pipeline.configure_pandoc', return_value='pandoc test'), \
-                 patch('typeast.workspace.pipeline.WorkspaceEngine', return_value=engine), \
-                 patch('typeast.workspace.pipeline._render_docx_from_ast', return_value=fixture()), \
-                 patch('typeast.workspace.word.update_with_word', side_effect=RuntimeError('Word unavailable')):
-                with self.assertRaisesRegex(RuntimeError, 'Word unavailable'):
-                    publish(ROOT / 'examples/pages/report.md', output=path, skip_hooks={'git-review'})
-            self.assertEqual(path.read_bytes(), b'previous output')
-            self.assertFalse(path.with_suffix('.build.json').exists())
+        entry = self.publication_entry()
+        path = entry.with_suffix('.docx')
+        path.write_bytes(b'previous output')
+        with patch('typeast.workspace.word.update_with_word', side_effect=RuntimeError('Word unavailable')) as word:
+            with self.assertRaisesRegex(RuntimeError, 'Word unavailable'):
+                publish(entry, output=path, overrides={'build': {'pre-publish': ['word-update']}})
+            word.assert_called_once()
+        self.assertEqual(path.read_bytes(), b'previous output')
+        self.assertFalse(path.with_suffix('.build.json').exists())
 
     def test_disabled_word_update_does_not_start_word(self):
-        engine = SimpleNamespace(_options=lambda values: values, root=ROOT / 'examples', effective_profile=None,
-                                 entry=ROOT / 'examples/pages/notes.md',
-                                 report={}, trace=ExecutionTrace(None), active_style_sets=[],
-                                 post_publish=(), finish_docx=lambda data, **kwargs: data,
-                                 pre_publish=(),
-                                 notify=lambda message: None, _load=lambda source, **kwargs: source,
-                                 _parse_loaded_template=lambda template: None, output_read_only=True)
-        with TemporaryDirectory() as directory:
-            path = Path(directory) / 'preview.docx'
-            with patch('typeast.workspace.pipeline.configure_pandoc', return_value='pandoc test'), \
-                 patch('typeast.workspace.pipeline.WorkspaceEngine', return_value=engine), \
-                 patch('typeast.workspace.pipeline._render_docx_from_ast', return_value=fixture()), \
-                 patch('typeast.workspace.word.update_with_word') as word:
-                publish(ROOT / 'examples/pages/notes.md', output=path, skip_hooks={'git-review'})
-                word.assert_not_called()
-            self.assertTrue(path.is_file())
+        entry = self.publication_entry()
+        with patch('typeast.workspace.word.update_with_word') as word:
+            path = publish(entry)
+            word.assert_not_called()
+        self.assertTrue(path.is_file())
 
     def test_word_actions_save_each_handoff_without_refreshing_existing_directories(self):
         word = Mock(Version='test')

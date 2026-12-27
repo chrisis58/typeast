@@ -4,7 +4,8 @@
 
 ## 1. 仓库与子包边界
 
-- **通用引擎定位**：本仓库只包含通用引擎与通用示例，禁止混入下游具体业务模板、个人路径或任何真实身份/机构信息。
+- **通用引擎定位**　本仓库维护通用引擎、内置扩展和工作区模板。实际应用示例集中在 [typeast-examples](https://github.com/chrisis58/typeast-examples)。禁止混入下游具体业务模板、个人路径或任何真实身份/机构信息。
+- **测试隔离**　测试在各自的临时目录中创建所需的配置、原稿和输出。测试工作区生成时调用 `init_workspace(".", output_dir=...)` 或 `typeast init .`。
 - **子包隔离**（受 `tests/test_package_boundaries.py` 约束）：
   - `src/typeast/engine/` 必须独立可用，**不得导入 `typeast.workspace`**。
   - `src/typeast/builtins/` 中的内置扩展必须通过公开的 `engine.register(...)` 注册；注册不等于调度执行。
@@ -30,6 +31,19 @@ uv run --no-sync python -m unittest discover -s tests -v
 
 - 新增随包资源时同步检查 `pyproject.toml` 的 `[tool.setuptools.package-data]` 与 `MANIFEST.in`。
 
+### 开发验证
+
+在仓库根目录完成 `uv sync --locked` 后，另开一个与仓库同级的空目录，进入该目录再运行 `typeast init .`。以下命令假设仓库路径为 `../typeast`。`--project` 选择引擎环境，`--no-sync` 保留当前安装的版本。验证新 wheel 时，在恢复可编辑安装前使用另一个空目录重复这组命令。
+
+```sh
+uv run --project ../typeast --no-sync typeast init . --lang zh-CN
+uv run --project ../typeast --no-sync typeast check manuscript/main.md
+uv run --project ../typeast --no-sync typeast inspect pipeline manuscript/main.md --json
+uv run --project ../typeast --no-sync typeast publish manuscript/main.md
+```
+
+检查 `output/main.docx` 和 `output/main.build.json`。完成后回到仓库根目录。不要在引擎仓库根目录运行 `typeast init .`。
+
 ## 3. 内置帮助与 VitePress 文档站（SSOT）
 
 - **`src/typeast/docs/` 是单一事实来源**：其中的 `*.md` / `*.zh-CN.md` 与 `pipeline*.svg` 同时供 wheel 内 `typeast inspect` 离线读取，并由 `docs/scripts/sync-builtins.mjs` 自动同步到 VitePress 文档站。**不要直接编辑**同步生成的 `docs/builtins/<topic>.md`、`docs/zh-CN/builtins/<topic>.md` 与 `docs/public/images/pipeline*.svg`。
@@ -38,7 +52,6 @@ uv run --no-sync python -m unittest discover -s tests -v
 ```sh
 uv run --no-sync typeast inspect --builtins
 uv run --no-sync typeast inspect renderers markdown --builtins --lang zh-CN
-uv run --no-sync typeast inspect pipeline examples/pages/report.md --json
 ```
 
 - **文档站独立构建**：`docs/` 仅用于 VitePress 站点（自带 `docs/package.json`），**不得打入 Python wheel**。修改文档或 `src/typeast/docs/` 后运行 `pnpm --dir docs run build` 确认同步成功且无死链；推送到 `main` 由 `.github/workflows/docs.yml` 自动部署到 GitHub Pages。

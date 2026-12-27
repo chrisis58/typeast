@@ -14,26 +14,27 @@
 
 ## 使用 uv 本地开发
 
-安装 [uv](https://docs.astral.sh/uv/getting-started/installation/) 和 Git。Typeast 支持 Python 3.10+。在仓库根目录创建 `.venv` 并运行示例，无需手动激活环境。
+安装 [uv](https://docs.astral.sh/uv/getting-started/installation/) 和 Git。Typeast 支持 Python 3.10+。在仓库根目录创建 `.venv` 并同步锁定的依赖。
 
 ```sh
 uv sync --locked
-uv run --locked typeast check examples/pages/report.zh-CN.md
-uv run --locked typeast publish examples/pages/report.zh-CN.md
 ```
 
 用 `uv add` 和 `uv remove` 管理依赖，用 `uv add --dev` 添加开发工具。手动修改依赖后运行 `uv lock`，将 `pyproject.toml` 和 `uv.lock` 一起提交。用 `uv lock --check` 检查一致性。版本号由 `setuptools-scm` 根据 Git 标签推导。
 
-### 用本地引擎验证新工作区
+### 验证生成的工作区
 
-要测试尚未发布的改动，请在引擎仓库旁新建一个空目录，进入该目录后选择一种环境。以下命令假设引擎仓库位于 `../typeast`。
+新建一个与 Typeast 仓库同级的空目录，进入该目录再运行 `typeast init .`，避免将工作区文件写入引擎仓库。选择以下任一环境。命令假设引擎仓库位于 `../typeast`。
 
 **uv**
 
+`--project` 选择引擎仓库的环境，`--no-sync` 保留当前安装的版本。同一组命令可以验证可编辑安装，也可以验证待测 wheel。
+
 ```sh
-uv run --project ../typeast typeast init . --lang zh-CN
-uv add --editable ../typeast
-uv run typeast publish manuscript/main.md
+uv run --project ../typeast --no-sync typeast init . --lang zh-CN
+uv run --project ../typeast --no-sync typeast check manuscript/main.md
+uv run --project ../typeast --no-sync typeast inspect pipeline manuscript/main.md --json
+uv run --project ../typeast --no-sync typeast publish manuscript/main.md
 ```
 
 **Poetry 2**
@@ -42,6 +43,8 @@ uv run typeast publish manuscript/main.md
 poetry init -n
 poetry add ../typeast
 poetry run typeast init . --lang zh-CN
+poetry run typeast check manuscript/main.md
+poetry run typeast inspect pipeline manuscript/main.md --json
 poetry run typeast publish manuscript/main.md
 ```
 
@@ -50,16 +53,28 @@ poetry run typeast publish manuscript/main.md
 ```sh
 python -m pip install -e ../typeast
 typeast init . --lang zh-CN
+typeast check manuscript/main.md
+typeast inspect pipeline manuscript/main.md --json
 typeast publish manuscript/main.md
 ```
 
+打开 `output/main.docx` 查看成品，并核对构建报告 `output/main.build.json`。完整应用案例见 [typeast-examples](https://github.com/chrisis58/typeast-examples)。
+
 ### 验证工作区模板
 
-在不同的空目录中分别验证三种起步模板，覆盖英语和简体中文。`manuscript` 是默认值，运行上面的发布命令。`plugin` 使用 `--starter plugin`，在工作区根目录运行 `typeast inspect renderers reading-note` 和 `python -m unittest discover -s tests -v`。`combined` 使用 `--starter combined`，同时检查原稿和插件。按所选环境添加 `uv run` 或 `poetry run` 前缀。
+每种模板和语言组合（`--lang en` 或 `--lang zh-CN`）都使用新的空目录。沿用上面选择的环境。使用 uv 时，给下表的每条命令加上 `uv run --project ../typeast --no-sync` 前缀。使用 Poetry 时加上 `poetry run`。
+
+| 初始化 | 验证 |
+| --- | --- |
+| `typeast init .` | 按上面的步骤检查 `manuscript/main.md`、查看管线并发布。 |
+| `typeast init . --starter plugin` | 运行 `typeast inspect renderers reading-note` 和 `python -m unittest discover -s tests -v`。 |
+| `typeast init . --starter combined` | 同时执行原稿和插件的验证步骤。 |
+
+自动化测试在各自的临时目录中创建所需输入。验证模板生成时，调用 `init_workspace(".", output_dir=...)` 或 CLI。
 
 ### 验证发行包
 
-先确保 `dist/` 为空。测试会检查实际打包的文件，因此要从 sdist 构建 wheel，再将它装入已同步锁定依赖的环境。测试命令保留 `--no-sync`，避免 uv 提前切回可编辑安装。
+回到引擎仓库根目录，先确保 `dist/` 为空。测试会检查实际打包的文件，因此要从 sdist 构建 wheel，再将它装入已同步锁定依赖的环境。测试命令保留 `--no-sync`，避免 uv 提前切回可编辑安装。
 
 ```sh
 uv sync --locked --no-install-project
@@ -70,7 +85,7 @@ uv pip check
 uv run --no-sync python -m unittest discover -s tests -v
 ```
 
-测试后用 `uv sync --locked` 恢复可编辑安装。如需在安装了桌面 Microsoft Word 的 Windows 上验证 Word 导出，给上述第一条同步命令加上 `--extra word`，并设置 `TYPEAST_TEST_WORD=1`。
+如需验证已安装的 wheel，在另一个空目录重复[工作区验证](#验证生成的工作区)中的 uv 命令。完成后回到仓库根目录，用 `uv sync --locked` 恢复可编辑安装。如需在安装了桌面 Microsoft Word 的 Windows 上验证 Word 导出，给上述第一条同步命令加上 `--extra word`，并设置 `TYPEAST_TEST_WORD=1`。
 
 ## 文档与内置帮助维护
 
@@ -89,7 +104,6 @@ pnpm --dir docs build  # 自动同步 src/typeast/docs/ 并检查死链
 ```sh
 uv run --no-sync typeast inspect --builtins
 uv run --no-sync typeast inspect renderers markdown --builtins --lang zh-CN
-uv run --no-sync typeast inspect pipeline examples/pages/report.md --json
 ```
 
 ## 架构边界

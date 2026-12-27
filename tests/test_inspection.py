@@ -228,9 +228,11 @@ class InspectionTests(unittest.TestCase):
                 self.assertEqual(diagnostic['path'], record['docs'])
 
     def test_installed_builtins_have_readable_docs(self):
-        config = Path(__file__).resolve().parents[1] / 'examples/pyproject.toml'
+        config = self.root / 'builtins.toml'
+        config.write_text('[tool.typeast]\n', encoding='utf-8')
         for kind in ('inputs', 'parsers', 'renderers', 'layouts', 'hooks'):
             result = inspect_extensions(kind, config=config)
+            self.assertEqual(result['config'], str(config))
             for record in result[kind] + result.get('aliases', []):
                 with self.subTest(name=record['name']):
                     item = inspect_extensions(kind, name=record['name'], config=config)['detail']
@@ -240,7 +242,9 @@ class InspectionTests(unittest.TestCase):
                     self.assertNotIn('documentation', record)
         output = subprocess.check_output([sys.executable, '-I', '-m', 'typeast', 'inspect', 'renderers',
                                           'markdown', '--config', str(config), '--json'], cwd=self.root)
-        self.assertIn('renderer: markdown', json.loads(output)['detail']['documentation'])
+        result = json.loads(output)
+        self.assertEqual(result['config'], str(config))
+        self.assertIn('renderer: markdown', result['detail']['documentation'])
 
     def style_config(self):
         body = StyleSet('sample.body', (StyleSpec('Sample Body', options={'size-pt': 12}),))

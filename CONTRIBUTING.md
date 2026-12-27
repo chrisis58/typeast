@@ -14,26 +14,27 @@ Use the [project’s vision and design principles](docs/guide/what-is-typeast.md
 
 ## Local development with uv
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and Git. Typeast supports Python 3.10+. From the repository root, create the local `.venv` and try the example without activating the environment.
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and Git. Typeast supports Python 3.10+. From the repository root, create the local `.venv` with the locked dependencies.
 
 ```sh
 uv sync --locked
-uv run --locked typeast check examples/pages/report.md
-uv run --locked typeast publish examples/pages/report.md
 ```
 
 Use `uv add` or `uv remove` to change dependencies and `uv add --dev` for development tools. After manual dependency edits, run `uv lock`. Commit `pyproject.toml` and `uv.lock` together. Check for drift with `uv lock --check`. Git tags supply the version through `setuptools-scm`.
 
-### Test a new workspace against a local checkout
+### Test a generated workspace
 
-To try unreleased changes, create an empty directory alongside the engine checkout. Run one of the following sets of commands there, assuming the checkout is at `../typeast`.
+Create an empty directory alongside the Typeast checkout and change into it. Run `typeast init .` there so the generated files stay outside the engine checkout. Choose one of the following environments. The commands assume the checkout is at `../typeast`.
 
 **uv**
 
+`--project` selects the checkout’s environment. `--no-sync` keeps the installed version, so the same commands work with the editable checkout or a wheel under test.
+
 ```sh
-uv run --project ../typeast typeast init .
-uv add --editable ../typeast
-uv run typeast publish manuscript/main.md
+uv run --project ../typeast --no-sync typeast init .
+uv run --project ../typeast --no-sync typeast check manuscript/main.md
+uv run --project ../typeast --no-sync typeast inspect pipeline manuscript/main.md --json
+uv run --project ../typeast --no-sync typeast publish manuscript/main.md
 ```
 
 **Poetry 2**
@@ -42,6 +43,8 @@ uv run typeast publish manuscript/main.md
 poetry init -n
 poetry add ../typeast
 poetry run typeast init .
+poetry run typeast check manuscript/main.md
+poetry run typeast inspect pipeline manuscript/main.md --json
 poetry run typeast publish manuscript/main.md
 ```
 
@@ -50,16 +53,28 @@ poetry run typeast publish manuscript/main.md
 ```sh
 python -m pip install -e ../typeast
 typeast init .
+typeast check manuscript/main.md
+typeast inspect pipeline manuscript/main.md --json
 typeast publish manuscript/main.md
 ```
 
+Open `output/main.docx` and check the build report in `output/main.build.json`. For a full application, see [typeast-examples](https://github.com/chrisis58/typeast-examples).
+
 ### Test the workspace starters
 
-Use separate empty directories for the three starters in English and Simplified Chinese. For the default `manuscript` starter, run the publish command above. For `--starter plugin`, run `typeast inspect renderers reading-note` and `python -m unittest discover -s tests -v` from the workspace root. For `--starter combined`, run both sets of checks. Prefix these commands with `uv run` or `poetry run` as appropriate.
+Use a fresh directory for each starter and language (`--lang en` or `--lang zh-CN`). Run the commands below with the same environment as above. With uv, prefix each command with `uv run --project ../typeast --no-sync`. With Poetry, use `poetry run`.
+
+| Initialize | Verify |
+| --- | --- |
+| `typeast init .` | Check, inspect and publish `manuscript/main.md` as above. |
+| `typeast init . --starter plugin` | Run `typeast inspect renderers reading-note` and `python -m unittest discover -s tests -v`. |
+| `typeast init . --starter combined` | Run both the manuscript and plugin checks. |
+
+For automated tests, create the inputs each test needs in a temporary directory. Use `init_workspace(".", output_dir=...)` or the CLI when testing the starter itself.
 
 ### Test the distribution
 
-Start with an empty `dist/`. The suite checks packaged files, so build the wheel from the sdist and install it over the locked dependencies. Keep `--no-sync` on test commands to avoid restoring the editable checkout before the tests run.
+Return to the repository root and start with an empty `dist/`. The suite checks packaged files, so build the wheel from the sdist and install it over the locked dependencies. Keep `--no-sync` on test commands to avoid restoring the editable checkout before the tests run.
 
 ```sh
 uv sync --locked --no-install-project
@@ -70,7 +85,7 @@ uv pip check
 uv run --no-sync python -m unittest discover -s tests -v
 ```
 
-Run `uv sync --locked` afterward to resume editable development. To include desktop Word export tests on Windows, add `--extra word` to the first sync command and set `TYPEAST_TEST_WORD=1` on a machine with Microsoft Word installed.
+To try the installed wheel, repeat the [uv workspace check](#test-a-generated-workspace) in another empty directory. Back in the repository root, run `uv sync --locked` to resume editable development. To include desktop Word export tests on Windows, add `--extra word` to the first sync command and set `TYPEAST_TEST_WORD=1` on a machine with Microsoft Word installed.
 
 ## Documentation and built-in help
 
@@ -89,7 +104,6 @@ pnpm --dir docs build  # Sync src/typeast/docs/ and check for dead links
 ```sh
 uv run --no-sync typeast inspect --builtins
 uv run --no-sync typeast inspect renderers markdown --builtins --lang zh-CN
-uv run --no-sync typeast inspect pipeline examples/pages/report.md --json
 ```
 
 ## Architecture boundaries

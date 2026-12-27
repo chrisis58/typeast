@@ -11,9 +11,6 @@ from typeast.workspace.cli import main
 from typeast.workspace.config import find_root, resolve_source, merge
 from typeast.workspace.pipeline import atomic_write
 
-ROOT = Path(__file__).resolve().parents[1]
-FIXTURE = ROOT / 'examples'
-
 
 class WorkspaceTests(unittest.TestCase):
     def test_local_plugins_are_scoped_to_the_workspace_source_directory(self):
@@ -94,18 +91,33 @@ class WorkspaceTests(unittest.TestCase):
             self.assertIn('validator = "module::callable"', stderr.getvalue())
             loader.assert_not_called()
 
-    def test_find_root_locates_workspace(self):
-        self.assertEqual(find_root(FIXTURE / 'pages/notes.md'), FIXTURE)
+    def source_workspace(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name).resolve()
+        (root / 'pyproject.toml').write_text('[tool.typeast]\nsource-root = "manuscript"\n', encoding='utf-8')
+        source = root / 'manuscript' / 'chapters' / 'notes.md'
+        source.parent.mkdir(parents=True)
+        source.write_text('# Notes\n', encoding='utf-8')
+        return root, source
 
-    def test_resolve_source_accepts_fixture_markdown(self):
-        source, manuscript = resolve_source(FIXTURE, FIXTURE / 'pages/notes.md')
-        self.assertEqual(source, (FIXTURE / 'pages/notes.md').resolve())
-        self.assertEqual(manuscript, (FIXTURE / 'pages').resolve())
+    def test_find_root_locates_workspace(self):
+        root, source = self.source_workspace()
+        self.assertEqual(find_root(source), root)
+
+    def test_resolve_source_accepts_nested_markdown(self):
+        root, source = self.source_workspace()
+        self.assertEqual(resolve_source(root, source), (source, root / 'manuscript'))
 
     def test_resolve_source_rejects_outside_source_or_missing(self):
-        for path in (FIXTURE / 'pyproject.toml', FIXTURE / 'pages/missing.md', FIXTURE / 'pages/missing.txt'):
-            with self.subTest(path=path), self.assertRaises(ValueError):
-                resolve_source(FIXTURE, path)
+        root, source = self.source_workspace()
+        outside = root / 'outside.md'
+        wrong_type = source.with_suffix('.txt')
+        outside.touch()
+        wrong_type.touch()
+        for path in (outside, wrong_type, source.with_name('missing.md')):
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, 'source-root'):
+                resolve_source(root, path)
 
     def test_shared_defaults_preserve_nested_overrides(self):
         defaults = {'docx': {'a': 1, 'b': {'x': 'old', 'y': True}}}
