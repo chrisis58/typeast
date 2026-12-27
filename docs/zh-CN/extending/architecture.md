@@ -28,7 +28,7 @@ Typeast 先将 **Markdown** 解析为 **Pandoc 抽象语法树（AST）**，再�
 | 定义可复用 Word 段落、字符或表格样式 | `StyleSpec` 与 `StyleSet` | 渲染器/布局的 `styles` 或全局 `engine.register(...)` |
 | 定制 Word 页眉、页脚或分节属性 | `@layout` | 模板或外层 Div 的 `layout` |
 | 在各阶段检查或变换源码、AST、DOCX 字节或 Word 会话 | 六阶段 Hook 装饰器（`@pre_parse` … `@post_publish`） | 入口的 `build` 队列 |
-| 独立验收已生成的 DOCX | 工作区 `validator` | `[tool.typeast]` 与 `typeast verify` |
+| 按项目规则检查已发布的 DOCX | [`@post_publish`](./word-and-postprocess#document-checks) | 入口 `build.post-publish` |
 
 ## 搭配使用自定义渲染器与内置布局 {#reading-card}
 
@@ -95,16 +95,21 @@ Pandoc 联合读取这些 Markdown 实例，支持跨文件使用脚注和链接
 
 `RenderEngine.expand()` 返回 Parser 输出的 Pandoc JSON，`expanded_markdown()` 把同一阶段的内容转换为 Markdown 字节。两者都停在 **`post-parse` 和 `pre-render` 之前**。正常的 DOCX 构建在内存中继续。
 
-假设入口定义了 `draft`，可以用独立命令导出文件，再将它作为普通原稿构建。两个输出路径应为新文件。
+假设 `entry.md` 定义了 `draft`，可以用 [Python API](../reference/python-api#standalone-engine) 将组装后的原稿写入新文件。
 
-```sh
-python -m typeast.engine entry.md --profile draft -o combined.md
-python -m typeast.engine combined.md -o combined.docx
+```python
+from pathlib import Path
+from typeast import expanded_markdown
+
+target = Path("combined.md")
+data = expanded_markdown("entry.md", target.parent, profile="draft")
+with target.open("xb") as stream:
+    stream.write(data)
 ```
 
 导出文件包含已解析的入口参数、渲染器和布局绑定、来源路径、继承的配置及待执行队列。导出时省去源解析器和已执行的 `pre-parse` 队列，不记录 profile 选择或构建阶段。再次构建仍需提供外部资源和所需扩展。
 
-将导出文件当作入口时，工作区默认配置和其中的 `pre-parse` Hook 会照常生效。可以选择新工作区中定义的 profile。独立命令只加载入口、引入的 YAML 和显式指定的扩展。需要本地插件和默认配置时请参阅[工作区导出示例](../reference/python-api#workspace-expansion)。
+将导出文件当作入口时，工作区默认配置和其中的 `pre-parse` Hook 会照常生效。可以选择新工作区中定义的 profile。导出时需要本地插件和默认配置，请参阅[工作区导出示例](../reference/python-api#workspace-expansion)。
 
 ## 子包分层
 

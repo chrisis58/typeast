@@ -24,6 +24,9 @@ class PackageBoundaryTests(unittest.TestCase):
         self.assertNotIn("typeast/builtins.py", files)
         self.assertNotIn("typeast/_compat.py", files)
         self.assertNotIn("typeast/workspace/review.py", files)
+        self.assertNotIn("typeast/workspace/verification.py", files)
+        self.assertNotIn("typeast/engine/cli.py", files)
+        self.assertNotIn("typeast/engine/__main__.py", files)
         for module in ("engine/parameters", "engine/options", "engine/arguments", "engine/inputs",
                        "workspace/inputs", "builtins/git_input"):
             self.assertIn(f"typeast/{module}.py", files)
@@ -67,13 +70,20 @@ class PackageBoundaryTests(unittest.TestCase):
     def test_installed_module_entry_points_in_an_isolated_workspace(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
-            (root / 'pyproject.toml').write_text('[tool.typeast]\nsource-root = "."\n', encoding='utf-8')
+            (root / 'pyproject.toml').write_text('[tool.typeast]\n', encoding='utf-8')
             (root / 'entry.md').write_text('# Example\n', encoding='utf-8')
-            for module in ('typeast', 'typeast.workspace', 'typeast.engine'):
+            for module in ('typeast', 'typeast.workspace'):
                 with self.subTest(module=module):
-                    args = ['entry.md', '-o', module + '.md'] if module == 'typeast.engine' else [
-                        'publish', 'entry.md', '--skip-hook', 'git-review', '-o', module + '.docx']
+                    args = ['publish', 'entry.md', '-o', module + '.docx']
                     result = subprocess.run([sys.executable, '-I', '-m', module, *args],
                                             cwd=root, capture_output=True, text=True, encoding='utf-8')
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertTrue((root / args[-1]).is_file())
+
+    def test_engine_package_has_no_cli_entry_point(self):
+        for module in ('typeast.engine', 'typeast.engine.cli'):
+            with self.subTest(module=module):
+                result = subprocess.run([sys.executable, '-I', '-m', module, '--help'],
+                                        capture_output=True, timeout=30)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(module.encode(), result.stderr)

@@ -102,24 +102,26 @@ data = render_bytes(source, profile=lambda names: "draft" if "draft" in names el
 
 `RenderEngine.expand()`、`RenderEngine.render()`、`render_docx()` 和 `expanded_markdown()` 同样接受 `profile=` 和 `overrides=`，仅对本次调用生效。展开停在 Parser 返回 AST 的位置。[导出的 Markdown](../extending/architecture#parser-output) 是普通原稿，不保存 profile 选择。
 
-## 独立引擎 API（`typeast` 与 `typeast.engine`）
+## 独立引擎 API（`typeast` 与 `typeast.engine`） {#standalone-engine}
+
+独立渲染只需原稿和 Python 环境。`RenderEngine` 读取原稿及其 `include`，不查找工作区的 `pyproject.toml`。`render_docx()` 在返回字节前执行 [DOCX 包校验](../extending/word-and-postprocess#docx-integrity)。需要工作区默认配置、本地插件或 `post-render` Hook 时，使用 `typeast.workspace.render_bytes()` 或 `typeast render`。
 
 ```python
 from pathlib import Path
 from typeast import RenderEngine, render_docx
 
-engine = RenderEngine(progress=print)
-engine.load_extensions("extensions")
-
+engine = RenderEngine()
 output = Path("example.docx")
-output.write_bytes(
-    render_docx("note.md", engine=engine, output_dir=output.parent)
-)
+data = render_docx("note.md", engine=engine, output_dir=output.parent)
+with output.open("xb") as stream:
+    stream.write(data)
 ```
+
+如需加载自定义扩展，在渲染前调用 `engine.load_extensions("extensions/notes.py")`。可以传入多个 Python 文件或目录。引擎按文件名顺序加载目录顶层的 `.py` 文件，跳过文件名以 `_` 或 `.` 开头的文件。
 
 - **`RenderEngine(progress=None)`** — 预注册 `RENDER_EXTENSIONS`（`markdown`、`page-layout`、`blank-compact`、`svg-rasterize`）。
 - **`RenderPipeline(*handlers, default_parser=None, default_renderer=None, progress=None)`** 从 `typeast.engine` 导入。初始注册表为空，按需传入处理器。
-- **`render_docx(source, *, engine=None, output_dir=None)`** — 返回 DOCX 字节，并将本地附件链接重算为相对 `output_dir`（默认入口所在目录）。
+- **`render_docx(source, *, engine=None, output_dir=None, overrides=None, profile=None)`** — 返回 DOCX 字节，并将本地附件链接重算为相对 `output_dir`（默认入口所在目录）。
 - **`engine.trace`** — 渲染后的内存追踪对象，包含 `.parsers`、`.hooks`、`.renderers` 和 `.layouts`（抛出异常时保留失败位置与已收集的部分统计）。
 - **`engine.active_style_sets`** — 样式解析后实际激活的样式集名称集合。
 - **`engine.source_parameters(template, tree)`** — 在不调用 Hook 与渲染器的前提下，按顺序提取入口及各绑定的 `(source_path, parameters)` 对。

@@ -102,24 +102,26 @@ data = render_bytes(source, profile=lambda names: "draft" if "draft" in names el
 
 `RenderEngine.expand()`, `RenderEngine.render()`, `render_docx()` and `expanded_markdown()` also accept `profile=` and `overrides=`. Options apply to one call. Expansion stops after the parser. The [exported Markdown](../extending/architecture#parser-output) is ordinary source and stores no profile selection.
 
-## Standalone Engine API (`typeast` & `typeast.engine`)
+## Standalone Engine API (`typeast` & `typeast.engine`) {#standalone-engine}
+
+To render a file without a workspace, pass it to `render_docx()`. The default `RenderEngine` reads the entry and its includes without looking for a workspace `pyproject.toml`. It [checks the DOCX package](../extending/word-and-postprocess#docx-integrity) before returning bytes. For workspace defaults, local plugins or `post-render` hooks, use `typeast.workspace.render_bytes()` or `typeast render`.
 
 ```python
 from pathlib import Path
 from typeast import RenderEngine, render_docx
 
-engine = RenderEngine(progress=print)
-engine.load_extensions("extensions")
-
+engine = RenderEngine()
 output = Path("example.docx")
-output.write_bytes(
-    render_docx("note.md", engine=engine, output_dir=output.parent)
-)
+data = render_docx("note.md", engine=engine, output_dir=output.parent)
+with output.open("xb") as stream:
+    stream.write(data)
 ```
+
+To load custom extensions, call `engine.load_extensions("extensions/notes.py")` before rendering. Pass one or more Python files or directories. For each directory, the engine loads top-level `.py` files in filename order, skipping names that begin with `_` or `.`.
 
 - **`RenderEngine(progress=None)`** — pre-registers `RENDER_EXTENSIONS` (`markdown`, `page-layout`, `blank-compact`, `svg-rasterize`).
 - **`RenderPipeline(*handlers, default_parser=None, default_renderer=None, progress=None)`** is available from `typeast.engine`. It starts with an empty registry and accepts handlers from the caller.
-- **`render_docx(source, *, engine=None, output_dir=None)`** — renders DOCX bytes and rebases local attachment links relative to `output_dir` (defaults to the entry directory).
+- **`render_docx(source, *, engine=None, output_dir=None, overrides=None, profile=None)`** — renders DOCX bytes and rebases local attachment links relative to `output_dir` (defaults to the entry directory).
 - **`engine.trace`** — in-memory trace exposing `.parsers`, `.hooks`, `.renderers`, and `.layouts` after a render (including partial failure traces on exceptions).
 - **`engine.active_style_sets`** — set of active style set names after resolution.
 - **`engine.source_parameters(template, tree)`** — extracts `(source_path, parameters)` pairs for the entry and bindings in order without running hooks or renderers.

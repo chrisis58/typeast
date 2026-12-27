@@ -1,6 +1,6 @@
 # CLI 命令行参考
 
-`typeast`、`python -m typeast` 与 `python -m typeast.workspace` 提供完全相同的工作区命令行。生成 DOCX 依赖 Pandoc（随 `pypandoc-binary` 内置）；Windows 桌面 Word 自动化还需 Microsoft Word 与 `typeast[word]`。
+`typeast`、`python -m typeast` 与 `python -m typeast.workspace` 提供完全相同的工作区命令行。Typeast 自动定位 `pypandoc-binary` 随包提供的 Pandoc，无需修改 `PATH`。Windows 桌面 Word 自动化还需 Microsoft Word 与 `typeast[word]`。
 
 ## 命令总览
 
@@ -14,15 +14,16 @@
 | `typeast check entry.md` | 至 `post-parse` 和绑定校验 | 校验组合链接、绑定、循环引用、渲染器与有效队列 |
 | `typeast render entry.md` | 至 `post-render` | 中间稿 DOCX（要求目标路径尚不存在） |
 | `typeast publish entry.md` | 全流程（含 `pre-publish` 与 `post-publish`） | 成品 DOCX、配套 `.build.json` 与发布后动作 |
-| `typeast verify file.docx` | 已配置的 `validator` | 对已有 DOCX 执行独立验收回调 |
 | `typeast clean` | 工作区 `output-dir` | 清空目录内容，可用 `--dry-run` 预览 |
 
 `entry.md` 代表必填的 Markdown 模板路径，例如 `manuscript/main.md`。`--config` 只选择工作区配置。省略模板时命令以退出码 `2` 结束。详见[指定目标模板](../guide/workspace-and-config#template-path)。
 
+只有一份 `entry.md` 时，在同目录的 `pyproject.toml` 中加入空表 `[tool.typeast]`，即可运行 `typeast render entry.md -o preview.docx`。需要在工作区之外渲染时，请使用[独立引擎 Python API](./python-api#standalone-engine)。
+
 ### 退出码
 
 - `0` — 执行成功
-- `1` — 预检、构建、查询未命中或验收失败
+- `1` — 命令执行失败或查询未命中
 - `2` — 命令行参数或用法错误
 
 ## 通用选项
@@ -38,8 +39,8 @@
 | `--dry-run` | `clean` | 列出拟删除的文件、链接和子目录 |
 | `--format {auto,rich,plain}` | `inspect`、`check`、`init`、`clean` | 选择结果与诊断信息的显示方式 |
 | `--json` | `init`、`inspect`、`check` | 向 stdout 输出单个 UTF-8 JSON 对象（`schema_version: 1`） |
-| `--progress {auto,rich,plain}` | `publish`、`render`、`verify` | 选择 stderr 上的进度显示方式 |
-| `--quiet` | `publish`、`render`、`verify` | 隐藏进度，优先于 `--progress rich`，保留结果和错误信息 |
+| `--progress {auto,rich,plain}` | `publish`、`render` | 选择 stderr 上的进度显示方式 |
+| `--quiet` | `publish`、`render` | 隐藏进度，优先于 `--progress rich`，保留结果和错误信息 |
 
 `check --json` 和 `inspect pipeline --json` 返回生效的 `profile`。参阅[入口覆盖参数](../guide/workspace-and-config#entry-overrides)了解合并顺序和引号用法。
 
@@ -98,15 +99,15 @@ typeast check manuscript/main.md --json
 typeast publish manuscript/main.md
 typeast publish manuscript/main.md --progress plain 2> build.log
 typeast render manuscript/main.md -o preview.docx --progress rich
-typeast verify report.docx --quiet
+typeast publish manuscript/main.md --quiet
 ```
 
-默认的 `auto` 模式根据 **stderr** 判断是否启用 Rich 实时视图。单独重定向 stdout 时，终端仍会显示进度。最终的 `DOCX:` 或 `Word DOCX:` 路径写入 stdout。`init`、`inspect` 和 `check` 的 JSON 输出不受影响。
+默认的 `auto` 模式根据 **stderr** 判断是否启用 Rich 实时视图。单独重定向 stdout 时，终端仍会显示进度。最终的 `DOCX:` 路径写入 stdout。`init`、`inspect` 和 `check` 的 JSON 输出不受影响。
 
 - **`plain`** 逐行输出带时间戳的日志。等待期间每五秒重复提示当前操作。重定向 stderr 或将 `TERM` 设为 `dumb`、`unknown` 时，默认使用此模式。
 - **`rich`** 在交互终端原地刷新。重定向时会写入静态摘要，不含光标控制序列。设置 `NO_COLOR` 可关闭颜色。
 
-`publish` 依次展示 `INIT`、`LOAD`、`PARSE`、`RENDER` 和 `PUBLISH`。每次执行的 Hook 都按顺序单独列出耗时，包括重复调用。`render` 在 `RENDER` 结束。单独运行 `verify` 只显示 `VERIFY` 阶段，需要先配置验收器。
+`publish` 依次展示 `INIT`、`LOAD`、`PARSE`、`RENDER` 和 `PUBLISH`。每次执行的 Hook 都按顺序单独列出耗时，包括重复调用。`render` 在 `RENDER` 结束。
 
 进度条分别统计已完成的渲染器调用和 `svg-rasterize` 处理的本地 SVG 文件。同一 SVG 被多次引用时只计一次。等待 Pandoc 或 Word 等无法预知总量的操作时，界面显示当前操作和耗时。结束时会列出产物路径和大小。失败时可查看出错的阶段或 Hook、可用的修复提示，以及模板循环引用的路径树。
 
@@ -222,19 +223,4 @@ typeast clean --config pyproject.toml --dry-run
 - 清理范围取自 [`[tool.typeast]`](../guide/workspace-and-config)，默认为 `pyproject.toml` 旁的 `output/`。通过 `-o` 写到该目录外的文件会保留。
 - 清理只看目录范围，不加载插件，也不读取 `.build.json`。插件在任何阶段生成的可丢弃文件都可以放入该目录。
 - 清理只移除目录内的链接和目录联接本身，不跟随它们访问目标。输出根目录不能经链接跳转，不能包含工作区或原稿根目录，也不能指向工作区的 Git 或 Typeast 内部目录。
-- 工作区正在执行 `render`、`publish` 或 `verify` 时，整次清理会跳过并发出提示。若其他程序占用某个文件，Typeast 会继续清理其余条目，报告失败并返回非零退出码。关闭占用文件的程序后可以重试。
-
-## 底层独立命令（`typeast.engine`）
-
-不依赖工作区，直接导出或展开单份模板：
-
-```sh
-python -m typeast.engine entry.md -o output.docx
-python -m typeast.engine entry.md --set 'title=My article' -o expanded.md
-python -m typeast.engine entry.md --extension extensions/notes.py -o output.docx
-```
-
-独立命令从原稿及其引入的 YAML 读取 profile。原稿定义了 `draft` 时，可以执行 `python -m typeast.engine entry.md --profile draft -o expanded.md`。需要工作区默认配置和插件时，请[使用工作区 API](./python-api#workspace-expansion)。
-
-- `--extension` 可重复传入，接受单个 `.py` 文件或目录（按文件名顺序加载顶层公开 `.py` 文件，跳过 `_` 或 `.` 开头的文件）。
-- `typeast` 与 `python -m typeast.engine` 均通过 `pypandoc` 自动定位内置 Pandoc，无需改动 `PATH`。
+- 工作区正在执行 `render` 或 `publish` 时，整次清理会跳过并发出提示。若其他程序占用某个文件，Typeast 会继续清理其余条目，报告失败并返回非零退出码。关闭占用文件的程序后可以重试。

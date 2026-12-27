@@ -25,7 +25,6 @@ _STAGES = {
     'PARSE': 'Parse Markdown',
     'RENDER': 'Render DOCX',
     'PUBLISH': 'Publish document',
-    'VERIFY': 'Verify document',
 }
 
 
@@ -53,19 +52,15 @@ class RichDisplay:
         self.console = console_for(stream)
         self.ascii = not supports_symbols(self.console)
         self.spinner = Spinner('line' if self.ascii else 'dots', style=ACCENT)
-        self.command = command
         self.heading = Text('Typeast ', style='bold #2563eb')
         self.heading.append(version('typeast').partition('+')[0], style='dim')
         self.heading.append(f'  {command}', style='bold')
         self.source_label = f'  {_short(source)}' if source else ''
         self.heading.no_wrap = True
         self.heading.overflow = 'ellipsis'
-        stages = list(_STAGES)[:5 if command == 'publish' else 4]
-        if command == 'verify':
-            stages = ['VERIFY']
-        self.steps = {name: _Step(name) for name in stages}
+        self.steps = {name: _Step(name) for name in _STAGES if name != 'PUBLISH' or command == 'publish'}
         self.updated = self.started = monotonic()
-        self.current = self.steps[stages[0]]
+        self.current = self.steps['INIT']
         self.current.status = 'running'
         self.current.started = self.started
         self.templates = 0
@@ -188,9 +183,8 @@ class RichDisplay:
                 rows.append(Text(elapsed, style='dim'))
             else:
                 failed = self.current.status == 'failed'
-                action = 'Verification' if self.command == 'verify' else 'Build'
                 result = 'failed' if failed else 'succeeded'
-                rows.append(Text(f'{action} {result} in {now - self.started:.1f}s',
+                rows.append(Text(f'Build {result} in {now - self.started:.1f}s',
                                  style='bold red' if failed else 'bold green'))
                 for name, path in self.outputs:
                     try:

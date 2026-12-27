@@ -5,8 +5,6 @@ from dataclasses import replace
 from io import BytesIO, StringIO
 import json
 from pathlib import Path
-import subprocess
-import sys
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
@@ -243,13 +241,11 @@ Text
         self.assertEqual([p.text for p in Document(path).paragraphs], ['Editor', 'Changed', 'Tail'])
         self.assertEqual(events, ['source', 'source', 'append', 'finish'])
 
-    def test_standalone_cli_and_workspace_progress(self):
+    def test_parser_export_and_workspace_progress_use_the_selected_profile(self):
         source = self.write('source.md', '---\nprofiles: {compact: {build: {post-parse: [blank-compact]}}}\n'
                                          '---\n示 例\n')
-        copy = self.root / 'copy.md'
-        subprocess.run([sys.executable, '-m', 'typeast.engine', str(source), '--profile', 'compact',
-                        '--set', 'title=One=Two', '-o', str(copy)], check=True, cwd=self.root)
-        text = copy.read_text(encoding='utf-8')
+        text = expanded_markdown(source, self.root, profile='compact', overrides={'title': 'One=Two'}).decode()
+        self.assertIn('blank-compact', text)
         self.assertIn('示 例', text)
         self.assertIn('One=Two', text)
         for mode in ('rich', 'plain'):

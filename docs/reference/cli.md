@@ -1,6 +1,6 @@
 # CLI Reference
 
-`typeast`, `python -m typeast`, and `python -m typeast.workspace` expose the exact same workspace CLI. DOCX generation requires Pandoc (bundled via `pypandoc-binary`). Windows Word automation requires desktop Microsoft Word and `typeast[word]`.
+`typeast`, `python -m typeast`, and `python -m typeast.workspace` expose the exact same workspace CLI. Typeast finds the Pandoc bundled with `pypandoc-binary` without changing `PATH`. Windows Word automation requires desktop Microsoft Word and `typeast[word]`.
 
 ## Command overview
 
@@ -14,15 +14,16 @@
 | `typeast check entry.md` | Through `post-parse` and binding validation | Validates assembly, bindings, cycles, renderers, and effective queues |
 | `typeast render entry.md` | Through `post-render` | Intermediate DOCX (requires an unused path) |
 | `typeast publish entry.md` | Full pipeline (`pre-publish` + `post-publish`) | Final DOCX, matching `.build.json`, and post-publish actions |
-| `typeast verify file.docx` | Configured `validator` | Runs standalone validation callback on an existing DOCX |
 | `typeast clean` | Workspace `output-dir` | Empties the directory. Preview with `--dry-run`. |
 
 Replace `entry.md` with the required Markdown template path, such as `manuscript/main.md`. `--config` selects only the workspace configuration. Omitting the template gives exit code `2`. See [Select a template](../guide/workspace-and-config#template-path).
 
+For a single `entry.md`, add an empty `[tool.typeast]` table to `pyproject.toml` in the same directory and run `typeast render entry.md -o preview.docx`. To render outside a workspace, use the [standalone Python API](./python-api#standalone-engine).
+
 ### Exit codes
 
 - `0` — success
-- `1` — check, build, inspection lookup, or verification failure
+- `1` — command failed or lookup found no match
 - `2` — CLI argument / usage error
 
 ## Common options
@@ -38,8 +39,8 @@ Replace `entry.md` with the required Markdown template path, such as `manuscript
 | `--dry-run` | `clean` | List every file, link and subdirectory that would be removed |
 | `--format {auto,rich,plain}` | `inspect`, `check`, `init`, `clean` | Choose how to display results and diagnostics |
 | `--json` | `init`, `inspect`, `check` | Emit a single UTF-8 JSON object (`schema_version: 1`) to stdout |
-| `--progress {auto,rich,plain}` | `publish`, `render`, `verify` | Choose how to display progress on stderr |
-| `--quiet` | `publish`, `render`, `verify` | Hide progress even with `--progress rich`. Results and errors remain visible. |
+| `--progress {auto,rich,plain}` | `publish`, `render` | Choose how to display progress on stderr |
+| `--quiet` | `publish`, `render` | Hide progress even with `--progress rich`. Results and errors remain visible. |
 
 `check --json` and `inspect pipeline --json` report the effective `profile`. See [entry overrides](../guide/workspace-and-config#entry-overrides) for precedence and quoting.
 
@@ -99,15 +100,15 @@ Set `NO_COLOR` to keep the layout without colors. For scripts, `--json` on `insp
 typeast publish manuscript/main.md
 typeast publish manuscript/main.md --progress plain 2> build.log
 typeast render manuscript/main.md -o preview.docx --progress rich
-typeast verify report.docx --quiet
+typeast publish manuscript/main.md --quiet
 ```
 
-The default `auto` mode uses a live Rich display when **stderr** is an interactive terminal. Redirecting stdout alone keeps the display active. The final `DOCX:` or `Word DOCX:` line goes to stdout. Progress never enters the JSON output of `init`, `inspect` or `check`.
+The default `auto` mode uses a live Rich display when **stderr** is an interactive terminal. Redirecting stdout alone keeps the display active. The final `DOCX:` line goes to stdout. Progress never enters the JSON output of `init`, `inspect` or `check`.
 
 - **`plain`** prints timestamped lines and repeats the current operation every five seconds while waiting. This is also the default when stderr is redirected or `TERM` is `dumb` or `unknown`.
 - **`rich`** shows the live view in a terminal. When redirected, it writes a static summary without cursor controls. Set `NO_COLOR` to disable colors.
 
-During `publish`, the display tracks `INIT`, `LOAD`, `PARSE`, `RENDER` and `PUBLISH`. Each hook appears in execution order with its own duration, including repeated calls. `render` stops at `RENDER`. Standalone `verify` shows a single `VERIFY` stage and requires a configured validator.
+During `publish`, the display tracks `INIT`, `LOAD`, `PARSE`, `RENDER` and `PUBLISH`. Each hook appears in execution order with its own duration, including repeated calls. `render` stops at `RENDER`.
 
 The bars count completed renderer calls and distinct local SVG files processed by `svg-rasterize`. For operations without a known total, such as waiting for Pandoc or Word, the display shows the current operation and elapsed time. The summary lists files and sizes. On failure, look for the failed stage or hook, diagnostic hints when available, and the reference tree for a template cycle.
 
@@ -223,19 +224,4 @@ The preview uses the same traversal and checks as cleanup. It lists children bef
 - The path comes from [`[tool.typeast]`](../guide/workspace-and-config) and defaults to `output/` beside `pyproject.toml`. An `-o` destination outside this tree survives cleanup.
 - Cleanup uses the directory boundary alone. It neither loads plugins nor reads `.build.json`. Put disposable files from any build stage inside this directory.
 - Typeast removes links and junctions inside the tree without following them. It rejects an output root that redirects through a link, contains the workspace or source root, or points into the workspace’s Git or Typeast state.
-- During `render`, `publish` or `verify`, cleanup skips the whole workspace with a warning. If another program locks a file, Typeast continues with other entries, reports the failure and exits nonzero. Close the file and rerun the command.
-
-## Low-level standalone CLI (`typeast.engine`)
-
-Export or expand a single template without a workspace:
-
-```sh
-python -m typeast.engine entry.md -o output.docx
-python -m typeast.engine entry.md --set 'title=My article' -o expanded.md
-python -m typeast.engine entry.md --extension extensions/notes.py -o output.docx
-```
-
-The standalone command reads profiles from the source and its includes. Use `python -m typeast.engine entry.md --profile draft -o expanded.md` for a source with a `draft` profile. To include workspace defaults and plugins, [use the workspace API](./python-api#workspace-expansion).
-
-- `--extension` can be repeated and accepts either a `.py` file or a directory (loads public top-level `.py` files in filename order, skipping names starting with `_` or `.`).
-- Both `typeast` and `python -m typeast.engine` locate the bundled Pandoc automatically without mutating `PATH`.
+- During `render` or `publish`, cleanup skips the whole workspace with a warning. If another program locks a file, Typeast continues with other entries, reports the failure and exits nonzero. Close the file and rerun the command.

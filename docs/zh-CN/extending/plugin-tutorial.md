@@ -180,11 +180,7 @@ uv run typeast publish manuscript/chapters/checklist.md
 - `output/chapters/checklist.build.json` 的 `hooks.pre-publish` 下会记录 `guide-check` 及其 `{"count": 2, "minimum": 2}`。
 - 运行 `uv run typeast publish manuscript/chapters/checklist.md --profile draft` 会跳过 `guide-check` 并输出到 `output/preview/chapters/checklist.docx`。
 
-仅需单独测试单个渲染器文件时，也可用底层命令绕过工作区直接导出：
-
-```sh
-uv run python -m typeast.engine manuscript/chapters/checklist.md --extension src/demo_notes/handlers.py -o trial.docx
-```
+如果只需预览排版，运行 `uv run typeast render manuscript/chapters/checklist.md -o trial.docx`。这条命令会加载工作区插件，执行到 `post-render`。`guide-check` 在发布前执行，预览时会跳过它。请使用尚不存在的输出路径。
 
 ### 6. 自动化回归脚本
 

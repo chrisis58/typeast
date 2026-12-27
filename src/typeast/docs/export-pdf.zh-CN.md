@@ -15,7 +15,7 @@ profiles:
 
 要在导出后打开 DOCX，使用 `post-publish: [export-pdf, open-output]`。该列表会替换原发布后队列。需要更新目录、域或分页时，在 `pre-publish` 中配置相应步骤。
 
-钩子在独立 Word 实例中只读打开本次发布的 DOCX，直接导出 PDF 并关闭文档，不保存更改。它不调用工作区验收器。`render`、`check` 和 `inspect` 不执行导出。
+钩子在独立 Word 实例中只读打开本次发布的 DOCX，直接导出 PDF 并关闭文档，不保存更改。`render`、`check` 和 `inspect` 不执行导出。
 
 - PDF 与实际 DOCX 同目录、同名。例如发布另存为 `layout-1.docx` 时生成 `layout-1.pdf`。成功后原子替换同名 PDF，请将需要保留的副本另存到 `output-dir` 之外。
 - 构建报告的 `post_publish[].outputs` 记录 PDF 路径。若导出或替换失败，已发布的 DOCX 和原有 PDF 保留，报告记录失败，后续动作停止。关闭占用 PDF 的程序后重新发布。

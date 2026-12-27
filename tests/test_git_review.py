@@ -345,7 +345,7 @@ class GitReviewTests(unittest.TestCase):
         self.write('workspace.yml', 'source-root: manuscripts\ndefaults: defaults.yml\n')
         for text, reason in [('[tool.typeast\n', 'Invalid TOML'),
                              ('[tool.typeast]\nsource-root = false\n', 'source-root'),
-                             ('[tool.typeast]\nvalidator = "demo:verify"\n', 'module::callable'),
+                             ('[tool.typeast]\nvalidator = "demo::accept"\n', 'validator has been removed'),
                              ('[[tool.typeast.plugins]]\nfactory = "demo:plugin"\n', 'module::callable')]:
             with self.subTest(text=text):
                 self.write('pyproject.toml', text)

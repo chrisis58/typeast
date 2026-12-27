@@ -9,9 +9,9 @@ from .diagnostics import DiagnosticError
 from .metadata import merge_metadata, parse_overrides
 
 
-# Names shared by the engine CLI and workspace document commands.
+# Workspace command options cannot be claimed by extensions.
 RESERVED = frozenset('--help --config --output --profile --set --input --skip-hook --progress --quiet '
-                     '--extension --format --json --keep-intermediate --lang --builtins'.split())
+                     '--format --json --keep-intermediate --lang --builtins'.split())
 
 
 @dataclass(frozen=True)

@@ -3,8 +3,6 @@ from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from io import BytesIO, StringIO
 import json
 from pathlib import Path
-import subprocess
-import sys
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
@@ -13,7 +11,7 @@ from unittest.mock import patch
 from docx import Document
 from typeast import (
     BuildInput, CliOption, DiagnosticError, Metadata, RenderEngine, input_provider, layout,
-    parser, post_parse, post_publish, post_render, pre_parse, pre_publish, pre_render, renderer,
+    parser, post_parse, post_publish, post_render, pre_parse, pre_publish, pre_render, render_docx, renderer,
 )
 from typeast.engine import parse_markdown
 from typeast.workspace import check, inspect_extensions, inspect_pipeline, publish, render, render_bytes
@@ -348,20 +346,30 @@ profiles: {proof: {provide: {theme: {ink: purple}}}}
         with self.assertRaisesRegex(DiagnosticError, 'not scheduled'):
             RenderEngine(echo).render(self.entry, overrides={'params': {'hook': {'echo': {'label': 'x'}}}})
 
-    def test_engine_cli_accepts_options_declared_in_an_extension_file(self):
+    def test_engine_loads_a_renderer_file_and_accepts_python_overrides(self):
         extension = self.write('custom.py', """from typeast import CliOption, renderer
 @renderer('custom', cli={'--line': CliOption('line')})
 def draw(ctx):
     return [{'t': 'Para', 'c': [{'t': 'Str', 'c': ctx.meta.param('line')}]}]
 """)
         self.write('entry.md', '---\nrenderer: custom\n---\nText.\n')
+        engine = RenderEngine()
+        engine.load_extensions(extension)
+        self.assertEqual(engine.cli_options['--line'].path, 'params.renderer.custom.line')
+        options = {'params': {'renderer': {'custom': {'line': '0123456'}}}}
+        data = render_docx(self.entry, engine=engine, overrides=options)
+        self.assertEqual(Document(BytesIO(data)).paragraphs[0].text, '0123456')
+
+    def test_extension_flag_is_available_to_workspace_plugins(self):
+        @renderer('label', cli={'--extension': CliOption('suffix')})
+        def label(ctx):
+            return [{'t': 'Para', 'c': [{'t': 'Str', 'c': ctx.meta.param('suffix')}]}]
+
+        self.handlers.append(label)
+        self.write('entry.md', '---\nrenderer: label\n---\nText.\n')
         target = self.root / 'result.docx'
-        args = [sys.executable, '-m', 'typeast.engine', '--extension', str(extension)]
-        result = subprocess.run([*args, '--line', '0123456', str(self.entry), '-o', str(target)], capture_output=True)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(Document(target).paragraphs[0].text, '0123456')
-        help_text = subprocess.check_output([*args, '--help']).decode()
-        self.assertIn('params.renderer.custom.line', help_text)
+        self.cli('render', self.entry, '--extension', '.txt', '-o', target, '--quiet')
+        self.assertEqual(Document(target).paragraphs[0].text, '.txt')
 
     def test_third_party_input_and_nested_render_need_only_public_interfaces(self):
         opened, published, closed = [], [], []

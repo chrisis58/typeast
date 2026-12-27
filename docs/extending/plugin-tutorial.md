@@ -180,11 +180,7 @@ uv run typeast publish manuscript/chapters/checklist.md
 - `output/chapters/checklist.build.json` records `guide-check` under `hooks.pre-publish` with `{"count": 2, "minimum": 2}`.
 - `uv run typeast publish manuscript/chapters/checklist.md --profile draft` skips `guide-check` and writes `output/preview/chapters/checklist.docx`.
 
-To test a single renderer file standalone without a workspace:
-
-```sh
-uv run python -m typeast.engine manuscript/chapters/checklist.md --extension src/demo_notes/handlers.py -o trial.docx
-```
+For a preview, run `uv run typeast render manuscript/chapters/checklist.md -o trial.docx` with an unused output path. This loads the workspace plugin and runs through `post-render`. The `guide-check` hook runs at `pre-publish`, so the preview skips it.
 
 ### 6. Automated regression check
 

@@ -90,14 +90,13 @@ The first `uv run` syncs the environment and creates `uv.lock`. To update Typeas
 
 ## `[tool.typeast]` in `pyproject.toml`
 
-An empty `[tool.typeast]` table marks a workspace and uses the built-in defaults. Add the settings you need to the same `pyproject.toml` that declares your dependencies. The example below assumes you have installed `my_plugin`. For a manuscript that only uses built-ins, keep the first three settings and omit the validator and plugin tables.
+An empty `[tool.typeast]` table marks a workspace and uses the built-in defaults. Add the settings you need to the same `pyproject.toml` that declares your dependencies. The example below assumes you have installed `my_plugin`. For a manuscript that only uses built-ins, keep just the first three settings.
 
 ```toml
 [tool.typeast]
 source-root = "manuscript"
 output-dir = "output"
 defaults = "manuscript/defaults.yml"
-validator = "my_plugin.verify::check_docx"
 
 [[tool.typeast.plugins]]
 factory = "my_plugin.plugin::Plugin"
@@ -111,7 +110,6 @@ strict = true
 | `source-root` | `"."` | Base directory for computing each entry’s relative output path |
 | `output-dir` | `"output"` | Directory for published files and intermediate outputs |
 | `defaults` | Unset | Path to shared YAML settings applied before entry includes |
-| `validator` | Unset | `module::callable` used by `typeast verify` |
 | `plugins` | `[]` | One `[[tool.typeast.plugins]]` table per plugin, in installation order |
 
 Put workspace keys before the first plugin table. A `[tool.typeast.plugins.options]` table supplies options to the preceding factory. All workspace paths are relative to the directory containing the TOML file.
@@ -132,7 +130,7 @@ path = "src"
 
 `path` is the directory containing the Python package. This example loads `Plugin` from `src/typeast_my_report_plugin/__init__.py`. The path is relative to the TOML directory, must stay inside the workspace and cannot contain `..`. Typeast loads each source directory separately. Use relative imports such as `from .renderers import render_note` inside the plugin. Omit `path` to resolve a factory through the Python environment's usual import rules.
 
-`init .` leaves existing dependency and package discovery settings intact. Local rendering and tests work without installing the workspace package. To distribute the plugin or register `[project.scripts]` commands, configure package discovery for your build backend and install the project. A `validator` must also be importable in the active Python environment.
+`init .` leaves existing dependency and package discovery settings intact. Local rendering and tests work without installing the workspace package. To distribute the plugin or register `[project.scripts]` commands, configure package discovery for your build backend and install the project.
 
 ### Select a template {#template-path}
 
@@ -151,6 +149,8 @@ In existing workspaces, remove `entry` from `[tool.typeast]` and pass the templa
 
 ### Migrating an existing workspace
 
+Remove `validator` from `[tool.typeast]`. The key triggers `invalid_workspace`, including in Git snapshots. For automatic checks, register a [`@post_publish` hook](../extending/word-and-postprocess#document-checks). A project script can call the same function to check an existing DOCX.
+
 Move the workspace keys from `workspace.yml` into `[tool.typeast]` and convert the plugin list to the tables shown above. Keep `defaults.yml`, YAML includes, profiles, and Markdown front matter in place. Set `defaults` explicitly to load the shared file. Remove the old workspace file after migration. [Git review](../builtins/git-review) requires the TOML configuration in both revisions. Use `--skip-hook git-review` for the first build if HEAD still uses the old format.
 
 ::: warning Security note
@@ -166,7 +166,6 @@ Typeast uses `::` to separate a resource from a member across configuration and 
 | Template or YAML `include` | `identity.yml::profile.codes` | Import a specific subtree while retaining its parent keys |
 | Template or YAML `include` | `notes::presets/book.yml::build.post-parse` | Load a package resource and select its post-parse queue |
 | Workspace `plugins[].factory` | `example.plugin::Plugin` | Import a plugin factory callable |
-| Workspace `validator` | `example.word::verify` | Import a standalone verification callback |
 | Extension `docs` | `example::docs/note.md` | Load packaged Markdown help from a Python package |
 
 ## Configuration precedence

@@ -91,43 +91,52 @@ How the Word pagination loop converges:
 
 ## Post-publication actions (`@post_publish`)
 
-Post-publication hooks run after the DOCX and initial `.build.json` are written:
+Post-publication hooks run after Typeast writes the DOCX and the initial `.build.json`. Their paths are available as `ctx.docx` and `ctx.build_report`.
+
+- Declare `requires_word=True` for discovery when the action launches Word (post-publication hooks manage their own Word session).
+- Return `PostPublishResult(message, outputs=())` or `None`. If the action creates files, pass their paths in the `outputs` tuple.
+- If a post-publication action fails, subsequent actions stop and publication exits non-zero, while the published DOCX and report remain intact on disk with `post_publish` recording completed and failed steps.
+
+### Check new publications and existing DOCX files {#document-checks}
+
+Suppose a report needs at least one first-level heading. Put the check and hook in `src/my_plugin/checks.py`. The hook uses `ctx.docx`, which points to the actual publication even when Typeast picks a numbered filename because the target is busy.
 
 ```python
+from pathlib import Path
+import sys
+
+from docx import Document
 from typeast import PostPublishResult, post_publish
 
 
-@post_publish("export-archive", requires_word=False)
-def export_archive(ctx):
-    # Use ctx.docx and ctx.build_report (actual paths, including numbered fallbacks).
-    target = ctx.docx.with_suffix(".zip")
-    ...
-    return PostPublishResult("Created archive", outputs=(target,))
+def check_headings(path):
+    doc = Document(path)
+    count = sum(p.style.name == "Heading 1" for p in doc.paragraphs)
+    if not count:
+        raise ValueError("Missing a first-level heading")
+    return count
+
+
+@post_publish("check-headings")
+def check_report(ctx):
+    ctx.report["headings"] = check_headings(ctx.docx)
+    return PostPublishResult("Heading check passed")
+
+
+if __name__ == "__main__":
+    print(check_headings(Path(sys.argv[1])))
 ```
 
-- Declare `requires_word=True` for discovery when the action launches Word (post-publication hooks manage their own Word session).
-- Return `PostPublishResult(message, outputs=())` or `None`.
-- If a post-publication action fails, subsequent actions stop and publication exits non-zero, while the published DOCX and report remain intact on disk with `post_publish` recording completed and failed steps.
+In the plugin’s `install(engine)`, import `check_report` with `from .checks import check_report` and call `engine.register(check_report)`. Add `check-headings` to the entry’s `build.post-publish` queue. A successful publication records the heading count under `hooks.post-publish` in `.build.json`. If the check must block publication, inspect the bytes in a read-only `@pre_publish` hook.
+
+To check an existing document, run `python src/my_plugin/checks.py output/report.docx` from the project root. The script reads that file directly without rebuilding the manuscript.
 
 ## Output locking & atomic publishing
 
 Place disposable outputs anywhere under the workspace’s `output-dir`. [`typeast clean`](../reference/cli#clean) empties this directory without consulting the publication report. `PostPublishResult.outputs` tells users where to find the files. To keep a deliverable, write or copy it outside this tree.
 
-- `render`, `publish` and `verify` can run concurrently. Cleanup needs exclusive access through `.typeast/locks/outputs.lock`. A busy workspace skips cleanup. A writer that starts during cleanup reports an error.
+- `render` and `publish` can run concurrently. Cleanup needs exclusive access through `.typeast/locks/outputs.lock`. A busy workspace skips cleanup. A writer that starts during cleanup reports an error.
 - Individual publications also lock their actual output paths.
 - The publisher holds the lock through the initial `.build.json` write and validates JSON serializability (string paths, finite numbers) before replacing the DOCX.
 - If the destination is busy or locked by another publisher or Word window, `publish` automatically selects a numbered filename (`report-1.docx`) and reports the actual path.
 - If the initial report write fails, Typeast attempts to restore the previous DOCX or remove the newly created file under the lock.
-
-## Standalone verification (`validator`)
-
-Set `validator = "my_plugin.verify::verify_docx"` in the `[tool.typeast]` table of `pyproject.toml` to enable `typeast verify path/to/file.docx`.
-
-```python
-def verify_docx(source, output, report, pdf):
-    # `source` is the existing DOCX path.
-    # `output`, `report`, and `pdf` are proposed paths (*-word.docx, *-word-check.json, *-word.pdf).
-    ...
-```
-
-The callback decides which checks to run and which artifacts to write. For automatic verification after every build, register a `@post_publish` action instead.

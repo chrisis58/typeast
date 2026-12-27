@@ -51,7 +51,9 @@ def validate_workspace(data, path):
             invalid(field, 'module::callable')
 
     if 'validator' in data:
-        callable_ref(data['validator'], 'validator')
+        raise DiagnosticError('invalid_workspace', '[tool.typeast].validator has been removed',
+                              path=path, field='validator',
+                              hint='Remove validator. Use a post-publish hook or a project script for DOCX checks.')
     for key in ('source-root', 'output-dir', 'defaults'):
         if key in data and (not isinstance(data[key], str) or not data[key].strip()):
             invalid(key, 'a nonempty string')

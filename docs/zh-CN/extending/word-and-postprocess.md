@@ -91,43 +91,52 @@ Word 排版收敛流程：
 
 ## 发布后动作（`@post_publish`）
 
-发布后动作在 DOCX 与初始 `.build.json` 写出后运行：
+发布后动作在 DOCX 与初始 `.build.json` 写出后运行。`ctx.docx` 与 `ctx.build_report` 分别指向这两个文件。
+
+- 需要启动 Word 的发布后动作应声明 `requires_word=True` 供 `inspect` 发现，并自行管理 Word 会话。
+- 返回 `PostPublishResult(message, outputs=())` 或 `None`。如果生成了额外文件，将路径放入 `outputs` 元组。
+- 某个动作失败时会中止后续动作并返回非零退出码，但已发布的 DOCX 与构建报告完整保留，`post_publish` 字段记录已完成项和失败原因。
+
+### 用同一条规则检查新成品和已有 DOCX {#document-checks}
+
+假设报告必须包含一级标题。将检查函数和 Hook 放在插件的 `src/my_plugin/checks.py` 中。Hook 读取 `ctx.docx` 指向的实际成品，即使发布时因文件占用改用了编号文件名，也能检查到本次输出。
 
 ```python
+from pathlib import Path
+import sys
+
+from docx import Document
 from typeast import PostPublishResult, post_publish
 
 
-@post_publish("export-archive", requires_word=False)
-def export_archive(ctx):
-    # 使用 ctx.docx 与 ctx.build_report（包含因占用产生的编号文件名）
-    target = ctx.docx.with_suffix(".zip")
-    ...
-    return PostPublishResult("已生成归档", outputs=(target,))
+def check_headings(path):
+    doc = Document(path)
+    count = sum(p.style.name == "Heading 1" for p in doc.paragraphs)
+    if not count:
+        raise ValueError("缺少一级标题")
+    return count
+
+
+@post_publish("check-headings")
+def check_report(ctx):
+    ctx.report["headings"] = check_headings(ctx.docx)
+    return PostPublishResult("标题检查通过")
+
+
+if __name__ == "__main__":
+    print(check_headings(Path(sys.argv[1])))
 ```
 
-- 需要启动 Word 的发布后动作应声明 `requires_word=True` 供 `inspect` 发现，并自行管理 Word 会话。
-- 返回 `PostPublishResult(message, outputs=())` 或 `None`。
-- 某个动作失败时会中止后续动作并返回非零退出码，但已发布的 DOCX 与构建报告完整保留，`post_publish` 字段记录已完成项和失败原因。
+在插件的 `install(engine)` 中导入 `from .checks import check_report`，调用 `engine.register(check_report)`，再把 `check-headings` 加入入口的 `build.post-publish` 队列。发布成功后，`.build.json` 中的 `hooks.post-publish` 会记录一级标题数量。需要在写出成品前拦截问题时，改用只读的 `@pre_publish` 检查文档字节。
+
+要复验已有文档，在项目根目录运行 `python src/my_plugin/checks.py output/report.docx`。脚本直接读取该文件，无需重新构建原稿。
 
 ## 输出锁与原子发布
 
 插件可将任何阶段生成的可丢弃文件写到工作区的 `output-dir` 下。[`typeast clean`](../reference/cli#clean) 清空整个目录，无需读取发布报告。`PostPublishResult.outputs` 只用于告知用户文件位置。需要保留的交付物应写入或复制到输出目录之外。
 
-- `render`、`publish` 和 `verify` 可以并发执行。清理通过 `.typeast/locks/outputs.lock` 独占工作区的输出。工作区繁忙时会跳过清理，清理期间新启动的写入操作会报错。
+- `render` 和 `publish` 可以并发执行。清理通过 `.typeast/locks/outputs.lock` 独占工作区的输出。工作区繁忙时会跳过清理，清理期间新启动的写入操作会报错。
 - 各个发布任务还会单独锁定实际输出路径。
 - 发布器在整个替换与初始 `.build.json` 写入期间持锁，并在替换 DOCX 前校验报告数据的 JSON 可序列化性（字符串路径、有限数值）。
 - 目标被其他发布进程或 Word 占用时，`publish` 自动改用编号文件名（如 `report-1.docx`）并报告实际路径。
 - 若初始报告写入失败，构建器会在锁保护下尝试恢复旧 DOCX 或清理新文件。
-
-## 独立验收（`validator`）
-
-在 `pyproject.toml` 的 `[tool.typeast]` 表中设置 `validator = "my_plugin.verify::verify_docx"`，即可运行 `typeast verify path/to/file.docx`。
-
-```python
-def verify_docx(source, output, report, pdf):
-    # source 为现有 DOCX 路径；
-    # output、report、pdf 分别为建议产物路径（*-word.docx、*-word-check.json、*-word.pdf）。
-    ...
-```
-
-由回调函数自主决定执行哪些检查和写出哪些产物。如需每次发布后自动验收，建议改用 `@post_publish` 队列。

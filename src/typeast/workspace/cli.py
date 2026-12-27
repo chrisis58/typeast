@@ -245,10 +245,6 @@ def main(argv=None):
     _format_argument(c)
     c.add_argument('--dry-run', action='store_true', help='List files, links and directories without removing them')
     c.add_argument('--config', type=Path, help=CONFIG_HELP)
-    verify = commands.add_parser('verify', help='Verify an existing DOCX using the configured validator')
-    verify.add_argument('source', type=Path)
-    verify.add_argument('--config', type=Path, help=CONFIG_HELP)
-    _progress_arguments(verify)
     registry = None
     if (argv and (argv[0] in ('publish', 'render', 'check') or (argv[0] == 'inspect' and 'pipeline' in argv))
             and ('-h' in argv or '--help' in argv)):
@@ -276,31 +272,12 @@ def main(argv=None):
                 result = publish(args.source, output=args.output, config=args.config,
                                  progress=progress, profile=args.profile, keep_intermediate=args.keep_intermediate,
                                  **_runtime_options(args))
-            print('DOCX: ' + str(result))
-        elif args.command == 'render':
+        else:
             from .pipeline import render
             with progress:
                 result = render(args.source, output=args.output, config=args.config, profile=args.profile,
                                 progress=progress, **_runtime_options(args))
-            print('DOCX: ' + str(result))
-        elif args.command == 'verify':
-            from .config import load_callable, resolve_workspace
-            from .locking import writing_outputs
-            from .verification import verify_existing
-            from typeast.engine.execution import emit_progress
-            with progress:
-                source = args.source.resolve()
-                project = resolve_workspace(source, args.config)
-                validator = project.settings.get('validator')
-                if not validator:
-                    raise ValueError('Set validator = "module::callable" in [tool.typeast] to use this command')
-                progress('Verifying DOCX: ' + str(source))
-                with writing_outputs(project.path.parent):
-                    output, report, pdf = verify_existing(source, load_callable(validator))
-                for name, path in [('DOCX', output), ('Report', report), ('PDF', pdf)]:
-                    emit_progress(progress, 'output', name, path=path)
-                progress('Verification complete')
-            print('Word DOCX: ' + str(output))
+        print('DOCX: ' + str(result))
     except (ValueError, OSError, RuntimeError, ImportError) as error:
         if progress is None:
             print('Error: ' + str(error), file=sys.stderr)

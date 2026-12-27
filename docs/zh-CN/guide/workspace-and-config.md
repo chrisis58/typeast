@@ -90,14 +90,13 @@ typeast init . --lang zh-CN
 
 ## `pyproject.toml` 中的 `[tool.typeast]`
 
-在管理依赖的 `pyproject.toml` 中加入一个空的 `[tool.typeast]` 表，即可按内置默认值启用工作区。下面的完整示例假设已安装 `my_plugin`。仅使用内置功能时，保留前三个字段即可，省略 `validator` 和插件配置。
+在管理依赖的 `pyproject.toml` 中加入一个空的 `[tool.typeast]` 表，即可按内置默认值启用工作区。下面的完整示例假设已安装 `my_plugin`。仅使用内置功能时，保留前三个字段即可。
 
 ```toml
 [tool.typeast]
 source-root = "manuscript"
 output-dir = "output"
 defaults = "manuscript/defaults.yml"
-validator = "my_plugin.verify::check_docx"
 
 [[tool.typeast.plugins]]
 factory = "my_plugin.plugin::Plugin"
@@ -111,7 +110,6 @@ strict = true
 | `source-root` | `"."` | 用于计算各入口相对输出路径的原稿根目录 |
 | `output-dir` | `"output"` | 正式成品与中间文件的输出目录 |
 | `defaults` | 未设置 | 共享 YAML 配置路径，在入口的 `include` 之前加载 |
-| `validator` | 未设置 | `typeast verify` 调用的 `模块::可调用对象` |
 | `plugins` | `[]` | 每个插件对应一个 `[[tool.typeast.plugins]]` 表，按声明顺序安装 |
 
 工作区字段写在第一个插件表之前。`[tool.typeast.plugins.options]` 为紧邻的上一个插件工厂提供参数。工作区内的相对路径均以 TOML 文件所在目录为基准。
@@ -132,7 +130,7 @@ path = "src"
 
 `path` 指向包含 Python 包的目录。上例会从 `src/typeast_my_report_plugin/__init__.py` 加载 `Plugin`。路径相对于 TOML 所在目录，必须在工作区内且不能包含 `..`。每个源码目录单独加载，插件内部使用 `from .renderers import render_note` 等相对导入。省略 `path` 时，Typeast 按 Python 环境的正常导入规则查找工厂。
 
-`init .` 不改动已有的依赖和包发现配置。本地渲染和测试无需安装工作区包。若要分发插件或注册 `[project.scripts]` 命令，请按照构建后端的要求配置包发现并安装项目。`validator` 也需要能从当前 Python 环境导入。
+`init .` 不改动已有的依赖和包发现配置。本地渲染和测试无需安装工作区包。若要分发插件或注册 `[project.scripts]` 命令，请按照构建后端的要求配置包发现并安装项目。
 
 ### 指定目标模板 {#template-path}
 
@@ -151,6 +149,8 @@ typeast publish manuscript/chapters/next-steps.md
 
 ### 迁移已有工作区
 
+从 `[tool.typeast]` 中删除 `validator`。保留该字段会触发 `invalid_workspace`，Git 历史版本也使用同一规则。将自动验收放入 [`@post_publish` Hook](../extending/word-and-postprocess#document-checks)，对已有 DOCX 的复验可以由项目脚本调用同一个检查函数。
+
 将 `workspace.yml` 中的工作区字段移至 `[tool.typeast]`，按上例将插件列表改为 TOML 表数组。保留原有的 `defaults.yml`、YAML `include`、构建 profile 和 Markdown frontmatter。要加载共享配置，请显式填写 `defaults` 路径。迁移后移除旧工作区文件。[Git 审阅](../builtins/git-review)要求比较双方都具备 TOML 工作区配置。如果 HEAD 仍使用旧格式，首次构建可加 `--skip-hook git-review`。
 
 ::: warning 安全提示
@@ -166,7 +166,6 @@ Typeast 在配置和扩展中统一使用双冒号 `::` 分隔资源与成员：
 | 模板或 YAML `include` | `identity.yml::profile.codes` | 仅导入指定子树，并保留其父级键结构 |
 | 模板或 YAML `include` | `notes::presets/book.yml::build.post-parse` | 从插件预设中导入解析后队列 |
 | `[tool.typeast]` 的 `plugins[].factory` | `example.plugin::Plugin` | 导入插件工厂函数或类 |
-| `[tool.typeast]` 的 `validator` | `example.word::verify` | 导入独立 DOCX 验收回调 |
 | 扩展的 `docs` | `example::docs/note.md` | 从 Python 包内加载 Markdown 帮助文档 |
 
 ## 配置合并优先级

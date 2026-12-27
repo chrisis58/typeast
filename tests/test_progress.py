@@ -5,7 +5,6 @@ import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
 
 from typeast import ProgressEvent
 from typeast.workspace import publish, render
@@ -99,6 +98,7 @@ class ProgressTests(unittest.TestCase):
                       '1/1 SVG', 'Build succeeded', 'published.docx', 'published.build.json'):
             self.assertIn(label, err)
         self.assertEqual(err.count('post-parse / blank-compact'), 2)
+        self.assertNotIn('VERIFY', err)
 
     def test_render_modes_and_string_callback(self):
         messages = []
@@ -119,21 +119,6 @@ class ProgressTests(unittest.TestCase):
                 self.assertNotIn('.build.json', err)
             else:
                 self.assertEqual(err, '')
-
-    def test_verify_shows_validator_artifacts(self):
-        (self.root / 'pyproject.toml').write_text(
-            '[tool.typeast]\n'
-            'validator = "example::check"\n', encoding='utf-8')
-
-        def validate(source, *outputs):
-            for path in outputs:
-                path.write_bytes(b'example')
-
-        with patch('typeast.workspace.config.load_callable', return_value=validate):
-            out, err = self.cli('verify', str(self.root / 'test.docx'), '--progress', 'rich')
-        self.assertEqual(out, f"Word DOCX: {self.root / 'test-word.docx'}\n")
-        for text in ('VERIFY', 'test-word.docx', 'test-word-check.json', 'test-word.pdf', 'Verification succeeded'):
-            self.assertIn(text, err)
 
     def test_failed_hook_and_cycle_hint(self):
         self.composed()

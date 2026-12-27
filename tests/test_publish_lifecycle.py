@@ -25,7 +25,6 @@ from typeast.workspace.cli import main
 from typeast.engine import DiagnosticError
 from typeast.workspace import WorkspaceEngine, check, publish, render, render_bytes
 from typeast.workspace.pipeline import _make_read_only, atomic_write
-from typeast.workspace.verification import verify_existing, verify_published
 
 
 class PublishLifecycleTests(unittest.TestCase):
@@ -55,15 +54,15 @@ class PublishLifecycleTests(unittest.TestCase):
         def pause(ctx):
             other = self.output.with_name('unrelated.docx')
             other.write_bytes(b'other')
-            verified = self.output.parent / 'entry-verified-test' / 'entry-word.pdf'
-            verified.parent.mkdir()
-            verified.write_bytes(b'pdf')
+            preview = self.output.parent / 'previews' / 'entry.pdf'
+            preview.parent.mkdir()
+            preview.write_bytes(b'pdf')
             result = subprocess.run([sys.executable, '-I', '-m', 'typeast', 'clean',
                                      '--config', str(self.root / 'pyproject.toml')],
                                     capture_output=True, timeout=30, check=True)
             self.assertIn(b'Skipped cleanup', result.stderr)
             self.assertTrue(other.exists())
-            self.assertTrue(verified.exists())
+            self.assertTrue(preview.exists())
             self.assertTrue(ctx.docx.exists())
             self.assertTrue(ctx.build_report.exists())
 
@@ -228,31 +227,29 @@ class PublishLifecycleTests(unittest.TestCase):
         self.assertFalse(final.exists())
         self.assertEqual(Document(final.with_stem('entry-1')).paragraphs[0].text, 'Chapter')
 
-    def test_failed_verification_keeps_previous_artifacts_and_standalone_is_exclusive(self):
-        self.output.parent.mkdir()
-        self.output.write_bytes(b'first')
-        def validate(source, *outputs):
-            for path in outputs:
-                with path.open('xb') as stream:
-                    stream.write(source.read_bytes())
+    def test_post_publish_check_chooses_its_own_outputs(self):
+        self.write_template('build: {post-publish: [check-headings]}')
 
-        standalone = verify_existing(self.output, validate)
-        first = verify_published(self.output, validate)
-        self.output.write_bytes(b'second')
+        @post_publish('check-headings')
+        def check_headings(ctx):
+            document = Document(ctx.docx)
+            headings = [p.text for p in document.paragraphs if p.style.name.startswith('Heading')]
+            if not headings:
+                raise ValueError('Missing headings')
+            index = ctx.docx.with_suffix('.headings.txt')
+            index.write_text('\n'.join(headings), encoding='utf-8')
+            ctx.report['headings'] = len(headings)
+            return PostPublishResult('Headings checked', (index,))
 
-        def fail(source, docx, report, pdf):
-            docx.write_bytes(source.read_bytes())
-            raise RuntimeError('Word rejected the document')
-
-        with self.assertRaisesRegex(RuntimeError, 'Word rejected'):
-            verify_published(self.output, fail)
-        self.assertEqual(list(self.output.parent.glob('.typeast-verify-*')), [])
-        self.assertEqual(list(self.output.parent.glob('entry-verified-*')), [first[0].parent])
-        with self.assertRaises(FileExistsError):
-            verify_existing(self.output, validate)
-        self.assertTrue(all(path.read_bytes() == b'first' for path in first + standalone))
-        second = verify_published(self.output, validate)
-        self.assertTrue(all(path.read_bytes() == b'second' for path in second))
+        with self.install(check_headings):
+            output = publish(self.source)
+        index = output.with_suffix('.headings.txt')
+        self.assertEqual(index.read_text(encoding='utf-8'), 'Chapter')
+        report = json.loads(output.with_suffix('.build.json').read_bytes())
+        action, = report['post_publish']
+        self.assertEqual(action['outputs'], [str(index)])
+        self.assertEqual(report['hooks']['post-publish'][0]['check-headings']['report']['headings'], 1)
+        self.assertEqual(set(output.parent.iterdir()), {output, index, output.with_suffix('.build.json')})
 
     def test_concurrent_publications_keep_each_document_with_its_report(self):
         self.write_template('build: {post-publish: [pause]}')
@@ -363,7 +360,7 @@ class PublishLifecycleTests(unittest.TestCase):
         loser, = (job.exception() for job, _ in attempts if job.exception() is not None)
         self.assertIsInstance(loser, FileExistsError)
 
-    def test_verification_failure_stops_queue_and_keeps_published_files(self):
+    def test_post_publish_failure_stops_queue_and_keeps_published_files(self):
         self.write_template('build: {post-publish: [reject, open-output]}')
 
         @post_publish('reject')

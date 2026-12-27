@@ -28,7 +28,7 @@ Unboxed symbols represent data. **Solid borders** mark the pipeline stages, and 
 | Define reusable Word paragraph, character, or table styles | `StyleSpec` & `StyleSet` | Renderer/layout `styles` or global `engine.register(...)` |
 | Customize Word headers, footers, or section properties | `@layout` | Template or enclosing Div `layout` |
 | Inspect or transform source, AST, DOCX bytes, or Word sessions | Stage hook decorators (`@pre_parse` … `@post_publish`) | Entry `build` queues |
-| Verify an existing DOCX independently | Workspace `validator` | `[tool.typeast]` and `typeast verify` |
+| Check a published DOCX against project rules | [`@post_publish`](./word-and-postprocess#document-checks) | Entry `build.post-publish` |
 
 ## A custom renderer with a built-in layout {#reading-card}
 
@@ -95,16 +95,21 @@ Pandoc reads all Markdown instances together so footnotes and reference definiti
 
 `RenderEngine.expand()` returns Pandoc JSON at the parser boundary. `expanded_markdown()` writes the same content as Markdown bytes. Both stop **before** `post-parse` and `pre-render`. A normal DOCX build continues in memory.
 
-For an entry that defines `draft`, try the standalone command with two new output paths.
+If `entry.md` defines a `draft` profile, use the [Python API](../reference/python-api#standalone-engine) to write the assembled manuscript to a new file.
 
-```sh
-python -m typeast.engine entry.md --profile draft -o combined.md
-python -m typeast.engine combined.md -o combined.docx
+```python
+from pathlib import Path
+from typeast import expanded_markdown
+
+target = Path("combined.md")
+data = expanded_markdown("entry.md", target.parent, profile="draft")
+with target.open("xb") as stream:
+    stream.write(data)
 ```
 
 The file contains resolved entry values, renderer and layout bindings, source paths, inherited providers and pending queues. The source parser and consumed `pre-parse` queue are omitted. No profile selection or build checkpoint is saved. Keep referenced assets and required extensions available.
 
-Opening the export starts an ordinary build. Workspace defaults, including any default `pre-parse` hooks, apply again. You can choose a profile defined in the new workspace. The standalone command loads the entry, its includes and explicit extensions. See [workspace export](../reference/python-api#workspace-expansion) to load local plugins and defaults.
+Opening the export starts an ordinary build. Workspace defaults, including any default `pre-parse` hooks, apply again. You can choose a profile defined in the new workspace. See [workspace export](../reference/python-api#workspace-expansion) to load local plugins and defaults.
 
 ## Package architecture
 

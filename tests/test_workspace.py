@@ -5,7 +5,6 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
 
 from typeast.workspace.cli import main
 from typeast.workspace.config import find_root, resolve_source, merge
@@ -44,10 +43,9 @@ class WorkspaceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             path = root / 'pyproject.toml'
-            for old in ('plugins = [{factory = "example:plugin"}]', 'validator = "json:loads"'):
-                path.write_text('[tool.typeast]\n' + old, encoding='utf-8')
-                with self.assertRaisesRegex(ValueError, 'module::callable'):
-                    load_config(root)
+            path.write_text('[tool.typeast]\nplugins = [{factory = "example:plugin"}]', encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'module::callable'):
+                load_config(root)
 
     def test_toml_keeps_plugin_order_and_options_and_ignores_other_tools(self):
         from typeast.workspace.config import load_config
@@ -56,40 +54,37 @@ class WorkspaceTests(unittest.TestCase):
             root = Path(directory)
             (root / 'pyproject.toml').write_text(
                 '[project]\nname = "sample"\n[tool.other]\noutput-dir = "ignored"\n'
-                '[tool.typeast]\nvalidator = "sample::verify"\n'
+                '[tool.typeast]\n'
                 '[[tool.typeast.plugins]]\nfactory = "sample::first"\n'
                 '[tool.typeast.plugins.options]\nstrict = true\n'
                 '[[tool.typeast.plugins]]\nfactory = "sample::second"\n', encoding='utf-8-sig')
             self.assertEqual(load_config(root), {
-                'validator': 'sample::verify',
                 'plugins': [{'factory': 'sample::first', 'options': {'strict': True}},
                             {'factory': 'sample::second'}],
             })
 
-    def test_verify_dispatches_configured_validator(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory).resolve()
-            source = root / 'sample.docx'
-            (root / 'pyproject.toml').write_text(
-                '[tool.typeast]\n'
-                'validator = "custom.module::verify"\n', encoding='utf-8')
-            with patch('typeast.workspace.config.load_callable') as loader, redirect_stdout(StringIO()):
-                main(['verify', str(source), '--quiet'])
-            loader.assert_called_once_with('custom.module::verify')
-            loader.return_value.assert_called_once_with(source, root / 'sample-word.docx',
-                                                         root / 'sample-word-check.json', root / 'sample-word.pdf')
+    def test_verify_is_not_a_workspace_command(self):
+        with redirect_stdout(StringIO()) as help_text, self.assertRaises(SystemExit) as shown:
+            main(['--help'])
+        self.assertEqual(shown.exception.code, 0)
+        self.assertNotIn('verify', help_text.getvalue())
+        with redirect_stderr(StringIO()), self.assertRaises(SystemExit) as rejected:
+            main(['verify', 'sample.docx'])
+        self.assertEqual(rejected.exception.code, 2)
 
-    def test_verify_fails_without_a_validator(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / 'pyproject.toml').write_text('[tool.typeast]\n', encoding='utf-8')
-            stderr = StringIO()
-            with patch('typeast.workspace.config.load_callable') as loader, redirect_stderr(stderr):
-                with self.assertRaises(SystemExit) as raised:
-                    main(['verify', str(root / 'sample.docx'), '--quiet'])
-            self.assertEqual(raised.exception.code, 1)
-            self.assertIn('validator = "module::callable"', stderr.getvalue())
-            loader.assert_not_called()
+    def test_removed_validator_is_rejected_before_loading_plugins(self):
+        root, source = self.source_workspace()
+        config = root / 'pyproject.toml'
+        config.write_text('[tool.typeast]\nvalidator = "sample::accept"\n'
+                          'plugins = [{factory = "missing::Plugin"}]\n', encoding='utf-8')
+        with redirect_stdout(StringIO()) as output, self.assertRaises(SystemExit) as rejected:
+            main(['check', str(source), '--json'])
+        self.assertEqual(rejected.exception.code, 1)
+        error, = json.loads(output.getvalue())['diagnostics']
+        self.assertEqual((error['code'], error['field'], error['path']),
+                         ('invalid_workspace', 'validator', str(config)))
+        self.assertIn('removed', error['message'])
+        self.assertIn('post-publish', error['hint'])
 
     def source_workspace(self):
         temp = tempfile.TemporaryDirectory()

@@ -555,16 +555,26 @@ class InspectionTests(unittest.TestCase):
                 error = self.query('check', self.source, ok=False)
                 self.assertEqual((error['code'], error['field'], error['path']), (code, field, str(self.config)))
 
-    def test_low_level_commands_find_bundled_pandoc_without_path_changes(self):
+    def test_engine_api_finds_bundled_pandoc_without_path_changes(self):
         before = os.environ.get('PATH')
         configure_pandoc()
         configure_pandoc()
         self.assertEqual(os.environ.get('PATH'), before)
         env = dict(os.environ, PATH=str(Path(os.environ.get('SystemRoot', '/')) / 'System32'))
         env.pop('PYPANDOC_PANDOC', None)
-        for module in ('typeast.engine', 'typeast.engine.cli'):
-            output = self.root / (module + '.docx')
-            args = [sys.executable, '-I', '-m', module, str(self.source), '-o', str(output)]
-            result = subprocess.run(args, env=env, capture_output=True, cwd=self.root, timeout=30)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertTrue(is_zipfile(output))
+        script = """
+from pathlib import Path
+import sys
+from typeast import RenderEngine, expanded_markdown, render_docx
+
+source = Path('entry.md')
+engine = RenderEngine()
+assert engine.expand(source)['blocks']
+assert b'Example' in expanded_markdown(source, source.parent, engine=engine)
+Path('result.docx').write_bytes(render_docx(source, engine=engine))
+assert 'typeast.workspace' not in sys.modules
+"""
+        result = subprocess.run([sys.executable, '-I', '-c', script], env=env, capture_output=True,
+                                cwd=self.root, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(is_zipfile(self.root / 'result.docx'))

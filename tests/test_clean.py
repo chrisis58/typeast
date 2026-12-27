@@ -1,6 +1,4 @@
 """The configured output directory is disposable, including unrecognized files."""
-from contextlib import redirect_stdout
-from io import StringIO
 import json
 import os
 from pathlib import Path
@@ -13,7 +11,6 @@ from unittest.mock import patch
 
 from typeast.workspace import publish, render
 from typeast.workspace.clean import clean
-from typeast.workspace.cli import main
 from typeast.workspace.locking import cleanup_lock, publish_lock, writing_outputs
 
 
@@ -48,7 +45,7 @@ class CleanTests(unittest.TestCase):
             stream.write('plugins = [{factory = "missing::factory"}]\n')
         for name in ('manual.docx', 'chapter.build.json', 'preview/book.tar.gz', '.gitkeep',
                      'custom.html', '~$chapter.docx', 'no-extension', 'notes/[draft] 修改.txt',
-                     '.typeast-verify-anything/.hidden'):
+                     '.cache/.hidden'):
             self.make_file('build output/' + name)
         (self.output / 'empty' / 'nested').mkdir(parents=True)
         kept = [self.make_file(name) for name in ('output/old.docx', 'manuscript/source.docx', 'notes.md')]
@@ -165,23 +162,20 @@ class CleanTests(unittest.TestCase):
             clean(self.config)
         self.assertEqual(target.read_bytes(), b'contents')
 
-    def test_verify_uses_the_configured_workspace_lock(self):
-        with self.config.open('a', encoding='utf-8') as stream:
-            stream.write('validator = "example::verify"\n')
-        manuscript = self.make_file('build output/file.docx')
+    def test_render_holds_the_configured_workspace_lock(self):
+        source = self.make_file('manuscript/entry.md')
+        retained = self.make_file('build output/previous.docx')
         blocked = []
 
-        def verify(source, *products):
-            self.assertEqual(source, manuscript)
-            for path in products:
-                path.write_bytes(b'verifying')
-            self.assertEqual(clean(self.config, on_busy=blocked.extend)[1], 0)
-            self.assertTrue(all(p.is_file() for p in (source, *products)))
+        def progress(message):
+            if not blocked:
+                self.assertEqual(clean(self.config, on_busy=blocked.extend)[1], 0)
 
-        with patch('typeast.workspace.config.load_callable', return_value=verify), redirect_stdout(StringIO()):
-            main(['verify', str(manuscript), '--config', str(self.config), '--quiet'])
+        result = render(source, config=self.config, progress=progress)
         self.assertEqual(blocked, [str(self.output)])
-        self.assertEqual(clean(self.config)[1], 4)
+        self.assertTrue(retained.is_file() and result.is_file())
+        clean(self.config)
+        self.assertEqual(list(self.output.iterdir()), [])
 
     def test_activity_blocks_the_entire_cleanup_including_preview(self):
         active = self.make_file('build output/active.docx')
