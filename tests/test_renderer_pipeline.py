@@ -4,7 +4,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from typeast.builtins import assemble
-from typeast import (RenderEngine, RendererContext, Template, edit_bindings, expanded_markdown, plain, post_parse,
+from typeast import (RenderEngine, RendererContext, Template, edit_bindings, plain, post_parse,
                      parser, pre_parse, renderer, template_alias)
 from typeast.workspace import WorkspaceEngine, configure_pandoc
 
@@ -54,31 +54,25 @@ class RendererPipelineTests(unittest.TestCase):
         self.assertEqual(plain(engine.render(root)['blocks']), '示例')
         self.assertIsNone(engine.effective_profile)
 
-    def test_exported_markdown_uses_current_workspace_defaults(self):
+    def test_composed_markdown_uses_current_workspace_defaults(self):
         root = self.write('root.md', '[A](leaf.md){.compose}\n')
         self.write('leaf.md', '示 例')
-        target = self.root / 'copy.md'
-        target.write_bytes(expanded_markdown(root, self.root))
         self.write('defaults.yml', 'build: {post-parse: [blank-compact]}\n')
-        engine = WorkspaceEngine(self.root, target, {'defaults': 'defaults.yml'})
-        self.assertEqual(plain(engine.render(target)['blocks']), '示例')
+        engine = WorkspaceEngine(self.root, root, {'defaults': 'defaults.yml'})
+        self.assertEqual(plain(engine.render(root)['blocks']), '示例')
         self.assertEqual([*engine.trace.hooks], ['post-parse'])
 
-    def test_export_preserves_pending_queue_and_accepts_a_workspace_profile(self):
+    def test_parse_preserves_pending_queue_and_accepts_a_workspace_profile(self):
         self.write('defaults.yml', 'profiles: {book: {build: {post-parse: [blank-compact], '
                    'output-subdir: test}}}\n')
         source = self.write('book.md', '[Leaf](leaf.md){.compose}\n')
         self.write('leaf.md', '示 例\n')
 
-        def configured(path):
-            engine = WorkspaceEngine(self.root, path, {'defaults': 'defaults.yml'})
-            engine.build_profile = 'book'
-            return engine
-
-        copy_path = self.root / 'expanded.md'
-        copy_path.write_bytes(expanded_markdown(source, self.root, engine=configured(source)))
-        engine = configured(copy_path)
-        self.assertEqual(plain(engine.render(copy_path)['blocks']), '示例')
+        engine = WorkspaceEngine(self.root, source, {'defaults': 'defaults.yml'})
+        engine.build_profile = 'book'
+        parsed = engine.parse(source)
+        self.assertIn('post-parse', parsed['meta']['build']['c'])
+        self.assertEqual(plain(engine.render(source)['blocks']), '示例')
         self.assertEqual(engine.output_subdir, Path('test'))
         self.assertEqual(len(engine.trace.hooks['post-parse']), 1)
 
@@ -147,7 +141,7 @@ build:
         self.assertEqual([next(iter(r)) for r in engine.trace.hooks['pre-parse']],
                          ['outer-first', 'outer-last'])
         expected = ['Alpha', 'Beta', 'Last']
-        self.assertEqual(engine.trace.parsers[0]['markdown']['report']['sources'], 3)
+        self.assertEqual(engine.trace.parsers[0]['composable-markdown']['report']['sources'], 3)
         self.assertEqual([plain(block) for block in document['blocks']], expected)
         self.assertEqual(events, [
             ('outer-first', 'root.md'),
@@ -156,13 +150,8 @@ build:
             ('render', 'Last', False),
         ])
         events.clear()
-        copy_path = self.root / 'exported.md'
-        copy_path.write_bytes(expanded_markdown(root, self.root, engine=engine))
-        self.assertEqual([event[0] for event in events].count('outer-first'), 1)
-        events.clear()
-        direct = RenderEngine(LeafRenderer, *(recorder(name) for name in steps))
-        self.assertEqual([plain(block) for block in direct.render(copy_path)['blocks']], expected)
-        self.assertEqual([event[0] for event in events], ['render', 'render', 'render'])
+        engine.parse(root)
+        self.assertEqual([event[0] for event in events], ['outer-first', 'outer-last'])
 
     def test_custom_parser_can_assemble_generated_templates(self):
         @parser('make-child')
@@ -189,7 +178,7 @@ build:
             return ctx.template
 
         source = self.write('custom.md', '---\nbuild: {pre-parse: [expand]}\n---\n[Absent](absent.md){.compose}')
-        from typeast.builtins import markdown as parse_source
+        from typeast.builtins import composable_markdown as parse_source
         document = RenderPipeline(parse_source, markdown, replace_source).render(source)
         self.assertEqual(plain(document['blocks']), 'Local content.')
 
@@ -280,11 +269,11 @@ def parse(ctx):
         self.write('base.yml', 'renderer: markdown\nprofiles: {selected: {renderer: assembled}}\n')
         self.write('child.md', '---\nrenderer: uppercase\n---\nChild')
         engine = WorkspaceEngine(self.root, root, {})
-        engine.register(template_alias('assembled', parser='markdown'), uppercase)
+        engine.register(template_alias('assembled', parser='composable-markdown'), uppercase)
         engine.build_profile = 'selected'
         effective = engine._load(root)
         self.assertEqual(effective.renderer, 'markdown')
-        self.assertEqual(effective.parser, 'markdown')
+        self.assertEqual(effective.parser, 'composable-markdown')
         self.assertEqual([plain(block) for block in engine.render(root)['blocks']], ['CHILD'])
 
     def test_alias_registration_validates_renderer_and_parser_before_load(self):
@@ -309,16 +298,15 @@ def parse(ctx):
         root = self.write('outer.md', '[Inner](sub/inner.md){.compose}\n')
         self.write('sub/inner.md', '[Outer](../outer.md){.compose}\n')
         with self.assertRaisesRegex(ValueError, r'Circular template reference: .*outer[.]md -> .*inner[.]md -> .*outer[.]md'):
-            RenderEngine().expand(root)
+            RenderEngine().parse(root)
 
-    def test_export_preserves_dash_placeholders_in_tables_and_paragraphs(self):
+    def test_parse_preserves_dash_placeholders_in_tables_and_paragraphs(self):
         path = self.write('dash.md', '—\n\n| a | b |\n|---|---|\n|—|—|\n')
-        copy_path = self.write('expanded.md', expanded_markdown(path, self.root).decode())
-        tree = RenderEngine().render(copy_path)
+        tree = RenderEngine().parse(path)
         self.assertEqual([block['t'] for block in tree['blocks']], ['Para', 'Table'])
         self.assertEqual(plain(tree['blocks']).count('—'), 3)
 
-    def test_export_omits_consumed_source_queue(self):
+    def test_parse_omits_consumed_source_queue(self):
         @pre_parse('append-tail')
         def append_tail(ctx):
             ctx.template.body = ctx.template.body.rstrip() + ' tail'
@@ -326,9 +314,9 @@ def parse(ctx):
 
         root = self.write('standalone.md', '---\nbuild:\n  pre-parse: [append-tail]\n---\nStandalone')
         engine = RenderEngine(append_tail)
-        copy_path = self.root / 'standalone-exported.md'
-        copy_path.write_bytes(expanded_markdown(root, self.root, engine=engine))
-        self.assertEqual([plain(block) for block in RenderEngine().render(copy_path)['blocks']], ['Standalone tail'])
+        tree = engine.parse(root)
+        self.assertNotIn('pre-parse', tree['meta'].get('build', {}).get('c', {}))
+        self.assertEqual([plain(block) for block in tree['blocks']], ['Standalone tail'])
 
     def test_malformed_preprocessing_reports_template_path(self):
         for value, error in (('bad', r'build[.]pre-parse must be a list'), ('[missing]', r"build[.]pre-parse: Unknown preprocessor: 'missing'")):

@@ -77,7 +77,7 @@ class PackageIncludeTests(unittest.TestCase):
         self.write('main.md', '---\ninclude:\n  - theme.yml::theme\n'
                    '  - notes::presets/guide.yml::items\n  - typeast::presets/review.yml::profiles.review\n'
                    'theme: {color: red}\nitems: []\n---\nBody\n')
-        tree = WorkspaceEngine(self.root, self.entry).expand(self.entry)
+        tree = WorkspaceEngine(self.root, self.entry).parse(self.entry)
         self.assertEqual(plain(tree['meta']['theme']['c']['color']), 'red')
         self.assertEqual(plain(tree['meta']['theme']['c']['size']), '12')
         self.assertEqual(tree['meta']['items']['c'], [])
@@ -90,7 +90,7 @@ class PackageIncludeTests(unittest.TestCase):
         self.write('main.md', '[Part](child.md){.compose}\n')
         plan = inspect_pipeline(self.entry)
         self.assertEqual(plan['queues']['post-parse'], [])
-        tree = WorkspaceEngine(self.root, self.entry).expand(self.entry)
+        tree = WorkspaceEngine(self.root, self.entry).parse(self.entry)
         self.assertIn('Part', [plain(h[2]) for h in nodes(tree['blocks'], 'Header')])
         with self.assertRaisesRegex(ValueError, 'missing'):
             check(self.root / 'child.md')
@@ -120,13 +120,13 @@ class PackageIncludeTests(unittest.TestCase):
         first = WorkspaceEngine(self.root, self.entry)
         second = WorkspaceEngine(other.parent, other)
         for engine, path, expected in [(first, self.entry, 'First'), (second, other, 'Second')]:
-            self.assertEqual(plain(engine.expand(path)['meta']['title']), expected)
+            self.assertEqual(plain(engine.parse(path)['meta']['title']), expected)
         with self.assertRaisesRegex(ValueError, 'not enabled'):
             Template.load(self.entry)
         self.write('src/notes/undeclared/__init__.py', 'raise AssertionError("Unexpected import")')
         for pkg in ['json', 'notes.undeclared', 'unknown']:
             with self.subTest(pkg=pkg), self.assertRaisesRegex(ValueError, 'not enabled'):
-                first.expand(self.entry, overrides={'include': f'{pkg}::test.yml'})
+                first.parse(self.entry, overrides={'include': f'{pkg}::test.yml'})
 
     def test_duplicate_package_names_only_fail_when_referenced(self):
         self.write('extra/notes/__init__.py', 'def Plugin(root, options): pass\n')
@@ -151,7 +151,7 @@ class PackageIncludeTests(unittest.TestCase):
         for name in ('../private.yml', '/absolute.yml', 'C:/private.yml', r'..\private.yml',
                      'presets//a.yml', 'presets/escape.yml', 'a.yml:stream.yml'):
             with self.subTest(name=name), self.assertRaisesRegex(ValueError, 'package path'):
-                engine.expand(self.entry, overrides={'include': 'notes::' + name})
+                engine.parse(self.entry, overrides={'include': 'notes::' + name})
 
     def test_link_outside_package_is_not_an_export(self):
         target = self.write('private.yml', 'title: Private\n')

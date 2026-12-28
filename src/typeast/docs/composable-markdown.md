@@ -1,8 +1,8 @@
-# Markdown parser
+# Composable Markdown parser
 
-**English** · [简体中文](markdown-parser.zh-CN.md)
+**English** · [简体中文](composable-markdown.zh-CN.md)
 
-The built-in `markdown` parser reads an entry and its linked templates into one Pandoc abstract syntax tree (AST). You can omit `parser: markdown`. Selecting another [renderer](markdown.md) changes how the blocks are presented while keeping the same input syntax.
+The built-in `composable-markdown` parser reads an entry and its linked templates into one Pandoc abstract syntax tree (AST). Single files and multi-file manuscripts use this parser by default. To select it explicitly, set `parser: composable-markdown`. The default renderer is `renderer: markdown`. Selecting another [renderer](markdown.md) changes how the blocks are presented while keeping the same input syntax.
 
 ## Which layer handles a construct?
 
@@ -25,7 +25,7 @@ Save any single-file example below as `main.md`. Run this in the same directory 
 import json
 from typeast import RenderEngine
 
-tree = RenderEngine().expand("main.md")
+tree = RenderEngine().parse("main.md")
 print(json.dumps(tree["blocks"], ensure_ascii=False, indent=2))
 ```
 
@@ -38,17 +38,16 @@ from pathlib import Path
 from typeast.workspace import WorkspaceEngine
 
 source = Path("manuscript/main.md").resolve()
-tree = WorkspaceEngine(Path.cwd(), source).expand(source)
+tree = WorkspaceEngine(Path.cwd(), source).parse(source)
 ```
 
 | Operation | Where it stops |
 | --- | --- |
-| `engine.expand(source)` | After source preprocessing, parsing, composition and binding discovery. IDs and resource paths are resolved. AST hooks have yet to run. |
-| `expanded_markdown(source, directory)` | Serializes that stage as ordinary Markdown bytes, with resources relative to `directory`. Rebuilding the file uses the current configuration. |
+| `engine.parse(source)` | After source preprocessing, parsing, composition and binding discovery. IDs and resource paths are resolved. AST hooks have yet to run. |
 | `typeast check manuscript/main.md` | Also runs the entry’s `post-parse` queue and validates bindings. It writes no DOCX. |
 | `engine.render(source)` | Continues through `pre-render`, renderer callbacks and deferred edits. Returns the rendered Pandoc tree. |
 
-Use `typeast inspect pipeline manuscript/main.md --json` to see template paths, selected extensions and queues. Use `expand()` for the actual blocks.
+Use `typeast inspect pipeline manuscript/main.md --json` to see template paths, selected extensions and queues. Use `parse()` for the actual blocks.
 
 ## Front matter and document fields
 
@@ -207,12 +206,12 @@ blocks
     └── Div #appendix--energy → Para → Math
 ```
 
-| Instance | Local link after `expand()` | Label after `render()` |
+| Instance | Local link after `parse()` | Label after `render()` |
 | --- | --- | --- |
 | `main` | `#energy` | Equation 1 |
 | `appendix` | `#appendix--energy` | Equation 2 |
 
-The link labels are still empty at expansion. The parser rewrites local targets along with repeated IDs. It reserves existing IDs before generating new ones. A duplicate ID from different files is an error. The hook numbers the combined tree in document order. See [composition links](compose.md) for layouts, inherited values and custom manifests.
+The link labels are still empty after parsing. The parser rewrites local targets along with repeated IDs. It reserves existing IDs before generating new ones. A duplicate ID from different files is an error. The hook numbers the combined tree in document order. See [composition links](compose.md) for layouts, inherited values and custom manifests.
 
 ## Bindings and scope
 
@@ -224,7 +223,7 @@ Text.
 :::
 ```
 
-At expansion the Div has the ID `note`, class `example` and both string attributes. At dispatch the engine consumes `renderer`. The renderer can read `ctx.meta.param("level")`. The returned Div retains `note`, `example` and `level`. A class alone never selects a renderer.
+After parsing, the Div has the ID `note`, class `example` and both string attributes. At dispatch the engine consumes `renderer`. The renderer can read `ctx.meta.param("level")`. The returned Div retains `note`, `example` and `level`. A class alone never selects a renderer.
 
 - For typed parameters, start a bound Div with a `{.yaml .typeast-params}` code block. The engine consumes this block before the callback. Ordinary code examples stay in the body.
 - A composed leaf uses the same mechanism to carry local parameters and `typeast.context.source`. The selected profile can override matching child defaults. Use `provide` and `ctx.meta.inject()` for values shared by descendants. See [renderer bindings](markdown.md).
@@ -249,7 +248,7 @@ Choose the entry point by how much of the document you have.
 | Task | API |
 | --- | --- |
 | Read a Markdown string | `typeast.engine.parse_markdown(text, directory)` returns a Pandoc document. It processes supported HTML. A `.compose` link stays a `Link` because the fragment reader does not load templates. |
-| Expand a complete manuscript | Use `engine.expand(source)` to load the entry, apply the selected parser and inspect the assembled blocks. |
+| Parse a complete manuscript | Use `engine.parse(source)` to load the entry, apply the selected parser and inspect the assembled blocks. |
 | Parse one child in a custom parser | Call `child = ctx.load_template("parts/method.md")` and `ctx.parse(child)`. The child runs its selected parser. Its own build queues stay inactive. |
 | Assemble a list of chapters | Return `assemble(ctx, children)` from your parser. Import `assemble` from `typeast.builtins`. It retains the children’s bindings, resources and layout. See [custom lists](compose.md#custom-lists). |
 | Inspect or edit all assembled blocks | Register a `@post_parse` hook and use `ctx.ast["blocks"]`. This also works for input from other parsers. |
@@ -264,4 +263,4 @@ A custom `@parser` returns a complete Pandoc document with tagged metadata. Keep
 | A composition is rejected | Put the link alone in a paragraph at document level or inside a layout. Separate it with blank lines. Lists, quotes, table cells and renderer-bound Divs cannot host a composition. |
 | An invalid path or attribute is reported | Use a relative `.md` path without a scheme, query or fragment. Put the optional instance ID inside the braces. Only `.compose` and an optional `#id` belong there. |
 | An anchor is ambiguous | Give distinct objects unique IDs. Check both instance IDs and IDs inside the files. |
-| A reference has no number | Inspect the target node with `expand()`. Check the entry's `post-parse` queue and the target shape in [numbered references](numbered-references.md). |
+| A reference has no number | Inspect the target node with `parse()`. Check the entry's `post-parse` queue and the target shape in [numbered references](numbered-references.md). |

@@ -1,13 +1,13 @@
-"""The Markdown parser owns composition, including graph discovery and assembly."""
+"""Composable Markdown discovers the reference graph and assembles the document."""
 from typeast.engine import parse_markdown, parser
 
 from .assembly import Assembly
-from .composition import CompositionGraph, references
+from .composition import COMPOSABLE_MARKDOWN, CompositionGraph, references
 
 
-@parser("markdown", summary="Parse Markdown and compose linked templates with Pandoc.",
-        docs="typeast::docs/markdown-parser.md")
-def markdown(ctx):
+@parser(COMPOSABLE_MARKDOWN, summary="Parse Markdown and compose linked templates with Pandoc.",
+        docs="typeast::docs/composable-markdown.md")
+def composable_markdown(ctx):
     template = ctx.template
     if '.compose' in template.body:
         refs, tree = references(template)

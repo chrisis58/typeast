@@ -3,7 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from typeast import RenderEngine, expanded_markdown, layout, render_docx, renderer
+from typeast import RenderEngine, layout, render_docx, renderer
 from typeast.workspace import configure_pandoc
 
 
@@ -45,32 +45,21 @@ class SectionTreeReviewTests(unittest.TestCase):
         path.write_text(text, encoding='utf-8')
         return path
 
-    def sources(self, source):
-        yield source
-        copy_path = self.root / 'exported.md'
-        copy_path.write_bytes(expanded_markdown(source, self.root, engine=self.engine))
-        yield copy_path
-
     def test_container_layout_covers_own_prose_on_both_sides_of_a_leaf(self):
         source = self.write('Outside\n\n:::: {renderer="box" layout="show"}\n\n'
                             'Lead\n\n::: {renderer="leaf"}\n\nChild\n\n:::\n\nTail\n\n::::\n\nOutside')
-        for path in self.sources(source):
-            with self.subTest(source=path.name):
-                self.calls.clear()
-                render_docx(path, engine=self.engine)
-                self.assertEqual(self.calls, [(1, True, {}), (2, False, {'label': 'child'}), (3, False, {})])
+        render_docx(source, engine=self.engine)
+        self.assertEqual(self.calls, [(1, True, {}), (2, False, {'label': 'child'}), (3, False, {})])
 
     def test_planned_and_reported_indices_match_with_implicit_markdown(self):
         source = self.write('---\nlayout: show\n---\nLead\n\n::: {renderer="leaf"}\n\nChild\n\n:::\n\nTail')
-        for path in self.sources(source):
-            with self.subTest(source=path.name):
-                self.engine._parse_document(path, run_pre_render=False)
-                planned, = [b for b in self.engine.bindings if b['renderer'] == 'leaf']
-                render_docx(path, engine=self.engine)
-                children = self.engine.trace.renderers[0]['markdown']['children']
-                actual, = [child['leaf'] for child in children if 'leaf' in child]
-                for key in ('section_id', 'section_role'):
-                    self.assertEqual(planned[key], actual[key], key)
+        self.engine._parse_document(source, run_pre_render=False)
+        planned, = [b for b in self.engine.bindings if b['renderer'] == 'leaf']
+        render_docx(source, engine=self.engine)
+        children = self.engine.trace.renderers[0]['markdown']['children']
+        actual, = [child['leaf'] for child in children if 'leaf' in child]
+        for key in ('section_id', 'section_role'):
+            self.assertEqual(planned[key], actual[key], key)
 
     def test_preflight_rejects_page_requests_inside_footnotes_and_cells(self):
         note = 'Text [^a]\n\n[^a]: Note\n\n    ::: {renderer="page"}\n\n    Body\n\n    :::'
@@ -84,15 +73,15 @@ class SectionTreeReviewTests(unittest.TestCase):
         for name, text in [('note', note), ('cell', cell)]:
             with self.subTest(location=name):
                 with self.assertRaises(ValueError) as error:
-                    self.engine.expand(self.write(text))
+                    self.engine.parse(self.write(text))
                 self.assertEqual(error.exception.code, 'invalid_page_boundary')
 
-    def test_markdown_titles_survive_nested_compose_and_export(self):
+    def test_markdown_titles_survive_nested_compose(self):
         child = self.write('---\nlayout: show\n---\n# Lead\n\n::: {renderer="leaf"}\n\n'
                            'Child\n\n:::\n\n# Tail', 'child.md')
         self.write('[Child](child.md){.compose}', 'group.md')
         source = self.write('[Group](group.md){.compose}')
-        for path in (child, *self.sources(source)):
+        for path in (child, source):
             with self.subTest(source=path.name):
                 self.calls.clear()
                 render_docx(path, engine=self.engine)
@@ -103,8 +92,5 @@ class SectionTreeReviewTests(unittest.TestCase):
     def test_custom_root_does_not_export_implicit_titles_around_child(self):
         source = self.write('---\nrenderer: box\nlayout: show\n---\nLead\n\n'
                             '::: {renderer="leaf"}\n\nChild\n\n:::\n\nTail')
-        for path in self.sources(source):
-            with self.subTest(source=path.name):
-                self.calls.clear()
-                render_docx(path, engine=self.engine)
-                self.assertEqual(self.calls, [(0, True, {}), (1, False, {'label': 'child'}), (2, False, {})])
+        render_docx(source, engine=self.engine)
+        self.assertEqual(self.calls, [(0, True, {}), (1, False, {'label': 'child'}), (2, False, {})])

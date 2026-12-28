@@ -6,7 +6,7 @@ import unittest
 
 from docx import Document
 from docx.enum.section import WD_SECTION
-from typeast import RenderEngine, expanded_markdown, layout, render_docx, renderer
+from typeast import RenderEngine, layout, render_docx, renderer
 from typeast.workspace import configure_pandoc
 
 
@@ -88,18 +88,16 @@ class SectionTests(unittest.TestCase):
         body = ':::: {renderer="sheet"}\n\n%s\n\n::::\n\n' + div('sheet')
         for attr in ('', ' render-disable-section="false"', ' render-disable-section="1"'):
             with self.assertRaises(ValueError):
-                engine.expand(self.write(body % div('sheet', attrs=attr)))
+                engine.parse(self.write(body % div('sheet', attrs=attr)))
         for child in (div('sheet', attrs=' render-disable-section=true'),
                       div('sheet', '```{.yaml .typeast-params}\nrender-disable-section: true\n```\n\nBody')):
             path = self.write(body % child)
-            copy_path = self.write(expanded_markdown(path, self.root, engine=engine).decode(), 'exported.md')
-            for entry in (path, copy_path):
-                doc = Document(BytesIO(render_docx(entry, engine=engine)))
-                self.assertEqual(len(doc.sections), 2)
-                self.assertEqual([b['section'] for b in engine.bindings], [True, False, True])
-                self.assertFalse(any(p.paragraph_format.page_break_before for p in doc.paragraphs))
+            doc = Document(BytesIO(render_docx(path, engine=engine)))
+            self.assertEqual(len(doc.sections), 2)
+            self.assertEqual([b['section'] for b in engine.bindings], [True, False, True])
+            self.assertFalse(any(p.paragraph_format.page_break_before for p in doc.paragraphs))
 
-    def test_nested_compose_and_inline_document_renderer_survive_export(self):
+    def test_nested_compose_and_inline_document_renderer_keep_sections(self):
         @renderer('sheet', section=True)
         def sheet(ctx):
             return ctx.blocks
@@ -109,10 +107,8 @@ class SectionTests(unittest.TestCase):
         self.write('---\nrenderer: sheet\n---\nOwn', 'own.md')
         entry = self.write('[Group](group.md){.compose}\n\n[Own](own.md){.compose}')
         engine = RenderEngine(sheet)
-        copy_path = self.write(expanded_markdown(entry, self.root, engine=engine).decode(), 'copy.md')
-        for path in (entry, copy_path):
-            doc = Document(BytesIO(render_docx(path, engine=engine)))
-            self.assertEqual(len(doc.sections), 4)
+        doc = Document(BytesIO(render_docx(entry, engine=engine)))
+        self.assertEqual(len(doc.sections), 4)
 
     def test_section_data_is_merged_read_only_and_cannot_be_written_late(self):
         seen, writers = [], []

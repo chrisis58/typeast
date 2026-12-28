@@ -59,7 +59,7 @@ $$
 - Hook 在[组合](compose.zh-CN.md)完成后读取全文，允许先引用后定义和跨章节引用。重复组合同一模板时，沿用解析器为各个实例分配的 ID 和局部链接。
 - 只有指向已识别对象的空文本内部链接才会自动补字。自定义链接文字保留原格式。指向标题、其他已有锚点或外部文件的链接保持原意。
 - `typeast check manuscript/main.md` 会检查目标 ID 重复、空文本内部链接找不到 ID 等问题。带文字的普通链接也可以指向后续渲染器生成的锚点。
-- Hook 报告中的 `targets` 按类型统计目标数量，`links` 记录匹配的链接数，`filled` 记录补入文字的链接数。`RenderEngine.expand()` 在此 Hook 执行前返回。
+- Hook 报告中的 `targets` 按类型统计目标数量，`links` 记录匹配的链接数，`filled` 记录补入文字的链接数。`RenderEngine.parse()` 在此 Hook 执行前返回。
 
 ## 渲染器如何使用编号
 

@@ -2,7 +2,7 @@
 
 **English** · [简体中文](compose.zh-CN.md)
 
-The default [Markdown parser](markdown-parser.md) replaces each `.compose` link with the referenced template at that position. You can mix prose, headings and chapters in one file. The link label helps readers of the source. Write the actual heading in the child.
+The default [Composable Markdown parser](composable-markdown.md) replaces each `.compose` link with the referenced template at that position. You can mix prose, headings and chapters in one file. The link label helps readers of the source. Write the actual heading in the child.
 
 ```markdown
 # Annual report
@@ -33,13 +33,13 @@ Each expanded leaf becomes a renderer-bound Div. Its leading `{.yaml .typeast-pa
 
 Nested assemblies expand in place. Typeast assigns sections along the expanded renderer tree. A renderer with `section=True` shares one section with its descendants. Each uncovered leaf gets a continuous section. Repeated templates have independent data. See [Renderer sections and page breaks](layout.md#renderer-sections-and-page-breaks).
 
-## Dependency graph and Markdown export
+## Dependency graph and joint parsing
 
 `pre-parse` transforms the entry before the parser discovers links. Each `.compose` occurrence creates a directed edge in document order. A reference back to an active file reports the full cycle. A reference to a completed file reuses the source and its outgoing links, with a fresh binding for each occurrence.
 
 Pandoc reads all Markdown instances together. Links and notes can use definitions from other files in the same read. Other parsers produce independent subtrees. Typeast inserts each subtree at its original slot and runs the entry's `post-parse` queue once on the complete AST.
 
-`expanded_markdown()` exports the assembled Markdown before AST hooks. It retains pending queues and local bindings. The file is an ordinary input and uses the current defaults, profile and explicit overrides when built.
+Use `RenderEngine.parse()` to inspect the assembled Pandoc AST before the entry’s `post-parse` queue runs.
 
 `typeast inspect pipeline entry.md` lists loaded templates and ordered parts. The build report's `parsers` array records parser invocations. `report.sources` counts leaf instances, including repeated references.
 

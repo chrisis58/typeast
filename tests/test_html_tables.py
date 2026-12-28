@@ -3,7 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from typeast import RenderEngine, expanded_markdown
+from typeast import RenderEngine
 from typeast.engine import nodes, parse_markdown
 from typeast.workspace import configure_pandoc
 
@@ -58,7 +58,7 @@ class HtmlTableTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'matching <table>'):
             parse_markdown('<table><tr><td>lost</td></tr>', ROOT)
 
-    def test_assembly_and_expanded_markdown_keep_links_and_table_geometry(self):
+    def test_parse_keeps_links_and_table_geometry(self):
         with TemporaryDirectory() as folder:
             root = Path(folder)
             chapter = root / 'chapter'; chapter.mkdir()
@@ -66,18 +66,14 @@ class HtmlTableTests(unittest.TestCase):
             child.write_text(HTML.replace('89.55', '[asset](asset.txt) <img src="image.png">'), encoding='utf-8')
             entry = root / 'layout.md'
             entry.write_text('[Part](chapter/text.md){.compose}\n', encoding='utf-8')
-            tree = RenderEngine().expand(entry)
+            tree = RenderEngine().parse(entry)
             table, = list(nodes(tree, 'Table'))
             self.assertEqual([c[1]['c'] for c in table[2]], [.4, .3, .3])
             links = [v[2][0] for v in nodes(tree, 'Link')]
             self.assertIn('chapter/asset.txt', links)
             self.assertEqual(list(nodes(tree, 'Image'))[0][2][0], 'chapter/image.png')
-            copy_path = root / 'expanded.md'
-            copy_path.write_bytes(expanded_markdown(entry, root))
-            again = RenderEngine().expand(copy_path)
-            self.assertEqual(len(list(nodes(again, 'Table'))), 1)
-            self.assertEqual(len(list(nodes(again, 'Cite'))), 1)
-            self.assertEqual(list(nodes(again, 'Math')), list(nodes(tree, 'Math')))
+            self.assertEqual(len(list(nodes(tree, 'Cite'))), 1)
+            self.assertTrue(list(nodes(tree, 'Math')))
 
 
 if __name__ == '__main__':

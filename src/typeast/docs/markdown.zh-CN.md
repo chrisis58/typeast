@@ -2,7 +2,7 @@
 
 [English](markdown.md) · **简体中文**
 
-默认的 `markdown` 渲染器原样返回 `ctx.blocks` 中的 Pandoc 块，有所属节时还会提供页眉标题。DOCX 写出阶段应用文档样式。原稿语法、多文件组合和 Markdown 与 AST 的对照示例见 [Markdown 解析器](markdown-parser.zh-CN.md)，也可运行 `typeast inspect parsers markdown --lang zh-CN` 离线查看。
+默认的 `markdown` 渲染器原样返回 `ctx.blocks` 中的 Pandoc 块，有所属节时还会提供页眉标题。DOCX 写出阶段应用文档样式。原稿语法、多文件组合和 Markdown 与 AST 的对照示例见 [Composable Markdown 解析器](composable-markdown.zh-CN.md)，也可运行 `typeast inspect parsers composable-markdown --lang zh-CN` 离线查看。
 
 ```markdown
 ---

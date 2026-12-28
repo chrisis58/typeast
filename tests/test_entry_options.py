@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 from docx import Document
 
-from typeast import (RenderEngine, expanded_markdown, parser, plain, post_parse, post_publish,
+from typeast import (RenderEngine, parser, plain, post_parse, post_publish,
                      post_render, pre_parse, pre_publish, pre_render, render_docx, renderer)
 from typeast.engine import parse_markdown
 from typeast.engine.diagnostics import DiagnosticError
@@ -206,7 +206,7 @@ Text
         self.assertEqual(seen[1]['title'], 'cli')
         self.assertEqual(inspect_pipeline(entry)['profile'], 'draft')
 
-    def test_export_is_parser_output_and_normal_input(self):
+    def test_parse_stops_before_ast_hooks_and_keeps_pending_queues(self):
         events = []
 
         @pre_parse('source')
@@ -227,27 +227,29 @@ Text
         source = self.write('source.md', '---\nbuild:\n  pre-parse: [source]\n  post-parse: [append]\n'
                             '  pre-render: [finish]\n---\nBody')
         engine = WorkspaceEngine(self.root, source)
-        tree = engine.expand(source)
+        tree = engine.parse(source, overrides={'title': 'Editor'}, source_base=self.root.parent)
         self.assertEqual(plain(tree['blocks']), 'Changed')
-        out = expanded_markdown(source, self.root, engine=engine, overrides={'title': 'Editor'})
-        self.assertEqual(events, ['source', 'source'])
-        self.assertNotIn(b'expanded:', out)
-        self.assertNotIn(b'Tail', out)
-        self.assertIn(b'Editor', out)
-        copied = self.write('copy.md', out.decode())
+        self.assertEqual(events, ['source'])
+        self.assertEqual(plain(tree['meta']['title']), 'Editor')
+        context = tree['meta']['typeast']['c']['context']['c']
+        self.assertEqual(plain(context['source']), source.relative_to(self.root.parent).as_posix())
+        build = tree['meta']['build']['c']
+        self.assertNotIn('pre-parse', build)
+        self.assertEqual(plain(build['post-parse']), 'append')
+        self.assertEqual(plain(build['pre-render']), 'finish')
         self.write('defaults.yml', 'build: {profile: edit}\nprofiles: {edit: {build: {output-subdir: changed}}}')
-        path = publish(copied, skip_hooks={'git-review'})
+        path = publish(source, overrides={'title': 'Editor'}, skip_hooks={'git-review'})
         self.assertEqual(path.parent.name, 'changed')
         self.assertEqual([p.text for p in Document(path).paragraphs], ['Editor', 'Changed', 'Tail'])
         self.assertEqual(events, ['source', 'source', 'append', 'finish'])
 
-    def test_parser_export_and_workspace_progress_use_the_selected_profile(self):
+    def test_parse_and_workspace_progress_use_the_selected_profile(self):
         source = self.write('source.md', '---\nprofiles: {compact: {build: {post-parse: [blank-compact]}}}\n'
                                          '---\n示 例\n')
-        text = expanded_markdown(source, self.root, profile='compact', overrides={'title': 'One=Two'}).decode()
-        self.assertIn('blank-compact', text)
-        self.assertIn('示 例', text)
-        self.assertIn('One=Two', text)
+        tree = RenderEngine().parse(source, profile='compact', overrides={'title': 'One=Two'})
+        self.assertEqual(plain(tree['meta']['build']['c']['post-parse']), 'blank-compact')
+        self.assertEqual(plain(tree['blocks']), '示 例')
+        self.assertEqual(plain(tree['meta']['title']), 'One=Two')
         for mode in ('rich', 'plain'):
             with self.subTest(mode=mode), redirect_stderr(StringIO()) as log, redirect_stdout(StringIO()):
                 main(['publish', str(source), '--skip-hook', 'git-review', '--progress', mode,
@@ -327,7 +329,7 @@ Text
         engine = RenderEngine(custom)
         opts = {'parser': 'test', 'build': {'profile': 'one'}}
         self.assertEqual(plain(engine.render(src, overrides=opts)['blocks']), 'One')
-        self.assertEqual(plain(engine.expand(src, overrides={**opts, 'text': 'Two'})['blocks']), 'Two')
+        self.assertEqual(plain(engine.parse(src, overrides={**opts, 'text': 'Two'})['blocks']), 'Two')
         self.assertEqual(plain(engine.render(src)['blocks']), 'Body')
         self.assertIsNone(engine.effective_profile)
 

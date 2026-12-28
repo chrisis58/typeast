@@ -57,12 +57,12 @@ profiles:
   draft:
     build:
       output-filename: Draft
-    parser: markdown
+    parser: composable-markdown
   selected:
     build:
       post-parse: []
       pre-publish: []
-    parser: markdown
+    parser: composable-markdown
 ---
 文 字
 """)

@@ -18,7 +18,7 @@ page-numbering:
 
 同一处绑定的渲染器和布局通过 `ctx.meta` 读取相同的普通字段，用 `ctx.meta.param(key, default)` 读取各自的专用参数。例如 `params.layout.page-layout.header` 提供默认页眉，Div 上的局部 `header` 优先。共享给后代的值通过 `ctx.meta.inject(key, default=...)` 读取。
 
-文档块级 Div 可以同时声明 `renderer` 和 `layout`。已经指定 `renderer` 的 Div 也可在首个 `.yaml .typeast-params` 块里设置 `layout`，组合引用与 Markdown 导出均保留该绑定。独立 Layout Div 可包住普通 Markdown、多个 Renderer Div 或其他 Layout 容器。也可用 Layout Div 包围[组合链接](compose.zh-CN.md)。表格单元格和 Renderer Div 内部的嵌套节点不能切换物理节。普通 class 仍保持 Pandoc 语义。
+文档块级 Div 可以同时声明 `renderer` 和 `layout`。已经指定 `renderer` 的 Div 也可在首个 `.yaml .typeast-params` 块里设置 `layout`，组合引用会保留该绑定。独立 Layout Div 可包住普通 Markdown、多个 Renderer Div 或其他 Layout 容器。也可用 Layout Div 包围[组合链接](compose.zh-CN.md)。表格单元格和 Renderer Div 内部的嵌套节点不能切换物理节。普通 class 仍保持 Pandoc 语义。
 
 例如，`::: {#part .chapter layout="page-layout" lang="en"}` 在渲染后保留 Pandoc 的 ID、class 和普通属性。`[阅读本章](#part)` 可以跳转到 Word 中对应的书签。Typeast 会移除已消费的 `layout`、`renderer` 和 `render-disable-section` 属性。没有剩余属性的容器可以直接展开。
 
@@ -167,7 +167,7 @@ def label(ctx: LayoutContext) -> None:
 用 `engine.register(label)` 注册，也可通过扩展文件发现。用 `::: {layout="label" text="Notes"}` 绑定。简单属性为字符串，布尔值、列表和嵌套对象可用第一个 `.yaml .typeast-params` 块声明。两种来源不能重复定义同一参数。局部 profile 由入口选择，局部 build 不调度。`ctx.meta.inject("theme.color", default="black")` 按绑定处读取共享值。`provide` 对后代生效。
 
 - `@layout` 接受 `summary`、`docs`、`styles`。`validate(params)` 可在预检时检查参数。可用 `style_keys(params)` 返回参数引用的 Word 样式键，以激活相关样式集。Layout 对每个覆盖的物理节执行一次。
-- CONTENT 渲染内容并记录边界。WRITE 经 Pandoc 生成 DOCX，在内存中建立物理节。LAYOUT 按物理节顺序从外向内调用，每个绑定在覆盖的每个物理节上执行一次。重复绑定独立计数。`check`、展开和纯 AST 渲染不调用原生 Layout。`post-render` 收到已经排版的 DOCX。
+- CONTENT 渲染内容并记录边界。WRITE 经 Pandoc 生成 DOCX，在内存中建立物理节。LAYOUT 按物理节顺序从外向内调用，每个绑定在覆盖的每个物理节上执行一次。重复绑定独立计数。`check`、`parse()` 和纯 AST 渲染不调用原生 Layout。`post-render` 收到已经排版的 DOCX。
 - `ctx.document`、`ctx.section` 是原生 python-docx 对象。直接修改当前节，返回 `None`，保持节的数量和顺序。修改页眉页脚前按需断开与上一节的链接。`ctx.is_first` 标记本次绑定的首次调用，`ctx.section_index` 从零开始。`ctx.path`、`ctx.meta`、`ctx.styles` 提供来源、局部参数和样式。具体 Word 排版操作由各扩展实现。
 - `ctx.log.info(...)` 与 `ctx.report` 记录本节的调用。`typeast inspect layouts` 查询清单，`typeast inspect layouts page-layout --json` 查看详情。`inspect pipeline` 列出逻辑绑定和写入范围，物理节数在写出后确定。
 

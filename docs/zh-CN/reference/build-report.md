@@ -22,7 +22,7 @@ Typeast 提供两套面向脚本、CI 流水线和 AI Coding Agent 的结构化 
 - `stage_timings_seconds` 记录工作区连续执行的五个阶段。Rich 展示的已结束阶段耗时与这里一致。除舍入误差外，各阶段耗时之和等于 `elapsed_seconds`。
 - `timings_seconds` 按操作名称汇总耗时。例如多次调用 `export-pdf` 的耗时累加到 `Post-publish: export-pdf`，每次调用的明细见 `hooks`。嵌套操作的计时有重叠，直接求和会重复计算。
 - `style_sets` — 实际激活的样式集排序列表（比预检更准确，因为 `pre-render` 可能改动绑定）。
-- `parsers` — 按启动顺序记录解析器调用（`source`、`status`、`elapsed_seconds`、`report`）；联合读取记为一次 `markdown`，叶模板出现次数记在 `report.sources`。
+- `parsers` — 按启动顺序记录解析器调用（`source`、`status`、`elapsed_seconds`、`report`）；联合读取记为一次 `composable-markdown`，叶模板出现次数记在 `report.sources`。
 - `hooks` — 按阶段分组记录实际执行的 Hook（重复步骤各自单独计时）。
 - `renderers` — 按文档顺序组织的渲染器调用树，以入口渲染器为根。
 - `layouts` — 按声明顺序记录执行的布局绑定，按绑定汇总覆盖的物理 Word 节与累计耗时。
@@ -77,7 +77,7 @@ Typeast 提供两套面向脚本、CI 流水线和 AI Coding Agent 的结构化 
     "Post-render: format": 0.2
   },
   "parsers": [
-    {"markdown": {"source": "intro.md", "elapsed_seconds": 0.02, "status": "completed", "report": {}}}
+    {"composable-markdown": {"source": "intro.md", "elapsed_seconds": 0.02, "status": "completed", "report": {}}}
   ],
   "hooks": {
     "post-parse": [

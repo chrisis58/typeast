@@ -15,7 +15,7 @@ This is a new typesetting of a [JOSS paper](https://doi.org/10.21105/joss.07110)
 
 ## Compose the manuscript
 
-The [entry file][sections] sets `renderer: article` and `layout: article-page`. Each link below occupies a paragraph. The built-in `markdown` parser expands the links in place, so you can reorder whole sections in one file.
+The [entry file][sections] sets `renderer: article` and `layout: article-page`. Each link below occupies a paragraph. The built-in `composable-markdown` parser expands the links in place, so you can reorder whole sections in one file.
 
 <!-- @include: @/.vitepress/article.inc#sections -->
 
@@ -67,7 +67,7 @@ The [published build log][pipeline] records what actually ran. Nested blocks ren
 | Stage | Work done for the paper |
 | --- | --- |
 | Pre-parse hook | `author-index` assigns four authors to two affiliations. |
-| Parsers | `markdown` composes the sections. `csv-table` reads three rows and five columns. |
+| Parsers | `composable-markdown` composes the sections. `csv-table` reads three rows and five columns. |
 | Post-parse hook | `cross-references` resolves seven links to figures, equations and the table. |
 | Pre-render hook | `local-images` checks two figures and scales the one with no explicit size. |
 | Renderers | `section` adds headings, `markdown` renders the implementation fragment, `data-table` sets widths and `article` exports the metadata. |

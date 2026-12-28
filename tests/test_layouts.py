@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from docx import Document
 from typeast import (LayoutContext, LayoutTarget, RenderEngine, StyleSet, StyleSpec,
-                     expanded_markdown, layout, render_docx, renderer)
+                     layout, render_docx, renderer)
 from typeast.engine.execution import ExecutionTrace
 from typeast.workspace import configure_pandoc, inspect_pipeline, publish
 
@@ -69,7 +69,7 @@ class LayoutTests(unittest.TestCase):
         for name in 'abc':
             self.write(name + '.md', '---\nrenderer: chapter\n---\n# ' + name.upper())
         engine = RenderEngine(label, chapter)
-        engine.expand(source)
+        engine.parse(source)
         self.assertEqual(calls, [])
         self.assertEqual(engine.active_style_sets, [])
         engine._parse_document(source, run_pre_render=False)
@@ -143,7 +143,7 @@ class LayoutTests(unittest.TestCase):
         self.assertGreaterEqual(record.pop('elapsed_seconds'), 0)
         self.assertEqual(record, {'source': 'parts/contents.md', 'sections': [0, 1], 'report': {}})
 
-    def test_providers_profiles_and_relocated_export(self):
+    def test_providers_and_profiles_in_composed_layouts(self):
         seen = []
 
         @layout('demo')
@@ -174,14 +174,8 @@ profiles:
         book = self.write('entry.md', '---\nprofiles: {draft: {}}\n---\n[M](mid.md){.compose}')
         engine = RenderEngine(demo, leaf)
         engine.build_profile = 'draft'
-        (self.root / 'out').mkdir()
-        copy = self.root / 'out/exported.md'
-        copy.write_bytes(expanded_markdown(book, copy.parent, engine=engine))
-        outer = self.write('again.md', '[Export](out/exported.md){.compose}')
         render_docx(book, engine=engine)
-        for source in (copy, outer):
-            render_docx(source, engine=RenderEngine(demo, leaf))
-        self.assertEqual(seen, [({'simple': 'text', 'options': [1, 2]}, 'one', 2)] * 3)
+        self.assertEqual(seen, [({'simple': 'text', 'options': [1, 2]}, 'one', 2)])
 
     def test_discovery_plain_content_exit_and_validation(self):
         script = self.write('demo.py', '''from typeast import layout
@@ -212,7 +206,7 @@ def label(ctx):
             render_docx(entry, engine=engine)
         self.assertEqual(engine.trace.layouts[0]['bad']['status'], 'failed')
 
-    def test_same_node_reads_shared_local_params_and_preserves_layout_on_export(self):
+    def test_same_node_reads_shared_local_params_and_preserves_layout_in_composed_templates(self):
         seen = []
 
         @renderer('text')
@@ -228,12 +222,11 @@ def label(ctx):
 
         entry = self.write('entry.md', '---\nrenderer: text\nlayout: note\nlabel: same\n---\nHello')
         engine = RenderEngine(text, note)
-        copy = self.write('copy.md', expanded_markdown(entry, self.root, engine=engine).decode())
         book = self.write('book.md', '[A](entry.md){.compose}')
         div = self.write('div.md', '::: {renderer="text" layout="note" label="same"}\nHello\n:::')
-        for item in (entry, copy, book, div):
+        for item in (entry, book, div):
             render_docx(item, engine=engine)
-        self.assertEqual(seen, [('text', {'label': 'same'}), ('note', {'label': 'same'})] * 4)
+        self.assertEqual(seen, [('text', {'label': 'same'}), ('note', {'label': 'same'})] * 3)
 
     def test_standard_and_custom_targets_share_plain_paths(self):
         @layout('mark', writes=(LayoutTarget.HEADER_STYLE, 'header.style', 'acme.watermark'))
@@ -257,7 +250,7 @@ def label(ctx):
 
         for path in ('acme.watermark', 'acme.watermark.color', 'acme', 'header'):
             with self.subTest(path=path), self.assertRaises(ValueError) as caught:
-                engine.expand(self.write('bad.md', '---\nlayout: mark\n---\n'
+                engine.parse(self.write('bad.md', '---\nlayout: mark\n---\n'
                                          f'::: {{layout="stamp" area="{path}"}}\nX\n:::'))
             self.assertEqual(caught.exception.code, 'layout_conflict')
             self.assertNotIn('LayoutTarget.', str(caught.exception))
@@ -280,14 +273,14 @@ def label(ctx):
         for area in ('header', 'header.style'):
             source = self.write('one.md', '---\nlayout: a\n---\n::: {layout="b" area="' + area + '"}\nX\n:::')
             with self.assertRaisesRegex(ValueError, 'both write') as error:
-                engine.expand(source)
+                engine.parse(source)
             self.assertEqual(error.exception.code, 'layout_conflict')
         source = self.write('ok.md', ':::: {layout="a"}\n::: {layout="b" area="footer"}\nText\n:::\n::::\n\n'
                             '::: {layout="b" area="header"}\nText\n:::')
         engine._parse_document(source, run_pre_render=False)
         self.assertEqual([item['writes'] for item in engine.layout_bindings], [['header'], ['footer'], ['header']])
 
-    def test_implicit_markdown_layout_inside_compose_and_export(self):
+    def test_implicit_markdown_layout_inside_compose(self):
         seen = []
 
         @layout('probe')
@@ -296,12 +289,10 @@ def label(ctx):
 
         entry = self.write('source.md', '---\nheader-title: Override\n---\n::: {layout="probe"}\n# H\n:::')
         engine = RenderEngine(probe)
-        self.write('copy.md', expanded_markdown(entry, self.root, engine=engine).decode())
         render_docx(entry, engine=engine)
-        for child in ('source.md', 'copy.md'):
-            book = self.write('book.md', f'[A]({child}){{.compose}}\n')
-            render_docx(book, engine=engine)
-        self.assertEqual(seen, ['Override'] * 3)
+        book = self.write('book.md', '[A](source.md){.compose}\n')
+        render_docx(book, engine=engine)
+        self.assertEqual(seen, ['Override'] * 2)
 
     def test_layouts_cannot_change_section_topology(self):
         @layout('bad')
@@ -464,7 +455,7 @@ def label(ctx):
             self.assertEqual(record['status'], 'failed')
             self.assertEqual(record['exports'], {})
 
-    def test_descendant_exports_are_shared_and_recomputed_on_export(self):
+    def test_descendant_exports_are_shared_and_recomputed_on_each_render(self):
         seen = []
 
         @renderer('inner')
@@ -492,13 +483,12 @@ def label(ctx):
         self.write('plain.md', '---\nrenderer: plain\n---\nEnd')
         book = self.write('book.md', '---\nlayout: labels\n---\n'
                           '[A](part.md){.compose}\n\n[B](part.md){.compose}\n\n[C](plain.md){.compose}')
-        expanded = expanded_markdown(book, self.root, engine=engine).decode()
-        self.assertNotIn('nested', expanded)
-        self.assertNotIn('value-0', expanded)
-        copy_path = self.write('exported.md', expanded)
-        for path in (book, copy_path):
+        tree = engine.parse(book)
+        self.assertNotIn('nested', str(tree['blocks']))
+        self.assertNotIn('value-0', str(tree['blocks']))
+        for _ in range(2):
             seen.clear()
-            render_docx(path, engine=engine)
+            render_docx(book, engine=engine)
             self.assertEqual(seen, [{'label': 'value-0', 'note': 'nested'}, {'label': 'value-1', 'note': 'nested'}, {}])
             child = engine.trace.renderers[0]['markdown']['children'][0]['outer']['children'][0]['inner']
             self.assertEqual(child['exports'], {'note': 'nested'})

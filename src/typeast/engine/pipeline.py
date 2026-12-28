@@ -218,7 +218,7 @@ class _AstContext(Execution):
 
 
 class PostParseContext(_AstContext):
-    """Complete parsed document before the check and expansion exit points."""
+    """Parsed document available to post-parse hooks before validation and rendering."""
 
 
 class PreRenderContext(_AstContext):
@@ -408,7 +408,7 @@ class RenderPipeline:
                                           field=kind)
 
     def register_parameter_check(self, callback):
-        """Check local configuration, including templates removed by expansion."""
+        """Check local configuration, including templates consumed by the parser."""
         if not callable(callback):
             raise TypeError('parameter check must be callable')
         self._parameter_checks.append(callback)
@@ -631,10 +631,10 @@ class RenderPipeline:
     def source_parameters(self, template, tree):
         """Resolve local resources and return source/parameter pairs without running hooks."""
         source = take_source(dict(template.params), template.path)
-        plan, _ = self._scan(template, tree, resources='load', source=source)
+        plan, _ = self._scan(template, tree, resolve_resources=True, source=source)
         return [(source, template.params), *((b.path, b.params) for b in plan.values())]
 
-    def _scan(self, root, tree, *, resources=None, source=None):
+    def _scan(self, root, tree, *, resolve_resources=False, source=None):
         """Collect the renderer tree and layout scopes before assigning section ownership."""
         provided(root.params, root.path)
         self._entry_params = namespaces(root.params, root.path)
@@ -716,12 +716,10 @@ class RenderPipeline:
                                                   scopes, flow, providers, node, page_break)
                     visit(blocks, child, scopes, False, node, enclosure)
                     return
-            if resources and kind in ('Image', 'Link'):
+            if resolve_resources and kind in ('Image', 'Link'):
                 target = value['c'][2]
-                src, dst = (path.parent, base) if resources == 'load' else (base, path.parent)
-                if resources == 'load':
-                    src = self._reference_dirs.get(id(target), src)
-                target[0] = relative_target(target[0], src, dst)
+                src = self._reference_dirs.get(id(target), path.parent)
+                target[0] = relative_target(target[0], src, base)
             # Word cannot split inside a table cell, list item or footnote.
             if kind in ('Table', 'Note') or (enclosure is None and kind not in ('Div', 'BlockQuote')):
                 enclosure = kind
@@ -792,7 +790,7 @@ class RenderPipeline:
         if field:
             raise DiagnosticError('frozen_entry_config', f'{stage} {name!r} changed {field} after loading',
                                   field=field, path=path,
-                                  hint='Set build options and profiles on the source entry before expansion.')
+                                  hint='Set build options and profiles on the source entry before parsing.')
         # Source callbacks can edit the template directly. Diagnose a bad edit
         # before the next extension reads it. AST hooks are rescanned immediately.
         if stage in ('pre-parse', 'parser'):
@@ -929,25 +927,19 @@ class RenderPipeline:
         self._parser_renderers = MappingProxyType({n: h.__typeast_renderer__ for n, h in self.renderers.items()})
         tree = self._parse_input(root)
         tree['meta'] = root.params
-        plan, containers = self._scan(root, tree, resources='load')
+        plan, containers = self._scan(root, tree, resolve_resources=True)
         self._reference_dirs.clear()
         return root, tree, plan, containers
 
-    def _parser_output(self, target, base, *, overrides=None, profile=None):
-        """Keep pending AST queues in the document and stop at the parser boundary."""
+    def parse(self, target, *, source_base=None, overrides=None, profile=None):
+        """Return Pandoc JSON after source hooks and parsing, before AST hooks and rendering."""
         entry = self._load_entry(target, overrides=overrides, profile=profile)
         root, tree, _, _ = self._parse_source(entry)
+        base = Path(source_base).resolve() if source_base else Path(target).resolve().parent
         meta = with_source(tree['meta'], source_name(self._source, base))
         if root.renderer != self.default_renderer:
             meta['renderer'] = root.renderer
-        tree['meta'] = meta
-        return root, tree
-
-    def expand(self, target, *, source_base=None, overrides=None, profile=None):
-        """Return the parser's Pandoc JSON without running AST hooks or renderers."""
-        base = Path(source_base).resolve() if source_base else Path(target).resolve().parent
-        _, tree = self._parser_output(target, base, overrides=overrides, profile=profile)
-        tree['meta'] = to_meta(tree['meta'], native=self._native_meta)['c']
+        tree['meta'] = to_meta(meta, native=self._native_meta)['c']
         return tree
 
     def _dispatch_divs(self, value, ctx, base, plan, containers, wrap):

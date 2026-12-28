@@ -63,7 +63,7 @@ $$
 $$
 """)
         original = source.read_bytes()
-        self.assertIn('汉 字', plain(RenderEngine().expand(source)['blocks']))
+        self.assertIn('汉 字', plain(RenderEngine().parse(source)['blocks']))
         tree = RenderEngine().render(source)
         self.assertIn('汉字', plain(tree['blocks']))
         self.assertIn('模型Demo Model示意', plain(tree['blocks']))

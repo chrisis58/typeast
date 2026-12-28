@@ -9,18 +9,18 @@ Typeast 在同一个 wheel 中内置了开箱即用的解析器、渲染器、�
 ## 命令行离线查询
 
 ```sh
-typeast inspect                                     # 浏览全部已注册扩展
-typeast inspect --builtins                          # 仅查看内置扩展（忽略当前工作区插件）
-typeast inspect parsers markdown --lang zh-CN       # 原稿语法、组合与 AST
-typeast inspect renderers markdown --lang zh-CN     # 正文渲染、页眉标题与局部参数
-typeast inspect hooks word-update --json            # 获取 JSON 结构化详情
+typeast inspect                                           # 浏览全部已注册扩展
+typeast inspect --builtins                                # 仅查看内置扩展（忽略当前工作区插件）
+typeast inspect parsers composable-markdown --lang zh-CN  # 原稿语法、组合与 AST
+typeast inspect renderers markdown --lang zh-CN           # 正文渲染、页眉标题与局部参数
+typeast inspect hooks word-update --json                  # 获取 JSON 结构化详情
 ```
 
 ## 解析器、渲染器与布局
 
 | 扩展 | 分类 | 默认加载位置 | 简介 |
 | --- | --- | --- | --- |
-| [Markdown 解析器](./markdown-parser) | 解析器 | `RenderEngine` | 读取 Pandoc Markdown，处理[组合链接](./compose)与资源路径，生成一棵 AST |
+| [Composable Markdown 解析器](./composable-markdown) | 解析器 | `RenderEngine` | 读取 Pandoc Markdown，处理[组合链接](./compose)与资源路径，生成一棵 AST |
 | [Markdown 渲染器](./markdown) | 渲染器 | `RenderEngine` | 传递正文块，向所属节导出 `header-title` |
 | [`page-layout`](./layout) | 布局 | `RenderEngine` | 按节配置页眉（固定文字、STYLEREF 标题域、左右制表对齐）与页码格式 |
 
@@ -40,7 +40,7 @@ typeast inspect hooks word-update --json            # 获取 JSON 结构化详�
 ## 默认注册范围
 
 - **`RenderPipeline`**：极简核心管线，不预注册任何扩展，完全按调用方传入注册。
-- **`RenderEngine`**：默认加载 `RENDER_EXTENSIONS`（`markdown`、`page-layout`、`blank-compact`、`numbered-references`、`svg-rasterize`），适合独立渲染。
+- **`RenderEngine`**：默认加载 `RENDER_EXTENSIONS`（`composable-markdown`、`markdown`、`page-layout`、`blank-compact`、`numbered-references`、`svg-rasterize`），适合独立渲染。
 - **`WorkspaceEngine`**：额外加载 `WORKSPACE_EXTENSIONS`（`git`、`git-review`、`word-update`、`close-output`、`export-pdf`、`open-output`）以及 `[tool.typeast]` 中声明的插件。
 
 所有 Hook 注册后仅用于发现与校验，只有在入口有效 `build` 队列中显式选中时才会执行。

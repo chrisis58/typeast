@@ -10,6 +10,8 @@ from typeast.engine.diagnostics import DiagnosticError
 from typeast.engine.pipeline import read_markdown
 
 
+COMPOSABLE_MARKDOWN = "composable-markdown"
+
 # A deliberately narrow subset. All other syntax goes to Pandoc, which also
 # reads and verifies every slot in the final joint document.
 _MANIFEST_HEADING = re.compile(r' {0,3}#{1,6} +\w[\w .,:，。：–—-]*')
@@ -137,7 +139,7 @@ class CompositionGraph:
             return self.files[path]
         template = self.ctx.load_template(child, relative_to=parent)
         links = ()
-        if template.parser == 'markdown' and '.compose' in template.body:
+        if template.parser == COMPOSABLE_MARKDOWN and '.compose' in template.body:
             try:
                 links, _ = references(template)
             except DiagnosticError:

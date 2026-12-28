@@ -18,7 +18,7 @@ from typeast.engine.pipeline import decode_markdown, read_markdown, relative_tar
 from typeast.engine.providers import provided
 from typeast.engine.validation import validate_native_meta
 
-from .composition import directives, is_layout
+from .composition import COMPOSABLE_MARKDOWN, directives, is_layout
 
 
 # A generated Div would turn a leading Pandoc title block into body text.
@@ -69,7 +69,7 @@ class Assembly:
             sources[identifier] = origin
             renderer = f' renderer="{leaf.renderer}"'
             # A longer outer fence also encloses tables, figures and nested Divs.
-            text = leaf.body if leaf.parser == 'markdown' else ''
+            text = leaf.body if leaf.parser == COMPOSABLE_MARKDOWN else ''
             title = _TITLE.match(text)
             prefix = ''
             if title:
@@ -88,7 +88,7 @@ class Assembly:
         for part, block in zip(self.parts, tree["blocks"], strict=True):
             part.block = block
             leaf = part.template
-            if leaf.parser != 'markdown':
+            if leaf.parser != COMPOSABLE_MARKDOWN:
                 block['c'][1] = self.ctx.parse(leaf, providers=part.providers)['blocks']
                 nested_origins(block['c'][1], leaf.path, self.ctx.profile, origins)
             else:
@@ -123,7 +123,7 @@ class Assembly:
         shadowed = set()
         for part in self.parts:
             leaf = part.template
-            if part is entry or leaf.parser != 'markdown':
+            if part is entry or leaf.parser != COMPOSABLE_MARKDOWN:
                 continue
             yaml_block = tree['meta'] and re.search(r'^---[ \t]*$', leaf.body, re.M)
             if not leaf.body.startswith('%') and not yaml_block:

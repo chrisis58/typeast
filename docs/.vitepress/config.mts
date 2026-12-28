@@ -95,7 +95,7 @@ export default defineConfig({
             {
               text: 'Parsers',
               items: [
-                { text: 'Markdown parser', link: '/builtins/markdown-parser' },
+                { text: 'Composable Markdown parser', link: '/builtins/composable-markdown' },
                 { text: 'Composition links', link: '/builtins/compose' },
               ],
             },
@@ -196,7 +196,7 @@ export default defineConfig({
             {
               text: '解析器',
               items: [
-                { text: 'Markdown 解析器', link: '/zh-CN/builtins/markdown-parser' },
+                { text: 'Composable Markdown 解析器', link: '/zh-CN/builtins/composable-markdown' },
                 { text: '组合链接', link: '/zh-CN/builtins/compose' },
               ],
             },

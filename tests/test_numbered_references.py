@@ -42,7 +42,7 @@ class NumberedReferencesTests(unittest.TestCase):
         for source in (HTML_MATH, FENCED_MATH):
             path = self.write(ENABLED + 'See [](#energy).\n\n' + source)
             original = path.read_bytes()
-            parsed = engine.expand(path)
+            parsed = engine.parse(path)
             self.assertEqual(links(parsed), [('#energy', '')])
             blocks.append(parsed['blocks'][-1])
             tree = engine.render(path)
@@ -79,7 +79,7 @@ $$
 : {#no-caption}
 """)
         engine = RenderEngine()
-        original = engine.expand(path)
+        original = engine.parse(path)
         tree = engine.render(path)
         self.assertEqual(links(tree), [('#eq_chart', 'Figure 1'), ('#fig_rows', 'Table 1'),
                                        ('#tbl_rule', 'Equation 1'), ('#icon', 'Figure 2'),
@@ -163,7 +163,7 @@ $$
 [](#group) [](#run) [](#score)
 """)
         engine = RenderEngine()
-        original = engine.expand(source)
+        original = engine.parse(source)
         tree = engine.render(source)
         self.assertEqual(list(nodes(tree, 'Image'))[0][1], list(nodes(original, 'Image'))[0][1])
         caption = list(nodes(tree, 'Figure'))[0][1]

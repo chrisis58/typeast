@@ -142,4 +142,4 @@ Check cross-references before publishing.
 :::
 ````
 
-Simple text options go on the Div attributes; typed values (booleans, numbers, lists, mappings) go in a leading `{.yaml .typeast-params}` block. Inner bindings render before outer bindings. See [Markdown parser](/builtins/markdown-parser) and [Markdown renderer](/builtins/markdown) for AST examples and advanced binding options.
+Simple text options go on the Div attributes; typed values (booleans, numbers, lists, mappings) go in a leading `{.yaml .typeast-params}` block. Inner bindings render before outer bindings. See [Composable Markdown parser](/builtins/composable-markdown) and [Markdown renderer](/builtins/markdown) for AST examples and advanced binding options.

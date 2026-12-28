@@ -8,7 +8,7 @@ import unittest
 from docx import Document
 from docx.shared import Pt
 
-from typeast import (RenderEngine, StyleSet, StyleSpec, expanded_markdown, plain, pre_render,
+from typeast import (RenderEngine, StyleSet, StyleSpec, plain, pre_render,
                      render_docx, renderer, template_alias)
 from typeast.workspace import configure_pandoc
 
@@ -48,7 +48,7 @@ class StyleSetTests(unittest.TestCase):
             with self.assertRaisesRegex(TypeError, 'StyleSet'):
                 renderer('bad', styles=invalid)
 
-    def test_shared_reference_nested_div_alias_export_and_reuse(self):
+    def test_shared_reference_nested_div_alias_and_reuse(self):
         calls = []
 
         @renderer('note', styles=(self.group, self.group))
@@ -66,21 +66,18 @@ class StyleSetTests(unittest.TestCase):
         engine.register(Box, template_alias('panel', renderer='box'))
         doc = self.write('nested.md', '---\ndocx: {styles: {Note: {size-pt: 13}}}\n---\n'
                          ':::: {renderer="box"}\n\n::: {renderer="note"}\nNested\n:::\n\n::::\n')
-        copy_path = self.root / 'expanded.md'
-        copy_path.write_bytes(expanded_markdown(doc, self.root, engine=engine))
-        for path in (doc, copy_path):
-            result = Document(BytesIO(render_docx(path, engine=engine)))
-            self.assertEqual(result.paragraphs[0].style.name, 'Note')
-            self.assertEqual(result.styles['Note'].font.size.pt, 13)
-            self.assertEqual(engine.active_style_sets, ['demo.note'])
-        self.assertEqual(calls, ['note', 'box'] * 2)
+        result = Document(BytesIO(render_docx(doc, engine=engine)))
+        self.assertEqual(result.paragraphs[0].style.name, 'Note')
+        self.assertEqual(result.styles['Note'].font.size.pt, 13)
+        self.assertEqual(engine.active_style_sets, ['demo.note'])
+        self.assertEqual(calls, ['note', 'box'])
         for name in ('note', 'panel'):
             engine.render(self.write('leaf.md', f'---\nrenderer: {name}\n---\nTest'))
             self.assertEqual(engine.active_style_sets, ['demo.note'])
         self.assertNotIn('docx', engine.render(self.write('plain.md', 'Plain'))['meta'])
         self.assertEqual(engine.active_style_sets, [])
 
-    def test_export_does_not_materialize_unrelated_style_defaults(self):
+    def test_parse_does_not_materialize_unrelated_style_defaults(self):
         spaced = StyleSpec('Note  Title', 'paragraph')
         group = StyleSet('alpha.style', (self.note, spaced))
         other = StyleSet('other', (self.note, spaced, StyleSpec('Normal', 'paragraph', options={'size-pt': 38})))
@@ -95,16 +92,12 @@ class StyleSetTests(unittest.TestCase):
 
         engine = RenderEngine(alpha, beta)
         source = self.write('source.md', '---\nrenderer: alpha\n---\nHello')
-        for name in ('source.md', 'expanded.md', 'again.md'):
-            path = self.root / name
-            if path != source:
-                path.write_bytes(expanded_markdown(source, self.root, engine=engine))
-            doc = Document(BytesIO(render_docx(path, engine=engine)))
-            self.assertEqual(engine.active_style_sets, ['alpha.style'])
-            self.assertIn('Note  Title', doc.styles)
-            self.assertNotEqual(doc.styles['Normal'].font.size, Pt(38))
-            self.assertEqual(doc.styles['Note'].font.size.pt, 10)
-            source = path
+        self.assertNotIn('docx', engine.parse(source)['meta'])
+        doc = Document(BytesIO(render_docx(source, engine=engine)))
+        self.assertEqual(engine.active_style_sets, ['alpha.style'])
+        self.assertIn('Note  Title', doc.styles)
+        self.assertNotEqual(doc.styles['Normal'].font.size, Pt(38))
+        self.assertEqual(doc.styles['Note'].font.size.pt, 10)
 
         # An explicit override of a shared key still selects both owners.
         explicit = self.write('explicit.md', '---\ndocx: {styles: {Note: {size-pt: 12}}}\n---\nText')
@@ -113,25 +106,19 @@ class StyleSetTests(unittest.TestCase):
         self.assertEqual(doc.styles['Normal'].font.size.pt, 38)
         self.assertEqual(doc.styles['Note'].font.size.pt, 12)
 
-    def test_export_preserves_leaf_styles_across_nested_assemblies(self):
+    def test_composition_preserves_leaf_styles_across_nested_assemblies(self):
         @renderer('note', styles=(self.group,))
         def note(ctx):
             return ctx.blocks
 
         engine = RenderEngine(note)
         self.write('leaf.md', '---\nrenderer: note\n---\nHello')
-        source = self.write('bundle.md', '[Leaf](leaf.md){.compose}')
-        for name in ('bundle.md', 'exported.md', 'again.md'):
-            path = self.root / name
-            if path != source:
-                path.write_bytes(expanded_markdown(source, self.root, engine=engine))
-                self.assertNotIn('part-expanders', path.read_text('utf8'))
-            parent = self.write('parent.md', f'[Entry]({name}){{.compose}}\n')
+        self.write('bundle.md', '[Leaf](leaf.md){.compose}')
+        for name, child in [('parent.md', 'bundle.md'), ('outer.md', 'parent.md')]:
+            parent = self.write(name, f'[Entry]({child}){{.compose}}\n')
             doc = Document(BytesIO(render_docx(parent, engine=engine)))
             self.assertEqual(engine.active_style_sets, ['demo.note'])
             self.assertEqual(doc.styles['Note'].font.size.pt, 10)
-            if name == 'exported.md':
-                source = parent
 
     def test_auto_registration_is_atomic_for_set_and_key_collisions(self):
         engine = RenderEngine(self.group)

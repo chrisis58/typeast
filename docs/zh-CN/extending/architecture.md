@@ -14,7 +14,7 @@ Typeast 先将 **Markdown** 解析为 **Pandoc 抽象语法树（AST）**，再�
 | 阶段 | 处理内容 | 命令停止边界 |
 | --- | --- | --- |
 | **INIT** | 读取 `[tool.typeast]`、定位入口并检查 Pandoc。先注册内置扩展，再调用各插件的 `install(engine)` 注册解析器、渲染器、别名、布局、样式集与 Hook。 | 注册后统一校验引用 |
-| **LOAD** | 合并工作区 `defaults`、YAML `include`、入口 frontmatter 和选中的 profile，最后应用命令行或 API 覆盖值。解析模板别名、输出路径与有效队列。 | 单文件与多文件组合均默认使用 `markdown` 解析器与渲染器 |
+| **LOAD** | 合并工作区 `defaults`、YAML `include`、入口 frontmatter 和选中的 profile，最后应用命令行或 API 覆盖值。解析模板别名、输出路径与有效队列。 | 单文件与多文件组合均默认使用 `composable-markdown` 解析器和 `markdown` 渲染器 |
 | **PARSE** | 入口 `Template` 经过 `pre-parse`，由选中的 `@parser` 解析。解析器可调用 `ctx.parse(child)` 递归解析子模板。完整的 Pandoc AST 再经过 `post-parse`。 | `typeast check` 与 `typeast inspect pipeline` 在 `post-parse` 和绑定校验后结束 |
 | **RENDER** | 执行 `pre-render`（如 `svg-rasterize`）。解析激活的样式集。自底向上调用 `@renderer`（先子后父），再执行 `ctx.defer()`。记录分节边界、交由 Pandoc 处理 Citeproc/嵌入资源并打包 DOCX、应用样式与物理节、执行 `@layout`，最后进入 `post-render`。 | `typeast render` 写出中间稿 DOCX |
 | **PUBLISH** | 中间稿 DOCX 字节流经过 `pre-publish`（如 `git-review`、`word-update`、Word 分页回调）。在工作区输出锁保护下写出 DOCX 与 `.build.json`，随后将实际路径传给 `post-publish`。 | `typeast publish` 完成全流程；未指定 `--keep-intermediate` 时中间字节留在内存 |
@@ -48,7 +48,7 @@ uvx typeast init . --starter combined --lang zh-CN
 
 使用 Conda、venv 或 Poetry 时，按[快速开始](../guide/getting-started)选择环境，给 `init .` 加上 `--starter combined`。模板通过 `path = "src"` 直接加载本地插件。后续命令中的 `uv run` 在 Poetry 中换成 `poetry run`，在已激活的 Conda 或 venv 环境中省略。
 
-新建 `manuscript/chapters/card.md`。图左侧只展示 Markdown 正文。解析器默认使用 `markdown`，文件开头的 YAML 配置选用插件提供的渲染器 `reading-note` 和内置布局 `page-layout`。
+新建 `manuscript/chapters/card.md`。图左侧只展示 Markdown 正文。解析器默认使用 `composable-markdown`，文件开头的 YAML 配置选用插件提供的渲染器 `reading-note` 和内置布局 `page-layout`。
 
 ```md
 ---
@@ -76,7 +76,7 @@ uv run typeast publish manuscript/chapters/card.md
 
 ### 读书卡片的生成过程
 
-内置解析器通过 `@parser("markdown", ...)` 声明。它调用 Pandoc 解析正文，得到一个 `Para` 段落，其中的 `Strong` 节点表示加粗的书名。展开后的 AST 在 `meta` 中保留了选用的 `renderer` 和 `layout`，以及 `params.renderer.reading-note.label` 和 `header` 参数。
+内置解析器通过 `@parser("composable-markdown", ...)` 声明。它调用 Pandoc 解析正文，得到一个 `Para` 段落，其中的 `Strong` 节点表示加粗的书名。展开后的 AST 在 `meta` 中保留了选用的 `renderer` 和 `layout`，以及 `params.renderer.reading-note.label` 和 `header` 参数。
 
 图中的渲染框按从上到下的顺序展示两个扩展点。
 
@@ -87,26 +87,20 @@ uv run typeast publish manuscript/chapters/card.md
 
 要临时修改提示语，可在发布命令末尾添加 `--note-label 今日共读`。要修改排版，可编辑 `src/typeast_book_club_plugin/renderers.py` 中的 `render_note` 函数。插件在同目录的 `__init__.py` 中通过 `engine.register(render_note)` 注册它。
 
-## Parser 输出与 Markdown 导出 {#parser-output}
+## Parser 输出 {#parser-output}
 
-`pre-parse` 之后，内置 `markdown` 解析器将独立成段的 `.compose` 链接展开为无环文档树，交由 Pandoc 联合读取所有 Markdown 章节（支持跨文件脚注与链接定义），再把其他解析器的子树插入对应位置，最终返回一棵完整 AST 给 `post-parse`。原稿与 AST 的对照示例见 [Markdown 解析器参考](/zh-CN/builtins/markdown-parser)。
+`pre-parse` 之后，内置 `composable-markdown` 解析器将独立成段的 `.compose` 链接展开为无环文档树，交由 Pandoc 联合读取所有 Markdown 章节（支持跨文件脚注与链接定义），再把其他解析器的子树插入对应位置，最终返回一棵完整 AST 给 `post-parse`。原稿与 AST 的对照示例见 [Composable Markdown 解析器参考](/zh-CN/builtins/composable-markdown)。
 
-调试或对接下游工具时，可以在解析边界提前导出：
-
-- `RenderEngine.expand()` 在 `post-parse` 和 `pre-render` 之前返回 Pandoc JSON。
-- `expanded_markdown()` 将同一阶段的结果导出为独立 Markdown 字节：
+调用 `RenderEngine.parse()` 可以检查组合后的 Pandoc JSON。引擎会先加载入口，运行 `pre-parse` 和选中的 Parser，识别绑定并解析资源路径，再把元数据转换为 Pandoc 格式。此时尚未运行 `post-parse`、`pre-render` 或渲染器。
 
 ```python
-from pathlib import Path
-from typeast import expanded_markdown
+from typeast import RenderEngine
 
-target = Path("combined.md")
-data = expanded_markdown("entry.md", target.parent, profile="draft")
-with target.open("xb") as stream:
-    stream.write(data)
+tree = RenderEngine().parse("entry.md")
+print(tree["blocks"])
 ```
 
-导出文件保留已解析的入口字段、绑定、共享值与待执行队列（省去源解析器、已消费的 `pre-parse` 队列与 profile 选择）。再次构建它时按普通单文件入口处理，保持关联资源和扩展可用即可；需要加载本地插件与工作区默认配置时见[工作区导出示例](../reference/python-api#workspace-expansion)。
+需要工作区默认配置或本地插件时，使用 [`WorkspaceEngine.parse()`](../reference/python-api#workspace-parse)。
 
 ## 子包分层
 

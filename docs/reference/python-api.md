@@ -57,23 +57,20 @@ Pass `overrides={"params": {"hook": {"git-review": {"base": "HEAD~1"}}}}` to set
 
 Import `Metadata`, `CliOption`, `BuildInput` and `input_provider` from `typeast`. All callback contexts expose `ctx.meta` for ordinary fields, `ctx.meta.param("key")` for private options and `ctx.meta.inject("key", default=None)` for inherited values. See [the extension guide](../extending/metadata-and-cli) for complete examples.
 
-### Expand an entry with workspace settings {#workspace-expansion}
+### Parse an entry with workspace settings {#workspace-parse}
 
-Run this example at the workspace root with a `draft` profile and an unused `manuscript/expanded.md` path. The directory passed to `expanded_markdown` determines the base for relative resource paths.
+Run this example at the root of a workspace with a `draft` profile. `parse()` returns the assembled Pandoc JSON. `inspect_pipeline()` runs through `post-parse` and returns the build plan.
 
 ```python
 from pathlib import Path
 
-from typeast import expanded_markdown
 from typeast.workspace import WorkspaceEngine, inspect_pipeline
 
 source = Path("manuscript/main.md").resolve()
-target = source.with_name("expanded.md")
 engine = WorkspaceEngine(Path.cwd(), source)
 options = {"build": {"read-only": False}, "title": "Review copy"}
-data = expanded_markdown(source, target.parent, engine=engine, profile="draft", overrides=options)
-with target.open("xb") as stream:
-    stream.write(data)
+tree = engine.parse(source, profile="draft", overrides=options)
+print(tree["blocks"])
 
 assert engine.effective_profile == "draft"
 plan = inspect_pipeline(source, profile="draft", overrides=options)
@@ -100,7 +97,7 @@ Pass a name or a selector function to `profile=`. After merging profile definiti
 data = render_bytes(source, profile=lambda names: "draft" if "draft" in names else None)
 ```
 
-`RenderEngine.expand()`, `RenderEngine.render()`, `render_docx()` and `expanded_markdown()` also accept `profile=` and `overrides=`. Options apply to one call. Expansion stops after the parser. The [exported Markdown](../extending/architecture#parser-output) is ordinary source and stores no profile selection.
+`RenderEngine.parse()`, `RenderEngine.render()` and `render_docx()` accept `profile=` and `overrides=` for a single call. [`parse()` returns the AST](../extending/architecture#parser-output) before any AST hook. Its optional `source_base=` sets the base for `typeast.context.source` in entry metadata and defaults to the entry directory.
 
 ## Standalone Engine API (`typeast` & `typeast.engine`) {#standalone-engine}
 
@@ -119,7 +116,7 @@ with output.open("xb") as stream:
 
 To load custom extensions, call `engine.load_extensions("extensions/notes.py")` before rendering. Pass one or more Python files or directories. For each directory, the engine loads top-level `.py` files in filename order, skipping names that begin with `_` or `.`.
 
-- **`RenderEngine(progress=None)`** — pre-registers `RENDER_EXTENSIONS` (`markdown`, `page-layout`, `blank-compact`, `numbered-references`, `svg-rasterize`).
+- **`RenderEngine(progress=None)`** — pre-registers `RENDER_EXTENSIONS` (`composable-markdown`, `markdown`, `page-layout`, `blank-compact`, `numbered-references`, `svg-rasterize`).
 - **`RenderPipeline(*handlers, default_parser=None, default_renderer=None, progress=None)`** is available from `typeast.engine`. It starts with an empty registry and accepts handlers from the caller.
 - **`render_docx(source, *, engine=None, output_dir=None, overrides=None, profile=None)`** — renders DOCX bytes and rebases local attachment links relative to `output_dir` (defaults to the entry directory).
 - **`engine.trace`** — in-memory trace exposing `.parsers`, `.hooks`, `.renderers`, and `.layouts` after a render (including partial failure traces on exceptions).
@@ -128,7 +125,7 @@ To load custom extensions, call `engine.load_extensions("extensions/notes.py")` 
 
 ### Defaults for a standalone pipeline {#pipeline-defaults}
 
-`RenderEngine` selects the built-in `markdown` parser and renderer. A standalone `RenderPipeline` can use any registered names.
+`RenderEngine` selects the built-in `composable-markdown` parser and `markdown` renderer. A standalone `RenderPipeline` can use any registered names.
 
 ```python
 from typeast import parser, renderer
@@ -157,7 +154,7 @@ Import extension building blocks directly from top-level `typeast`:
 - **Decorators**: `input_provider`, `parser`, `renderer`, `layout`, `pre_parse`, `post_parse`, `pre_render`, `post_render`, `pre_publish`, `post_publish`
 - **Aliases, options & styles**: `template_alias`, `CliOption`, `Metadata`, `BuildInput`, `StyleSpec`, `StyleSet`, `LayoutTarget`
 - **Contexts, results, diagnostics & events**: `Template`, `ParserContext`, `RendererContext`, `RendererResult`, `LayoutContext`, `PreParseContext`, `PostParseContext`, `PreRenderContext`, `PostRenderContext`, `PrePublishContext`, `PostPublishContext`, `PostPublishResult`, `DiagnosticError`, `ProgressEvent`
-- **Engine & helpers**: `RenderEngine`, `render_docx`, `edit_bindings`, `expanded_markdown`, `plain`, `resource_path`, `image_target`
+- **Engine & helpers**: `RenderEngine`, `render_docx`, `edit_bindings`, `plain`, `resource_path`, `image_target`
 - **Composition helper** (`typeast.builtins`): `assemble(ctx, children)`
 - **Word layout helper** (`typeast.workspace.word`): `AppliedWordLayout(data)`
 - **DOCX XML diff helper** (`typeast.builtins.hooks.docx_diff`): `compare_docx(baseline_bytes, target_bytes, base_label="baseline", deletions="comments")`
@@ -177,7 +174,7 @@ from typeast.engine.metadata import (
 ```
 
 - `merge_metadata` merges nested YAML parameter mappings following Typeast's recursive dict / replace scalar-or-list rules.
-- `to_meta` and `from_meta` convert between native Python values and Pandoc JSON metadata structures (note: numbers become text at the Pandoc JSON boundary of `RenderEngine.render()` and `expand()`).
+- `to_meta` and `from_meta` convert between native Python values and Pandoc JSON metadata structures (note: numbers become text at the Pandoc JSON boundary of `RenderEngine.render()` and `parse()`).
 - `metadata_mapping`, `metadata_list`, `metadata_bool`, and `metadata_text` validate expected types and report the supplied field name on error.
 
 ## Progress callbacks & logging

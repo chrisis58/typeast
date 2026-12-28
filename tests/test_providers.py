@@ -3,7 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from typeast import RenderEngine, edit_bindings, expanded_markdown, post_parse, renderer
+from typeast import RenderEngine, edit_bindings, post_parse, renderer
 from typeast.workspace import WorkspaceEngine, configure_pandoc
 
 
@@ -103,7 +103,7 @@ Outer
         root = {'ink': 'black', 'size': 12, 'labels': ('old',)}
         self.assertEqual(seen, [('leaf', parent), ('parent', parent), ('sibling', root), ('root', root)])
 
-    def test_repeated_templates_profiles_and_relocated_export(self):
+    def test_repeated_templates_inherit_profiles_in_nested_scopes(self):
         self.write('leaf.md', '''---
 renderer: probe
 profiles:
@@ -146,15 +146,13 @@ profiles:
         engine = RenderEngine(probe)
         engine.build_profile = 'draft'
         engine.render(entry)
-        copy_path = self.write('expanded.md', expanded_markdown(entry, self.root, engine=engine).decode())
-        outer = self.write('outer.md', '---\nprovide: {theme: {ink: red}}\n---\n'
-                           '[Export](expanded.md){.compose}\n')
-        RenderEngine(probe).render(copy_path)
-        RenderEngine(probe).render(outer)
+        outer = self.write('outer.md', '---\nprofiles: {draft: {}}\nprovide: {theme: {ink: red}}\n---\n'
+                           '[Doc](doc.md){.compose}\n')
+        engine.render(outer)
         self.assertEqual(seen, [('green', 13, 'serif'), ('green', 11, 'serif'),
-                                ('black', 13, 'serif'), ('black', 11, 'serif')] * 3)
+                                ('black', 13, 'serif'), ('black', 11, 'serif')] * 2)
 
-    def test_replacement_survives_flattening_and_embedding(self):
+    def test_replacement_survives_embedding(self):
         seen = []
 
         @renderer('probe')
@@ -166,7 +164,7 @@ profiles:
         entry = self.write('doc.md', '---\nprovide: {theme: {ink: old}}\n---\n'
                            '[Middle](middle.md){.compose}\n')
         outer = self.write('outer.md', '---\nprovide: {theme: {family: serif}}\n---\n'
-                           '[Export](expanded.md){.compose}\n')
+                           '[Doc](doc.md){.compose}\n')
         for reset in ('null', 'false', '[one]'):
             with self.subTest(reset=reset):
                 seen.clear()
@@ -174,12 +172,10 @@ profiles:
                            '[Leaf](leaf.md){.compose}\n')
                 engine = RenderEngine(probe)
                 engine.render(entry)
-                copy_path = self.write('expanded.md', expanded_markdown(entry, self.root, engine=engine).decode())
-                engine.render(copy_path)
                 engine.render(outer)
-                self.assertEqual(seen, [{'size': 10}] * 3)
+                self.assertEqual(seen, [{'size': 10}] * 2)
 
-    def test_exported_providers_obey_normal_workspace_precedence(self):
+    def test_providers_obey_workspace_and_entry_profile_precedence(self):
         self.write('pyproject.toml', '[tool.typeast]\nsource-root = "."\ndefaults = "defaults.yml"\n')
         self.write('defaults.yml', 'provide: {theme: {ink: black, size: 12}}\n'
                    'profiles: {draft: {provide: {theme: {ink: gray}}}}\n')
@@ -199,15 +195,12 @@ profiles:
             return result
 
         engine(entry, 'draft').render(entry)
-        copy = expanded_markdown(entry, self.root, engine=engine(entry, 'draft'))
-        copy_path = self.write('expanded.md', copy.decode())
-        engine(copy_path, None).render(copy_path)
-        engine(copy_path, 'draft').render(copy_path)
-        self.assertEqual(seen, [{'ink': 'red', 'size': 12}] * 2 + [{'ink': 'gray', 'size': 12}])
+        engine(entry, None).render(entry)
+        self.assertEqual(seen, [{'ink': 'red', 'size': 12}, {'ink': 'black', 'size': 12}])
 
     def test_invalid_providers_fail_during_expansion(self):
         for value in ['null', '[oops]', '{a: {b.c: 1}}', '{"": 1}']:
             for source in ('---\nprovide: %s\n---\nText',
                            '::: {renderer="markdown"}\n\n```{.yaml .typeast-params}\nprovide: %s\n```\n\n:::'):
                 with self.subTest(source=source, value=value), self.assertRaisesRegex(ValueError, 'provide'):
-                    RenderEngine().expand(self.write('doc.md', source % value))
+                    RenderEngine().parse(self.write('doc.md', source % value))

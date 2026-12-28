@@ -2,7 +2,7 @@
 
 **English** · [简体中文](markdown.zh-CN.md)
 
-The default `markdown` renderer returns the Pandoc blocks in `ctx.blocks` and supplies a running title when it has a section. The DOCX writer applies the document’s styles. For source syntax, file composition and Markdown-to-AST examples, see the [Markdown parser](markdown-parser.md) or run `typeast inspect parsers markdown`.
+The default `markdown` renderer returns the Pandoc blocks in `ctx.blocks` and supplies a running title when it has a section. The DOCX writer applies the document’s styles. For source syntax, file composition and Markdown-to-AST examples, see the [Composable Markdown parser](composable-markdown.md) or run `typeast inspect parsers composable-markdown`.
 
 ```markdown
 ---

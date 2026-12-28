@@ -11,7 +11,8 @@ from typeast.workspace import inspect_extensions
 
 
 def help_page(group, lang):
-    return inspect_extensions(group, name='markdown', builtins=True, lang=lang)['detail']['documentation']
+    name = 'composable-markdown' if group == 'parsers' else 'markdown'
+    return inspect_extensions(group, name=name, builtins=True, lang=lang)['detail']['documentation']
 
 
 def fences(page, language):
@@ -29,9 +30,9 @@ class MarkdownReferenceTests(unittest.TestCase):
         self.source = Path(temp.name) / 'main.md'
         self.engine = RenderEngine()
 
-    def expand(self, markdown):
+    def parse(self, markdown):
         self.source.write_text(markdown, encoding='utf-8')
-        return self.engine.expand(self.source)
+        return self.engine.parse(self.source)
 
     def test_json_blocks_match_the_heading_and_both_equation_spellings(self):
         for lang, page in self.pages.items():
@@ -40,12 +41,12 @@ class MarkdownReferenceTests(unittest.TestCase):
                 self.assertEqual(set(expected), {'Header', 'Div'})
                 samples = fences(page, 'markdown')
                 heading, = [s for s in samples if '{#intro ' in s]
-                self.assertEqual(self.expand(heading)['blocks'], [expected['Header']])
+                self.assertEqual(self.parse(heading)['blocks'], [expected['Header']])
                 html, = [s for s in samples if s.startswith('<div id="energy">')]
                 fenced, = [s for s in samples if s.startswith('::: {#energy}')]
                 self.assertLess(page.index(html), page.index(fenced))
                 for example in (html, fenced):
-                    self.assertEqual(self.expand(example)['blocks'], [expected['Div']])
+                    self.assertEqual(self.parse(example)['blocks'], [expected['Div']])
 
     def test_attributes_captions_table_alignment_and_image_dimensions(self):
         for lang, page in self.pages.items():
@@ -54,7 +55,7 @@ class MarkdownReferenceTests(unittest.TestCase):
                 figure, = [s for s in samples if s.startswith('![')]
                 table, = [s for s in samples if s.startswith('|')]
                 html, = [s for s in samples if s.startswith('<img ')]
-                blocks = self.expand('\n\n'.join((figure, table, html)))['blocks']
+                blocks = self.parse('\n\n'.join((figure, table, html)))['blocks']
                 self.assertEqual([b['t'] for b in blocks], ['Figure', 'Table', 'Para'])
                 attrs, caption, content = blocks[0]['c']
                 self.assertEqual(attrs, ['setup', [], []])
@@ -83,7 +84,7 @@ class MarkdownReferenceTests(unittest.TestCase):
                 self.assertEqual([attr[1] for attr, _, _ in nodes(fragment['blocks'], 'Link')],
                                  [['compose'], ['compose']])
                 child.write_text(method, encoding='utf-8')
-                blocks = self.expand(entry)['blocks']
+                blocks = self.parse(entry)['blocks']
                 self.assertEqual([b['t'] for b in blocks], ['Div', 'Div'])
                 for block, name, target in zip(blocks, ['main', 'appendix'], ['energy', 'appendix--energy']):
                     attrs, body = block['c']
@@ -106,20 +107,20 @@ class MarkdownReferenceTests(unittest.TestCase):
             with self.subTest(lang=lang):
                 samples = fences(page, 'markdown')
                 title, = [s for s in samples if '\n% ' in s]
-                meta = self.expand(title)['meta']
+                meta = self.parse(title)['meta']
                 self.assertIn('title: ' + plain(meta['title']), title.splitlines())
                 self.assertIn('% ' + plain(meta['author']), title.splitlines())
-                self.assertNotIn('author', self.expand(title.replace('---\n%', '---\n\n%'))['meta'])
+                self.assertNotIn('author', self.parse(title.replace('---\n%', '---\n\n%'))['meta'])
 
                 binding, = [s for s in samples if '{#note ' in s]
-                attrs = self.expand(binding)['blocks'][0]['c'][0]
+                attrs = self.parse(binding)['blocks'][0]['c'][0]
                 self.assertEqual(dict(attrs[2]), {'level': 'high', 'renderer': 'markdown'})
                 result = self.engine.render(self.source)
                 self.assertEqual(result['blocks'][0]['c'][0], ['note', ['example'], [['level', 'high']]])
 
                 renderer = help_page('renderers', lang)
                 sample, = [s for s in fences(renderer, 'markdown') if 'header-title:' in s]
-                original = self.expand(sample)
+                original = self.parse(sample)
                 rendered = self.engine.render(self.source)
                 self.assertEqual(original['blocks'], rendered['blocks'])
                 exported = self.engine.trace.renderers[0]['markdown']['exports']

@@ -7,7 +7,8 @@ import unittest
 
 from docx import Document
 import yaml
-from typeast import expanded_markdown, render_docx
+from typeast import RenderEngine, render_docx
+from typeast.engine import nodes
 from typeast.workspace import configure_pandoc
 
 
@@ -96,12 +97,12 @@ class HeaderStyleTests(unittest.TestCase):
         self.assertEqual(doc.sections[-1].header.paragraphs[0].text, 'Institution\tafter')
         self.assertTrue(all(s.header.paragraphs[0].style.name == 'Header EN' for s in doc.sections))
 
-    def test_markdown_export_retains_style_scopes(self):
-        entry = self.scoped()
-        expected = self.snapshot(render_docx(entry))
-        copy_path = self.root / 'exported.md'
-        copy_path.write_bytes(expanded_markdown(entry, self.root))
-        self.assertEqual(self.snapshot(render_docx(copy_path)), expected)
+    def test_parse_keeps_nested_header_scopes(self):
+        tree = RenderEngine().parse(self.scoped())
+        params = [yaml.safe_load(text) for attr, text in nodes(tree['blocks'], 'CodeBlock')
+                  if 'typeast-params' in attr[1]]
+        self.assertEqual([p['header'] for p in params if 'header' in p],
+                         [self.layouts['outer']['header'], self.layouts['english']['header']])
 
     def test_invalid_styles_and_conflicting_modes_fail_clearly(self):
         self.styles['Character Only'] = {'type': 'character', 'bold': True}
@@ -133,12 +134,13 @@ class HeaderStyleTests(unittest.TestCase):
             ('Institution\tFixed', 'Header EN'), ('Institution\tFixed', 'Header'), ('Institution\tFixed', 'Header')])
         self.assertTrue(all('upperRoman' in r[2].values() for r in rows))
 
-    def test_frontmatter_style_survives_markdown_export(self):
-        entry = self.local_entry()
-        expected = self.snapshot(render_docx(entry))
-        copy_path = self.root / 'expanded.md'
-        copy_path.write_bytes(expanded_markdown(entry, self.root))
-        self.assertEqual(self.snapshot(render_docx(copy_path)), expected)
+    def test_parse_keeps_child_header_style_local(self):
+        tree = RenderEngine().parse(self.local_entry())
+        self.assertNotIn('header-style', tree['meta']['docx']['c'])
+        params = [yaml.safe_load(text) for attr, text in nodes(tree['blocks'], 'CodeBlock')
+                  if 'typeast-params' in attr[1]]
+        self.assertEqual([p['docx']['header-style'] for p in params if 'header-style' in p.get('docx', {})],
+                         ['Header EN'])
 
     def native_reference(self):
         from docx.oxml import OxmlElement

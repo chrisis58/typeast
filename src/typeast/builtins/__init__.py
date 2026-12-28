@@ -1,6 +1,6 @@
 """Default extensions. Registration does not schedule an action."""
 from .hooks.blank_compact import blank_compact
-from .parsers import assemble, markdown
+from .parsers import assemble, composable_markdown
 from .git_input import git_input
 from .hooks.git_review import git_review
 from .hooks.numbered_references import numbered_references
@@ -11,5 +11,6 @@ from .layouts import page_layout
 from .renderers import render_markdown
 
 
-RENDER_EXTENSIONS = (markdown, render_markdown, page_layout, blank_compact, numbered_references, svg_rasterize)
+RENDER_EXTENSIONS = (composable_markdown, render_markdown, page_layout, blank_compact,
+                     numbered_references, svg_rasterize)
 WORKSPACE_EXTENSIONS = (git_input, git_review, word_update, close_published_output, export_pdf, open_published_output)

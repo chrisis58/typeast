@@ -149,7 +149,7 @@ typeast init                                        # 可选，交互式选择
 ```sh
 typeast inspect
 typeast inspect --builtins --json
-typeast inspect parsers markdown
+typeast inspect parsers composable-markdown
 typeast inspect renderers markdown --lang zh-CN
 typeast inspect layouts page-layout --json
 typeast inspect hooks word-update
@@ -157,7 +157,9 @@ typeast inspect styles
 typeast inspect pipeline manuscript/main.md --profile draft --json
 ```
 
-同名扩展按类别分别查询。`typeast inspect parsers markdown` 返回[原稿语法与 AST 参考](/zh-CN/builtins/markdown-parser)，`typeast inspect renderers markdown` 返回[正文渲染与页眉标题说明](/zh-CN/builtins/markdown)。
+已有模板中若写了 `parser: markdown`，请删除该字段以使用默认解析器，或改为 `parser: composable-markdown`。`renderer: markdown` 保持不变。
+
+可按扩展类别分别查询解析器和渲染器。`typeast inspect parsers composable-markdown` 返回[原稿语法与 AST 参考](/zh-CN/builtins/composable-markdown)，`typeast inspect renderers markdown` 返回[正文渲染与页眉标题说明](/zh-CN/builtins/markdown)。
 
 - 按名查询帮助默认输出英文，传 `--lang zh-CN`（或简写 `--lang zh`）查看简体中文，`--lang en` 切回英文。
 - 传 `--builtins` 可跳过当前工作区插件，仅查询内置扩展（与 `--config` 互斥）。
@@ -166,7 +168,7 @@ typeast inspect pipeline manuscript/main.md --profile draft --json
 | 分类 | 纯文本列头 | 含义 |
 | --- | --- | --- |
 | `inputs` | `INPUT`、`SUMMARY` | 内置 `git` 输入提供器及自定义 `@input_provider` 扩展 |
-| `parsers` | `PARSER`、`SUMMARY` | 内置 `markdown`（支持 `.compose` 链接）及插件解析器 |
+| `parsers` | `PARSER`、`SUMMARY` | 内置 `composable-markdown`（支持 `.compose` 链接）及插件解析器 |
 | `layouts` | `LAYOUT`、`SUMMARY` | 按名查询包含 `writes`、样式集依赖与完整帮助 |
 | `renderers` | `RENDERER`、`SUMMARY` | 别名显示目标映射，如 `note -> markdown` |
 | `hooks` | `STAGE`、`HOOK`、`SUMMARY` | 按阶段列出已注册回调（详情含 `requires_word`、`layout`、`read_only`） |

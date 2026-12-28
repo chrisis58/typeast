@@ -13,10 +13,9 @@ from zipfile import ZipFile
 from lxml import etree as ET
 import yaml
 
-from typeast import expanded_markdown
 from typeast.workspace.cli import main
 from typeast.workspace.clean import clean
-from typeast.workspace import WorkspaceEngine, publish, configure_pandoc, render
+from typeast.workspace import publish, configure_pandoc, render
 
 
 class BuildOptionsTests(unittest.TestCase):
@@ -202,7 +201,7 @@ class BuildOptionsTests(unittest.TestCase):
         report = json.loads(published.with_suffix('.build.json').read_text(encoding='utf-8'))
         self.assertEqual(report['output'], str(published))
 
-    def test_configured_filename_applies_to_build_draft_and_markdown_export(self):
+    def test_configured_filename_applies_to_build_and_draft(self):
         directory = self.root / 'nested'
         directory.mkdir()
         name = "项目报告... _Rev_ -- Author's copy.docx"
@@ -221,13 +220,8 @@ class BuildOptionsTests(unittest.TestCase):
 
         override = self.root / 'manual.docx'
         self.assertEqual(publish(source, output=override, profile='draft'), override)
-        copy_path = directory / 'exported.md'
-        engine = WorkspaceEngine(self.root, source)
-        engine.build_profile = 'draft'
-        copy_path.write_bytes(expanded_markdown(source, directory, engine=engine))
-        self.assertEqual(publish(copy_path, profile='draft'), self.root / 'output/preview/nested' / name)
 
-    def test_output_subdir_is_literal_in_profiles_and_markdown_export(self):
+    def test_output_subdir_is_literal_in_profiles(self):
         source = self.markdown('entry.md', {
             'build': {'output-subdir': '_draft_'},
             'profiles': {'plain': {'build': {'output-subdir': 'draft'}}},
@@ -236,9 +230,6 @@ class BuildOptionsTests(unittest.TestCase):
         normal = publish(source, profile='plain')
         self.assertEqual(literal, self.root / 'output/_draft_/entry.docx')
         self.assertEqual(normal, self.root / 'output/draft/entry.docx')
-        copy_path = self.root / 'exported.md'
-        copy_path.write_bytes(expanded_markdown(source, self.root))
-        self.assertEqual(publish(copy_path), self.root / 'output/_draft_/exported.docx')
 
     def test_child_filename_only_applies_when_built_independently(self):
         self.write('child.yml', 'build: {output-filename: Child edition}\n')
@@ -296,18 +287,15 @@ class BuildOptionsTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, old + '.*removed; use build.pre-publish'):
                         publish(entry)
 
-    def test_markdown_export_uses_entry_settings_and_validates_child_metadata(self):
-        child = self.markdown('child.md', {'build': {'pre-publish': ['word-update']}})
+    def test_composition_uses_and_validates_entry_publish_settings(self):
+        self.markdown('child.md', {'build': {'pre-publish': ['word-update']}})
         entry = self.markdown('assembly.md', {
             'build': {'pre-publish': []}}, '[Child](child.md){.compose}')
-        copy_path = self.root / 'expanded.md'
-        copy_path.write_bytes(expanded_markdown(entry, self.root))
-        self.assert_word_called(copy_path, False)
-        copy_path.write_text(copy_path.read_text(encoding='utf-8')
-                          .replace('pre-publish:', 'finalize-with-word:', 1), encoding='utf-8')
-        child.unlink()
+        self.assert_word_called(entry, False)
+        entry = self.markdown('assembly.md', {
+            'build': {'finalize-with-word': False}}, '[Child](child.md){.compose}')
         with self.assertRaisesRegex(ValueError, 'unknown option finalize-with-word'):
-            publish(copy_path)
+            publish(entry)
 
 
 if __name__ == '__main__':

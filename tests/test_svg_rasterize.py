@@ -9,7 +9,7 @@ from zipfile import ZipFile
 
 from docx import Document
 from docx.shared import Cm
-from typeast import RenderEngine, expanded_markdown
+from typeast import RenderEngine
 from typeast.workspace import publish, check, configure_pandoc, render
 from typeast.engine import image_target, nodes
 from typeast.builtins.hooks.svg_rasterize import read_svg
@@ -42,7 +42,7 @@ class SvgRasterizeTests(unittest.TestCase):
             f'<metadata><mr:raster xmlns:mr="urn:typeast:svg" {attributes}/></metadata>')
         return self.write(name, SVG % metadata)
 
-    def test_composed_build_and_markdown_export_embed_sized_png(self):
+    def test_composed_build_embeds_sized_png(self):
         entry = self.write('entry.md', f'---\n{QUEUE}---\n[Chapter](nested/body.md){{.compose}}\n')
         self.write('nested/body.md', '![Flow](<figures/示意 图.SVG>)\n\n'
                    '<img src="figures/示意%20图.SVG" alt="Flow detail" data-docx-width="8cm" />\n\n'
@@ -58,26 +58,25 @@ class SvgRasterizeTests(unittest.TestCase):
                    encoding='utf-16')
 
         output = publish(entry, skip_hooks={'git-review'})
-        copy_path = self.root / 'expanded.md'
-        copy_path.write_bytes(expanded_markdown(entry, self.root))
+        tree = RenderEngine().parse(entry)
         self.assertEqual(svg.read_bytes(), original)
-        self.assertIn(b'.SVG', copy_path.read_bytes())
-        self.assertNotIn(b'data:image/png', copy_path.read_bytes())
-        for path in (output, publish(copy_path, skip_hooks={'git-review'})):
-            data = path.read_bytes()
-            with ZipFile(BytesIO(data)) as archive:
-                xml = archive.read('word/document.xml')
-                self.assertNotIn(b'data:image/png', xml)
-                self.assertIn(b'descr="Flow detail"', xml)
-                media = [archive.read(name) for name in archive.namelist() if name.startswith('word/media/')]
-            self.assertEqual(len(media), 4)
-            self.assertTrue(all(image.startswith(b'\x89PNG\r\n\x1a\n') for image in media))
-            self.assertCountEqual([unpack('>II', image[16:24]) for image in media],
-                                  [(480, 240), (80, 40), (300, 100), (96, 48)])
-            first, second, *_ = Document(BytesIO(data)).inline_shapes
-            self.assertAlmostEqual(first.width, Cm(6), delta=635)
-            self.assertAlmostEqual(first.height, Cm(3), delta=635)
-            self.assertAlmostEqual(second.width, Cm(8), delta=635)
+        targets = [image[2][0] for image in nodes(tree, 'Image')]
+        self.assertTrue(any('.SVG' in target for target in targets))
+        self.assertFalse(any(target.startswith('data:image/png') for target in targets))
+        data = output.read_bytes()
+        with ZipFile(BytesIO(data)) as archive:
+            xml = archive.read('word/document.xml')
+            self.assertNotIn(b'data:image/png', xml)
+            self.assertIn(b'descr="Flow detail"', xml)
+            media = [archive.read(name) for name in archive.namelist() if name.startswith('word/media/')]
+        self.assertEqual(len(media), 4)
+        self.assertTrue(all(image.startswith(b'\x89PNG\r\n\x1a\n') for image in media))
+        self.assertCountEqual([unpack('>II', image[16:24]) for image in media],
+                              [(480, 240), (80, 40), (300, 100), (96, 48)])
+        first, second, *_ = Document(BytesIO(data)).inline_shapes
+        self.assertAlmostEqual(first.width, Cm(6), delta=635)
+        self.assertAlmostEqual(first.height, Cm(3), delta=635)
+        self.assertAlmostEqual(second.width, Cm(8), delta=635)
 
     def test_only_typeast_raster_metadata_applies(self):
         tag = '<raster xmlns="urn:typeast:svg" width="480" docx-width="6cm"/>'
@@ -155,7 +154,7 @@ class SvgRasterizeTests(unittest.TestCase):
                          ['https://example.invalid/vector.svg', image_target(entry.parent.resolve() / 'image.svg') + '#part',
                           image_target(entry.parent.resolve() / 'image.png')])
         disabled = self.write('disabled.md', '![SVG](missing.svg)\n')
-        image, = nodes(RenderEngine().expand(disabled), 'Image')
+        image, = nodes(RenderEngine().parse(disabled), 'Image')
         self.assertEqual(image[2][0], 'missing.svg')
 
     def test_rasterization_failure_names_the_svg(self):

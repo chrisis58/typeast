@@ -143,4 +143,4 @@ collapsible: true
 :::
 ````
 
-简单文本参数直接写在 Div 属性中；布尔值、数字、列表和嵌套映射写在首个 `{.yaml .typeast-params}` 代码块内。嵌套绑定由内向外执行。AST 示例与进阶用法见 [Markdown 解析器](/zh-CN/builtins/markdown-parser)与 [Markdown 渲染器](/zh-CN/builtins/markdown)。
+简单文本参数直接写在 Div 属性中；布尔值、数字、列表和嵌套映射写在首个 `{.yaml .typeast-params}` 代码块内。嵌套绑定由内向外执行。AST 示例与进阶用法见 [Composable Markdown 解析器](/zh-CN/builtins/composable-markdown)与 [Markdown 渲染器](/zh-CN/builtins/markdown)。

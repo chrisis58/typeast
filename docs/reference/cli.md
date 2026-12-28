@@ -150,7 +150,7 @@ You can also create a subdirectory with `typeast init my-report`. An existing di
 ```sh
 typeast inspect
 typeast inspect --builtins --json
-typeast inspect parsers markdown
+typeast inspect parsers composable-markdown
 typeast inspect renderers markdown --lang zh-CN
 typeast inspect layouts page-layout --json
 typeast inspect hooks word-update
@@ -158,7 +158,9 @@ typeast inspect styles
 typeast inspect pipeline manuscript/main.md --profile draft --json
 ```
 
-The category selects the help topic. `typeast inspect parsers markdown` returns the [syntax and AST reference](/builtins/markdown-parser). `typeast inspect renderers markdown` returns the [body rendering and running title guide](/builtins/markdown).
+If an existing template sets `parser: markdown`, remove the field to use the default or set `parser: composable-markdown`. Keep `renderer: markdown` unchanged.
+
+The category selects the help topic. `typeast inspect parsers composable-markdown` returns the [syntax and AST reference](/builtins/composable-markdown). `typeast inspect renderers markdown` returns the [body rendering and running title guide](/builtins/markdown).
 
 - Named help defaults to English; pass `--lang zh-CN` (or `--lang zh`) for Simplified Chinese, or `--lang en` to switch back.
 - Pass `--builtins` to inspect built-ins without loading the current workspace's plugins (mutually exclusive with `--config`).
@@ -167,7 +169,7 @@ The category selects the help topic. `typeast inspect parsers markdown` returns 
 | Category | Plain text columns | Meaning |
 | --- | --- | --- |
 | `inputs` | `INPUT`, `SUMMARY` | Built-in `git` input provider and custom `@input_provider` extensions |
-| `parsers` | `PARSER`, `SUMMARY` | Built-in `markdown` (including `.compose` links) and plugin parsers |
+| `parsers` | `PARSER`, `SUMMARY` | Built-in `composable-markdown` (including `.compose` links) and plugin parsers |
 | `layouts` | `LAYOUT`, `SUMMARY` | Named queries include `writes`, style dependencies, and help |
 | `renderers` | `RENDERER`, `SUMMARY` | Aliases show their target, e.g. `note -> markdown` |
 | `hooks` | `STAGE`, `HOOK`, `SUMMARY` | Registered callbacks by stage (`requires_word`, `layout`, `read_only` in details) |

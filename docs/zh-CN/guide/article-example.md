@@ -15,7 +15,7 @@ description: 预览六页可编辑的 Word 论文，跟踪 CSV 数据如何生�
 
 ## 用 Markdown 组合章节
 
-[论文入口][sections]指定 `renderer: article` 和 `layout: article-page`。下面的组合链接各自独占一段。内置 `markdown` 解析器在链接处展开子稿，调整链接的先后顺序就能重排章节。
+[论文入口][sections]指定 `renderer: article` 和 `layout: article-page`。下面的组合链接各自独占一段。内置 `composable-markdown` 解析器在链接处展开子稿，调整链接的先后顺序就能重排章节。
 
 <!-- @include: @/.vitepress/article.inc#sections -->
 
@@ -67,7 +67,7 @@ description: 预览六页可编辑的 Word 论文，跟踪 CSV 数据如何生�
 | 阶段 | 在论文中完成的工作 |
 | --- | --- |
 | 解析前 Hook | `author-index` 为四位作者关联两个单位编号。 |
-| 解析器 | `markdown` 组合正文，`csv-table` 读入三行五列数据。 |
+| 解析器 | `composable-markdown` 组合正文，`csv-table` 读入三行五列数据。 |
 | 解析后 Hook | `cross-references` 解析七处指向图、公式和表格的引用。 |
 | 渲染前 Hook | `local-images` 检查两幅图，为未指定尺寸的一幅设置宽度。 |
 | 渲染器 | `section` 加入节标题，`markdown` 渲染实现片段，`data-table` 分配列宽，`article` 导出题录。 |

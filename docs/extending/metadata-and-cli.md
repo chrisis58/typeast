@@ -75,7 +75,7 @@ publish(
 
 ### Namespaces & precedence
 
-- **Four namespaces**: `params.parser.NAME`, `params.renderer.NAME`, `params.layout.NAME`, and `params.hook.NAME`. A parser and renderer sharing a name (like `markdown`) stay independent; all six hook stages share one namespace; template aliases use their resolved target names.
+- **Four namespaces**: `params.parser.NAME`, `params.renderer.NAME`, `params.layout.NAME`, and `params.hook.NAME`. Parsers and renderers have separate namespaces even when they share a name. All six hook stages share one namespace. Template aliases use their resolved target names.
 - **Merge order**: Entry config follows [workspace precedence](../guide/workspace-and-config#configuration-precedence). Repeated `--set` and extension flags apply in command-line order (last leaf wins; omitted flags write nothing).
 - **Local bindings**: On a child template or Div, direct local attributes override entry defaults for that instance; an explicit local `params.<kind>.<name>` overrides the local shorthand. Put non-string types in a leading [`.typeast-params` block](../builtins/markdown).
 
@@ -136,4 +136,4 @@ def measure_edition(ctx):
 Key guarantees:
 
 - The relocated tree supplies content, config, and plugin options, while plugin code and publication paths always resolve against the trusted host workspace (`ctx.input.original`).
-- During `pre-publish`, `ctx.render_bytes(...)` runs an isolated render through `post-render` (inheriting overrides and skipped hooks, writing no files or reports, never re-entering publication). Pass a [profile selector](../reference/python-api#workspace-expansion) if the other revision may define different profile names.
+- During `pre-publish`, `ctx.render_bytes(...)` runs an isolated render through `post-render` (inheriting overrides and skipped hooks, writing no files or reports, never re-entering publication). Pass a [profile selector](../reference/python-api#workspace-parse) if the other revision may define different profile names.

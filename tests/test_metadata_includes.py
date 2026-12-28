@@ -7,7 +7,7 @@ import unittest
 from zipfile import ZipFile
 
 from lxml import etree as ET
-from typeast import RenderEngine, Template, expanded_markdown, plain, render_docx
+from typeast import RenderEngine, Template, plain, render_docx
 from typeast.workspace import configure_pandoc
 from typeast.engine import nodes
 
@@ -106,14 +106,10 @@ class MetadataIncludeTests(unittest.TestCase):
         self.assertIn('Included chapter', [plain(header[2]) for header in nodes(tree['blocks'], 'Header')])
         self.assertEqual(plain(tree['meta']['title']), 'Assembly')
 
-    def test_expanded_markdown_renders_without_original_yaml(self):
-        config = self.write('style.yml', 'title: "001"\nitems: []\nflag: false\n')
+    def test_parse_resolves_includes_and_preserves_typed_metadata(self):
+        self.write('style.yml', 'title: "001"\nitems: []\nflag: false\n')
         source = self.write('entry.md', '---\ninclude: style.yml\n---\n\n# Body\n')
-        exported = expanded_markdown(source, self.root)
-        config.unlink()
-        copy_path = self.root / 'expanded.md'
-        copy_path.write_bytes(exported)
-        tree = RenderEngine().render(copy_path)
+        tree = RenderEngine().parse(source)
         self.assertEqual(plain(tree['meta']['title']), '001')
         self.assertEqual(tree['meta']['flag'], {'t': 'MetaBool', 'c': False})
         self.assertEqual(tree['meta']['items'], {'t': 'MetaList', 'c': []})

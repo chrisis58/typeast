@@ -9,19 +9,19 @@ Every individual built-in page in this section is synced directly from `src/type
 ## Offline discovery via CLI
 
 ```sh
-typeast inspect                                    # Overview of all extensions
-typeast inspect --builtins                         # Built-ins only (ignore workspace plugins)
-typeast inspect parsers markdown                   # Source syntax, composition and AST examples
-typeast inspect renderers markdown                 # Body rendering, running titles and parameters
-typeast inspect parsers markdown --lang zh-CN      # Simplified Chinese parser reference
-typeast inspect hooks word-update --json           # Machine-readable detail
+typeast inspect                                           # Overview of all extensions
+typeast inspect --builtins                                # Built-ins only (ignore workspace plugins)
+typeast inspect parsers composable-markdown               # Source syntax, composition and AST examples
+typeast inspect renderers markdown                        # Body rendering, running titles and parameters
+typeast inspect parsers composable-markdown --lang zh-CN  # Simplified Chinese parser reference
+typeast inspect hooks word-update --json                  # Machine-readable detail
 ```
 
 ## Parsers, Renderers & Layouts
 
 | Extension | Category | Loaded by | Summary |
 | --- | --- | --- | --- |
-| [Markdown parser](./markdown-parser) | Parser | `RenderEngine` | Reads Pandoc Markdown, resolves [composition links](./compose) and resource paths, and returns one AST |
+| [Composable Markdown parser](./composable-markdown) | Parser | `RenderEngine` | Reads Pandoc Markdown, resolves [composition links](./compose) and resource paths, and returns one AST |
 | [Markdown renderer](./markdown) | Renderer | `RenderEngine` | Passes blocks through and exports `header-title` to the section |
 | [`page-layout`](./layout) | Layout | `RenderEngine` | Section-scoped running headers (`text`, `heading`, `left`/`right`) and page numbering |
 
@@ -41,7 +41,7 @@ typeast inspect hooks word-update --json           # Machine-readable detail
 ## Registration scopes
 
 - **`RenderPipeline`**: Empty core pipeline—registers only the extensions you pass explicitly.
-- **`RenderEngine`**: Loads `RENDER_EXTENSIONS` (`markdown`, `page-layout`, `blank-compact`, `numbered-references`, `svg-rasterize`) for standalone rendering.
+- **`RenderEngine`**: Loads `RENDER_EXTENSIONS` (`composable-markdown`, `markdown`, `page-layout`, `blank-compact`, `numbered-references`, `svg-rasterize`) for standalone rendering.
 - **`WorkspaceEngine`**: Adds `WORKSPACE_EXTENSIONS` (`git`, `git-review`, `word-update`, `close-output`, `export-pdf`, `open-output`) plus any plugins declared in `[tool.typeast]`.
 
 Hooks are registered for discovery, but only run when explicitly scheduled in the entry's effective `build` queues.

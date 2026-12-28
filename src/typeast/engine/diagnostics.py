@@ -18,7 +18,7 @@ class DiagnosticError(ValueError):
     def template_cycle(cls, paths):
         chain = ' -> '.join(map(str, paths))
         error = cls('template_cycle', f'Circular template reference: {chain}', path=paths[-1],
-                    hint='Remove a circular template link or dynamic expansion.')
+                    hint='Remove the circular template link or recursive parser call.')
         error.cycle = paths
         return error
 

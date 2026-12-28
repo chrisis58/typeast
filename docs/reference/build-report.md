@@ -22,7 +22,7 @@ Build reports may contain local filesystem paths. Review or exclude `.build.json
 - `stage_timings_seconds` records the five consecutive workspace stages. Rich uses the same durations for completed stages. Their sum equals `elapsed_seconds` up to rounding.
 - `timings_seconds` groups operations by name. Repeated calls contribute to one total such as `Post-publish: export-pdf`. Use `hooks` for individual calls. Nested measurements overlap, so adding them can double-count time.
 - `style_sets` — sorted, unique names of actually active style sets (more authoritative than preflight because `pre-render` hooks can alter bindings).
-- `parsers` — parser calls in start order (`source`, `status`, `elapsed_seconds`, `report`). Joint reads record one `markdown` call with the number of leaf occurrences in `report.sources`.
+- `parsers` — parser calls in start order (`source`, `status`, `elapsed_seconds`, `report`). Joint reads record one `composable-markdown` call with the number of leaf occurrences in `report.sources`.
 - `hooks` — executed hooks grouped by stage in execution order (repeated steps are timed separately).
 - `renderers` — invocation tree in document order rooted at the entry renderer.
 - `layouts` — executed layout bindings in declaration order, aggregating calls per binding across covered physical Word sections.
@@ -77,7 +77,7 @@ For [SVG rasterization](../builtins/svg-rasterize), inspect `svg-rasterize.repor
     "Post-render: format": 0.2
   },
   "parsers": [
-    {"markdown": {"source": "intro.md", "elapsed_seconds": 0.02, "status": "completed", "report": {}}}
+    {"composable-markdown": {"source": "intro.md", "elapsed_seconds": 0.02, "status": "completed", "report": {}}}
   ],
   "hooks": {
     "post-parse": [

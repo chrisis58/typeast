@@ -1,8 +1,8 @@
-# Markdown 解析器
+# Composable Markdown 解析器
 
-[English](markdown-parser.md) · **简体中文**
+[English](composable-markdown.md) · **简体中文**
 
-内置 `markdown` 解析器将入口及其引用的模板读成一棵 Pandoc 抽象语法树（AST）。默认可以省略 `parser: markdown`。同一份原稿可以选用不同的[渲染器](markdown.zh-CN.md)，分别控制各部分的呈现方式。
+内置 `composable-markdown` 解析器将入口及其引用的模板读成一棵 Pandoc 抽象语法树（AST）。单文件原稿和多文件组合都可以省略 `parser`。若显式指定，请使用 `parser: composable-markdown`。默认渲染器仍为 `renderer: markdown`。同一份原稿可以选用不同的[渲染器](markdown.zh-CN.md)，分别控制各部分的呈现方式。
 
 ## 一段写法由谁处理
 
@@ -25,7 +25,7 @@
 import json
 from typeast import RenderEngine
 
-tree = RenderEngine().expand("main.md")
+tree = RenderEngine().parse("main.md")
 print(json.dumps(tree["blocks"], ensure_ascii=False, indent=2))
 ```
 
@@ -38,17 +38,16 @@ from pathlib import Path
 from typeast.workspace import WorkspaceEngine
 
 source = Path("manuscript/main.md").resolve()
-tree = WorkspaceEngine(Path.cwd(), source).expand(source)
+tree = WorkspaceEngine(Path.cwd(), source).parse(source)
 ```
 
 | 操作 | 执行到哪一步 |
 | --- | --- |
-| `engine.expand(source)` | 已完成原稿预处理、解析、组合和绑定识别，ID 与资源路径已解析，尚未执行 AST Hook。 |
-| `expanded_markdown(source, directory)` | 将同一阶段的结果导出为普通 Markdown 字节，资源路径以 `directory` 为基准。再次构建导出文件时使用当时的配置。 |
+| `engine.parse(source)` | 已完成原稿预处理、解析、组合和绑定识别，ID 与资源路径已解析，尚未执行 AST Hook。 |
 | `typeast check manuscript/main.md` | 还会执行入口的 `post-parse` 队列并校验绑定，不写出 DOCX。 |
 | `engine.render(source)` | 继续执行 `pre-render`、渲染器和延迟回调，返回渲染后的 Pandoc 语法树。 |
 
-用 `typeast inspect pipeline manuscript/main.md --json` 查看模板路径、选中的扩展和执行队列。需要核对具体节点时使用 `expand()`。
+用 `typeast inspect pipeline manuscript/main.md --json` 查看模板路径、选中的扩展和执行队列。需要核对具体节点时使用 `parse()`。
 
 ## Frontmatter 与文档字段
 
@@ -208,12 +207,12 @@ blocks
     └── Div #appendix--energy → Para → Math
 ```
 
-| 实例 | `expand()` 后的局部链接 | `render()` 后的文字 |
+| 实例 | `parse()` 后的局部链接 | `render()` 后的文字 |
 | --- | --- | --- |
 | `main` | `#energy` | 式 1 |
 | `appendix` | `#appendix--energy` | 式 2 |
 
-展开时，链接文字仍为空。解析器为重复的 ID 和对应的局部链接同步改名，生成新名字前会先保留已有 ID。不同文件使用相同的 ID 会报错。Hook 随后按组合后的正文顺序编号。布局、继承设置和自定义章节清单详见[组合链接](compose.zh-CN.md)。
+解析后，链接文字仍为空。解析器为重复的 ID 和对应的局部链接同步改名，生成新名字前会先保留已有 ID。不同文件使用相同的 ID 会报错。Hook 随后按组合后的正文顺序编号。布局、继承设置和自定义章节清单详见[组合链接](compose.zh-CN.md)。
 
 ## 扩展绑定与作用域
 
@@ -225,7 +224,7 @@ blocks
 :::
 ```
 
-展开后的 Div 带有 ID `note`、类名 `example` 和两个字符串属性。调度时，引擎读取并移除 `renderer` 属性，渲染器可通过 `ctx.meta.param("level")` 读取局部值。渲染后的 Div 保留 `note`、`example` 和 `level`。单独的类名不会触发渲染器调度。
+解析后的 Div 带有 ID `note`、类名 `example` 和两个字符串属性。调度时，引擎读取并移除 `renderer` 属性，渲染器可通过 `ctx.meta.param("level")` 读取局部值。渲染后的 Div 保留 `note`、`example` 和 `level`。单独的类名不会触发渲染器调度。
 
 - 参数需要保留类型时，在绑定的 Div 开头放一个 `{.yaml .typeast-params}` 代码块。引擎在调用扩展前取出该块，普通代码示例留在正文中。
 - 组合后的叶模板通过同一机制携带局部参数和 `typeast.context.source`。子模板可以为入口选中的 profile 覆盖本地默认值。需要向后代传递的设置使用 `provide` 与 `ctx.meta.inject()`。详见[渲染器绑定](markdown.zh-CN.md)。
@@ -241,7 +240,7 @@ blocks
 
 `data-docx-width` 和 `data-docx-height` 接受正数，单位可以是 `cm`、`mm`、`in`、`pt` 或 `px`。结构完整的 HTML 插图块和表格块会转换为 `Figure` 和 `Table` 节点。Typeast 保留单元格中支持的公式、文献引用和链接等 Markdown 内容。代码块中的 HTML 示例保持原样。
 
-相对路径以声明它的文件为起点。若 `parts/method.md` 中写有 `assets/plot.png`，相对于 `main.md` 的展开路径就是 `parts/assets/plot.png`。调用渲染器前，本地图片地址会转换为经过编码的绝对路径。DOCX 写出阶段会按输出目录调整本地附件链接。
+相对路径以声明它的文件为起点。若 `parts/method.md` 中写有 `assets/plot.png`，相对于 `main.md` 的资源路径就是 `parts/assets/plot.png`。调用渲染器前，本地图片地址会转换为经过编码的绝对路径。DOCX 写出阶段会按输出目录调整本地附件链接。
 
 ## 在插件中复用 Markdown 解析能力
 
@@ -250,7 +249,7 @@ blocks
 | 任务 | API |
 | --- | --- |
 | 读取一段 Markdown 字符串 | `typeast.engine.parse_markdown(text, directory)` 返回 Pandoc 文档，并转换支持的 HTML。它不会加载模板，所以 `.compose` 链接仍是 `Link`。 |
-| 展开整份原稿 | 用 `engine.expand(source)` 加载入口并调用选中的解析器，查看组合后的块。 |
+| 解析整份原稿 | 用 `engine.parse(source)` 加载入口并调用选中的解析器，查看组合后的块。 |
 | 在自定义解析器里解析一个子模板 | 先调用 `child = ctx.load_template("parts/method.md")`，再调用 `ctx.parse(child)`。子模板使用自己的解析器，自己的构建队列不会执行。 |
 | 按清单组合多个章节 | 从 `typeast.builtins` 导入 `assemble`，在解析器里返回 `assemble(ctx, children)`。它保留子模板的绑定、资源路径和布局。详见[自定义清单](compose.zh-CN.md#自定义清单)。 |
 | 检查或修改组合后的全部块 | 注册 `@post_parse` Hook，通过 `ctx.ast["blocks"]` 访问全文。其他解析器生成的 AST 同样适用。 |
@@ -265,4 +264,4 @@ blocks
 | 组合位置不合法 | 把链接独立成段，前后留空行，放在文档顶层或布局中。列表、引用块、表格单元格和绑定了渲染器的 Div 里不能放组合链接。 |
 | 路径或属性不合法 | 使用不含协议、查询参数和片段的相对 `.md` 路径。花括号中只写 `.compose` 和可选的实例 `#id`。 |
 | 锚点有歧义 | 给不同对象分配唯一的 ID。同时检查实例 ID 和文件内部的 ID。 |
-| 引用没有编号 | 先用 `expand()` 查看目标节点，再检查入口的 `post-parse` 队列，以及[编号引用](numbered-references.zh-CN.md)要求的目标结构。 |
+| 引用没有编号 | 先用 `parse()` 查看目标节点，再检查入口的 `post-parse` 队列，以及[编号引用](numbered-references.zh-CN.md)要求的目标结构。 |

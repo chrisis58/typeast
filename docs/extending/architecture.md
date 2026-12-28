@@ -14,7 +14,7 @@ Unboxed symbols represent data. **Solid borders** mark the pipeline stages, and 
 | Stage | Processing | Command boundary |
 | --- | --- | --- |
 | **INIT** | Read `[tool.typeast]`, locate the entry, and check Pandoc. Register built-ins, then invoke each plugin's `install(engine)` to register parsers, renderers, aliases, layouts, styles, and hooks. | Validates references after registration |
-| **LOAD** | Merge workspace `defaults`, YAML `include`s, entry front matter, the selected profile, then CLI or API overrides. Resolve template aliases, output settings, and effective queues. | Both single files and compositions default to the `markdown` parser and renderer |
+| **LOAD** | Merge workspace `defaults`, YAML `include`s, entry front matter, the selected profile, then CLI or API overrides. Resolve template aliases, output settings, and effective queues. | Both single files and compositions default to the `composable-markdown` parser and `markdown` renderer |
 | **PARSE** | Pass the entry `Template` through `pre-parse`, invoke the selected `@parser` (which can parse child templates with `ctx.parse(child)`), and run `post-parse` hooks on the assembled Pandoc AST. | `typeast check` and `typeast inspect pipeline` stop after `post-parse` and binding validation |
 | **RENDER** | Run `pre-render` hooks (e.g. `svg-rasterize`). Resolve active style sets. Dispatch `@renderer` callbacks bottom-up (children before parents), then run `ctx.defer()` callbacks. Track section boundaries, invoke Pandoc (Citeproc, resource embedding, DOCX packaging), apply styles & physical sections, run `@layout` callbacks, and finish with `post-render`. | `typeast render` writes the intermediate DOCX |
 | **PUBLISH** | Pass intermediate DOCX bytes through `pre-publish` (e.g. `git-review`, `word-update`, custom Word pagination). Write the DOCX and `.build.json` under the workspace output lock, then execute `post-publish` hooks with actual output paths. | `typeast publish` completes full publication; intermediate bytes stay in memory unless `--keep-intermediate` is set |
@@ -48,7 +48,7 @@ uvx typeast init . --starter combined
 
 With Conda, venv or Poetry, choose your environment in [Quick Start](../guide/getting-started) and add `--starter combined` to `init .`. The starter loads the plugin directly via `path = "src"`. Replace `uv run` below with `poetry run` for Poetry or omit it in an active Conda or venv environment.
 
-Create `manuscript/chapters/card.md`. The diagram shows only the Markdown body. The parser defaults to `markdown`. In the YAML front matter, select the plugin’s `reading-note` renderer and `page-layout` for the running header.
+Create `manuscript/chapters/card.md`. The diagram shows only the Markdown body. The parser defaults to `composable-markdown`. In the YAML front matter, select the plugin’s `reading-note` renderer and `page-layout` for the running header.
 
 ```md
 ---
@@ -76,7 +76,7 @@ Open `output/chapters/card.docx`. The header reads “Book club” and the label
 
 ### How the card takes shape
 
-The built-in parser declared with `@parser("markdown", ...)` uses Pandoc to parse the body. The `Para` block contains a `Strong` node for the book title. In the expanded AST, `meta` carries the selected `renderer` and `layout` along with `params.renderer.reading-note.label` and `header`.
+The built-in parser declared with `@parser("composable-markdown", ...)` uses Pandoc to parse the body. The `Para` block contains a `Strong` node for the book title. In the expanded AST, `meta` carries the selected `renderer` and `layout` along with `params.renderer.reading-note.label` and `header`.
 
 Read the two rows in the rendering box from top to bottom.
 
@@ -87,26 +87,20 @@ To see what each extension controls, change only `renderer: reading-note` to `re
 
 To change the label for a single build, append `--note-label Today` to the publication command. To change the formatting, edit `render_note` in `src/typeast_book_club_plugin/renderers.py`. The plugin registers it with `engine.register(render_note)` in the adjacent `__init__.py`.
 
-## Parser output and Markdown export {#parser-output}
+## Parser output {#parser-output}
 
-After `pre-parse`, the `markdown` parser resolves standalone `.compose` links into an acyclic document tree, reads all Markdown chapters together through Pandoc (so cross-file footnotes and reference definitions work), splices in any non-Markdown parser subtrees, and returns one combined AST to `post-parse`. See [Markdown parser](/builtins/markdown-parser) for paired source/AST examples.
+After `pre-parse`, the `composable-markdown` parser resolves standalone `.compose` links into an acyclic document tree, reads all Markdown chapters together through Pandoc (so cross-file footnotes and reference definitions work), inserts the subtrees returned by other parsers, and returns one combined AST to `post-parse`. See [Composable Markdown parser](/builtins/composable-markdown) for paired source/AST examples.
 
-For debugging or downstream tooling, you can stop right after parsing:
-
-- `RenderEngine.expand()` returns Pandoc JSON before `post-parse` and `pre-render`.
-- `expanded_markdown()` writes the same assembled content as standalone Markdown bytes:
+Use `RenderEngine.parse()` to inspect the assembled Pandoc JSON. The engine loads the entry, runs `pre-parse` and the selected parser, discovers bindings, resolves resource paths and converts metadata to Pandoc format. It stops before `post-parse`, `pre-render` and renderer dispatch.
 
 ```python
-from pathlib import Path
-from typeast import expanded_markdown
+from typeast import RenderEngine
 
-target = Path("combined.md")
-data = expanded_markdown("entry.md", target.parent, profile="draft")
-with target.open("xb") as stream:
-    stream.write(data)
+tree = RenderEngine().parse("entry.md")
+print(tree["blocks"])
 ```
 
-The exported Markdown preserves resolved entry fields, bindings, providers, and pending queues (omitting the source parser, consumed `pre-parse` queue, and profile selection). Rebuilding it runs like a normal single-file entry—keep referenced assets and extensions available, or see [Workspace expansion](../reference/python-api#workspace-expansion) to include workspace defaults and local plugins.
+For workspace defaults and local plugins, use [`WorkspaceEngine.parse()`](../reference/python-api#workspace-parse).
 
 ## Package architecture
 

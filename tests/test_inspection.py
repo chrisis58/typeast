@@ -67,7 +67,7 @@ class InspectionTests(unittest.TestCase):
         source = self.root / '章节.md'
         source.write_text('Example', encoding='utf-8')
         for module, args, literal, status in [
-            ('typeast', ['inspect', 'parsers', 'markdown', '--builtins', '--lang', 'zh-CN'], '解析器', 0),
+            ('typeast', ['inspect', 'parsers', 'composable-markdown', '--builtins', '--lang', 'zh-CN'], '解析器', 0),
             ('typeast', ['inspect', 'renderers', 'markdown', '--builtins', '--lang', 'zh-CN'], '正文', 0),
             ('typeast', ['check', str(source)], '章节', 0),
             ('typeast', ['inspect', 'hooks', '未知步骤', '--builtins'], '未知步骤', 1),
@@ -83,9 +83,9 @@ class InspectionTests(unittest.TestCase):
 
     def test_documentation_language_is_per_query_and_defaults_to_english(self):
         for args, topic, title in [
-            (['parsers', 'markdown'], 'markdown-parser.md', '# Markdown parser'),
-            (['parsers', 'markdown', '--lang', 'zh-CN'], 'markdown-parser.zh-CN.md', '# Markdown 解析器'),
-            (['--lang', 'zh', 'parsers', 'markdown'], 'markdown-parser.zh-CN.md', '# Markdown 解析器'),
+            (['parsers', 'composable-markdown'], 'composable-markdown.md', '# Composable Markdown parser'),
+            (['parsers', 'composable-markdown', '--lang', 'zh-CN'], 'composable-markdown.zh-CN.md', '# Composable Markdown 解析器'),
+            (['--lang', 'zh', 'parsers', 'composable-markdown'], 'composable-markdown.zh-CN.md', '# Composable Markdown 解析器'),
             (['renderers', 'markdown'], 'markdown.md', '# Markdown renderer'),
             (['--lang', 'zh-CN', 'renderers', 'markdown'], 'markdown.zh-CN.md', '# Markdown 渲染器'),
             (['renderers', 'markdown', '--lang', 'zh'], 'markdown.zh-CN.md', '# Markdown 渲染器'),
@@ -135,13 +135,16 @@ class InspectionTests(unittest.TestCase):
         self.assertTrue(markdown['summary'])
         self.assertTrue(all(item['summary'] for item in result['hooks']))
         self.assertEqual(result['aliases'], [])
-        detail = self.query('inspect', '--builtins', 'parsers', 'markdown')['detail']
-        self.assertEqual(detail['docs'], 'typeast::docs/markdown-parser.md')
+        self.assertEqual([p['name'] for p in result['parsers']], ['composable-markdown'])
+        error = self.query('inspect', '--builtins', 'parsers', 'markdown', ok=False)
+        self.assertEqual(error['code'], 'unknown_parser')
+        detail = self.query('inspect', '--builtins', 'parsers', 'composable-markdown')['detail']
+        self.assertEqual(detail['docs'], 'typeast::docs/composable-markdown.md')
         self.assertIn('{.compose}', detail['documentation'])
         renderer = self.query('inspect', '--builtins', 'renderers', 'markdown')['detail']
         self.assertEqual(renderer['docs'], 'typeast::docs/markdown.md')
         self.assertIn('ctx.section.export', renderer['documentation'])
-        self.assertIn('(markdown-parser.md)', renderer['documentation'])
+        self.assertIn('(composable-markdown.md)', renderer['documentation'])
         self.assertIn('(markdown.md)', detail['documentation'])
         hook = self.query('inspect', 'hooks', 'word-update', '--builtins')['detail']
         self.assertEqual(hook['stage'], 'pre-publish')
@@ -296,7 +299,7 @@ class InspectionTests(unittest.TestCase):
         self.assertFalse(any(row.split()[:2] == ['pre-parse', 'expand'] for row in hooks))
         parsers = self.catalog('parsers', *config)
         self.assertEqual(parsers[0].split(), ['PARSER', 'SUMMARY'])
-        self.assertEqual([row.split()[0] for row in parsers[1:]], ['markdown'])
+        self.assertEqual([row.split()[0] for row in parsers[1:]], ['composable-markdown'])
         overview = self.catalog(*config)
         self.assertEqual(overview[:-2], [*self.catalog('inputs', *config), '', *parsers, '', *renderers, '', *self.catalog('layouts', *config), '', *hooks, '', *styles])
         self.assertTrue(overview[-1].startswith('Details  '))
@@ -574,12 +577,13 @@ class InspectionTests(unittest.TestCase):
         script = """
 from pathlib import Path
 import sys
-from typeast import RenderEngine, expanded_markdown, render_docx
+from typeast import RenderEngine, render_docx
 
 source = Path('entry.md')
 engine = RenderEngine()
-assert engine.expand(source)['blocks']
-assert b'Example' in expanded_markdown(source, source.parent, engine=engine)
+assert engine.parse(source)['blocks']
+assert not hasattr(engine, 'expand')
+assert not hasattr(sys.modules['typeast'], 'expanded_markdown')
 Path('result.docx').write_bytes(render_docx(source, engine=engine))
 assert 'typeast.workspace' not in sys.modules
 """

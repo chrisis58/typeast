@@ -48,7 +48,7 @@ class BoundaryTests(unittest.TestCase):
             with self.subTest(content=content):
                 self.write('main.md', '[Go](#part)\n\n' + content)
                 engine = RenderEngine()
-                before = engine.expand(self.entry)['blocks']
+                before = engine.parse(self.entry)['blocks']
                 after = engine.render(self.entry)['blocks']
                 attr, = [a for a, _ in nodes(before, 'Div') if a[0] == 'part']
                 kept, = [a for a, _ in nodes(after, 'Div') if a[0] == 'part']
@@ -65,7 +65,7 @@ class BoundaryTests(unittest.TestCase):
             with self.subTest(body=body):
                 self.write('main.md', '% A *book*\n% Writer\n\n' + body)
                 engine = RenderEngine()
-                for build in (engine.expand, engine.render):
+                for build in (engine.parse, engine.render):
                     tree = build(self.entry)
                     self.assertEqual(tree['meta']['title']['c'][-1]['t'], 'Emph')
                     self.assertEqual(tree['meta']['author']['c'][0]['c'][0]['c'], 'Writer')
@@ -98,8 +98,8 @@ class BoundaryTests(unittest.TestCase):
                    'info: {c: entry, d: entry}\nprofiles: {paper: {info: {d: profile, e: profile}}}\n---\nBody')
         engine = WorkspaceEngine(self.root, self.entry)
         engine.register(extract, review)
-        expanded = engine.expand(self.entry)
-        self.assertEqual(expanded['meta']['title']['c'][0]['t'], 'Emph')
+        parsed = engine.parse(self.entry)
+        self.assertEqual(parsed['meta']['title']['c'][0]['t'], 'Emph')
         tree = engine.render(self.entry, overrides={'info': {'e': 'runtime'}})
         self.assertEqual(observed, [('Document', dict(a='parser', b='defaults', c='entry', d='profile',
                                                      e='runtime'), ['Writer'])])
@@ -176,7 +176,7 @@ class BoundaryTests(unittest.TestCase):
                 (lambda ctx, d: setattr(ctx.template, 'parser', 'oops'), 'frozen_entry_config', 'parser')]:
             with self.subTest(field=field):
                 with self.assertRaises(DiagnosticError) as caught:
-                    RenderEngine(broken).expand(self.entry)
+                    RenderEngine(broken).parse(self.entry)
                 error = caught.exception
                 self.assertEqual((error.code, error.field, error.stage, error.extension),
                                  (code, field, 'parser', 'broken'))
@@ -415,12 +415,12 @@ class Plugin:
     def test_child_yaml_cannot_replace_an_entry_title_or_schedule_a_build(self):
         self.write('main.md', '% *Book*\n\n[part](part.md){.compose}')
         self.write('part.md', 'Chapter\n\n---\ntitle: Chapter\nlocal: only\n---\n\nText')
-        tree = RenderEngine().expand(self.entry)
+        tree = RenderEngine().parse(self.entry)
         self.assertEqual(tree['meta']['title']['c'][0]['t'], 'Emph')
         self.assertNotIn('local', tree['meta'])
         leaf = self.write('part.md', 'Chapter\n\n---\nbuild: {post-parse: [other]}\n---\n\nText')
         with self.assertRaises(DiagnosticError) as caught:
-            RenderEngine().expand(self.entry)
+            RenderEngine().parse(self.entry)
         self.assertEqual(caught.exception.code, 'frozen_entry_config')
         self.assertEqual(caught.exception.path, str(leaf))
 
@@ -523,14 +523,14 @@ class Plugin:
         engine = RenderPipeline(source, prose, frame)
         self.assertEqual([*nodes(engine.render(self.entry), 'Str')], ['Lead', 'Body', 'End'])
         self.assertEqual([binding['renderer'] for binding in engine.bindings], ['prose'] * 3)
-        self.assertNotIn('renderer', engine.expand(self.entry)['meta'])
+        self.assertNotIn('renderer', engine.parse(self.entry)['meta'])
         self.assertTrue(render_docx(self.entry, engine=engine).startswith(b'PK'))
 
         engine = RenderPipeline(source, aside, prose, frame, template_alias('book'),
                                 default_parser='source', default_renderer='prose')
         engine.render(self.entry, overrides={'renderer': 'book'})
         self.assertEqual([binding['renderer'] for binding in engine.bindings], ['prose'] * 3)
-        self.assertEqual(engine.expand(self.entry, overrides={'renderer': 'aside'})['meta']['renderer']['c'], 'aside')
+        self.assertEqual(engine.parse(self.entry, overrides={'renderer': 'aside'})['meta']['renderer']['c'], 'aside')
         with self.assertRaises(DiagnosticError) as caught:
             RenderPipeline(source, aside, prose).render(self.entry)
         self.assertEqual(caught.exception.field, 'renderer')
@@ -556,7 +556,7 @@ class Plugin:
 
                 self.write('main.md', 'Text ![Alt](my%20fig.png?v=1#detail)')
                 engine = RenderPipeline(text, show)
-                self.assertEqual(next(nodes(engine.expand(self.entry), 'Image'))[2][0], 'my%20fig.png?v=1#detail')
+                self.assertEqual(next(nodes(engine.parse(self.entry), 'Image'))[2][0], 'my%20fig.png?v=1#detail')
                 engine.render(self.entry)
                 with self.assertRaisesRegex(DiagnosticError, 'relative image') as caught:
                     RenderPipeline(text, broken).render(self.entry)
@@ -669,7 +669,7 @@ class plugin:
         self.assertNotIn('None', str(error))
 
     def test_fresh_template_and_composed_layout_share_the_pipeline_defaults(self):
-        from typeast.builtins import markdown
+        from typeast.builtins import composable_markdown
 
         @pre_parse('replace')
         def replace_source(ctx):
@@ -686,7 +686,7 @@ class plugin:
         self.write('main.md', '---\nbuild: {pre-parse: [replace]}\n---\nPlaceholder')
         self.write('part.md', 'Intro\n\n::: {layout="frame"}\nInside\n:::\n\n[End](chapter.md){.compose}')
         self.write('chapter.md', 'End')
-        engine = RenderPipeline(markdown, body, frame, replace_source)
+        engine = RenderPipeline(composable_markdown, body, frame, replace_source)
         tree = engine.render(self.entry)
         self.assertEqual(list(nodes(tree['blocks'], 'Str')), ['Intro', 'Inside', 'End'])
         self.assertEqual([part['renderer'] for part in engine.parts], ['body'] * 3)

@@ -1,2 +1,2 @@
 """Built-in Markdown parsing and assembly."""
-from .markdown import assemble, markdown
+from .composable_markdown import assemble, composable_markdown

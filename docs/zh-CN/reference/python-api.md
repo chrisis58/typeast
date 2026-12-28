@@ -57,23 +57,20 @@ output_path = publish(
 
 从 `typeast` 导入 `Metadata`、`CliOption`、`BuildInput` 和 `input_provider`。各阶段的回调都用 `ctx.meta` 读取普通字段，用 `ctx.meta.param("key")` 读取专用参数，用 `ctx.meta.inject("key", default=None)` 读取继承值。完整示例见[扩展指南](../extending/metadata-and-cli)。
 
-### 使用工作区配置展开入口 {#workspace-expansion}
+### 使用工作区配置解析入口 {#workspace-parse}
 
-在定义了 `draft` 的工作区根目录运行此示例。`manuscript/expanded.md` 应为新文件，传入 `expanded_markdown` 的目录决定资源相对路径的基准。
+在定义了 `draft` 的工作区根目录运行此示例。`parse()` 返回组合后的 Pandoc JSON，`inspect_pipeline()` 继续执行到 `post-parse`，返回构建计划。
 
 ```python
 from pathlib import Path
 
-from typeast import expanded_markdown
 from typeast.workspace import WorkspaceEngine, inspect_pipeline
 
 source = Path("manuscript/main.md").resolve()
-target = source.with_name("expanded.md")
 engine = WorkspaceEngine(Path.cwd(), source)
 options = {"build": {"read-only": False}, "title": "Review copy"}
-data = expanded_markdown(source, target.parent, engine=engine, profile="draft", overrides=options)
-with target.open("xb") as stream:
-    stream.write(data)
+tree = engine.parse(source, profile="draft", overrides=options)
+print(tree["blocks"])
 
 assert engine.effective_profile == "draft"
 plan = inspect_pipeline(source, profile="draft", overrides=options)
@@ -100,7 +97,7 @@ print(plan["queues"]["pre-publish"])
 data = render_bytes(source, profile=lambda names: "draft" if "draft" in names else None)
 ```
 
-`RenderEngine.expand()`、`RenderEngine.render()`、`render_docx()` 和 `expanded_markdown()` 同样接受 `profile=` 和 `overrides=`，仅对本次调用生效。展开停在 Parser 返回 AST 的位置。[导出的 Markdown](../extending/architecture#parser-output) 是普通原稿，不保存 profile 选择。
+`RenderEngine.parse()`、`RenderEngine.render()` 和 `render_docx()` 都接受 `profile=` 和 `overrides=`，仅对本次调用生效。[`parse()` 返回的 AST](../extending/architecture#parser-output) 尚未经过 AST Hook。`source_base=` 可指定入口元数据中 `typeast.context.source` 的相对路径基准，默认使用入口所在目录。
 
 ## 独立引擎 API（`typeast` 与 `typeast.engine`） {#standalone-engine}
 
@@ -119,7 +116,7 @@ with output.open("xb") as stream:
 
 如需加载自定义扩展，在渲染前调用 `engine.load_extensions("extensions/notes.py")`。可以传入多个 Python 文件或目录。引擎按文件名顺序加载目录顶层的 `.py` 文件，跳过文件名以 `_` 或 `.` 开头的文件。
 
-- **`RenderEngine(progress=None)`** — 预注册 `RENDER_EXTENSIONS`（`markdown`、`page-layout`、`blank-compact`、`numbered-references`、`svg-rasterize`）。
+- **`RenderEngine(progress=None)`** — 预注册 `RENDER_EXTENSIONS`（`composable-markdown`、`markdown`、`page-layout`、`blank-compact`、`numbered-references`、`svg-rasterize`）。
 - **`RenderPipeline(*handlers, default_parser=None, default_renderer=None, progress=None)`** 从 `typeast.engine` 导入。初始注册表为空，按需传入处理器。
 - **`render_docx(source, *, engine=None, output_dir=None, overrides=None, profile=None)`** — 返回 DOCX 字节，并将本地附件链接重算为相对 `output_dir`（默认入口所在目录）。
 - **`engine.trace`** — 渲染后的内存追踪对象，包含 `.parsers`、`.hooks`、`.renderers` 和 `.layouts`（抛出异常时保留失败位置与已收集的部分统计）。
@@ -128,7 +125,7 @@ with output.open("xb") as stream:
 
 ### 独立管线的默认处理器 {#pipeline-defaults}
 
-`RenderEngine` 为解析和渲染选择内置的 `markdown`。直接构造 `RenderPipeline` 时可以使用其他注册名。
+`RenderEngine` 默认使用 `composable-markdown` 解析器和 `markdown` 渲染器。直接构造 `RenderPipeline` 时可以使用其他注册名。
 
 ```python
 from typeast import parser, renderer
@@ -157,7 +154,7 @@ tree = engine.render("note.md")
 - **装饰器**：`input_provider`、`parser`、`renderer`、`layout`、`pre_parse`、`post_parse`、`pre_render`、`post_render`、`pre_publish`、`post_publish`
 - **别名、选项与样式**：`template_alias`、`CliOption`、`Metadata`、`BuildInput`、`StyleSpec`、`StyleSet`、`LayoutTarget`
 - **上下文、结果、诊断与事件**：`Template`、`ParserContext`、`RendererContext`、`RendererResult`、`LayoutContext`、`PreParseContext`、`PostParseContext`、`PreRenderContext`、`PostRenderContext`、`PrePublishContext`、`PostPublishContext`、`PostPublishResult`、`DiagnosticError`、`ProgressEvent`
-- **引擎与辅助工具**：`RenderEngine`、`render_docx`、`edit_bindings`、`expanded_markdown`、`plain`、`resource_path`、`image_target`
+- **引擎与辅助工具**：`RenderEngine`、`render_docx`、`edit_bindings`、`plain`、`resource_path`、`image_target`
 - **组合辅助**（`typeast.builtins`）：`assemble(ctx, children)`
 - **Word 排版辅助**（`typeast.workspace.word`）：`AppliedWordLayout(data)`
 - **DOCX XML 差异对比**（`typeast.builtins.hooks.docx_diff`）：`compare_docx(baseline_bytes, target_bytes, base_label="baseline", deletions="comments")`
@@ -177,7 +174,7 @@ from typeast.engine.metadata import (
 ```
 
 - `merge_metadata` 按 Typeast 规则（映射递归合并，列表与标量替换）合并参数。
-- `to_meta` 与 `from_meta` 在 Python 原生值与 Pandoc JSON 元数据之间转换（注意：在 `RenderEngine.render()` 和 `expand()` 的 Pandoc JSON 边界上数值会转为文本）。
+- `to_meta` 与 `from_meta` 在 Python 原生值与 Pandoc JSON 元数据之间转换（注意：在 `RenderEngine.render()` 和 `parse()` 的 Pandoc JSON 边界上数值会转为文本）。
 - `metadata_mapping`、`metadata_list`、`metadata_bool` 与 `metadata_text` 校验并读取指定类型，报错时附带传入的字段名。
 
 ## 进度回调与日志

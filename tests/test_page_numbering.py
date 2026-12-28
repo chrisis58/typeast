@@ -1,4 +1,4 @@
-"""Exercise DOCX page numbering through real Pandoc, sections and Markdown export."""
+"""Exercise DOCX page numbering through real Pandoc and nested sections."""
 from io import BytesIO
 from zipfile import ZipFile
 import os
@@ -11,7 +11,7 @@ from docx.oxml.ns import qn
 import yaml
 
 from typeast.engine import nodes
-from typeast import RenderEngine, expanded_markdown, render_docx, renderer
+from typeast import RenderEngine, render_docx, renderer
 from typeast.workspace import publish, configure_pandoc
 
 
@@ -140,12 +140,9 @@ class PageNumberingTests(unittest.TestCase):
         doc = Document(BytesIO(data))
         self.assertFalse(doc.sections[-1].footer._element.xpath('.//w:fldSimple | .//w:instrText'))
 
-    def test_expanded_roundtrip_preserves_nested_page_numbering(self):
+    def test_parse_preserves_nested_page_numbering(self):
         entry = self.grouped_entry()
-        expected = self.sections(render_docx(entry, engine=RenderEngine(chapter)))
-        expanded = self.root / 'expanded.md'
-        expanded.write_bytes(expanded_markdown(entry, self.root, engine=RenderEngine(chapter)))
-        tree = RenderEngine(chapter).expand(expanded)
+        tree = RenderEngine(chapter).parse(entry)
         self.assertNotIn('page-numbering', tree['meta'])
         self.assertIn('page-numbering', tree['meta']['docx']['c'])
         locals_ = [yaml.safe_load(text) for attr, text in nodes(tree['blocks'], 'CodeBlock')
@@ -153,17 +150,13 @@ class PageNumberingTests(unittest.TestCase):
         self.assertTrue(any('page-numbering' in value.get('docx', {}) for value in locals_))
         self.assertTrue(all('page-numbering' not in value for value in locals_ if 'typeast' in value))
         self.assertTrue(any('page-numbering' in value for value in locals_ if 'typeast' not in value))
-        self.assertEqual(self.sections(render_docx(expanded, engine=RenderEngine(chapter))), expected)
 
-    def test_exported_flow_inside_another_layout_retains_sources_and_page_numbers(self):
+    def test_composed_flow_inside_another_layout_retains_sources_and_page_numbers(self):
         self.write('a.md', {'docx': {'page-numbering': {'start': 9}}})
         self.write('b.md')
         inner = page_layout('page-numbering: {format: upperRoman, start: 1}', '[A](a.md){.compose}\n\n[B](b.md){.compose}')
-        entry = self.write('group.md', body=inner)
-        directory = self.root / 'copies'
-        directory.mkdir()
-        (directory / 'copy.md').write_bytes(expanded_markdown(entry, directory))
-        book = self.write('book.md', body=page_layout('{}', '[Group](copies/copy.md){.compose}'))
+        self.write('group.md', body=inner)
+        book = self.write('book.md', body=page_layout('{}', '[Group](group.md){.compose}'))
         calls = []
 
         def observe(ctx, blocks):

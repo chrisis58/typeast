@@ -58,7 +58,7 @@ The `.equation` class is optional. A different class, `renderer` or `layout` bin
 - The hook sees the full document after [composition](compose.md). A reference can precede its target or live in another chapter. Repeated templates use the instance IDs and local links already resolved by the parser.
 - Only empty local links to recognized objects receive text. Explicit labels keep their formatting. Links to headings, other existing anchors and external files keep their usual meaning.
 - `typeast check manuscript/main.md` catches duplicate target IDs and empty local links to missing IDs. A labeled link can refer to an anchor a later renderer will create.
-- The hook report records counts by kind in `targets`, matching links in `links` and automatic labels in `filled`. `RenderEngine.expand()` stops before this hook.
+- The hook report records counts by kind in `targets`, matching links in `links` and automatic labels in `filled`. `RenderEngine.parse()` stops before this hook.
 
 ## Use the index in a renderer
 

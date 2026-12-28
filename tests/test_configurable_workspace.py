@@ -199,7 +199,7 @@ docx:
         engine = WorkspaceEngine(self.root, source)
         engine.register(reader, writer)
         engine.register_styles(style, renderers={'style-writer'})
-        self.assertNotIn('docx', engine.expand(read)['meta'])
+        self.assertNotIn('docx', engine.parse(read)['meta'])
         doc = Document(BytesIO(render_docx(source, engine=engine)))
         paragraph = next(p for p in doc.paragraphs if p.text == 'Written.')
         self.assertEqual(paragraph.style.name, '测试正文')

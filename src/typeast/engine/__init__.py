@@ -10,7 +10,6 @@ from .extensions import (
 )
 from .inputs import BuildInput
 from .layouts import LayoutContext
-from .markdown import expanded_markdown
 from .metadata import parse_yaml_metadata, plain
 from .options import CliOption
 from .parameters import Metadata
@@ -28,11 +27,11 @@ class RenderEngine(RenderPipeline):
     """Assemble the default rendering extensions and caller-supplied handlers."""
 
     def __init__(self, *handlers, progress=None):
-        from ..builtins import RENDER_EXTENSIONS, markdown, render_markdown
+        from ..builtins import RENDER_EXTENSIONS, composable_markdown, render_markdown
         from ..builtins.layouts import PageDefaults
 
         self._docx_defaults = PageDefaults
 
         super().__init__(*RENDER_EXTENSIONS, *handlers, progress=progress,
-                         default_parser=markdown.__typeast_parser__.name,
+                         default_parser=composable_markdown.__typeast_parser__.name,
                          default_renderer=render_markdown.__typeast_renderer__.name)

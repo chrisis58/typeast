@@ -75,7 +75,7 @@ publish(
 
 ### 命名空间与优先级
 
-- **四类命名空间**：`params.parser.NAME`、`params.renderer.NAME`、`params.layout.NAME` 与 `params.hook.NAME`。同名解析器与渲染器（如 `markdown`）彼此独立；六个 Hook 阶段共享同一注册表；模板别名沿用解析后的目标名称。
+- **四类命名空间**：`params.parser.NAME`、`params.renderer.NAME`、`params.layout.NAME` 与 `params.hook.NAME`。同名解析器与渲染器彼此独立。六个 Hook 阶段共享同一注册表。模板别名沿用解析后的目标名称。
 - **合并顺序**：入口遵循[工作区合并优先级](../guide/workspace-and-config#配置合并优先级)。命令行中的 `--set` 与扩展选项按书写顺序合并（同一叶子字段后者覆盖前者；未传选项不写入默认值）。
 - **局部覆盖**：子模板或 Div 上直接写的局部属性覆盖当前实例的入口默认值；局部显式 `params.<类别>.<名称>` 优先于局部简写。非字符串类型写在开头的 [`.typeast-params` 块](../builtins/markdown)中。
 
@@ -136,4 +136,4 @@ def measure_edition(ctx):
 核心保证：
 
 - 选定目录提供正文、配置和插件选项，但插件代码加载与发布目标路径始终以受信任的宿主工作区（`ctx.input.original`）为准。
-- 在 `pre-publish` 中，`ctx.render_bytes(...)` 执行一次仅到 `post-render` 的隔离渲染（继承本次覆盖值与跳过列表，不写文件与报告，也不重入发布）。如果对比版本的 profile 名称可能不同，可传入 [profile 选择函数](../reference/python-api#workspace-expansion)。
+- 在 `pre-publish` 中，`ctx.render_bytes(...)` 执行一次仅到 `post-render` 的隔离渲染（继承本次覆盖值与跳过列表，不写文件与报告，也不重入发布）。如果对比版本的 profile 名称可能不同，可传入 [profile 选择函数](../reference/python-api#workspace-parse)。
