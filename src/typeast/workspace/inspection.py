@@ -6,9 +6,9 @@ import unicodedata
 from importlib import import_module, resources
 from pathlib import Path
 
-from typeast.engine.diagnostics import DiagnosticError
+from typeast.engine.diagnostics import DiagnosticError, match_trail
 from typeast.engine.extensions import HOOK_KINDS
-from typeast.engine.selectors import attributes, compile_selector
+from typeast.engine.selectors import compile_selector
 from .config import resolve_workspace
 from .inputs import open_input
 from .pipeline import WorkspaceEngine, initialize_workspace
@@ -204,6 +204,8 @@ class _PlanEngine(WorkspaceEngine):
         self.templates = []
         self.parts = []
         self.ast_schedule = {}
+        self.query = None
+        self._before = None
         super().__init__(*args, **kwargs)
 
     def resolve_template(self, template):
@@ -232,25 +234,99 @@ class _PlanEngine(WorkspaceEngine):
         }
         return result
 
+    def _prepare_render(self, parsed, steps):
+        if self.query is not None:
+            # Take a snapshot before pre-render mutates the tree. Retaining the
+            # frames also prevents Python from reusing the IDs of removed nodes.
+            self._before = parsed[2].frames
+            self._preview = self._matches(self._before, ('transform', 'write', 'layout'))
+        return super()._prepare_render(parsed, steps)
 
-def inspect_pipeline(source, *, explain=None, config=None, profile=None, overrides=None, output=None, input=None, skip_hooks=()):
-    """Execute check through post-parse and return a JSON-compatible plan for publication."""
-    plan, _ = _pipeline_plan(source, explain=explain, config=config, profile=profile, overrides=overrides,
-                             output=output, input=input, skip_hooks=skip_hooks)
+    def _matches(self, frames, stages):
+        return {key: dict(path=str(frame.path), **self._index.explain(frame, stages))
+                for key, frame in frames.items() if self.query.score(frame) is not None}
+
+    def describe_rules(self, plan):
+        counts = {}
+        frames = self.scopes.frames
+        for frame in frames.values():
+            for rules in frame.rules.values():
+                for rule in rules:
+                    counts[rule] = counts.get(rule, 0) + 1
+        plan['rules'] = [dict(**rule.describe(), matches=count) for rule, count in counts.items()]
+        if self.query is None:
+            return
+        if self._before is None:
+            matches = self._matches(frames, ('transform', 'write', 'layout'))
+        else:
+            # Only Write and Layout resolve against the final tree. A generated
+            # node must never be presented as having run a Transform.
+            matches = self._matches(frames, ('write', 'layout'))
+            for key, item in self._preview.items():
+                item['final_index'] = frames[key].index if key in frames else None
+            for key, item in matches.items():
+                item['post_parse_index'] = self._before[key].index if key in self._before else None
+            plan['explain_post_parse'] = list(self._preview.values())
+            self._before = self._preview = None
+        plan['explain'] = list(matches.values())
+
+
+def _transform_counts(records):
+    # Trace records may contain arbitrary reports and exports. Only expose
+    # declaration data and counts of callbacks that actually ran.
+    counts = {}
+    for record in records:
+        key = record['plugin'], record['name']
+        if key not in counts:
+            counts[key] = {k: record[k] for k in ('name', 'plugin', 'selector', 'key', 'when')}
+            counts[key].update(calls=0, deferred=0)
+        counts[key]['calls'] += 1
+        counts[key]['deferred'] += record.get('deferred', {}).get('count', 0)
+    return list(counts.values())
+
+
+def inspect_pipeline(source, *, explain=None, final=False, config=None, profile=None, overrides=None,
+                     output=None, input=None, skip_hooks=()):
+    """Preview rules after post-parse, or run through the final AST with final=True.
+
+    Final inspection executes pre-render, Transform and deferred callbacks once.
+    Write and Layout are planned only. No DOCX is produced.
+    """
+    plan, _ = _pipeline_plan(source, explain=explain, final=final, config=config, profile=profile,
+                             overrides=overrides, output=output, input=input, skip_hooks=skip_hooks)
     return plan
 
 
-def _pipeline_plan(source, *, explain=None, config, profile, output, input=None, skip_hooks=(), overrides=None):
+def _original_path(selected, path):
+    path = Path(path)
+    if path.is_relative_to(selected.root):
+        return str(selected.original.root / path.relative_to(selected.root))
+    return str(path)
+
+
+def _pipeline_plan(source, *, explain=None, final=False, config, profile, output, input=None,
+                   skip_hooks=(), overrides=None):
     """Collect per-hook Word requirements in the same pass, outside the public plan."""
+    query = compile_selector(explain) if explain is not None else None
     with open_input(source, config, input) as (selected, project):
         engine, source_root, version = initialize_workspace(selected.source, project, profile=profile,
                                                             engine_type=_PlanEngine)
+        engine.input = selected
         engine.skip_hooks = skip_hooks
-        return _inspect_plan(engine, source_root, version, selected, output, overrides, explain)
+        engine.query = query
+        try:
+            return _inspect_plan(engine, source_root, version, selected, output, overrides, final)
+        except DiagnosticError as error:
+            if selected.provider and error.path:
+                error.path = _original_path(selected, error.path)
+            raise
 
 
-def _inspect_plan(engine, source_root, version, selected, output, overrides, explain):
-    engine.check_assembly(overrides=overrides)
+def _inspect_plan(engine, source_root, version, selected, output, overrides, final):
+    if final:
+        engine.render(engine.entry, overrides=engine._options(overrides))
+    else:
+        engine.check_assembly(overrides=overrides)
     relative = engine.entry.relative_to(source_root)
     destination = (Path(output) if output else engine.output_path(relative, root=selected.original.root)).resolve()
     if destination.suffix.lower() != '.docx':
@@ -271,37 +347,20 @@ def _inspect_plan(engine, source_root, version, selected, output, overrides, exp
                 output_read_only=engine.output_read_only, pandoc=version,
                 requires_word=bool(word_steps),
                 plugins=[item['factory'] for item in engine.config.get('plugins', [])])
-    counts = {}
-    for frame in engine.scopes.frames.values():
-        for rules in frame.rules.values():
-            for rule in rules:
-                counts[rule] = counts.get(rule, 0) + 1
-    plan['rules'] = [dict(**rule.describe(), matches=count) for rule, count in counts.items()]
-    if explain is not None:
-        selector = compile_selector(explain)
-        plan['explain'] = []
-        for frame in engine.scopes.frames.values():
-            if selector.score(frame) is not None:
-                identifier, classes, _ = attributes(frame.node)
-                candidates = engine._index.resolve(frame, ('transform', 'write', 'layout'), explain=True)
-                plan['explain'].append(dict(node=frame.kind, index=frame.index, id=identifier, classes=classes,
-                                            path=str(frame.path), candidates=candidates))
+    plan['ast_stage'] = 'final' if final else 'post-parse'
+    if final:
+        plan['transforms'] = _transform_counts(engine.trace.rules)
+    engine.describe_rules(plan)
     if selected.provider:
         plan['input'] = {'provider': selected.provider, 'identity': selected.identity}
         plan['source'], plan['config'] = str(selected.original.source), str(selected.original.config)
-        def original(path):
-            path = Path(path)
-            if path.is_relative_to(selected.root):
-                return str(selected.original.root / path.relative_to(selected.root))
-            return str(path)
-
-        for group in ('templates', 'layouts', 'parts', 'explain'):
+        for group in ('templates', 'layouts', 'parts', 'explain', 'explain_post_parse'):
             for item in plan.get(group, ()):
                 if 'path' in item:
-                    item['path'] = original(item['path'])
+                    item['path'] = _original_path(selected, item['path'])
         for steps in plan['ast_schedule'].values():
             for step in steps:
-                step['paths'] = [original(path) for path in step['paths']]
+                step['paths'] = [_original_path(selected, path) for path in step['paths']]
     return plan, word_steps
 
 
@@ -435,16 +494,46 @@ def format_inspection(kind, result):
     print(f"Pandoc  {result['pandoc']}   Word steps  {result['requires_word']}")
 
 
-def rule_lines(plan):
-    yield 'Rule preview after post-parse'
-    for rule in plan['rules']:
-        yield f"  {rule['stage']}  {rule['name']}  {rule['selector']}  matches={rule['matches']}"
-    for node in plan.get('explain', []):
-        label = '#' + node['id'] if node['id'] else ''
-        label += ''.join('.' + name for name in node['classes'])
-        yield f"  {node['node']}{label}  {node['path']}"
+def _explanation(rows, path_format):
+    if not rows:
+        yield '  No nodes match the selector.'
+    for node in rows:
+        trail = match_trail(node)
+        reference = ''
+        if 'final_index' in node:
+            index = node['final_index']
+            reference = 'removed' if index is None else f'final node {index}'
+        if 'post_parse_index' in node:
+            index = node['post_parse_index']
+            reference = 'new' if index is None else f'post-parse node {index}'
+        label = f"node {node['index']}" + (f" ({reference})" if reference else '')
+        yield f"  {label}  {trail}  {path_format(node['path'])}"
+        if not node['candidates']:
+            yield '    No matching rules.'
         for row in node['candidates']:
             status = 'selected' if row['selected'] else 'overridden'
+            if row['reason'] == 'equal_priority':
+                status = 'tie'
             score = ','.join(map(str, row['specificity']))
             yield (f"    {status}  {row['stage']}  {row['name']}  {row['selector']}  "
                    f"key={row['key']}  plugin={row['plugin']}  specificity={score}  {row['reason']}")
+
+
+def rule_lines(plan, *, path_format=str):
+    final = plan.get('ast_stage') == 'final'
+    if final:
+        yield 'Executed transforms'
+        if not plan['transforms']:
+            yield '  None'
+        for rule in plan['transforms']:
+            yield (f"  {rule['when']}  {rule['name']}  {rule['selector']}  "
+                   f"calls={rule['calls']}  deferred={rule['deferred']}")
+    yield 'Final AST - Write and Layout plan' if final else 'Rule preview after post-parse'
+    for rule in plan['rules']:
+        yield f"  {rule['stage']}  {rule['name']}  {rule['selector']}  matches={rule['matches']}"
+    if 'explain_post_parse' in plan:
+        yield 'Selector matches after post-parse (preview)'
+        yield from _explanation(plan['explain_post_parse'], path_format)
+        yield 'Selector matches on the final AST'
+    if 'explain' in plan:
+        yield from _explanation(plan['explain'], path_format)

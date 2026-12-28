@@ -26,6 +26,9 @@ check(source)
 # Pipeline plan without rendering
 plan = inspect_pipeline(source, explain="Div.keep-together")
 
+# Run AST callbacks and inspect the final Write and Layout matches
+final_plan = inspect_pipeline(source, final=True, explain="Div.keep-together")
+
 # Catalog / packaged help inspection
 detail = inspect_extensions("rules", name="keep-together", lang="zh-CN", config=config)
 
@@ -48,7 +51,7 @@ output_path = publish(
 - **`render(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=(), output=None, progress=None)`** — runs through `post-render` and writes an intermediate DOCX to an unused path.
 - **`render_bytes(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=(), progress=None)`** — returns post-render DOCX `bytes` in memory without writing files or reports or resolving publication hooks.
 - `check(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=())` checks through `post-parse`, validates the rule plan and returns the entry path.
-- `inspect_pipeline(source, *, explain=None, config=None, profile=None, overrides=None, output=None, input=None, skip_hooks=())` returns a plan. Pass a selector to add per-node candidates and the selection result in `plan["explain"]`.
+- `inspect_pipeline(source, *, explain=None, final=False, config=None, profile=None, overrides=None, output=None, input=None, skip_hooks=())` previews the tree after `post-parse` by default. With `final=True` it also runs `pre-render`, Transform and `defer`. Plugins can have side effects. `plan["transforms"]` counts actual calls and `plan["rules"]` plans Write and Layout. Supply `explain` to follow the same node between `plan["explain_post_parse"]` and `plan["explain"]`. See [inspection fields](./cli#inspect-final).
 - **`inspect_extensions(kind=None, *, name=None, config=None, builtins=False, lang="en")`** — queries registered extension metadata and packaged help.
 
 ### Extension options and document inputs
@@ -59,7 +62,7 @@ Import `Metadata`, `CliOption`, `BuildInput` and `input_provider` from `typeast`
 
 ### Parse an entry with workspace settings {#workspace-parse}
 
-Run this example at the root of a workspace with a `draft` profile. `parse()` returns the assembled Pandoc JSON. `inspect_pipeline()` runs through `post-parse` and returns the build plan.
+Run this example at the root of a workspace with a `draft` profile. `parse()` returns the assembled Pandoc JSON. `inspect_pipeline()` runs by default through `post-parse` and returns the build plan.
 
 ```python
 from pathlib import Path

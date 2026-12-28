@@ -12,8 +12,8 @@ The unboxed symbols represent data. Solid borders mark the pipeline stages. The 
 | --- | --- | --- |
 | **INIT** | Read `[tool.typeast]`, locate the entry, check Pandoc and load built-ins followed by the declared plugins in order. | `typeast inspect rules` can show the catalog without parsing a document. |
 | **LOAD** | Merge workspace defaults, YAML includes, front matter, profile and explicit overrides. Resolve output settings and queues. | A file and a composition both default to `composable-markdown`. |
-| **PARSE** | Run `pre-parse`, parse the entry and its children, then run `post-parse` on the combined tree. | `check` and `inspect pipeline` preview the rules here. |
-| **RENDER** | Run `pre-render`, Transform and deferred work. Match Write and Layout against the final tree. Pandoc processes citations and generates the DOCX. Apply styles, run Write, establish sections, run Layout, then `post-render`. | `typeast render` writes the draft. |
+| **PARSE** | Run `pre-parse`, parse the entry and its children, then run `post-parse` on the combined tree. | `check` and the default `inspect pipeline` query preview rules here. |
+| **RENDER** | Run `pre-render`, Transform and deferred work. Match Write and Layout against the final tree. Pandoc processes citations and generates the DOCX. Apply styles, run Write, establish sections, run Layout, then `post-render`. | [`inspect pipeline --final`](../reference/cli#inspect-final) stops after planning rules on the final AST. `typeast render` continues to write the draft. |
 | **PUBLISH** | Run `pre-publish`, publish the DOCX and report under the output lock, then run `post-publish` with real paths. | `typeast publish` completes publication. |
 
 ## Choose an extension point

@@ -51,6 +51,7 @@ Every document command (`inspect pipeline`, `check`, `render`, `publish`) requir
 | Discover extensions & CLI flags | `typeast inspect --json` | Lists `inputs`, `parsers`, `rules`, `styles`, `hooks` |
 | Read exact extension help | `typeast inspect <kind> <name> --json` | Returns `detail.documentation`, `detail.cli`, `detail.styles` |
 | Inspect effective queues & rules | `typeast inspect pipeline <entry.md> --explain "Table" --json` | Shows `queues`, `parts`, `rules`, `explain`, `requires_word` after `post-parse` |
+| Trace final matches | `typeast inspect pipeline <entry.md> --final --explain "Table" --json` | Runs AST callbacks, which can have side effects. Compare `explain_post_parse` and `explain`. |
 | Fast preflight validation | `typeast check <entry.md> --json` | Checks the AST and rule plan without running rule callbacks |
 | Fast DOCX render (no publish hooks) | `typeast render <entry.md> -o <new.docx> --progress plain` | Runs through `post-render`; target path must not exist yet |
 | Draft publication (skip Word/diff) | `typeast publish <entry.md> --profile draft --progress plain` | Use when workspace defines a `draft` profile |
@@ -77,7 +78,7 @@ When `check --json` or `inspect pipeline --json` returns `"ok": false`, read `di
 Key error categories to distinguish:
 
 - **Config & queue errors** (`invalid_workspace`, `invalid_toml`, `invalid_template`, `unknown_profile`, `wrong_hook_stage`, `inactive_hook`, `frozen_entry_config`): Check `pyproject.toml`, YAML includes, entry front matter, and ensure extensions never mutate reserved entry controls (`build`, `profiles`, `include`) after load.
-- For `rule_conflict`, compare keys and selectors with `inspect pipeline --explain`. Check `layout_conflict` against the declared write targets. Run `render` or `publish` to exercise `pre-render`, rules, deferred callbacks and DOCX checks.
+- For `rule_conflict`, inspect `match.ast_stage`, `match.ancestors` and `match.candidates` and compare rules by key. Check `layout_conflict` against the declared write targets. Run `render` or `publish` to exercise Write, Layout and DOCX checks.
 
 #### Non-blocking warnings vs. build failures
 

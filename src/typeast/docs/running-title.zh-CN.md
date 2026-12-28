@@ -30,3 +30,11 @@ def chapter_page(ctx):
 ```
 
 在插件的 `install` 中调用 `engine.register(chapter_title, chapter_page)`。同一节重复导出同一个键会报错。原稿语法和多文件组合见 [Composable Markdown 解析器](composable-markdown.zh-CN.md)。
+
+## 选择状态的存放位置
+
+- 整篇共用的回退标题放在 `ctx.state`。每次构建都会重置。
+- 同一章的 Transform、延迟回调、Write 和 Layout 可共用该 Div 的 `ctx.local`。移动原节点会保留状态。新包装节点、替换对象和 `deepcopy` 副本都从空字典开始，即使 ID 相同。
+- 供节内其他布局使用的标题通过 `ctx.section.export` 导出。引擎根据最终树中保留的节点收集导出值。已经登记的回调仍会执行，但移除节点的导出值不会自动交给替换对象。
+
+用 `typeast inspect pipeline manuscript/main.md --final --explain "Div.chapter" --json` 检查章节是否仍匹配布局。该命令执行 AST 回调，查询结果不包含局部状态或节导出值。

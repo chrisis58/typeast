@@ -110,3 +110,5 @@ Register both functions with `engine.register(label, chapter_header)` in a plugi
 ## Build report
 
 The `rules` array records Transform and Write invocations. The `layouts` array groups Layout calls by matched scope. Each record lists the source, physical sections, total callback time and nonempty per-section reports. For a physical index `i`, read `record.get("section_ids", {}).get(str(i), i)` to find the logical scope ID. On failure the record also includes `failed_section` and `error`.
+
+If a Transform changes a container or its classes, run `typeast inspect pipeline entry.md --final --explain .page-layout --json`. It runs AST callbacks and layout parameter checks. The `layouts` list describes planned scopes and targets. Physical sections are determined after DOCX conversion. Layout can read `ctx.local` values set by Transform and Write on the same object. Layout calls on the same object share that dictionary across physical sections. After a move, the new position determines ancestry and section membership.

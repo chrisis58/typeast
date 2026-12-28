@@ -60,7 +60,7 @@ Decorators use underscores (`@pre_parse`), while YAML `build` queues use hyphens
 | --- | --- | --- | --- |
 | `@pre_parse(name)` | `build.pre-parse` | `PreParseContext` (`template`, `log`, `report`) → return same or new `Template` | `check`, `inspect pipeline`, `render`, `publish` |
 | `@post_parse(name)` | `build.post-parse` | `PostParseContext` (`ast`, `resource_base`, `log`, `report`, `advance`) → edit AST in place | `check`, `inspect pipeline`, `render`, `publish` |
-| `@pre_render(name)` | `build.pre-render` | `PreRenderContext` (`ast`, `resource_base`, `log`, `report`, `advance`) → prepare AST/resources in place | `render`, `publish` |
+| `@pre_render(name)` | `build.pre-render` | `PreRenderContext` (`ast`, `resource_base`, `log`, `report`, `advance`) → prepare AST/resources in place | `inspect pipeline --final`, `render`, `publish` |
 | `@post_render(name)` | `build.post-render` | `PostRenderContext` (`data`, `log`, `report`) → return DOCX `bytes` | `render`, `publish` |
 | `@pre_publish(name, requires_word=False, layout=False, read_only=False)` | `build.pre-publish` | `PrePublishContext` → return DOCX `bytes`, edit `ctx.document`, or return Word layout callback | `publish` |
 | `@post_publish(name, requires_word=False)` | `build.post-publish` | `PostPublishContext` (`workspace`, `profile`, `docx`, `build_report`, `log`, `report`) → return `None` or `PostPublishResult` | `publish` |
@@ -100,6 +100,7 @@ Typeast checks the parser result, the AST after each AST hook, Transform replace
 In a Transform rule, schedule a zero-argument callback with `ctx.defer(callback)` for cross-chapter references. Callbacks run in registration order after traversal and before final AST validation and Write matching.
 
 - Registering a new callback inside a deferred callback is an error.
+- A callback still runs after its node is replaced. Its captured `ctx.local` belongs to the original node. See [node lifetime](./rules#node-lifetime) for moves, copies and removal.
 - Failures identify `stage="defer"`, the rule and its source. See `engine.trace.rules` and the [build report](../reference/build-report).
 
 ## Style sets & automatic registration

@@ -51,6 +51,7 @@ typeast inspect pipeline manuscript/main.md --profile <name> --json
 | 发现扩展和 CLI 参数 | `typeast inspect --json` | 列出 `inputs`、`parsers`、`rules`、`styles`、`hooks` |
 | 查询单个扩展详情与参数 | `typeast inspect <kind> <name> --json` | 返回 `detail.documentation`、`detail.cli`、`detail.styles` |
 | 查询队列和规则 | `typeast inspect pipeline <entry.md> --explain "Table" --json` | 查看 `post-parse` 后的 `queues`、`parts`、`rules`、`explain` 和 `requires_word` |
+| 核对最终匹配 | `typeast inspect pipeline <entry.md> --final --explain "Table" --json` | 执行 AST 回调，可能有副作用。比较 `explain_post_parse` 和 `explain` |
 | 快速预检 | `typeast check <entry.md> --json` | 校验 AST 和规则计划，不执行规则回调 |
 | 快速生成中间 DOCX | `typeast render <entry.md> -o <new.docx> --progress plain` | 执行到 `post-render`；目标路径必须尚不存在 |
 | 草稿发布（跳过 Word/比对） | `typeast publish <entry.md> --profile draft --progress plain` | 适用于工作区已定义 `draft` profile 的情况 |
@@ -77,7 +78,7 @@ typeast inspect pipeline manuscript/main.md --profile <name> --json
 需要区分两类常见失败边界：
 
 - **配置与队列错误**（`invalid_workspace`、`invalid_toml`、`invalid_template`、`unknown_profile`、`wrong_hook_stage`、`inactive_hook`、`frozen_entry_config`）：核对 `pyproject.toml`、YAML `include`、入口 frontmatter，并确认扩展未在加载后修改保留的入口控制字段（`build`、`profiles`、`include`）。
-- 遇到 `rule_conflict` 时，用 `inspect pipeline --explain` 核对键与选择器。遇到 `layout_conflict` 时，核对布局声明的写入目标。运行 `render` 或 `publish` 才能验证 `pre-render`、规则回调、延迟操作和 DOCX 完整性。
+- 遇到 `rule_conflict` 时，查看 `match.ast_stage`、`match.ancestors` 和 `match.candidates`，按键核对候选规则。遇到 `layout_conflict` 时，核对布局声明的写入目标。运行 `render` 或 `publish` 验证 Write、Layout 和 DOCX 完整性。
 
 #### 非阻断式警告与构建报告核查
 

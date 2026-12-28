@@ -17,3 +17,5 @@
 Pandoc 生成 Div。转换后，规则为组内段落开启 Word 的“段中不分页”，除末段外再设置“与下段同页”，并禁止表格的行跨页拆分。内容超过一页时，实际分页由 Word 决定。
 
 单独构建子章节和组合全文都会应用这条规则。插件可以用 `@write(".appendix Div.keep-together", key="pagination.keep-together")` 局部覆盖它，通过 `ctx.elements` 遍历范围内的原生段落和表格。
+
+用 `typeast inspect pipeline manuscript/main.md --final --explain "Div.keep-together" --json` 检查最终 AST 上的 `ancestors`、候选规则和覆盖原因。`--final` 执行 AST 回调，不会写入 Word。若 Transform 用新的同页组包裹原节点，新 Div 的 `ctx.local` 从空字典开始，内部保留的原节点各自延续原有状态。

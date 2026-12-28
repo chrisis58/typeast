@@ -2,6 +2,15 @@
 from contextlib import contextmanager
 
 
+def match_trail(match):
+    """Format the selector-visible path from a rule match snapshot."""
+    def label(item):
+        suffix = '#' + item['id'] if item['id'] else ''
+        return item['node'] + suffix + ''.join('.' + name for name in item['classes'])
+
+    return ' > '.join(label(item) for item in [*match['ancestors'], match])
+
+
 class DiagnosticError(ValueError):
     def __init__(self, code, message, *, path=None, field=None, hint=None, stage=None, extension=None):
         self.code = code
@@ -12,6 +21,7 @@ class DiagnosticError(ValueError):
         self.stage = stage
         self.extension = extension
         self.cycle = ()
+        self.match = None
         super().__init__(message)
 
     @classmethod
@@ -22,8 +32,22 @@ class DiagnosticError(ValueError):
         error.cycle = paths
         return error
 
+    @property
+    def match_location(self):
+        if not self.match:
+            return None
+
+        match = self.match
+        location = f"{match['ast_stage']} AST, node {match['index']} ({match_trail(match)})"
+        for rule in match['candidates']:
+            if rule['selected'] and rule['stage'] == self.stage and rule['name'] == self.extension:
+                return f"{location}, selector {rule['selector']!r}"
+        return location
+
     def __str__(self):
         message = self.message
+        if self.match:
+            message = f'{message} at {self.match_location}'
         if self.path and not message.startswith(self.path):
             message = f'{self.path}: {message}'
         label = f'{self.stage} {self.extension}' if self.extension else self.stage
@@ -36,6 +60,8 @@ class DiagnosticError(ValueError):
 
     def as_dict(self):
         result = dict(code=self.code, message=self.message, path=self.path, field=self.field, hint=self.hint)
+        if self.match:
+            result['match'] = self.match
         if self.stage:
             result.update(stage=self.stage, extension=self.extension)
         return result

@@ -30,3 +30,11 @@ def chapter_page(ctx):
 ```
 
 Register both functions with `engine.register(chapter_title, chapter_page)` in the plugin's `install` method. A second export with the same key in a section is an error. For source syntax and composition see the [Composable Markdown parser](composable-markdown.md).
+
+## Choose where to store a title
+
+- Keep the document fallback in `ctx.state`. It resets on each build.
+- Transform, deferred callbacks, Write and Layout on the same chapter Div can share `ctx.local`. Moving the object preserves state. New wrappers, replacements and `deepcopy` copies start empty even with the same ID.
+- Use `ctx.section.export` for titles needed by other layouts in the section. Typeast collects exports from nodes retained in the final tree. Scheduled callbacks still run, but a replacement does not inherit a removed node’s exports.
+
+Use `typeast inspect pipeline manuscript/main.md --final --explain "Div.chapter" --json` to check whether chapters still match the layout. This runs AST callbacks and omits local state and section export values from the results.

@@ -110,7 +110,7 @@ For [SVG rasterization](../builtins/svg-rasterize), inspect `svg-rasterize.repor
 
 ### Inspect individual rule calls
 
-The `rules` list follows the actual invocation order. A Transform records `when` as `enter` or `leave`. The node’s `index` refers to the AST for that pass and may change after replacements. Use the source, native ID and selector to identify content. The callback’s own duration is `elapsed_seconds`. A [deferred callback](../extending/lifecycle-and-hooks#deferred-rendering) adds a `deferred` record with a separate count, status and duration.
+The `rules` list follows the actual invocation order. A Transform records `when` as `enter` or `leave`. Transform indices refer to the tree after `pre-render`. Write indices refer to the final AST. Two different objects can have the same index across passes. Use [`--final --explain`](./cli#inspect-final) to follow objects within one inspection. Typeast does not automatically record `ctx.local` values. The callback’s own duration is `elapsed_seconds`. A [deferred callback](../extending/lifecycle-and-hooks#deferred-rendering) adds a `deferred` record with a separate count, status and duration.
 
 ```python
 for call in data["rules"]:
@@ -146,6 +146,8 @@ for call in data["rules"]:
   ]
 }
 ```
+
+When planning a node fails with `rule_conflict`, `unsupported_write_target` or an invalid layout, inspect `diagnostics[].match`. Its `ast_stage` identifies preview (`post-parse`), Transform selection (`pre-render`) or final Write and Layout selection (`final`). Locate the node using `index`, `node`, `id`, `classes` and `ancestors`. Compare selectors by `key` in `candidates`. Tied candidates have `reason: "equal_priority"` and none is selected. Python exposes the same data in `DiagnosticError.match`.
 
 ### Diagnostic codes {#diagnostic-codes}
 

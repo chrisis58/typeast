@@ -47,7 +47,7 @@ tree = WorkspaceEngine(Path.cwd(), source).parse(source)
 | `typeast check manuscript/main.md` | 还会运行入口的 `post-parse` 队列，预检规则匹配，不写 DOCX。 |
 | `engine.render(source)` | 继续执行 `pre-render`、Transform 规则和延迟回调，返回最终 Pandoc 树。此时尚未调用 Write 和 Layout。 |
 
-运行 `typeast inspect pipeline manuscript/main.md --explain "Div.example"`，查看 `post-parse` 后预计命中的规则。随后执行的 Transform 还可能为 Write 或 Layout 生成新节点。
+用 `typeast inspect pipeline manuscript/main.md --explain "Div.example"` 预览 `post-parse` 后的匹配。加上 `--final --json` 后，查询还会执行 `pre-render`、Transform 和延迟回调，插件可能产生副作用。`explain_post_parse` 保留预览，`explain` 显示最终 AST 上的 Write 和 Layout 候选。查询不生成 DOCX。
 
 ## Frontmatter 与文档字段
 

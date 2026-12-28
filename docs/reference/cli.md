@@ -12,6 +12,7 @@
 | `typeast inspect styles [NAME]` | Named style sets | Counts & users, or style keys & Python default definitions |
 | `typeast inspect pipeline entry.md` | Through `post-parse` and rule planning | Effective queues, sources, matched rules and publication plan |
 | `typeast check entry.md` | Same preflight checks | Validates assembly, cycles, rule selection and queues |
+| `typeast inspect pipeline entry.md --final` | Through the final AST | Executed transforms and the final Write and Layout plan |
 | `typeast render entry.md` | Through `post-render` | Intermediate DOCX (requires an unused path) |
 | `typeast publish entry.md` | Full pipeline (`pre-publish` + `post-publish`) | Final DOCX, matching `.build.json`, and post-publish actions |
 | `typeast clean` | Workspace `output-dir` | Empties the directory. Preview with `--dry-run`. |
@@ -38,6 +39,7 @@ For a single `entry.md`, add an empty `[tool.typeast]` table to `pyproject.toml`
 | `-o, --output file.docx` | `inspect pipeline`, `render`, `publish` | Override final output path |
 | `--dry-run` | `clean` | List every file, link and subdirectory that would be removed |
 | `--explain SELECTOR` | `inspect pipeline` | Show matching nodes, candidate rules, specificity and selected rules |
+| `--final` | `inspect pipeline` | Run AST callbacks and inspect final matches. Pair with `--explain` to compare the two trees |
 | `--format {auto,rich,plain}` | `inspect`, `check`, `init`, `clean` | Choose how to display results and diagnostics |
 | `--json` | `init`, `inspect`, `check` | Emit a single UTF-8 JSON object (`schema_version: 1`) to stdout |
 | `--progress {auto,rich,plain}` | `publish`, `render` | Choose how to display progress on stderr |
@@ -77,7 +79,7 @@ Set `NO_COLOR` to keep the layout without colors. Redirected `inspect` output us
 
 ### Extension diagnostics {#extension-diagnostics}
 
-`check --json` and `inspect pipeline --json` use the same preflight checks through `post-parse`. When a callback fails, look for `stage` and `extension` on its diagnostic. These fields are omitted for errors outside an extension. For example, a hook that writes a string in place of the first block produces a diagnostic like this in `diagnostics`.
+By default, `check --json` and `inspect pipeline --json` use the same preflight checks through `post-parse`. When a callback fails, look for `stage` and `extension` on its diagnostic. These fields are omitted for errors outside an extension. For example, a hook that writes a string in place of the first block produces a diagnostic like this in `diagnostics`.
 
 ```json
 {
@@ -91,7 +93,7 @@ Set `NO_COLOR` to keep the layout without colors. Redirected `inspect` output us
 }
 ```
 
-`invalid_parser_result` identifies a malformed parser document. A malformed Transform replacement fails AST validation. Use `render` or `publish` to exercise `pre-render` hooks and the rule callbacks. See [extension boundaries](../extending/lifecycle-and-hooks#ast-validation).
+`invalid_parser_result` identifies a malformed parser document. A malformed Transform replacement fails AST validation. Use `--final` on `inspect pipeline` to exercise AST callbacks. Run `render` or `publish` for DOCX callbacks. See [extension boundaries](../extending/lifecycle-and-hooks#ast-validation).
 
 `check --json` also reports errors from layout declaration callbacks. During `render` or `publish`, the `defer` stage identifies deferred work or final AST validation. `invalid_docx` indicates a failed [DOCX package check](../extending/word-and-postprocess#docx-integrity). In Python, catch `typeast.DiagnosticError`, use `as_dict()` for the diagnostic and inspect `__cause__` for the original exception.
 
@@ -155,6 +157,7 @@ typeast inspect parsers composable-markdown
 typeast inspect rules keep-together --lang zh-CN
 typeast inspect rules page-layout --json
 typeast inspect pipeline manuscript/main.md --explain "Div.keep-together" --json
+typeast inspect pipeline manuscript/main.md --final --explain "Table" --json
 typeast inspect hooks word-update
 typeast inspect styles
 typeast inspect pipeline manuscript/main.md --profile draft --json
@@ -162,7 +165,7 @@ typeast inspect pipeline manuscript/main.md --profile draft --json
 
 Use `inspect parsers composable-markdown` for [syntax and AST examples](/builtins/composable-markdown). Use `inspect rules running-title` for [the title rule](/builtins/running-title). All three stages share one rule catalog. If a rule name is ambiguous, pass the identifier from the JSON catalog.
 
-`--explain` accepts a [selector](../extending/rules). It queries the tree after `post-parse`. Later hooks and transforms can change the tree before Write and Layout match. See the [build report](./build-report) for actual calls.
+`--explain` takes a [selector](../extending/rules) and lists the candidates and priorities for each matching node.
 
 - Named help defaults to English; pass `--lang zh-CN` (or `--lang zh`) for Simplified Chinese, or `--lang en` to switch back.
 - Pass `--builtins` to inspect built-ins without loading the current workspace's plugins (mutually exclusive with `--config`).
@@ -181,14 +184,22 @@ In `--json` mode:
 - Named queries return `detail` with `kind`, `docs` (resolved package reference or `null`), `cli` (declared flags, if any), and `documentation` (Markdown help, docstring, or `""`).
 - `inspect styles NAME --json` returns the Word style type, display name, and Python default options by style key in `detail.styles`.
 
+### Compare the two ASTs {#inspect-final}
+
+The default query and `check` preview rules after `post-parse`. For example, if a Transform adds `custom-style` to a table, the preview misses that new `table-header` match. Run `typeast inspect pipeline manuscript/main.md --final --explain "Table" --json` to compare both results in one invocation.
+
+`--final` continues through `pre-render`, Transform and `defer`, validates the final AST and plans Write and Layout using the same target and parameter checks as a build. Plugins can perform I/O or populate caches. The engine stops before the Write and Layout handlers, `post-render`, Word and publication. It produces no DOCX or build report.
+
+The selector runs independently on each tree. Read `final_index` in `explain_post_parse` and `post_parse_index` in `explain`. Each points to the same object in the other tree, even if it changed classes and no longer matches the query. A `null` indicates a removed or new object. Matching IDs or positions alone cannot establish [state continuity](../extending/rules#node-lifetime). See the [build report](./build-report) for actual DOCX calls.
+
 ### Reading the Rich views
 
 `inspect hooks` groups registered hooks by stage. A **Yes** in the Word column means the hook declares a desktop Word requirement. Narrow terminals stack summaries under the names. Select a name to read the bundled Markdown help with highlighted examples.
 
 `inspect pipeline` shows which hooks the selected entry and profile actually schedule. Solid lines mark engine stages and dotted lines mark hooks.
 
-- **CHECKED** covers assembly through `post-parse` and rule planning.
-- **PLANNED** starts at `pre-render`. Inspection does not render a DOCX, run Word or publish files. The output path and Word labels describe the planned publication.
+- **CHECKED** covers assembly through `post-parse` and rule planning. With `--final` it includes `pre-render`, Transform and deferred callbacks.
+- **PLANNED** starts at `pre-render` by default or at DOCX conversion with `--final`. Output paths and Word labels describe the planned publication.
 - **DOCUMENT ORDER** lists parts, IDs and classes in order. Paths within the workspace are relative to its root.
 
 ### `inspect pipeline` JSON fields
@@ -199,8 +210,11 @@ In `--json` mode:
 | `requested_parser`, `parser`, `classes` | Explicit parser if any, resolved parser and entry classes |
 | `queues` | Effective entry queues for all six hook stages |
 | `templates`, `parts`, `layouts` | Loaded sources, occurrences in order and planned layout scopes |
-| `rules` | Selected declarations and match counts |
-| `explain` | With `--explain`, matching nodes and candidates with `selected` and `specificity` |
+| `ast_stage` | `post-parse` by default or `final` with `--final` |
+| `rules` | Selected rules and matching node counts. The preview covers all three stages. The final tree covers Write and Layout only. |
+| `transforms` | With `--final`, actual Transform `calls` and `deferred` callback counts per rule |
+| `explain` | With `--explain`, matching nodes at `ast_stage`, `ancestors` from root to parent and `candidates` with `selected`, `specificity` and `reason` |
+| `explain_post_parse` | With `--final --explain`, the matching nodes and candidates after `post-parse` for comparison with `explain` |
 | `ast_schedule` | Whole-AST steps in execution order (`paths` per invocation) |
 | `output`, `output_read_only`, `requires_word` | Planned path, read-only flag, and declared Word requirements in publication queues |
 

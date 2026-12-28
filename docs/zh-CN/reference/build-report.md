@@ -110,7 +110,7 @@ Typeast 提供两套面向脚本、CI 流水线和 AI Coding Agent 的结构化 
 
 ### 查看单次规则调用
 
-`rules` 按实际调用顺序排列。Transform 的 `when` 为 `enter` 或 `leave`。节点 `index` 属于本轮遍历，替换子树后可能改变。识别内容时结合来源文件、原生 ID 和选择器。`elapsed_seconds` 记录回调本身的耗时。登记[延迟操作](../extending/lifecycle-and-hooks#deferred-rendering)时，`deferred` 单独记录数量、状态和耗时。
+`rules` 按实际调用顺序排列。Transform 的 `when` 为 `enter` 或 `leave`。Transform 的 `index` 来自 `pre-render` 后的树，Write 的序号来自最终 AST。两个序号相同也可能是不同对象。用 [`--final --explain`](./cli#inspect-final) 在一次查询中追踪对象。引擎不会自动记录 `ctx.local` 的内容。`elapsed_seconds` 记录回调本身的耗时。登记[延迟操作](../extending/lifecycle-and-hooks#deferred-rendering)时，`deferred` 单独记录数量、状态和耗时。
 
 ```python
 for call in data["rules"]:
@@ -146,6 +146,8 @@ for call in data["rules"]:
   ]
 }
 ```
+
+在规划某个节点的规则时，若出现 `rule_conflict`、`unsupported_write_target` 或无效布局等错误，查看 `diagnostics[].match`。`ast_stage` 标明预检（`post-parse`）、Transform 匹配（`pre-render`）或最终 Write 与 Layout 匹配（`final`）。结合 `index`、`node`、`id`、`classes` 和 `ancestors` 定位节点。在 `candidates` 中按 `key` 比较选择器，`reason: "equal_priority"` 表示并列的候选都未选中。Python 中可读取 `DiagnosticError.match`。
 
 ### 常见诊断码速查 {#diagnostic-codes}
 

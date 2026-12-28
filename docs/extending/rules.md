@@ -35,7 +35,7 @@ Use Pandoc type names with their original case. Selectors support type, ID, clas
 ## Order of execution
 
 1. The parser combines the document. The entry’s `post-parse` and `pre-render` hooks can edit the AST.
-2. Typeast matches Transform rules before traversal. At each node it runs `when="enter"` rules, visits children in document order, then runs `when="leave"` rules. Each matched rule runs once. Newly created nodes do not trigger another Transform pass.
+2. Typeast matches Transform rules before traversal. At each node it runs `when="enter"` rules, visits children in document order, then runs `when="leave"` rules. Each rule runs at most once on each visited node. Newly created nodes do not trigger another Transform pass.
 3. `ctx.defer(callback)` schedules a zero-argument callback after traversal. Deferred work runs in registration order. Typeast validates the final AST before conversion.
 4. Write and Layout selectors match that final tree. Pandoc converts it to DOCX. Typeast removes its temporary range markers and calls Write on the associated native objects. Descendant ranges run before containing ranges.
 5. Typeast resolves physical sections and calls the enclosing Layout rules from outside to inside on each section. `post-render` receives the completed DOCX.
@@ -89,7 +89,7 @@ Match `:root` or a document-level Div. Every matched Div establishes one scope e
 | API | Lifetime and visibility |
 | --- | --- |
 | `ctx.node`, `ctx.path` | Current node and its source path |
-| `ctx.matches(selector)` | Test the current node in its original ancestry |
+| `ctx.matches(selector)` | Test the current node with the ancestry for this pass |
 | `ctx.select(selector)` | Snapshot of matching descendants in document order |
 | `ctx.closest(selector)` | Nearest matching scope, starting with the current node, or `None` |
 | `ctx.local` | Current node’s state, shared between rules on that node |
@@ -98,9 +98,40 @@ Match `:root` or a document-level Div. Every matched Div establishes one scope e
 | `ctx.meta`, `ctx.meta.param(...)`, `ctx.meta.inject(...)` | Document fields, rule parameters and inherited values |
 | `ctx.styles`, `ctx.log`, `ctx.report` | Resolved styles, diagnostic logger and invocation report |
 
-The same file inserted twice creates two independent scopes. Local state lasts as long as its node survives. A fresh replacement has fresh state. `ctx.root` is the document scope and `ctx.root.node` is the document. The standalone `typeast.select(tree, selector)` also considers the supplied root. Results contain the original mutable nodes.
+`ctx.root` is the document scope and `ctx.root.node` is the document. The standalone `typeast.select(tree, selector)` also considers the supplied root. Results contain the original mutable nodes.
 
 For a private option, Typeast starts with the entry’s defaults, including runtime overrides. It merges outer `params` from the outside in, then the current source’s or Div’s shorthand fields, then its own `params.<stage>.<name>`. A nested `label="Local"` wins over a parent’s default label. Unchanged settings such as `size` still come from the parent.
+
+### Replacing and copying nodes {#node-lifetime}
+
+Within one build, `ctx.local` belongs to a specific Pandoc node object. Transform, deferred callbacks, Write and Layout on that object share one dictionary. An enclosing Layout sees the same dictionary each time it runs for another physical section. The next build starts fresh. Composing a file twice creates independent occurrences.
+
+| Operation | Result on the final AST |
+| --- | --- |
+| Edit in place, return `ctx.node` or move the object | Local state and section exports follow it. Write and Layout use the new ancestry, parameters and matches. |
+| Wrap the original node in a new Div | The wrapper starts empty. The original keeps its state. |
+| Return a new object or `deepcopy(ctx.node)` | Each new object starts empty, even at the same position with identical content and ID. Any original children reused in a replacement keep their own state. |
+| Return `[]` | The node leaves the tree. Already scheduled `defer` callbacks still run and can read the old state through their closure. Detached nodes contribute no Write, Layout or section exports. |
+
+If `enter` returns `[before, ctx.node, after]`, traversal continues into the original node and calls its `leave` rules. A replacement or deletion on `leave` affects only that node. Both new siblings survive. If `enter` returns only a new Div wrapping the original, traversal skips the original node’s descendants and `leave`. Wrap on `leave` to process the subtree first.
+
+Reusing an object in two positions raises `ambiguous_node`. Use `copy.deepcopy` on the subtree because a shallow copy can share children. To transfer values to a replacement explicitly, use `ctx.state` with keys specific to the plugin and occurrence. Pandoc JSON contains no `ctx.local` data.
+
+These two rules share a paragraph count on one Div. Write matches after Transform adds `counted`. If another rule later copies the Div, the copy matches too, with no saved count.
+
+```python
+from typeast import transform, write
+
+@transform("Div.note", when="leave")
+def count_paragraphs(ctx):
+    ctx.local["notes.count"] = len(ctx.select("Para"))
+    ctx.node["c"][0][1].append("counted")
+
+@write("Div.note.counted")
+def report_count(ctx):
+    if "notes.count" in ctx.local:
+        ctx.report["paragraphs"] = ctx.local["notes.count"]
+```
 
 ## Resolve competing rules
 
@@ -116,9 +147,12 @@ Distinct keys compose in registration order. Use a common key to express alterna
 typeast inspect rules
 typeast inspect rules keep-together
 typeast inspect pipeline manuscript/main.md --explain "Div.keep-together" --json
+typeast inspect pipeline manuscript/main.md --final --explain "Div.note" --json
 ```
 
-The preview shows which rules match after `post-parse` without invoking them. Candidates include `specificity`, `selected` and `reason`. A rule can lose to a workspace rule (`builtin`), a more specific selector (`lower_specificity`) or a later plugin (`earlier_plugin`). The winner is the sole match for the key (`only_match`) or has `highest_priority`. Later hooks and transforms can change the tree. See the [build report](../reference/build-report) for actual calls.
+The default query previews matches after `post-parse`. [`--final`](../reference/cli#inspect-final) also runs `pre-render`, Transform and deferred callbacks before planning Write and Layout. Plugins can have side effects. With the example above, compare `explain_post_parse` and `explain`. The same `Div.note` gains the `counted` class and its `post_parse_index` points back to the original node. Each tree numbers its nodes independently.
+
+Read `specificity`, `selected` and `reason` on each candidate. A rule can lose to a workspace rule (`builtin`), a more specific selector (`lower_specificity`) or a later plugin (`earlier_plugin`). The winner is the sole match for the key (`only_match`) or has `highest_priority`. A tie (`equal_priority`) has no winner. A tie during actual planning raises `rule_conflict`. See the [build report](../reference/build-report) for actual Write and Layout calls.
 
 ## Migrating a workspace {#migration}
 

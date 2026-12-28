@@ -12,6 +12,7 @@
 | `typeast inspect styles [NAME]` | 命名样式集 | 数量与使用方，或样式键与 Python 默认定义 |
 | `typeast inspect pipeline entry.md` | 至 `post-parse` 和规则规划 | 有效队列、来源、规则匹配与发布计划 |
 | `typeast check entry.md` | 相同的预检范围 | 校验组合链接、环路、规则选择和队列 |
+| `typeast inspect pipeline entry.md --final` | 至最终 AST | 实际执行的 Transform 和最终的 Write、Layout 计划 |
 | `typeast render entry.md` | 至 `post-render` | 中间稿 DOCX（要求目标路径尚不存在） |
 | `typeast publish entry.md` | 全流程（含 `pre-publish` 与 `post-publish`） | 成品 DOCX、配套 `.build.json` 与发布后动作 |
 | `typeast clean` | 工作区 `output-dir` | 清空目录内容，可用 `--dry-run` 预览 |
@@ -37,6 +38,7 @@
 | `--skip-hook NAME` | `inspect pipeline`、`check`、`render`、`publish` | 本次跳过指定 Hook，包括追加队列中的同名项。可多次传入 |
 | `-o, --output file.docx` | `inspect pipeline`、`render`、`publish` | 覆盖最终输出路径 |
 | `--explain SELECTOR` | `inspect pipeline` | 列出匹配的节点、候选规则、选择器优先级与选中结果 |
+| `--final` | `inspect pipeline` | 执行 AST 回调，检查最终规则匹配。与 `--explain` 合用可对照两棵树 |
 | `--dry-run` | `clean` | 列出拟删除的文件、链接和子目录 |
 | `--format {auto,rich,plain}` | `inspect`、`check`、`init`、`clean` | 选择结果与诊断信息的显示方式 |
 | `--json` | `init`、`inspect`、`check` | 向 stdout 输出单个 UTF-8 JSON 对象（`schema_version: 1`） |
@@ -77,7 +79,7 @@ typeast check manuscript/main.md --json
 
 ### 扩展诊断 {#extension-diagnostics}
 
-`check --json` 和 `inspect pipeline --json` 执行相同的预检，直到 `post-parse` 结束。回调失败时，可从诊断对象的 `stage` 和 `extension` 定位执行阶段和扩展名称。扩展之外的错误省略这两个字段。例如，某个 Hook 把第一个块替换成字符串，`diagnostics` 中就会出现如下诊断。
+默认情况下，`check --json` 和 `inspect pipeline --json` 执行相同的预检，直到 `post-parse` 结束。回调失败时，可从诊断对象的 `stage` 和 `extension` 定位执行阶段和扩展名称。扩展之外的错误省略这两个字段。例如，某个 Hook 把第一个块替换成字符串，`diagnostics` 中就会出现如下诊断。
 
 ```json
 {
@@ -91,7 +93,7 @@ typeast check manuscript/main.md --json
 }
 ```
 
-`invalid_parser_result` 表示解析器返回的文档结构有误。Transform 替换的节点也会经过 AST 校验。使用 `render` 或 `publish` 验证 `pre-render` Hook 和规则回调，详见[扩展执行边界](../extending/lifecycle-and-hooks#ast-validation)。
+`invalid_parser_result` 表示解析器返回的文档结构有误。Transform 替换的节点也会经过 AST 校验。用 `inspect pipeline` 的 `--final` 检查 AST 回调，运行 `render` 或 `publish` 验证 DOCX 回调，详见[扩展执行边界](../extending/lifecycle-and-hooks#ast-validation)。
 
 `check --json` 也会报告 Layout 声明回调的错误。执行 `render` 或 `publish` 时，`defer` 表示延迟回调或最终 AST 校验失败，`invalid_docx` 表示 [DOCX 包校验](../extending/word-and-postprocess#docx-integrity)失败。Python 调用方可捕获 `typeast.DiagnosticError`，通过 `as_dict()` 读取诊断字段，通过 `__cause__` 查看原始异常。
 
@@ -155,6 +157,7 @@ typeast inspect parsers composable-markdown
 typeast inspect rules keep-together --lang zh-CN
 typeast inspect rules page-layout --json
 typeast inspect pipeline manuscript/main.md --explain "Div.keep-together" --json
+typeast inspect pipeline manuscript/main.md --final --explain "Table" --json
 typeast inspect hooks word-update
 typeast inspect styles
 typeast inspect pipeline manuscript/main.md --profile draft --json
@@ -162,7 +165,7 @@ typeast inspect pipeline manuscript/main.md --profile draft --json
 
 用 `inspect parsers composable-markdown` 查阅[语法和 AST 示例](/zh-CN/builtins/composable-markdown)，用 `inspect rules running-title` 查阅[页眉标题规则](/zh-CN/builtins/running-title)。三个规则阶段使用同一份目录。规则名称有歧义时，可传入 JSON 目录中的标识符。
 
-`--explain` 接受[选择器](../extending/rules)，查询 `post-parse` 后的树。后续 Hook 和 Transform 可能在 Write 和 Layout 匹配前改变树结构，实际调用以[构建报告](./build-report)为准。
+`--explain` 接受[选择器](../extending/rules)，列出选中节点的候选规则与优先级。
 
 - 按名查询帮助默认输出英文，传 `--lang zh-CN`（或简写 `--lang zh`）查看简体中文，`--lang en` 切回英文。
 - 传 `--builtins` 可跳过当前工作区插件，仅查询内置扩展（与 `--config` 互斥）。
@@ -181,14 +184,22 @@ typeast inspect pipeline manuscript/main.md --profile draft --json
 - 按名查询返回 `detail`，含 `kind`、`docs`（解析后的包内引用或 `null`）、`cli`（声明的选项，如有）和 `documentation`（Markdown 正文、文档字符串或空串）。
 - `inspect styles NAME --json` 在 `detail.styles` 中按样式键给出类型、显示名与 Python 默认属性。
 
+### 对照解析后与最终 AST {#inspect-final}
+
+默认查询和 `check` 在 `post-parse` 后预检规则。若 Transform 给表格加上 `custom-style`，此时还看不到新增的 `table-header` 匹配。运行 `typeast inspect pipeline manuscript/main.md --final --explain "Table" --json` 可以在一次调用中比较前后结果。
+
+`--final` 继续执行 `pre-render`、Transform 和 `defer`，校验最终 AST，再按实际构建的方式选择 Write 与 Layout、检查写入目标和布局参数。插件可能执行文件操作或生成缓存。引擎到此停止，不调用 Write 和 Layout 的执行函数，也不运行 `post-render`、Word 或发布步骤，不生成 DOCX 和构建报告。
+
+选择器在两棵树上独立查询。先看 `explain_post_parse` 的 `final_index`，再看 `explain` 的 `post_parse_index`。索引指向另一棵树里的同一对象，即使其类名已经变化、无法再命中查询。`null` 表示该对象被移除或为新建。不能用相同序号或 ID 推断[局部状态](../extending/rules#node-lifetime)是否延续。实际的 DOCX 回调见[构建报告](./build-report)。
+
 ### 如何阅读 Rich 视图
 
 `inspect hooks` 按阶段列出已注册的 Hook。Word 列的 **Yes** 表示该 Hook 声明需要桌面 Word。窄终端中，摘要会移到名称下方。按名称查询时，终端会渲染包内 Markdown 帮助并高亮代码示例。
 
 `inspect pipeline` 展示入口和所选 profile 实际安排的 Hook。实线标出引擎默认阶段，虚线标出 Hook。
 
-- **CHECKED** 覆盖文档组合、`post-parse` 和规则规划。
-- **PLANNED** 从 `pre-render` 开始。查询不会渲染 DOCX、调用 Word 或发布文件。输出路径和 Word 标记描述的是发布计划。
+- **CHECKED** 默认到 `post-parse` 和规则预检。使用 `--final` 时，还包含 `pre-render`、Transform 和延迟回调。
+- **PLANNED** 默认从 `pre-render` 开始，使用 `--final` 时从 DOCX 转换开始。输出路径和 Word 标记描述发布计划。
 - **DOCUMENT ORDER** 依次列出文稿、ID 和类名。工作区内的路径相对于工作区根目录。
 
 ### `inspect pipeline` 的 JSON 字段
@@ -199,8 +210,11 @@ typeast inspect pipeline manuscript/main.md --profile draft --json
 | `requested_parser`、`parser`、`classes` | 显式选择的解析器、实际解析器及入口类名 |
 | `queues` | 入口合并后的六个阶段有效队列 |
 | `templates`、`parts`、`layouts` | 已加载的来源、按顺序排列的实例及计划的布局作用域 |
-| `rules` | 入选规则与匹配次数 |
-| `explain` | 使用 `--explain` 时，列出节点及候选规则，含 `selected` 和 `specificity` |
+| `ast_stage` | 默认为 `post-parse`。`--final` 时为 `final` |
+| `rules` | 入选规则与匹配节点数。默认预览三个阶段，最终树只列 Write 和 Layout |
+| `transforms` | 仅 `--final`。逐条汇总实际执行的 Transform 次数 `calls` 和延迟回调数 `deferred` |
+| `explain` | 指定 `--explain` 时，在 `ast_stage` 对应的树中列出命中节点、从根到父节点的 `ancestors` 及候选规则 `candidates`，含 `selected`、`specificity` 和 `reason` |
+| `explain_post_parse` | 同时指定 `--final --explain` 时，列出 `post-parse` 后的命中节点和候选，便于对照 `explain` |
 | `ast_schedule` | 按执行顺序排列的整篇 AST 步骤（每项含 `paths`） |
 | `output`、`output_read_only`、`requires_word` | 计划输出路径、只读标记及发布队列声明的 Word 依赖 |
 

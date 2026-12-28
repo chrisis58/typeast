@@ -106,6 +106,20 @@ class InspectionTests(unittest.TestCase):
                     self.assertEqual(detail['docs'], item['docs'][:-3] + '.zh-CN.md')
                     self.assertIn('[English](', detail['documentation'])
 
+    def test_bundled_help_explains_final_matches_and_state_in_both_languages(self):
+        for lang in ('en', 'zh-CN'):
+            for name in ('composable-markdown', 'running-title', 'keep-together', 'table-header', 'page-layout'):
+                with self.subTest(lang=lang, name=name):
+                    kind = 'parsers' if name == 'composable-markdown' else 'rules'
+                    detail = inspect_extensions(kind, name=name, builtins=True, lang=lang)['detail']
+                    text = detail['documentation']
+                    self.assertIn('--final', text)
+                    self.assertIn('--explain', text)
+                    if kind == 'rules':
+                        self.assertIn('ctx.local', text)
+                    if name == 'table-header':
+                        self.assertIn('post_parse_index', text)
+
     def test_untranslated_extension_uses_its_declared_resource(self):
         guide = self.root / 'docs' / 'running-title.md'
         guide.parent.mkdir()

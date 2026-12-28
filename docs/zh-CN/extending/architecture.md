@@ -12,8 +12,8 @@ Typeast 将 **Markdown** 解析成 **Pandoc 抽象语法树（AST）**，再生�
 | --- | --- | --- |
 | **INIT** | 读取 `[tool.typeast]`、定位入口、检查 Pandoc，加载内置扩展，再按声明顺序加载插件。 | `typeast inspect rules` 可以直接查看规则清单，无需解析文稿。 |
 | **LOAD** | 依次合并工作区默认配置、YAML 引用、前置元数据、profile 和显式覆盖值，确定输出设置与执行队列。 | 单文件与组合文稿均默认用 `composable-markdown`。 |
-| **PARSE** | 先执行 `pre-parse`，再解析入口及其子文稿，对完整 AST 执行 `post-parse`。 | `check` 与 `inspect pipeline` 在这里预检规则。 |
-| **RENDER** | 执行 `pre-render`、Transform 和延迟回调。根据最终 AST 匹配 Write 与 Layout。Pandoc 处理引文并生成 DOCX。应用样式、执行 Write、建立物理节、执行 Layout，最后调用 `post-render`。 | `typeast render` 在这里写出草稿。 |
+| **PARSE** | 先执行 `pre-parse`，再解析入口及其子文稿，对完整 AST 执行 `post-parse`。 | `check` 和默认的 `inspect pipeline` 在这里预检规则。 |
+| **RENDER** | 执行 `pre-render`、Transform 和延迟回调。根据最终 AST 匹配 Write 与 Layout。Pandoc 处理引文并生成 DOCX。应用样式、执行 Write、建立物理节、执行 Layout，最后调用 `post-render`。 | [`inspect pipeline --final`](../reference/cli#inspect-final) 到最终 AST 规则规划为止。`typeast render` 继续写出草稿。 |
 | **PUBLISH** | 执行 `pre-publish`，在输出锁保护下发布 DOCX 和报告，再把实际路径传给 `post-publish`。 | `typeast publish` 完成发布。 |
 
 ## 选择合适的扩展点

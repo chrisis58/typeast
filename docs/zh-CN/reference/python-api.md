@@ -26,6 +26,9 @@ check(source)
 # 获取管线执行计划（不生成 DOCX）
 plan = inspect_pipeline(source, explain="Div.keep-together")
 
+# 执行 AST 回调并检查最终的 Write 与 Layout 匹配
+final_plan = inspect_pipeline(source, final=True, explain="Div.keep-together")
+
 # 查询扩展元数据与包内双语帮助
 detail = inspect_extensions("rules", name="keep-together", lang="zh-CN", config=config)
 
@@ -48,7 +51,7 @@ output_path = publish(
 - **`render(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=(), output=None, progress=None)`** — 执行到 `post-render`，写出中间稿 DOCX 到尚不存在的路径。
 - **`render_bytes(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=(), progress=None)`** — 在内存中返回 `post-render` 后的 DOCX `bytes`，不写入文件或报告，也不解析发布队列。
 - `check(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=())` 执行至 `post-parse`，校验规则计划并返回入口路径。
-- `inspect_pipeline(source, *, explain=None, config=None, profile=None, overrides=None, output=None, input=None, skip_hooks=())` 返回管线计划。传入选择器后可在 `plan["explain"]` 中查看各节点的候选规则和选中结果。
+- `inspect_pipeline(source, *, explain=None, final=False, config=None, profile=None, overrides=None, output=None, input=None, skip_hooks=())` 默认预览 `post-parse` 后的匹配。`final=True` 还会执行 `pre-render`、Transform 和 `defer`，插件可能有副作用。`plan["transforms"]` 汇总实际调用，`plan["rules"]` 是最终 Write 和 Layout 计划。指定 `explain` 后，比较 `plan["explain_post_parse"]` 和 `plan["explain"]` 即可追踪同一节点。详见[查询字段](./cli#inspect-final)。
 - **`inspect_extensions(kind=None, *, name=None, config=None, builtins=False, lang="en")`** — 查询扩展目录和包内帮助。
 
 ### 扩展参数与文档输入
@@ -59,7 +62,7 @@ output_path = publish(
 
 ### 使用工作区配置解析入口 {#workspace-parse}
 
-在定义了 `draft` 的工作区根目录运行此示例。`parse()` 返回组合后的 Pandoc JSON，`inspect_pipeline()` 继续执行到 `post-parse`，返回构建计划。
+在定义了 `draft` 的工作区根目录运行此示例。`parse()` 返回组合后的 Pandoc JSON，`inspect_pipeline()` 默认执行到 `post-parse`，返回构建计划。
 
 ```python
 from pathlib import Path

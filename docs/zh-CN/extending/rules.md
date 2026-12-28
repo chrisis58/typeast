@@ -35,7 +35,7 @@ Pandoc 类型名区分大小写。支持类型、ID、类名、属性存在或�
 ## 执行顺序
 
 1. 解析器组合文稿，入口的 `post-parse` 与 `pre-render` Hook 可以修改 AST。
-2. 遍历开始前匹配 Transform 规则。对每个节点先执行 `when="enter"`，再按文档顺序访问子节点，最后执行 `when="leave"`。每条命中规则执行一次。新增节点不会触发下一轮 Transform。
+2. 遍历开始前匹配 Transform 规则。对每个节点先执行 `when="enter"`，再按文档顺序访问子节点，最后执行 `when="leave"`。遍历到的每个节点上，每条规则最多执行一次。新增节点不会触发下一轮 Transform。
 3. `ctx.defer(callback)` 将无参数回调安排在遍历之后，按登记顺序执行。引擎在转换前校验最终 AST。
 4. Write 和 Layout 选择器匹配最终 AST。Pandoc 转成 DOCX 后，引擎移除临时范围标记，调用 Write 操作对应的原生对象。子范围先于外层范围处理。
 5. 引擎确定物理节。对每个节，从外向内调用覆盖它的 Layout 规则。`post-render` 收到已处理的 DOCX。
@@ -89,7 +89,7 @@ def align(ctx):
 | 接口 | 生命周期和可见范围 |
 | --- | --- |
 | `ctx.node`、`ctx.path` | 当前节点和来源路径 |
-| `ctx.matches(selector)` | 在原有祖先上下文中判断当前节点是否匹配 |
+| `ctx.matches(selector)` | 结合本阶段的祖先判断当前节点是否匹配 |
 | `ctx.select(selector)` | 按文档顺序返回命中后代的快照 |
 | `ctx.closest(selector)` | 从当前节点向外查找最近的匹配作用域，找不到时返回 `None` |
 | `ctx.local` | 当前节点的状态，同一节点上的规则共享 |
@@ -98,9 +98,40 @@ def align(ctx):
 | `ctx.meta`、`ctx.meta.param(...)`、`ctx.meta.inject(...)` | 文档字段、规则参数、继承值 |
 | `ctx.styles`、`ctx.log`、`ctx.report` | 解析后的样式、日志与本次调用的报告 |
 
-同一文件插入两次将产生两个独立作用域。节点存续期间保留其局部状态，新节点有独立状态。`ctx.root` 是文档作用域，`ctx.root.node` 是文档对象。独立函数 `typeast.select(tree, selector)` 还会考虑传入的根节点。返回值包含原始的可变节点。
+`ctx.root` 是文档作用域，`ctx.root.node` 是文档对象。独立函数 `typeast.select(tree, selector)` 还会考虑传入的根节点。返回值包含原始的可变节点。
 
 规则的专用参数从入口默认值开始，包括本次运行的覆盖值。先由外向内合并祖先的 `params`，再读取当前文稿或 Div 的简写字段，最后应用本级 `params.<阶段>.<名称>`。例如内层 `label="局部"` 优先于父级的默认标签，未覆盖的 `size` 仍沿用父级设置。
+
+### 替换、复制与局部状态 {#node-lifetime}
+
+一次构建中，`ctx.local` 属于一个具体的 Pandoc 节点对象。这个对象上的 Transform、延迟回调、Write 和 Layout 共用同一个字典。同一外层 Layout 覆盖多个物理节时，每次调用仍能读到这个字典。下一次构建从空字典开始。同一文件组合两次，每个实例各有自己的状态。
+
+| 操作 | 最终 AST 上的结果 |
+| --- | --- |
+| 原地修改、返回 `ctx.node` 或移动原对象 | 保留局部状态和节导出。Write 与 Layout 按新位置重新确定祖先、参数和匹配规则。 |
+| 用新 Div 包住原节点 | 新 Div 从空状态开始，原节点保留自己的状态。 |
+| 返回新对象或 `deepcopy(ctx.node)` | 每个新对象都从空状态开始，即便原生 ID、内容和位置完全相同。如果替换时保留了原来的子节点，这些子节点仍保留自己的状态。 |
+| 返回 `[]` | 移除该节点。已经登记的 `defer` 仍会执行，闭包能读到原状态。留在树外的节点不参与 Write、Layout 或节导出。 |
+
+`enter` 返回 `[before, ctx.node, after]` 时，继续访问原节点的后代，再执行它的 `leave`。此时 `leave` 只替换或删除原节点，两侧新增的兄弟节点保留。若 `enter` 仅返回包住原节点的新 Div，则跳过原节点的后代遍历和 `leave`。需要先处理子树时，在 `leave` 再包裹。
+
+同一对象出现在两处会触发 `ambiguous_node`。用 `copy.deepcopy` 复制整棵子树，浅复制可能仍共享后代。需要让新对象读取旧值时，可通过 `ctx.state` 显式传递并按插件和实例区分键。`ctx.local` 不写进 Pandoc JSON。
+
+下面两条规则在同一个 Div 上传递段落数。Transform 加上 `counted` 后，Write 才会匹配。若其他规则随后复制了这个 Div，副本也能匹配，但没有原节点的计数。
+
+```python
+from typeast import transform, write
+
+@transform("Div.note", when="leave")
+def count_paragraphs(ctx):
+    ctx.local["notes.count"] = len(ctx.select("Para"))
+    ctx.node["c"][0][1].append("counted")
+
+@write("Div.note.counted")
+def report_count(ctx):
+    if "notes.count" in ctx.local:
+        ctx.report["paragraphs"] = ctx.local["notes.count"]
+```
 
 ## 优先级与去重
 
@@ -116,9 +147,12 @@ def align(ctx):
 typeast inspect rules
 typeast inspect rules keep-together
 typeast inspect pipeline manuscript/main.md --explain "Div.keep-together" --json
+typeast inspect pipeline manuscript/main.md --final --explain "Div.note" --json
 ```
 
-预览显示 `post-parse` 后的匹配结果，不调用规则处理函数。候选项包含 `specificity`、`selected` 和 `reason`。落选原因包括内置规则被工作区覆盖（`builtin`）、选择器优先级较低（`lower_specificity`）、插件加载较早（`earlier_plugin`）。胜出的规则是该键唯一的匹配项（`only_match`）或优先级最高的匹配项（`highest_priority`）。后续 Hook 和 Transform 仍可更改节点，实际执行情况见[构建报告](../reference/build-report)。
+默认查询预览 `post-parse` 后的匹配。加上 [`--final`](../reference/cli#inspect-final) 后，Typeast 还会执行 `pre-render`、Transform 和延迟回调，再规划 Write 与 Layout。插件可能产生副作用。上例中可对照 `explain_post_parse` 和 `explain`，同一个 `Div.note` 在最终树上多了 `counted` 类，`post_parse_index` 指向原节点。两棵树的序号各自独立。
+
+查看候选的 `specificity`、`selected` 和 `reason`。落选原因包括被工作区规则覆盖（`builtin`）、选择器优先级较低（`lower_specificity`）、插件加载较早（`earlier_plugin`）。胜出的规则是该键唯一的匹配项（`only_match`）或优先级最高的匹配项（`highest_priority`）。`equal_priority` 表示并列且没有胜者。若实际规划时仍然并列，会报 `rule_conflict`。Write 和 Layout 的实际调用见[构建报告](../reference/build-report)。
 
 ## 工作区迁移 {#migration}
 

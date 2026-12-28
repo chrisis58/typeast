@@ -46,6 +46,20 @@ class RuleIndex:
                 self.index[token or ('type', kind)].append((ordinal, rule, branch))
         self.universal = self.index.get(('type', '*'), ())
 
+    def explain(self, frame, stages):
+        """Snapshot only selector identity. Never expose attributes, metadata or plugin state."""
+        def describe(item):
+            identifier, classes, _ = attributes(item.node)
+            return dict(node=item.kind, index=item.index, id=identifier, classes=list(classes))
+
+        ancestors = []
+        parent = frame.parent
+        while parent is not None:
+            ancestors.append(describe(parent))
+            parent = parent.parent
+        return dict(**describe(frame), ancestors=ancestors[::-1],
+                    candidates=self.resolve(frame, stages, explain=True))
+
     def resolve(self, frame, stages, *, explain=False):
         identifier, classes, _ = attributes(frame.node)
         by_type = self.index.get(('type', frame.kind), ())
@@ -69,16 +83,21 @@ class RuleIndex:
         for (_, _, key), group in groups.items():
             rank = max(score for score, _ in group.values())
             selected = [r for r, (score, _) in group.items() if score == rank]
-            if len(selected) != 1:
-                names = ', '.join(r.declaration.name for r in selected)
+            if len(selected) != 1 and not explain:
+                names = ', '.join(f'{r.declaration.name} ({r.declaration.selector})' for r in selected)
                 raise DiagnosticError('rule_conflict', f'{key!r} on {frame.kind} matches {names} at equal priority',
                                       path=frame.path, field='key', stage=selected[0].declaration.stage,
                                       hint='Use a more specific selector or give independent operations different keys.')
-            winner = selected[0]
-            winners.append((group[winner][1], winner))
-            if explain:
+            if not explain:
+                winner, = selected
+                winners.append((group[winner][1], winner))
+            else:
+                # A preview may contain a tie that later AST callbacks remove.
+                winner = selected[0] if len(selected) == 1 else None
                 for rule, (score, _) in group.items():
-                    if rule is winner:
+                    if winner is None and score == rank:
+                        reason = 'equal_priority'
+                    elif rule is winner:
                         reason = 'only_match' if len(group) == 1 else 'highest_priority'
                     elif score[0] != rank[0]:
                         reason = 'builtin'
@@ -114,6 +133,11 @@ class RuleContext(Execution):
 
     @property
     def local(self):
+        """Build-local state of this node object, shared across rules and stages.
+
+        Retain the node to retain its state. New nodes, including copies with
+        the same Pandoc ID, start empty. State is never embedded in the AST.
+        """
         return self._frame.state
 
     def closest(self, selector):
@@ -226,10 +250,19 @@ class TransformPass:
             raise DiagnosticError('ambiguous_node', 'Transform duplicated a node', path=frame.path)
         self.seen.add(frame.index)
         result = [frame.node]
+        slot = 0
         for when in ('enter', 'leave'):
             if when == 'leave':
-                if not any(node is frame.node for node in result):
-                    break
+                # Enter may have kept the original among new siblings. Leave
+                # still owns only that occurrence, never the whole output list.
+                if len(result) != 1 or result[0] is not frame.node:
+                    slots = [i for i, node in enumerate(result) if node is frame.node]
+                    if not slots:
+                        break
+                    if len(slots) > 1:
+                        raise DiagnosticError('ambiguous_node', 'Transform duplicated a node', path=frame.path,
+                                              field='blocks', hint='Use deepcopy for a second occurrence.')
+                    slot, = slots
                 if self.visit_children:
                     self._walk(frame.contents)
             replaced = False
@@ -261,7 +294,7 @@ class TransformPass:
                         validate_replacement(kind, values)
                         if len(values) != 1 or values[0] is not frame.node:
                             replaced = True
-                            result = values
+                            result[slot:slot + 1] = values
                         self.engine.check_images(values)
                 self.count += 1
                 emit_progress(self.engine._progress, 'work', 'Transforms', current=self.count, total=self.total)

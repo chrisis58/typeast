@@ -18,7 +18,7 @@ from .extensions import HOOK_KINDS, hook_registration
 from .html_blocks import normalize_col_tags, normalize_html_blocks
 from .html_images import normalize_html_images
 from .sources import SourceDiv, classes, source_name, take_source, with_source
-from .scopes import Scopes, consume_parameters
+from .scopes import Scopes
 from .rules import Registration, RuleIndex, TransformPass
 from .selectors import select
 from .metadata import (build_metadata, local_parameters,
@@ -479,7 +479,6 @@ class RenderPipeline:
         return view(fields, 'hook', name, Scope(provided(fields, path)), entry=namespaces(fields, path))
 
     def _scan(self, root, tree, *, resolve_resources=False, previous=None):
-        consume_parameters(tree['blocks'], self._source, self.effective_profile)
         plan = Scopes(tree, self._source, self.effective_profile, previous=previous)
         if resolve_resources:
             for frame in plan.frames.values():
@@ -489,26 +488,32 @@ class RenderPipeline:
                     target[0] = relative_target(target[0], origin, root.path.parent)
         return plan
 
-    def _plan_rules(self, scopes, stages):
+    def _plan_rules(self, scopes, stages, *, ast_stage):
         from .layouts import LayoutPlan
         from .tracking import validate_target
 
         self.scopes = scopes
-        self.parts = [dict(path=str(f.path), classes=f.fields.values.get('classes', []),
+        self.parts = [dict(path=str(f.path),
+                           classes=list(f.node['c'][0][1] if f.parent else f.fields.values.get('classes', [])),
                            id=f.node['c'][0][0] if f.parent else '')
                       for f in scopes.frames.values() if not f.parent or isinstance(f.node, SourceDiv)]
         self._style_keys = set(explicit_style_keys(scopes.root.fields.values))
         self.layout_plan = LayoutPlan(self, scopes) if 'layout' in stages else None
         for frame in scopes.frames.values():
-            self._index.resolve(frame, stages)
-            if not frame.rules and not isinstance(frame.node, SourceDiv):
-                continue
-            for phase, rules in frame.rules.items():
-                self._style_rules.update(rule.identifier for rule in rules)
-                if phase == 'write':
-                    validate_target(frame)
-            if self.layout_plan:
-                self.layout_plan.add(frame)
+            try:
+                self._index.resolve(frame, stages)
+                if not frame.rules and not isinstance(frame.node, SourceDiv):
+                    continue
+                for phase, rules in frame.rules.items():
+                    self._style_rules.update(rule.identifier for rule in rules)
+                    if phase == 'write':
+                        validate_target(frame)
+                if self.layout_plan:
+                    self.layout_plan.add(frame)
+            except DiagnosticError as error:
+                error.at(frame.path)
+                error.match = dict(ast_stage=ast_stage, **self._index.explain(frame, stages))
+                raise
         if self.layout_plan:
             self.planned_layouts = self.layout_plan.describe()
 
@@ -519,7 +524,8 @@ class RenderPipeline:
             for check in self._parameter_checks:
                 with extension_boundary('parameter-check', getattr(check, '__qualname__', type(check).__name__), path):
                     check(tuple(source.params.get('classes', ())), source.params, path)
-        self._plan_rules(scopes, ('transform', 'write', 'layout') if preview else ('transform',))
+        self._plan_rules(scopes, ('transform', 'write', 'layout') if preview else ('transform',),
+                         ast_stage='post-parse' if preview else 'pre-render')
         return parsed
 
     def _load_input(self, path, source):
@@ -717,7 +723,7 @@ class RenderPipeline:
         _check_images(tree['blocks'])
         self._check_entry_config(tree['meta'], root.path, 'transform', 'document')
         final = self._scan(root, tree, previous=scopes)
-        self._plan_rules(final, ('write', 'layout'))
+        self._plan_rules(final, ('write', 'layout'), ast_stage='final')
         self.layout_plan.collect_exports(final)
         active = {(r.declaration.stage, r.declaration.name) for r in self.rules if r.identifier in self._style_rules}
         for kind, name in sorted(self._rule_overrides - active):

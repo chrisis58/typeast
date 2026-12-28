@@ -60,7 +60,7 @@ Python 装饰器使用下划线（`@pre_parse`），YAML `build` 队列使用连
 | --- | --- | --- | --- |
 | `@pre_parse(name)` | `build.pre-parse` | `PreParseContext`（`template`、`log`、`report`）→ 返回当前或新 `Template` | `check`、`inspect pipeline`、`render`、`publish` |
 | `@post_parse(name)` | `build.post-parse` | `PostParseContext`（`ast`、`resource_base`、`log`、`report`、`advance`）→ 就地修改 AST | `check`、`inspect pipeline`、`render`、`publish` |
-| `@pre_render(name)` | `build.pre-render` | `PreRenderContext`（`ast`、`resource_base`、`log`、`report`、`advance`）→ 渲染前准备 AST 与资源 | `render`、`publish` |
+| `@pre_render(name)` | `build.pre-render` | `PreRenderContext`（`ast`、`resource_base`、`log`、`report`、`advance`）→ 渲染前准备 AST 与资源 | `inspect pipeline --final`、`render`、`publish` |
 | `@post_render(name)` | `build.post-render` | `PostRenderContext`（`data`、`log`、`report`）→ 返回 DOCX `bytes` | `render`、`publish` |
 | `@pre_publish(name, requires_word=False, layout=False, read_only=False)` | `build.pre-publish` | `PrePublishContext` → 返回 DOCX `bytes`、就地编辑 `ctx.document` 或返回 Word 分页回调 | `publish` |
 | `@post_publish(name, requires_word=False)` | `build.post-publish` | `PostPublishContext`（`workspace`、`profile`、`docx`、`build_report`、`log`、`report`）→ 返回 `None` 或 `PostPublishResult` | `publish` |
@@ -100,6 +100,7 @@ Typeast 校验解析结果、每次 AST Hook 执行后的文档、Transform 返�
 跨章引用可以在 Transform 规则中通过 `ctx.defer(callback)` 登记无参回调。遍历结束后，引擎按登记顺序执行，再校验最终 AST 并匹配 Write 规则。
 
 - 延迟回调内部不可继续登记新回调。
+- 即使节点已被替换，登记的回调仍会运行。闭包中的 `ctx.local` 属于原节点。[节点生命周期](./rules#node-lifetime)说明移动、复制和删除的区别。
 - 失败时报告 `stage="defer"`、登记规则及来源。详见 `engine.trace.rules` 和[构建报告](../reference/build-report)。
 
 ## 样式集（`StyleSet`）与自动注册

@@ -86,6 +86,10 @@ class Scopes:
                               0, previous.root if previous else None)
         self.frames = {id(tree): self.root}
         self.sources = []
+        if previous is None:
+            # Typed options must survive further hooks and scans. The last scan
+            # consumes any new parameter fences in place to preserve node identity.
+            consume_parameters(tree['blocks'], path, profile)
         self._collect(tree['blocks'], self.root, previous)
 
     def _collect(self, items, parent, previous):
@@ -102,16 +106,22 @@ class Scopes:
                         values = {**values, **div_parameters(node, node.source_path, self.profile, read_fence=False)}
                     classes(values, node.source_path)
                     fields = fields.child(node.source_path, values)
-                elif node['c'][0][2] or isinstance(node, _LocalDiv):
-                    values = div_parameters(node, fields.path, self.profile, read_fence=False)
+                elif node['c'][0][2] or isinstance(node, _LocalDiv) or has_parameters(node['c'][1]):
+                    fence = not isinstance(node, _LocalDiv) and has_parameters(node['c'][1])
+                    values = div_parameters(node, fields.path, self.profile, read_fence=fence)
+                    if fence:
+                        node['c'][1].pop(0)
                     if isinstance(node, _LocalDiv):
                         values = {**values, **node.params}
                     path = take_source(values, fields.path)
                     fields = fields.child(path, values)
+            # The previous frames retain the original objects until this scan ends.
+            # Neither Pandoc IDs, sibling positions nor structural equality carry state.
             old = previous.frames.get(id(node)) if previous else None
             if id(node) in self.frames:
-                raise DiagnosticError('ambiguous_node', 'A node occurs twice. Copy it for a second occurrence.',
-                                      path=fields.path, field='blocks')
+                raise DiagnosticError('ambiguous_node', 'A node occurs twice. Use deepcopy for another occurrence.',
+                                      path=fields.path, field='blocks',
+                                      hint='Each occurrence needs its own node objects and starts with empty local state.')
             frame = NodeScope(node, parent, fields, len(self.frames), old)
             self.frames[id(node)] = frame
             if isinstance(node.get('c'), (list, dict)):

@@ -11,7 +11,7 @@ from .metadata import merge_metadata, parse_overrides
 
 # Workspace command options cannot be claimed by extensions.
 RESERVED = frozenset('--help --config --output --profile --set --input --skip-hook --progress --quiet '
-                     '--explain --format --json --keep-intermediate --lang --builtins'.split())
+                     '--explain --final --format --json --keep-intermediate --lang --builtins'.split())
 
 
 @dataclass(frozen=True)

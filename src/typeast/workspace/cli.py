@@ -67,6 +67,8 @@ def _error(args, error):
         print_error(console_for(sys.stderr), error, title=args.command.capitalize() + ' failed')
     else:
         print(f'Error: {error}', file=sys.stderr)
+        if isinstance(error, DiagnosticError) and error.match and error.hint:
+            print(f'Hint: {error.hint}', file=sys.stderr)
 
 
 def _run_clean(args):
@@ -116,7 +118,8 @@ def _query(args):
     from .inspection import _pipeline_plan, inspect_extensions
     if args.kind == 'pipeline':
         plan, word_steps = _pipeline_plan(args.source, config=args.config, profile=args.profile,
-                                          output=args.output, explain=args.explain, **_runtime_options(args))
+                                          output=args.output, explain=args.explain, final=args.final,
+                                          **_runtime_options(args))
         if not args.json:
             plan['word_steps'] = word_steps
         return plan
@@ -237,10 +240,13 @@ def main(argv=None):
         catalog.add_argument('--builtins', action='store_true', default=argparse.SUPPRESS, help='Skip workspace plugins')
         catalog.add_argument('--lang', choices=languages, default=argparse.SUPPRESS, help=language_help)
         catalog.add_argument('--json', action='store_true', default=argparse.SUPPRESS)
-    plan = kinds.add_parser('pipeline', help='Resolve queues and outputs through post-parse')
+    plan = kinds.add_parser('pipeline', help='Inspect a publication plan after post-parse or on the final AST')
     _format_argument(plan, inherit=True)
     _document_arguments(plan, config_default=argparse.SUPPRESS)
-    plan.add_argument('--explain', metavar='SELECTOR', help='Explain matching and overridden rules after post-parse')
+    plan.add_argument('--final', action='store_true',
+                      help='Run pre-render, Transform and defer to plan Write and Layout without creating a DOCX')
+    plan.add_argument('--explain', metavar='SELECTOR',
+                      help='Explain matching and overridden rules. With --final, compare post-parse and final nodes')
     plan.add_argument('--json', action='store_true', default=argparse.SUPPRESS)
     cleanup = 'Empty output-dir, including manual edits, hidden files and subdirectories. Keep the directory itself.'
     c = commands.add_parser('clean', help=cleanup, description=cleanup)

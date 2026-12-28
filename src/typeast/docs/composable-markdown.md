@@ -47,7 +47,7 @@ tree = WorkspaceEngine(Path.cwd(), source).parse(source)
 | `typeast check manuscript/main.md` | Runs the entry’s `post-parse` queue and previews rule selection. Writes no DOCX. |
 | `engine.render(source)` | Runs `pre-render`, Transform rules and deferred edits. Returns the final Pandoc tree without invoking Write or Layout. |
 
-Use `typeast inspect pipeline manuscript/main.md --explain "Div.example"` to check which rules would match after `post-parse`. Later transforms can create new matches for Write or Layout.
+Use `typeast inspect pipeline manuscript/main.md --explain "Div.example"` to preview matches after `post-parse`. Adding `--final --json` runs `pre-render`, Transform and deferred callbacks. Plugins can have side effects. Compare the preview in `explain_post_parse` with the final Write and Layout candidates in `explain`. Inspection produces no DOCX.
 
 ## Front matter and document fields
 

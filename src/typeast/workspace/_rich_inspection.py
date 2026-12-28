@@ -145,7 +145,7 @@ def _document_order(console, plan, root):
         labels = ('#' + item['id'] if item['id'] else '') + ''.join('.' + s for s in item['classes'])
         console.print(Text.assemble((f'  {index:02}  ', 'dim'), display_path(item['path'], root),
                                     ('   ' + labels, ACCENT)))
-    for line in rule_lines(plan):
+    for line in rule_lines(plan, path_format=lambda path: display_path(path, root)):
         console.print(Text(line))
     for layout in plan['layouts']:
         writes = ', '.join(layout['writes']) or '-'
@@ -179,16 +179,22 @@ def _pipeline(console, plan):
                 line.append('   Word', style='yellow')
             console.print(line)
 
-    _group(console, 'CHECKED', 'through post-parse', 'green')
+    final = plan.get('ast_stage') == 'final'
+    _group(console, 'CHECKED', 'through final AST' if final else 'through post-parse', 'green')
     stage('INIT', display_path(plan['config'], root))
     stage('LOAD', display_path(plan['source'], root))
     hooks('pre-parse')
     parser = _resolved(console, plan['requested_parser'], plan['parser'])
     stage('PARSE', f"{parser}   /   {_count(plan['templates'], 'template')}")
     hooks('post-parse')
+    if final:
+        hooks('pre-render')
+        stage('RENDER', 'Transform and defer complete')
     _group(console, 'PLANNED', 'runs on publish', 'yellow')
-    hooks('pre-render')
-    stage('RENDER', _count(plan['rules'], 'rule') + '   /   DOCX')
+    if not final:
+        hooks('pre-render')
+    stage('DOCX' if final else 'RENDER', _count(plan['rules'], 'rule') +
+          ('   /   Write and Layout' if final else '   /   DOCX'))
     hooks('post-render')
     hooks('pre-publish')
     stage('PUBLISH', output)

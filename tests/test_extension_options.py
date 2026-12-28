@@ -302,7 +302,7 @@ profiles: {proof: {provide: {theme: {ink: purple}}}}
             engine.register(two)
         self.assertNotIn('two', engine.parsers)
         self.assertEqual(engine.cli_options['--value'].path, 'params.transform.one.a')
-        for flag in ('--explain', '--set', '--input', '--profile', '--skip-hook', '--output', '-v', 'value', '--bad.value'):
+        for flag in ('--final', '--explain', '--set', '--input', '--profile', '--skip-hook', '--output', '-v', 'value', '--bad.value'):
             with self.subTest(flag=flag), self.assertRaises(ValueError):
                 transform('Div', name='invalid', cli={flag: CliOption('value')})(lambda ctx: None)
         for key in ('.base', 'x..y', 'x y', '', 'x.'):

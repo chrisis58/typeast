@@ -1,4 +1,5 @@
 """Exercise the bilingual site examples against the installed distribution."""
+import json
 from pathlib import Path
 import re
 import subprocess
@@ -37,6 +38,33 @@ class DocumentationTests(unittest.TestCase):
                 self.assertEqual([p.text for p in doc.paragraphs], [label, name])
                 self.assertTrue(all(p.runs[0].bold for p in doc.paragraphs))
                 self.assertEqual(str(doc.paragraphs[0].runs[0].font.color.rgb), '174B67')
+
+    def test_note_state_and_final_selection(self):
+        for lang in ('', 'zh-CN'):
+            with self.subTest(lang=lang), TemporaryDirectory() as temp:
+                root = Path(temp)
+                page = (DOCS / lang / 'extending/rules.md').read_text(encoding='utf8')
+                source = root / 'main.md'
+                source.write_text(snippets(page, 'markdown')[0], encoding='utf8')
+                package = root / 'src/note_state'
+                package.mkdir(parents=True)
+                rules = snippets(page.split('{#node-lifetime}')[1], 'python')[0]
+                factory = ('\nclass Plugin:\n'
+                           '    def __init__(self, root, options): pass\n'
+                           '    def install(self, engine): engine.register(count_paragraphs, report_count)\n')
+                (package / '__init__.py').write_text(rules + factory, encoding='utf8')
+                (root / 'pyproject.toml').write_text(
+                    '[tool.typeast]\nplugins = [{factory = "note_state::Plugin", path = "src"}]\n', encoding='utf8')
+                plan = inspect_pipeline(source, final=True, explain='Div.note')
+                before, = plan['explain_post_parse']
+                after, = plan['explain']
+                self.assertNotIn('counted', before['classes'])
+                self.assertIn('counted', after['classes'])
+                self.assertEqual(after['post_parse_index'], before['index'])
+                self.assertFalse(Path(plan['output']).exists())
+                report = json.loads(publish(source).with_suffix('.build.json').read_text(encoding='utf8'))
+                call, = [r for r in report['rules'] if r['selector'] == 'Div.note.counted']
+                self.assertEqual(call['report'], {'paragraphs': 1})
 
     def test_plugin_from_scratch(self):
         for lang, title in [('', 'Editorial digest'), ('zh-CN', '发布简报')]:
