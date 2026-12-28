@@ -11,7 +11,8 @@ from urllib.parse import quote, unquote, urlsplit
 from .diagnostics import DiagnosticError, extension_boundary
 from .execution import Execution, ExecutionTrace, emit_progress, extension_logger
 from .extensions import HOOK_KINDS, hook_registration
-from .markdown_reader import Template, nodes
+from .pandoc_io import nodes
+from .template import Template
 from .source_parameters import ParameterLoader
 from .sources import SourceDiv, classes, source_name, take_source, with_source
 from .scopes import Scopes

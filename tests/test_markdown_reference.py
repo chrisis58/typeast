@@ -5,8 +5,9 @@ import re
 from tempfile import TemporaryDirectory
 import unittest
 
-from typeast import RenderEngine, plain, read_source_parameters
-from typeast.engine import nodes, parse_markdown
+from typeast import RenderEngine, Template, plain, read_source_parameters
+from typeast.builtins import parse_markdown
+from typeast.engine import nodes
 from typeast.workspace import inspect_extensions
 
 
@@ -100,6 +101,18 @@ class MarkdownReferenceTests(unittest.TestCase):
                 self.assertEqual(labels, ['式 1', '式 2'] if lang == 'zh-CN' else ['Equation 1', 'Equation 2'])
                 for label in labels:
                     self.assertIn(label, page)
+
+    def test_opening_separators_in_both_help_pages_reach_the_markdown_parser(self):
+        for lang, page in self.pages.items():
+            with self.subTest(lang=lang):
+                sample, = [s for s in fences(page, 'markdown') if '12:30' in s]
+                blocks = self.parse(sample)['blocks']
+                template = Template.load(self.source)
+                self.assertEqual((template.params, template.body), ({}, sample))
+                self.assertEqual([b['t'] for b in blocks], ['HorizontalRule', 'Para', 'HorizontalRule'])
+                self.assertEqual(plain(blocks[1]), sample.splitlines()[2])
+                self.assertIn('typeast.builtins.parse_markdown(text, directory)', page)
+                self.assertIn('read_source_parameters(source, tree)', page)
 
     def test_title_blocks_and_selector_attributes_at_the_documented_stages(self):
         for lang, page in self.pages.items():

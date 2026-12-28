@@ -12,7 +12,8 @@ from PIL import Image
 from resvg_py import svg_to_bytes
 
 from typeast.engine import nodes, pre_render
-from typeast.engine.html_images import image_dimensions
+
+from ..parsers.html_images import image_dimensions
 
 
 SVG = '{http://www.w3.org/2000/svg}'

@@ -16,6 +16,8 @@ The unboxed symbols represent data. Solid borders mark the pipeline stages. The 
 | **RENDER** | Run `pre-render`, Transform and deferred work. Match Write and Layout against the final tree. Pandoc processes citations and generates the DOCX. Apply styles, run Write, establish sections, run Layout, then `post-render`. | [`inspect pipeline --final`](../reference/cli#inspect-final) stops after planning rules on the final AST. `typeast render` continues to write the draft. |
 | **PUBLISH** | Run `pre-publish`, publish the DOCX and report under the output lock, then run `post-publish` with real paths. | `typeast publish` completes publication. |
 
+The template loader recognizes opening YAML directly. The [built-in parser](/builtins/composable-markdown) handles the Markdown dialect, HTML conversion and joint parsing of multiple files. A workspace checks Pandoc availability at INIT and uses Pandoc to write DOCX.
+
 ## Choose an extension point
 
 | Task | API |

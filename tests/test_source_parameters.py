@@ -48,6 +48,18 @@ Text
         ))
         self.assertEqual(read_source_parameters(self.write('empty.md', '')), ((self.root / 'empty.md', {}),))
 
+    def test_static_read_uses_the_builtin_reader_once_for_the_body_only(self):
+        from typeast.builtins import parse_markdown as read_fragment
+
+        body = '---\n\nText at 12:30.\n\n---\n\n::: {.note level="1"}\nNote\n:::'
+        source = self.write('notes.md', '---\ntitle: Example\n---\n' + body)
+        with patch('typeast.builtins.parse_markdown', wraps=read_fragment) as reader:
+            self.assertEqual(read_source_parameters(source), (
+                (source, {'title': 'Example'}),
+                (source, {'level': '1'}),
+            ))
+            reader.assert_called_once_with(body, self.root, fail_on_warnings=True)
+
     def test_nested_lexical_sources_follow_parent_paths_then_restore_siblings(self):
         source = self.write('main.md', '''---
 typeast: {context: {source: book/main.md}, extra: true}
@@ -113,7 +125,7 @@ Example
         tree = parse_markdown(template.body, self.root)
         tree['meta']['ignored'] = {'t': 'MetaString', 'c': 'Not frontmatter'}
         before = deepcopy((template, tree))
-        with (patch('typeast.engine.source_parameters.parse_markdown', side_effect=AssertionError),
+        with (patch('typeast.engine.parse_markdown', side_effect=AssertionError),
               patch.object(Template, 'load', side_effect=AssertionError)):
             values = read_source_parameters(template, tree, overrides={'title': 'Proof'})
             self.assertEqual(values[0][1]['title'], 'Proof')

@@ -6,7 +6,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from .diagnostics import DiagnosticError
-from .markdown_reader import Template, parse_markdown
+from .template import Template
 from .metadata import ProfileSelector, local_parameters, resolve_profile
 from .parameters import namespaces, view
 from .providers import Scope, overlay, provided
@@ -59,6 +59,24 @@ class ParameterLoader:
             except ValueError as error:
                 raise DiagnosticError('invalid_params', str(error), path=path, field='provide') from error
             return template, selected
+
+    def read(self, source, tree, *, read_body, profile, overrides):
+        """Collect declarations using a caller-supplied body reader only if needed."""
+        template, selected = self.load(source, profile=profile, overrides=overrides)
+        with _source_errors(template.path):
+            origin = take_source(template.params, template.path)
+            if tree is None:
+                tree = read_body(template.body, template.path.parent)
+            validate_document(tree)
+            result = []
+
+            def collect(_, fields):
+                result.append((fields.path, deepcopy(fields.values)))
+
+            root = Fields.entry(origin, template.params)
+            collect(None, root)
+            walk_parameters(tree['blocks'], root, selected, declare=collect)
+            return tuple(result)
 
 
 @dataclass(eq=False)
@@ -124,30 +142,3 @@ def walk_parameters(items, inherited, profile, *, declare=None, bind=None, paren
         frame = bind(owner, slot, node, parent, fields, typed) if bind is not None else None
         if isinstance(node.get('c'), (list, dict)):
             walk_parameters(node['c'], fields, profile, declare=declare, bind=bind, parent=frame)
-
-
-def read_source_parameters(source: str | Path | Template, tree: dict | None = None, *,
-                           engine=None, profile=None, overrides=None) -> tuple[tuple[Path, dict], ...]:
-    """Read one Markdown source without composing files or running build callbacks.
-
-    Pass a path or a loaded Template. An optional Pandoc document supplies the
-    body's blocks, so a checker can reuse its AST. Metadata comes from the
-    source. The first pair holds the effective source path and entry fields.
-    Each later pair describes a local parameter scope in document order.
-    """
-    loader = engine._parameter_loader() if engine is not None else ParameterLoader()
-    template, selected = loader.load(source, profile=profile, overrides=overrides)
-    with _source_errors(template.path):
-        origin = take_source(template.params, template.path)
-        if tree is None:
-            tree = parse_markdown(template.body, template.path.parent)
-        validate_document(tree)
-        result = []
-
-        def collect(_, fields):
-            result.append((fields.path, deepcopy(fields.values)))
-
-        root = Fields.entry(origin, template.params)
-        collect(None, root)
-        walk_parameters(tree['blocks'], root, selected, declare=collect)
-        return tuple(result)

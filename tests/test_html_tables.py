@@ -4,7 +4,8 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from typeast import RenderEngine
-from typeast.engine import nodes, parse_markdown
+from typeast.builtins import parse_markdown
+from typeast.engine import nodes
 from typeast.workspace import configure_pandoc
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -63,7 +64,10 @@ class HtmlTableTests(unittest.TestCase):
             root = Path(folder)
             chapter = root / 'chapter'; chapter.mkdir()
             child = chapter / 'text.md'
-            child.write_text(HTML.replace('89.55', '[asset](asset.txt) <img src="image.png">'), encoding='utf-8')
+            source = HTML.replace('89.55', '[asset](asset.txt) <img src="image.png" data-docx-width="4cm">')
+            child.write_text(source, encoding='utf-8')
+            fragment = parse_markdown(source, chapter)
+            self.assertEqual(RenderEngine().parse(child)['blocks'], fragment['blocks'])
             entry = root / 'layout.md'
             entry.write_text('[Part](chapter/text.md){.compose}\n', encoding='utf-8')
             tree = RenderEngine().parse(entry)
@@ -71,7 +75,16 @@ class HtmlTableTests(unittest.TestCase):
             self.assertEqual([c[1]['c'] for c in table[2]], [.4, .3, .3])
             links = [v[2][0] for v in nodes(tree, 'Link')]
             self.assertIn('chapter/asset.txt', links)
-            self.assertEqual(list(nodes(tree, 'Image'))[0][2][0], 'chapter/image.png')
+            image, = nodes(tree, 'Image')
+            self.assertEqual(image[2][0], 'chapter/image.png')
+            self.assertEqual(dict(image[0][2]), {'width': '4cm'})
+            # Only the paths change when inserting the same blocks into the parent.
+            for kind in ('Link', 'Image'):
+                for _, _, target in nodes(fragment['blocks'], kind):
+                    if not target[0].startswith('#'):
+                        target[0] = 'chapter/' + target[0]
+            child_div, = tree['blocks']
+            self.assertEqual(child_div['c'][1], fragment['blocks'])
             self.assertEqual(len(list(nodes(tree, 'Cite'))), 1)
             self.assertTrue(list(nodes(tree, 'Math')))
 

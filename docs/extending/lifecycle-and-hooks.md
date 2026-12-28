@@ -19,6 +19,8 @@ engine.register(my_parser, my_transform, my_write, my_layout, my_hook)
 
 ## Parsers and document sections
 
+The template loader reads opening YAML and passes the body to the selected parser as `ctx.template.body`. A custom parser can translate its own language directly into Pandoc JSON. Calling `RenderPipeline.parse()` this way needs no Pandoc process. To reuse the built-in Markdown dialect and conversion of `<img>`, `<figure>` and `<table>`, call `typeast.builtins.parse_markdown` explicitly. The core leaves HTML nodes returned by a parser intact.
+
 ```python
 from typeast import parser
 from typeast.builtins import assemble
@@ -39,7 +41,7 @@ Parsers can return Pandoc metadata nodes in `meta` to supply fallback content fi
 
 ```python
 from typeast import parser
-from typeast.engine import parse_markdown
+from typeast.builtins import parse_markdown
 
 
 @parser("report")

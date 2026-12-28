@@ -1,8 +1,9 @@
 """Composable Markdown discovers the reference graph and assembles the document."""
-from typeast.engine import parse_markdown, parser
+from typeast.engine import parser
 
 from .assembly import Assembly
 from .composition import COMPOSABLE_MARKDOWN, CompositionGraph, references
+from .markdown_reader import parse_markdown
 
 
 @parser(COMPOSABLE_MARKDOWN, summary="Parse Markdown and compose linked templates with Pandoc.",

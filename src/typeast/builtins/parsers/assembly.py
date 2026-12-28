@@ -4,15 +4,13 @@ from dataclasses import dataclass, field
 import json
 from pathlib import Path
 import re
-import subprocess
 from tempfile import TemporaryDirectory
 from urllib.parse import unquote
 
-from typeast.engine import PANDOC_FORMAT, Template, nodes, pandoc_executable, parse_markdown
+from typeast.engine import Template, nodes
 from typeast.engine.diagnostics import DiagnosticError
-from typeast.engine.html_blocks import normalize_col_tags
-from typeast.engine.markdown_reader import decode_markdown, read_markdown
 from typeast.engine.metadata import merge_parser_meta
+from typeast.engine.pandoc_io import run_pandoc
 from typeast.engine.pipeline import relative_target
 from typeast.engine.providers import provided
 from typeast.engine.source_parameters import Fields, walk_parameters
@@ -20,6 +18,8 @@ from typeast.engine.sources import source_div, take_source
 from typeast.engine.validation import validate_native_meta
 
 from .composition import COMPOSABLE_MARKDOWN, directives
+from .html_blocks import normalize_col_tags
+from .markdown_reader import PANDOC_FORMAT, decode_markdown, parse_markdown, read_markdown
 
 
 # A generated Div would turn a leading Pandoc title block into body text.
@@ -289,9 +289,9 @@ def read_parts(sections, sources, base, reference_dirs, *, title_only=False):
         reader = PANDOC_FORMAT + "+rebase_relative_paths"
         if title_only:
             reader += "-yaml_metadata_block"
-        args = [pandoc_executable(), "--defaults=inputs.json", "-f", reader,
-                "-t", "json", "--log=reader.json"]
-        result = subprocess.run(args, cwd=work, input=b"", capture_output=True)
+        args = ["--defaults=inputs.json", "-f", reader, "-t", "json", "--log=reader.json"]
+        # Filter joint warnings and replace temporary input names before reporting errors.
+        result = run_pandoc(args, work, b"", fail_on_warnings=False, check=False)
         events = [] if result.returncode else json.loads((work / "reader.json").read_text(encoding="utf-8"))
         warnings = any(e["verbosity"] == "WARNING" and e["type"] != "DuplicateIdentifier" for e in events)
         if result.returncode or (warnings and not title_only):

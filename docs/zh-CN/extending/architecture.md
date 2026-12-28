@@ -16,6 +16,8 @@ Typeast 将 **Markdown** 解析成 **Pandoc 抽象语法树（AST）**，再生�
 | **RENDER** | 执行 `pre-render`、Transform 和延迟回调。根据最终 AST 匹配 Write 与 Layout。Pandoc 处理引文并生成 DOCX。应用样式、执行 Write、建立物理节、执行 Layout，最后调用 `post-render`。 | [`inspect pipeline --final`](../reference/cli#inspect-final) 到最终 AST 规则规划为止。`typeast render` 继续写出草稿。 |
 | **PUBLISH** | 执行 `pre-publish`，在输出锁保护下发布 DOCX 和报告，再把实际路径传给 `post-publish`。 | `typeast publish` 完成发布。 |
 
+加载模板时，Typeast 直接识别文件开头的 YAML。解析正文时，[内置解析器](/zh-CN/builtins/composable-markdown)负责 Markdown 方言、HTML 转换和多文件联合解析。工作区在 INIT 检查 Pandoc 的可用性，写出 DOCX 也需要 Pandoc。
+
 ## 选择合适的扩展点
 
 | 任务 | 接口 |

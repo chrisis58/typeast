@@ -19,6 +19,8 @@ engine.register(my_parser, my_transform, my_write, my_layout, my_hook)
 
 ## 解析器与文档分节
 
+模板加载器先读取开头的 YAML，选定的解析器通过 `ctx.template.body` 获取正文。自定义解析器可以直接把其他语言的正文转换成 Pandoc JSON。单独调用 `RenderPipeline.parse()` 时，这条路径无需启动 Pandoc。要复用内置的 Markdown 语法以及对 `<img>`、`<figure>` 和 `<table>` 的转换，可显式调用 `typeast.builtins.parse_markdown`。核心不会再次转换解析器返回的 HTML 节点。
+
 ```python
 from typeast import parser
 from typeast.builtins import assemble
@@ -39,7 +41,7 @@ def chapter_list(ctx):
 
 ```python
 from typeast import parser
-from typeast.engine import parse_markdown
+from typeast.builtins import parse_markdown
 
 
 @parser("report")

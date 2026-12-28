@@ -10,7 +10,7 @@
 | --- | --- |
 | 标题、链接、公式、文献引用、表格、Div 和 Span | Pandoc 读取原生节点及属性。 |
 | `[方法](method.md){.compose}` | Typeast 解析器建立依赖关系，在链接处插入子模板。 |
-| HTML 的 `<img>`、`<figure>` 和 `<table>` | Typeast 在 AST Hook 执行前将支持的元素转换为原生 Pandoc 节点。 |
+| HTML 的 `<img>`、`<figure>` 和 `<table>` | 单文件和组合文稿都由内置解析器在 AST Hook 执行前将支持的元素转换为原生 Pandoc 节点。 |
 | `::: {.example level="high"}` | Pandoc 将类名和属性保留在 Div 上，插件可用 `Div.example[level=high]` 匹配。 |
 | `[](#energy)` | 解析器生成文字为空的链接。按需启用 [numbered-references](numbered-references.zh-CN.md) 后，Hook 会补上引用文字。 |
 | 本地 SVG | 解析时保留资源引用。渲染前可用 [svg-rasterize](svg-rasterize.zh-CN.md) 转为位图。 |
@@ -51,7 +51,23 @@ tree = WorkspaceEngine(Path.cwd(), source).parse(source)
 
 ## Frontmatter 与文档字段
 
-Typeast 先读取文件开头的 YAML frontmatter，再将正文交给 Pandoc。构建设置、扩展选择、profile 和 `include` 都写在 frontmatter 中。下面的 Pandoc 标题块从正文第一行开始，紧接结束标记 `---`。
+`Template.load(path)` 直接读取开头的 YAML 块，无需调用 Pandoc。构建设置、解析器选择、profile 和 `include` 都可以写在这里。选定的解析器通过 `ctx.template.body` 读取剩余正文。
+
+- 在第一个非空行写 `---`，用 `---` 或 `...` 结束。两个标记各占一行，顶格书写。
+- 跳过空行和注释后，首行数据应以 YAML 映射开头，例如 `title: 观察记录` 或 `{title: 观察记录}`。两个标记紧邻时表示空头部。识别出头部后，YAML 语法错误和重复键都会报错。
+- 缺少结束标记或区块以普通正文开头时，解析器收到完整原文。时间 `12:30` 或网址中的冒号不会单独触发头部识别。
+
+下面的例子会由 Markdown 解析器读成两个 `HorizontalRule`，中间是一个 `Para`。
+
+```markdown
+---
+
+周五 12:30 见。
+
+---
+```
+
+下例的 Pandoc 标题块从正文第一行开始，紧接结束标记 `---`。
 
 ```markdown
 ---
@@ -249,8 +265,8 @@ blocks
 
 | 任务 | API |
 | --- | --- |
-| 读取一段 Markdown 字符串 | `typeast.engine.parse_markdown(text, directory)` 返回 Pandoc 文档，并转换支持的 HTML。它不会加载模板，所以 `.compose` 链接仍是 `Link`。 |
-| 读取单个源文件的参数 | `typeast.read_source_parameters(source)` 按顺序返回文件和局部 Div 的 `(路径, 参数字典)`。已有模板和 Pandoc 文档时，可用 `read_source_parameters(template, tree)` 复用 AST。读取时保留参数块和组合链接，不创建渲染索引，也不运行构建回调。 |
+| 读取一段 Markdown 字符串 | `typeast.builtins.parse_markdown(text, directory)` 返回 Pandoc 文档，并转换支持的 HTML。它不会加载模板，所以 `.compose` 链接仍是 `Link`。 |
+| 读取单个源文件的参数 | `typeast.read_source_parameters(source)` 按顺序返回文件和局部 Div 的 `(路径, 参数字典)`。默认调用内置 Markdown 读取器。已有正文的 AST 时，用 `read_source_parameters(source, tree)` 即可跳过 Pandoc 调用。读取时保留参数块和组合链接，不创建渲染索引，也不运行构建回调。 |
 | 解析整份原稿 | 用 `engine.parse(source)` 加载入口并调用选中的解析器，查看组合后的块。 |
 | 在自定义解析器里解析一个子模板 | 先调用 `child = ctx.load_template("parts/method.md")`，再调用 `ctx.parse(child)`。子模板使用自己的解析器，自己的构建队列不会执行。 |
 | 按清单组合多个章节 | 从 `typeast.builtins` 导入 `assemble`，在解析器里返回 `assemble(ctx, children)`。它保留子模板的局部作用域和资源路径。详见[自定义清单](compose.zh-CN.md#自定义清单)。 |

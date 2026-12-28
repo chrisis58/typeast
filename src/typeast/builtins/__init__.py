@@ -1,6 +1,6 @@
 """Default extensions. Registration does not schedule an action."""
 from .hooks.blank_compact import blank_compact
-from .parsers import assemble, composable_markdown
+from .parsers import assemble, composable_markdown, parse_markdown
 from .git_input import git_input
 from .hooks.git_review import git_review
 from .hooks.numbered_references import numbered_references

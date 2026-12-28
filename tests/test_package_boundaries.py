@@ -14,17 +14,20 @@ class PackageBoundaryTests(unittest.TestCase):
         distribution = metadata.distribution("typeast")
         files = {str(path).replace("\\", "/") for path in distribution.files}
         for module in ("engine/pipeline", "engine/extensions", "engine/validation", "engine/docx_validation",
-                       "engine/markdown_reader", "engine/source_parameters",
+                       "engine/pandoc_io", "engine/template", "engine/source_parameters",
                        "engine/rules", "engine/selectors", "engine/sources", "engine/scopes", "engine/tracking",
                        "builtins/rules/pagination", "builtins/rules/tables", "workspace/cli",
                        "workspace/pipeline",
                        "builtins/rules/markdown", "builtins/hooks/git_review", "builtins/hooks/numbered_references",
-                       "builtins/parsers/composable_markdown",
+                       "builtins/parsers/composable_markdown", "builtins/parsers/markdown_reader",
+                       "builtins/parsers/html_blocks", "builtins/parsers/html_images",
                        "builtins/parsers/composition", "builtins/parsers/assembly"):
             self.assertIn(f"typeast/{module}.py", files)
         self.assertNotIn("typeast/build/pipeline.py", files)
         self.assertNotIn("typeast/engine.py", files)
         self.assertNotIn("typeast/engine/markdown.py", files)
+        for name in ('markdown_reader', 'html_blocks', 'html_images'):
+            self.assertNotIn(f'typeast/engine/{name}.py', files)
         self.assertNotIn("typeast/builtins.py", files)
         self.assertNotIn("typeast/_compat.py", files)
         self.assertNotIn("typeast/workspace/review.py", files)
@@ -72,6 +75,32 @@ class PackageBoundaryTests(unittest.TestCase):
         self.assertEqual(engine.RenderPipeline().rules, ())
         workspace_engine = workspace.WorkspaceEngine(ROOT, None, config={})
         self.assertIs(workspace_engine._hooks["git-review"].callback, builtins.git_review)
+
+    def test_custom_parser_and_preparsed_parameters_require_no_builtins_or_pandoc(self):
+        script = '''
+from pathlib import Path
+import sys
+
+sys.modules["typeast.builtins"] = None
+sys.modules["pypandoc"] = None
+from typeast import RenderPipeline, Template, parser, read_source_parameters
+
+@parser("literal")
+def literal(ctx):
+    assert ctx.template.body == original
+    return {"pandoc-api-version": [1, 23], "meta": {}, "blocks": []}
+
+path = Path("entry.txt").resolve()
+original = path.read_text(encoding="utf-8")
+assert Template.load(path).body == original
+tree = RenderPipeline(literal).parse(path)
+assert read_source_parameters(path, tree) == ((path, {}),)
+assert "typeast.workspace" not in sys.modules
+'''
+        with TemporaryDirectory() as directory:
+            entry = Path(directory) / 'entry.txt'
+            entry.write_text('---\n\nOrdinary text\n\n---\n', encoding='utf-8')
+            subprocess.run([sys.executable, '-I', '-B', '-c', script], cwd=directory, check=True, timeout=30)
 
     def test_core_and_default_rules_load_without_workspace(self):
         script = (

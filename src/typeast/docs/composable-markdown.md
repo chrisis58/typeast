@@ -10,7 +10,7 @@ The built-in `composable-markdown` parser reads the entry and its linked templat
 | --- | --- |
 | Headings, links, math, citations, tables, Divs and Spans | Pandoc reads native nodes and attributes. |
 | `[Method](method.md){.compose}` | The Typeast parser discovers a dependency and inserts the child at the link's position. |
-| HTML `<img>`, `<figure>` and `<table>` | Typeast normalizes supported elements into native Pandoc nodes before AST hooks. |
+| HTML `<img>`, `<figure>` and `<table>` | The built-in parser converts supported elements to native Pandoc nodes before AST hooks, for both single and composed files. |
 | `::: {.example level="high"}` | Pandoc preserves the class and attribute on a Div. A plugin can match `Div.example[level=high]`. |
 | `[](#energy)` | The parser produces a link with an empty label. The optional [numbered-references](numbered-references.md) hook fills it. |
 | A local SVG | The parser preserves the resource reference. [svg-rasterize](svg-rasterize.md) can convert it before rendering. |
@@ -51,7 +51,23 @@ Use `typeast inspect pipeline manuscript/main.md --explain "Div.example"` to pre
 
 ## Front matter and document fields
 
-Typeast reads the opening YAML front matter before passing the body to Pandoc. Put build settings, extension selections, profiles and `include` there. In the following example, the Pandoc title block starts on the first line of the body, immediately after the closing `---`.
+`Template.load(path)` reads the opening YAML block without invoking Pandoc. Use it for build settings, parser selection, profiles and `include`. The selected parser receives the remaining text as `ctx.template.body`.
+
+- Open with `---` on the first nonblank line. Close with `---` or `...`. Put each delimiter on its own unindented line.
+- The first line of data after blanks and comments should start a YAML mapping, such as `title: Field notes` or `{title: Field notes}`. Consecutive delimiters give an empty header. Once a header is recognized, malformed YAML and duplicate keys are errors.
+- If the closing delimiter is missing or the block starts with ordinary text, the parser receives the whole source. A time like `12:30` or a URL alone does not declare a key.
+
+Here the Markdown parser produces two `HorizontalRule` blocks with a `Para` between them.
+
+```markdown
+---
+
+Meet at 12:30 on Friday.
+
+---
+```
+
+In the next example, the Pandoc title block starts on the first line of the body, immediately after the closing `---`.
 
 ```markdown
 ---
@@ -248,8 +264,8 @@ Choose the entry point by how much of the document you have.
 
 | Task | API |
 | --- | --- |
-| Read a Markdown string | `typeast.engine.parse_markdown(text, directory)` returns a Pandoc document. It processes supported HTML. A `.compose` link stays a `Link` because the fragment reader does not load templates. |
-| Read parameters for a single file | `typeast.read_source_parameters(source)` returns the file and local Div declarations as `(path, fields)` pairs. Pass a loaded template and its Pandoc document as `read_source_parameters(template, tree)` to reuse the AST. The reader preserves parameter blocks and composition links. It creates no render index and runs no build callbacks. |
+| Read a Markdown string | `typeast.builtins.parse_markdown(text, directory)` returns a Pandoc document and processes supported HTML. A `.compose` link stays a `Link` because the fragment reader does not load templates. |
+| Read parameters for a single file | `typeast.read_source_parameters(source)` returns the file and local Div declarations as `(path, fields)` pairs. It uses the built-in Markdown reader by default. With the body’s AST, `read_source_parameters(source, tree)` skips Pandoc entirely. The reader preserves parameter blocks and composition links. It creates no render index and runs no build callbacks. |
 | Parse a complete manuscript | Use `engine.parse(source)` to load the entry, apply the selected parser and inspect the assembled blocks. |
 | Parse one child in a custom parser | Call `child = ctx.load_template("parts/method.md")` and `ctx.parse(child)`. The child runs its selected parser. Its own build queues stay inactive. |
 | Assemble a list of chapters | Return `assemble(ctx, children)` from your parser. Import `assemble` from `typeast.builtins`. It retains the children’s scopes, resources and layout. See [custom lists](compose.md#custom-lists). |

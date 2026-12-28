@@ -148,14 +148,16 @@ for owner, fields in read_source_parameters("manuscript/main.md"):
 - 可以传路径或已经加载的 `Template`。读取时会解析 YAML 引用、选择 profile 并应用运行时覆盖。传入 `engine=workspace_engine` 后，可以读取该引擎已加载的插件包预设，工作区默认配置只对它指定的入口生效。读取操作保留引擎当前的构建状态和执行记录。
 - 带键值属性或以 `typeast-params` 块开头的 Div 提供局部字段。只有类名或 ID 的 Div 不会增加记录。YAML 值保留类型。局部 profile 沿用入口的选择，不能安排构建步骤。每组字典只记录该层的字段，包括显式声明的 `params` 和 `provide`。渲染时用 [`ctx.meta`](../extending/rules#render-contexts) 读取继承值和规则专用参数。
 - 每个路径都是绝对路径。嵌套的 `typeast.context.source` 相对于上层来源文件解析，解析后转为返回的路径。参数字典中不含解析器选择和 profile 定义。
-- 静态读取不会创建运行管线或渲染节点索引。默认只解析单个 Markdown 正文，保留 `.compose` 链接，不调用注册的解析器、Hook 或规则。已有正文的 Pandoc 文档时，传入 `tree` 即可跳过正文解析。入口字段仍取自模板，原 AST、参数块和模板保持不变。
+- 静态读取不创建管线或渲染节点索引，也不执行注册的解析器、Hook 或规则。入口字段取自模板。读取时保留原 AST、参数块和模板。
 
-参数声明有误时，接口抛出 `DiagnosticError`。例如，`main.md` 中的外层 Div 将 `typeast.context.source` 设为 `parts/one.md`，内层 Div 在 YAML 参数块里重复声明了已有属性。静态读取和构建都会报告 `invalid_params`，`field` 为 `typeast-params`，`path` 指向 `parts/one.md` 的绝对路径。构建时还可能附带正在执行的扩展名和阶段。解析器和 Hook 也可能在构建时新增或修改声明。
+`Template.load(path)` 直接识别文件开头的 YAML，无需 Pandoc。已有正文的 Pandoc JSON 时，调用 `read_source_parameters(source, tree)` 可以直接遍历这棵树，整个读取过程无需启动 Pandoc。自定义解析器也可以提供这棵树。
+
+省略 `tree` 时，读取器调用 `typeast.builtins.parse_markdown`，用 Pandoc 解析单个 Markdown 正文并转换支持的 HTML，保留 `.compose` 链接。已有的 `typeast.engine.parse_markdown` 也按需调用同一个实现。下面显式解析一次，供参数检查和其他工具复用。
 
 ```python
 from pathlib import Path
 from typeast import Template, read_source_parameters
-from typeast.engine import parse_markdown
+from typeast.builtins import parse_markdown
 
 template = Template.load(Path("manuscript/main.md"))
 tree = parse_markdown(template.body, template.path.parent)
@@ -164,13 +166,15 @@ entry, *local = read_source_parameters(template, tree)
 
 直接传入 `engine.parse()` 返回的内存树时，也能读取已组合文稿各次插入的参数。树中的局部参数已经完成选择，复用时请保持 profile 和覆盖参数一致。序列化成 JSON 后，这些内存关联会丢失。静态读取不检查扩展注册情况或执行构建队列。检查组合后的文稿请使用 `check(source)`。
 
+参数声明有误时，接口抛出 `DiagnosticError`。例如，`main.md` 中的外层 Div 将 `typeast.context.source` 设为 `parts/one.md`，内层 Div 在 YAML 参数块里重复声明了已有属性。静态读取和构建都会报告 `invalid_params`，`field` 为 `typeast-params`，`path` 指向 `parts/one.md` 的绝对路径。构建时还可能附带正在执行的扩展名和阶段。解析器和 Hook 也可能在构建时新增或修改声明。
+
 ### 独立管线的默认处理器 {#pipeline-defaults}
 
 `RenderEngine` 默认使用 `composable-markdown`。单独构建管线时，只需一个解析器即可得到 AST。可以按需注册任意数量的[选择器规则](../extending/rules)。
 
 ```python
-from typeast import parser, select, transform
-from typeast.engine import RenderPipeline, parse_markdown
+from typeast import RenderPipeline, parser, select, transform
+from typeast.builtins import parse_markdown
 
 @parser("source")
 def source(ctx):

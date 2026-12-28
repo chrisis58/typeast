@@ -6,8 +6,8 @@ from urllib.parse import unquote, urlsplit
 
 from typeast.engine import Template, nodes
 from typeast.engine.diagnostics import DiagnosticError
-from typeast.engine.markdown_reader import read_markdown
 
+from .markdown_reader import read_markdown
 
 COMPOSABLE_MARKDOWN = "composable-markdown"
 

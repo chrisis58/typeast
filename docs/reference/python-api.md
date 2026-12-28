@@ -148,14 +148,16 @@ The reader and the build pipeline use the same parameter loader. With the same s
 - Pass a path or a loaded `Template`. Typeast resolves YAML includes, profile selection and runtime overrides. With `engine=workspace_engine`, the reader can use that engine’s plugin packages and applies workspace defaults to its configured entry only. The engine’s current build and trace stay intact.
 - A Div with key-value attributes or a leading `typeast-params` block contributes local fields. A class or ID alone adds no entry. Typed YAML values keep their types. A local profile uses the selected name and cannot schedule a build. Each dictionary contains that scope’s fields, including explicit `params` and `provide` mappings. Use [`ctx.meta`](../extending/rules#render-contexts) during rendering for inherited and rule-specific values.
 - Each path is absolute. A nested `typeast.context.source` resolves relative to its enclosing source and is consumed as a path. The result omits the parser choice and profile definitions.
-- Static reads create no pipeline or render index. By default the reader parses one Markdown body, leaves `.compose` links in place and runs no registered parser, Hook or rule. Pass the body’s Pandoc document as `tree` to skip parsing. The template supplies entry fields. The reader leaves the AST, parameter fences and template untouched.
+- Static reads create no pipeline or render index and run no registered parser, Hook or rule. The template supplies entry fields. The reader leaves the AST, parameter fences and template untouched.
 
-A malformed declaration raises `DiagnosticError`. For example, if a Div in `main.md` sets `typeast.context.source` to `parts/one.md` and an inner Div repeats an attribute in its YAML block, both paths report `invalid_params` with `field="typeast-params"` and the absolute path to `parts/one.md`. A build can add the name and stage of the active extension. Parsers and hooks can also introduce or change declarations during a build.
+`Template.load(path)` recognizes opening YAML without Pandoc. If you already have the body’s Pandoc JSON, `read_source_parameters(source, tree)` walks it directly. This works with a custom parser’s tree and starts no Pandoc process.
+
+Omit `tree` to use `typeast.builtins.parse_markdown`. It invokes Pandoc on one Markdown body, converts supported HTML and leaves `.compose` links in place. The existing `typeast.engine.parse_markdown` helper loads the same implementation on demand. The example below parses once and shares the tree with the parameter reader.
 
 ```python
 from pathlib import Path
 from typeast import Template, read_source_parameters
-from typeast.engine import parse_markdown
+from typeast.builtins import parse_markdown
 
 template = Template.load(Path("manuscript/main.md"))
 tree = parse_markdown(template.body, template.path.parent)
@@ -164,13 +166,15 @@ entry, *local = read_source_parameters(template, tree)
 
 An in-memory tree from `engine.parse()` can also carry parameters for composed sources. Reuse the same profile and overrides because the tree already contains the selected local values. Serializing the tree to JSON drops those in-memory associations. The static read does not validate extension registrations or run the build queues. Use `check(source)` for an assembly check.
 
+A malformed declaration raises `DiagnosticError`. For example, if a Div in `main.md` sets `typeast.context.source` to `parts/one.md` and an inner Div repeats an attribute in its YAML block, both paths report `invalid_params` with `field="typeast-params"` and the absolute path to `parts/one.md`. A build can add the name and stage of the active extension. Parsers and hooks can also introduce or change declarations during a build.
+
 ### Defaults for a standalone pipeline {#pipeline-defaults}
 
 `RenderEngine` defaults to `composable-markdown`. A standalone pipeline only needs a parser to convert input to a tree. Register any number of [selector rules](../extending/rules).
 
 ```python
-from typeast import parser, select, transform
-from typeast.engine import RenderPipeline, parse_markdown
+from typeast import RenderPipeline, parser, select, transform
+from typeast.builtins import parse_markdown
 
 @parser("source")
 def source(ctx):
