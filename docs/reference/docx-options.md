@@ -27,6 +27,16 @@ The core DOCX writer keeps the author's alternative text and title on `wp:docPr`
 
 This step preserves captions, other descriptions, image relationships and the embedded image bytes. Metadata inside the image, such as EXIF or PNG text entries, remains intact. Review the source images separately before distributing a document.
 
+## Picture display warnings {#picture-warnings}
+
+The DOCX writer checks the embedded pictures that the document references. It checks each media part once, even if several paragraphs and footnotes use it. No hook or setting is required.
+
+- Empty files, unreadable raster data and malformed SVGs can produce an `invalid_image` warning. For example, a text file named `photo.png` may appear as an error frame in Word. Typeast keeps the bytes and allows publication.
+- For PNG, JPEG, GIF, BMP, TIFF and WebP, the decoder identifies the format from the bytes. A readable JPEG named `photo.png` passes. SVG checks cover XML parsing and the root element. Other formats, including EMF and WMF, receive an emptiness check.
+- The check leaves the embedded bytes and image metadata untouched. Word may display a file that a decoder flags as incomplete. Review the result in Word or the exported PDF.
+
+The CLI shows warnings on stderr. `--quiet` suppresses the display and preserves the [build report](./build-report) entry. A missing source that Pandoc cannot read, an invalid package relationship or a failed extension can still stop a build.
+
 ## Pictures in footnotes {#footnote-pictures}
 
 Use regular Markdown images in inline or reference footnotes. No hook or setting is required.

@@ -1,5 +1,7 @@
 """Normalize embedded pictures in Pandoc's DOCX parts before applying layouts."""
 from copy import deepcopy
+from io import BytesIO
+from struct import error as StructError
 from urllib.parse import unquote
 
 from docx.oxml.ns import qn
@@ -9,7 +11,6 @@ from .diagnostics import DiagnosticError
 
 
 _FOOTNOTES = 'word/footnotes.xml'
-_NOTE_RELS = 'word/_rels/footnotes.xml.rels'
 _MAIN_RELS = 'word/_rels/document.xml.rels'
 _RELS = 'http://schemas.openxmlformats.org/package/2006/relationships'
 _TYPES = '{http://schemas.openxmlformats.org/package/2006/content-types}'
@@ -45,42 +46,94 @@ def _relationships(archive, part, ids):
         rid = rel.get('Id')
         if rid in ids:
             if rid in selected:
-                raise _invalid(part, f'duplicate footnote image relationship {rid!r}')
+                raise _invalid(part, f'duplicate image relationship {rid!r}')
             selected[rid] = rel
     return root, selected
 
 
-def _footnote_relationships(archive, names, footnotes):
-    # IDs belong to the referring part. A valid local binding always wins.
-    ids = dict.fromkeys(node.get(_EMBED) for node in footnotes.iter(*_BLIPS) if _EMBED in node.attrib)
-    if not ids:
-        return None
-    if any(not rid or rid != rid.strip() for rid in ids):
-        raise _invalid(_FOOTNOTES, 'empty or malformed image relationship ID')
-    if _NOTE_RELS in names:
-        root, local = _relationships(archive, _NOTE_RELS, ids)
-    else:
-        root = etree.Element(f'{{{_RELS}}}Relationships', nsmap={None: _RELS})
-        local = {}
+def _source_label(target):
+    if not target:
+        return ''
+    if target[:5].lower() == 'data:':
+        return 'embedded data URI'
+    label = unquote(target.partition('?')[0].partition('#')[0])
+    if '://' in label:
+        label = label.rsplit('/', 1)[-1]
+    return label[-180:]
 
-    missing = ids.keys() - local.keys()
-    candidates = {}
-    if missing and _MAIN_RELS in names:
-        _, candidates = _relationships(archive, _MAIN_RELS, missing)
 
+_RASTER = {'png', 'jpg', 'jpeg', 'gif', 'bmp', 'tif', 'tiff', 'webp'}
+_FORMATS = ('PNG', 'JPEG', 'GIF', 'BMP', 'TIFF', 'WEBP')
+
+
+def _image_problem(data, name, mime):
+    """Return a display warning without altering bytes or deciding whether to publish."""
+    if not data:
+        return 'empty image'
+    suffix = name.rsplit('.', 1)[-1].lower()
+    if mime == 'image/svg+xml' or suffix == 'svg':
+        try:
+            root = etree.fromstring(data, etree.XMLParser(resolve_entities=False, no_network=True))
+        except etree.XMLSyntaxError:
+            return 'malformed SVG XML'
+        if root.tag not in ('svg', '{http://www.w3.org/2000/svg}svg'):
+            return 'expected an SVG root element'
+    elif suffix in _RASTER or mime.removeprefix('image/') in _RASTER:
+        from PIL import Image, ImageSequence
+
+        # Like Word, recognize a JPEG saved under a .png name. Only try the
+        # supported raster decoders, leaving other formats to the reader.
+        try:
+            with Image.open(BytesIO(data), formats=_FORMATS) as image:
+                if image.format == 'PNG':
+                    image.verify()  # Checks chunk CRCs and consumes the stream.
+                else:
+                    for frame in ImageSequence.Iterator(image):
+                        frame.load()
+                    return None
+            with Image.open(BytesIO(data), formats=('PNG',)) as image:
+                image.load()
+        except Image.UnidentifiedImageError:
+            return 'unrecognized raster image'
+        except (OSError, ValueError, SyntaxError, EOFError, ArithmeticError, LookupError, StructError,
+                Image.DecompressionBombError):
+            return 'raster image could not be fully decoded'
+    return None
+
+
+def _image_types(archive):
     types = _xml(archive, '[Content_Types].xml')
     overrides = {item.get('PartName'): item.get('ContentType') for item in types.findall(_TYPES + 'Override')}
     defaults = {item.get('Extension', '').lower(): item.get('ContentType')
                 for item in types.findall(_TYPES + 'Default')}
-    for rid in ids:
-        part = _NOTE_RELS if rid in local else _MAIN_RELS
+    return overrides, defaults
+
+
+def _check_relationships(archive, names, story, refs, types, checked, updates):
+    # IDs belong to the referring part. Only footnotes may borrow a missing binding.
+    rels = 'word/_rels/' + story.split('/')[-1] + '.rels'
+    if any(not rid or rid != rid.strip() for rid in refs):
+        raise _invalid(story, 'empty or malformed image relationship ID')
+    if rels in names:
+        root, local = _relationships(archive, rels, refs)
+    else:
+        root = etree.Element(f'{{{_RELS}}}Relationships', nsmap={None: _RELS})
+        local = {}
+
+    missing = refs.keys() - local.keys()
+    candidates = {}
+    if story == _FOOTNOTES and missing and _MAIN_RELS in names:
+        _, candidates = _relationships(archive, _MAIN_RELS, missing)
+
+    overrides, defaults = types
+    for rid, source in refs.items():
+        part = rels if rid in local else _MAIN_RELS
         rel = local.get(rid, candidates.get(rid))
         if rel is None:
-            raise _invalid(_NOTE_RELS, f'no image relationship for {rid!r} in footnotes or document')
+            raise _invalid(rels, f'no image relationship for {rid!r}')
         if rel.get('Type') != _IMAGE or rel.get('TargetMode', 'Internal') != 'Internal':
             raise _invalid(part, f'expected an internal image relationship for {rid!r}')
-        # Both referring parts live under word/. Only accept package media,
-        # never resolve the target against the host filesystem or a URL.
+        # Resolve only package media, never paths on the host or external URLs.
         target = rel.get('Target', '')
         name = target[1:] if target.startswith('/') else 'word/' + target
         segments = [unquote(segment) for segment in name.split('/')]
@@ -89,43 +142,60 @@ def _footnote_relationships(archive, names, footnotes):
             raise _invalid(part, f'unsafe image target for {rid!r}')
         if name not in names:
             raise _invalid(part, f'missing media part for {rid!r}')
-        mime = overrides.get('/' + name, defaults.get(name.rsplit('.', 1)[-1].lower()))
-        if not mime or not mime.startswith('image/'):
-            raise _invalid('[Content_Types].xml', f'expected an image content type for {rid!r}')
+        if name not in checked:
+            mime = overrides.get('/' + name, defaults.get(name.rsplit('.', 1)[-1].lower()))
+            if not mime or not mime.startswith('image/'):
+                raise _invalid('[Content_Types].xml', f'expected an image content type for {rid!r}')
+            problem = _image_problem(archive.read(name), name, mime)
+            if problem:
+                label = _source_label(source)
+                location = f'{name} ({rid})' + (f' from {label}' if label else '')
+                problem = f'{location} may not display correctly: {problem}.'
+            checked[name] = problem
         if rid in missing:
             root.append(deepcopy(rel))
-    return root if missing else None
+    if missing:
+        updates[rels] = root
 
 
-def _remove_source_descriptions(root, sources):
+def _remove_source_descriptions(root, sources, refs):
     changed = False
     for picture in root.iter(qn('pic:pic')):
         props = picture.find(qn('pic:nvPicPr') + '/' + qn('pic:cNvPr'))
         if props is None or props.get('descr') not in sources:
             continue
-        if any(blip.get(_EMBED) for blip in picture.iter(*_BLIPS)):
+        ids = [blip.get(_EMBED) for blip in picture.iter(*_BLIPS) if blip.get(_EMBED)]
+        if ids:
+            for rid in ids:
+                refs[rid] = props.get('descr')
             del props.attrib['descr']
             changed = True
     return changed
 
 
 def picture_updates(archive, sources):
-    """Return only changed or missing parts, preserving author alt text and media."""
-    # Rasterized data URIs can exceed libxml2's default attribute size limit.
+    """Check each referenced media part once and collect nonfatal display warnings."""
     large = any(len(src) >= 10_000_000 for src in sources)
     names = set(archive.namelist())
     if len(names) != len(archive.infolist()):
         raise _invalid('data', 'duplicate ZIP entries')
     updates = {}
-    for part in (_FOOTNOTES, 'word/document.xml', 'word/endnotes.xml', 'word/comments.xml'):
-        if part not in names or (not sources and part != _FOOTNOTES):
+    checked = {}
+    types = None
+    stories = ('word/document.xml', _FOOTNOTES, 'word/endnotes.xml', 'word/comments.xml')
+    headers = sorted(n for n in names if n.startswith(('word/header', 'word/footer')) and n.endswith('.xml'))
+    for part in (*stories, *headers):
+        if part not in names:
             continue
         root = _xml(archive, part, large=large)
-        if part == _FOOTNOTES:
-            rels = _footnote_relationships(archive, names, root)
-            if rels is not None:
-                updates[_NOTE_RELS] = rels
-        if sources and _remove_source_descriptions(root, sources):
+        refs = dict.fromkeys(node.get(_EMBED) for node in root.iter(*_BLIPS) if _EMBED in node.attrib)
+        if not refs:
+            continue
+        if sources and part in stories and _remove_source_descriptions(root, sources, refs):
             updates[part] = root
-    return {name: etree.tostring(root, encoding='UTF-8', xml_declaration=True, standalone=True)
-            for name, root in updates.items()}
+        if types is None:
+            types = _image_types(archive)
+        _check_relationships(archive, names, part, refs, types, checked, updates)
+    changes = {name: etree.tostring(root, encoding='UTF-8', xml_declaration=True, standalone=True)
+               for name, root in updates.items()}
+    return changes, {name: message for name, message in checked.items() if message}

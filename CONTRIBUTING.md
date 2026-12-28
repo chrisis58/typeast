@@ -11,6 +11,7 @@ Use the [project’s vision and design principles](docs/guide/what-is-typeast.md
 1. If only the formatting changes, can the author keep the same Markdown?
 2. Can a Pandoc node, an existing extension point or shared configuration express the idea? What recurring need would justify a new concept?
 3. How can an agent discover the project’s conventions, run the task and explain a failure? How can a person inspect the result and decide which changes to accept?
+4. Does the author retain control over the content? When the document can still be built faithfully, can a warning give the author enough information to review the result?
 
 ## Local development with uv
 

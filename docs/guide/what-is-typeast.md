@@ -8,6 +8,12 @@
 
 We want to preserve what makes Markdown useful to authors and developers. The manuscript should be easy to read and edit as plain text. A heading like `## Methods` already conveys both the title and its level. A reusable renderer and [shared styles](./styling-and-layout) determine how that heading looks in Word. If a publisher changes the spacing above headings, one style change should cover every chapter.
 
+### Authors are responsible for their content
+
+Authors decide what to publish and are responsible for its accuracy, suitability and final review. Typeast applies the chosen rendering rules, preserves the author's material and reports technical problems. A successful build means the requested steps completed.
+
+For example, a picture that Word can store may still display as an empty frame. Typeast keeps the embedded bytes and [warns the author](../reference/docx-options#picture-warnings). If a broken package relationship prevents the writer from identifying the intended picture, Typeast stops and explains which reference needs attention.
+
 ### Reuse familiar conventions and keep the core small
 
 Keep domain rules in plugins and build on tools the community already knows. A plugin that numbers headings can work directly with `Header` nodes in Pandoc’s abstract syntax tree (AST). A plugin that bundles several hooks can ship a [YAML preset](./workspace-and-config#package-presets) that lists them in the existing build stages. Introduce a new concept only when a recurring need is hard to express clearly through the existing interfaces.

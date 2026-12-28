@@ -209,6 +209,8 @@ publish("manuscript/main.md", progress=BuildLog())
 
 Each `ProgressEvent` has a `kind` and `name`. A workspace build emits `stage` transitions, a `profile` event for a named selection, `template` loads, `hook` calls, `work` counts, `warning` messages and `output` paths as applicable. Hook events include `queue` and `status` (`running`, `completed` or `failed`). The final event for each hook includes `elapsed` in seconds.
 
+For a [picture display warning](./docx-options#picture-warnings), `event.kind` is `warning` and `event.diagnostic` contains the same fields as a [build report](./build-report) warning. Other events can have `diagnostic=None`. Without a progress callback, Python emits a `UserWarning`. Each new build resets `engine.trace.warnings`.
+
 The workspace emits `stage` when each stage starts and `stage-end` when it completes or fails. Each pair shares a `name`, such as `RENDER`. The end event carries `status` and `elapsed` in seconds, matching `stage_timings_seconds` when a report is written. Nested renders keep their stage events local. Standalone engine calls emit extension progress without workspace stages.
 
 When `publish` writes the final [build report](./build-report), it emits a `build` event named `publish`. Its `status` is `completed` or `failed` and its `elapsed` matches the report's `elapsed_seconds`, including the last attempted post-publication action. An error before publication leaves the previous report intact and emits no `build` event. Render-only calls also skip this event.

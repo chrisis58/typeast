@@ -812,7 +812,28 @@ def finish_document(doc, config, keep_groups, display_style_ids):
     return output.getvalue()
 
 
-def pandoc_docx(tree, directory, *, reference_doc=None):
+def _pandoc_output(options, directory, data, conversion_warnings):
+    try:
+        return pandoc(options, directory, data)
+    except ValueError as error:
+        # Pandoc can embed the original SVG even if its optional PNG fallback
+        # fails. Keep the normal strict policy for every other Pandoc warning.
+        if conversion_warnings is None or 'conversion from SVG failed' not in str(error):
+            raise
+        with TemporaryDirectory(prefix='typeast-image-') as folder:
+            log = Path(folder) / 'pandoc.json'
+            result = pandoc([*options, f'--log={log}'], directory, data, fail_on_warnings=False)
+            records = json.loads(log.read_text(encoding='utf-8'))
+            for record in records:
+                if record['verbosity'] != 'WARNING':
+                    continue
+                if record['type'] != 'CouldNotConvertImage' or 'conversion from SVG failed' not in record['message']:
+                    raise
+                conversion_warnings.append(record['path'])
+            return result
+
+
+def pandoc_docx(tree, directory, *, reference_doc=None, conversion_warnings=None):
     options = ["-f", "json", "-t", "docx", "--citeproc", "-o", "-"]
     if reference_doc is not None:
         # A relative path also avoids treating a '#' in a shared parent folder
@@ -824,7 +845,7 @@ def pandoc_docx(tree, directory, *, reference_doc=None):
         options.append(f"--reference-doc={reference_path}")
     data = json.dumps(tree).encode()
     try:
-        return pandoc(options, directory, data)
+        return _pandoc_output(options, directory, data, conversion_warnings)
     except ValueError as exc:
         # Some Pandoc distributions ship zh-Hans/Hant but only try the
         # geographical tag and zh.yaml for regional Chinese documents.
@@ -840,7 +861,7 @@ def pandoc_docx(tree, directory, *, reference_doc=None):
         translations.mkdir()
         alias = pandoc([f"--print-default-data-file=translations/{script}.yaml"], directory)
         (translations / "zh.yaml").write_bytes(alias)
-        return pandoc([*options, f"--data-dir={folder}"], directory, data)
+        return _pandoc_output([*options, f"--data-dir={folder}"], directory, data, conversion_warnings)
 
 
 def render_docx(source, *, engine=None, output_dir=None, overrides=None, profile=None):
@@ -896,14 +917,21 @@ def _replace_parts(source, updates, *, transient=False):
     return result.getvalue()
 
 
-def _normalize_pictures(data, tree, *, path=None, transient=False):
-    """Repair footnote references and remove redundant descriptions in one ZIP pass."""
+def _normalize_pictures(data, tree, *, path=None, transient=False, trace=None, conversion_warnings=()):
+    """Check embedded media, repair footnote references and remove redundant descriptions."""
     from .docx_pictures import picture_updates
 
     sources = {target[0] for _, _, target in nodes(tree, 'Image')}
     try:
         with ZipFile(BytesIO(data)) as source:
-            updates = picture_updates(source, sources)
+            updates, issues = picture_updates(source, sources)
+            if trace is not None:
+                for field, message in issues.items():
+                    trace.warn('invalid_image', message, path=path, field=field,
+                               hint='Check the image in Word and review the source file.')
+                if conversion_warnings and not any(field.endswith('.svg') for field in issues):
+                    trace.warn('invalid_image', 'Pandoc could not generate an SVG fallback image.',
+                               path=path, field='Image', hint='Check the SVG in Word and the image converter.')
             return _replace_parts(source, updates, transient=transient) if updates else data
     except DiagnosticError as error:
         if path is not None:
@@ -934,6 +962,12 @@ def _write_docx(parsed, engine, output_dir, *, link_base=None):
     if output_dir is not None:
         # Images are embedded from source.parent; hyperlinks live in the output package.
         rebase_resources(tree, link_base or source.parent, Path(output_dir).resolve(), kinds=("Link",))
+
+    conversion_warnings = []
+
+    def generate(reference):
+        return pandoc_docx(tree, source.parent, reference_doc=reference, conversion_warnings=conversion_warnings)
+
     engine.notify("Pandoc: generate DOCX and embed resources")
     if reference_doc is None and 'page-size' in config:
         # Pandoc fits pictures and tables to its input section *before* emitting
@@ -945,11 +979,12 @@ def _write_docx(parsed, engine, output_dir, *, link_base=None):
         with TemporaryDirectory(prefix='typeast-paper-') as directory:
             paper = Path(directory) / 'paper.docx'
             blank.save(paper)
-            data = pandoc_docx(tree, source.parent, reference_doc=paper)
+            data = generate(paper)
     else:
-        data = pandoc_docx(tree, source.parent, reference_doc=reference_doc)
+        data = generate(reference_doc)
     needs_layout = bool(config or plan.initial.scopes or plan.boundaries or keep_groups)
-    data = _normalize_pictures(data, tree, path=source, transient=needs_layout)
+    data = _normalize_pictures(data, tree, path=source, transient=needs_layout,
+                               trace=engine.trace, conversion_warnings=conversion_warnings)
     if not needs_layout:
         return data
     engine.notify("Apply document styles and establish Word sections")

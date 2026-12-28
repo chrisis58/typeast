@@ -684,6 +684,8 @@ def _build_document(selected, project, *, stages, output, profile, overrides, sk
     try:
         payload = dict(hooks=engine.trace.hooks, parsers=engine.trace.parsers, renderers=engine.trace.renderers,
                        layouts=engine.trace.layouts, style_sets=engine.active_style_sets)
+        if engine.trace.warnings:
+            payload['warnings'] = engine.trace.warnings
         if keep_intermediate:
             payload['intermediate_output'] = str(saved)
         report = json.loads(json.dumps(payload, ensure_ascii=False, allow_nan=False))

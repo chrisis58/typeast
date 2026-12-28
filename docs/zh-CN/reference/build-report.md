@@ -17,6 +17,7 @@ Typeast 提供两套面向脚本、CI 流水线和 AI Coding Agent 的结构化 
 
 - `build_profile` 记录实际生效的 profile，未选择时为 `null`。
 - `status` 在发布后队列执行期间为 `running`，结束时为 `completed` 或 `failed`。队列为空时，首次写出的就是最终报告。
+- `warnings` 在核心 Writer 发出警告时出现，每条包含 `code`、`message`、`path`、`field` 和 `hint`。状态为 `completed` 时也可能有 [`invalid_image` 警告](./docx-options#picture-warnings)。可通过 `field` 定位 DOCX 媒体部件，来源可识别时会写入 `message`。Hook 自行记录的警告仍保留在对应 Hook 的报告中。
 - `elapsed_seconds` 从选择输入计时，直到最后一个实际执行的动作结束，包含 PDF 导出。CLI 发布摘要使用同一数值。`generated_utc` 记录当前报告的生成时间。
 - `stage_timings_seconds` 记录工作区连续执行的五个阶段。Rich 展示的已结束阶段耗时与这里一致。除舍入误差外，各阶段耗时之和等于 `elapsed_seconds`。
 - `timings_seconds` 按操作名称汇总耗时。例如多次调用 `export-pdf` 的耗时累加到 `Post-publish: export-pdf`，每次调用的明细见 `hooks`。嵌套操作的计时有重叠，直接求和会重复计算。

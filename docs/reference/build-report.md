@@ -17,6 +17,7 @@ Build reports may contain local filesystem paths. Review or exclude `.build.json
 
 - `build_profile` names the effective profile, or `null` when no profile was selected.
 - `status` is `running` while post-publication actions are pending, then `completed` or `failed`. With an empty queue the first report is final.
+- `warnings` appears when the core writer issues a warning. Each entry contains `code`, `message`, `path`, `field` and `hint`. An [`invalid_image` warning](./docx-options#picture-warnings) can accompany `status: completed`. Inspect `field` for the DOCX media part and `message` for the image source when available. Hook-specific warnings remain in the hook's report.
 - `elapsed_seconds` measures the build from input selection through the last attempted action, including PDF export. The CLI uses this value for the final publish duration. `generated_utc` dates the report snapshot.
 - `stage_timings_seconds` records the five consecutive workspace stages. Rich uses the same durations for completed stages. Their sum equals `elapsed_seconds` up to rounding.
 - `timings_seconds` groups operations by name. Repeated calls contribute to one total such as `Post-publish: export-pdf`. Use `hooks` for individual calls. Nested measurements overlap, so adding them can double-count time.

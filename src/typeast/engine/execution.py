@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 import logging
 from pathlib import Path
 from time import perf_counter
+import warnings
 
 from .parameters import Metadata
 
@@ -20,6 +21,7 @@ class ProgressEvent:
     current: int | None = None
     total: int | None = None
     path: Path | None = None
+    diagnostic: dict | None = None
 
 
 def emit_progress(progress, kind, name, **details):
@@ -66,11 +68,22 @@ class ExecutionTrace:
     def __init__(self, notify, *, progress=None):
         self.notify = notify
         self.progress = progress
+        self.warnings = []
         self.hooks = {}
         self.parsers = []
         self.renderers = []
         self._layout_records = {}
         self._renderer_parent = None
+
+    def warn(self, code, message, *, path, field, hint):
+        detail = dict(code=code, message=message, path=str(path), field=field, hint=hint)
+        self.warnings.append(detail)
+        text = f'Warning [{code}] {message}'
+        if self.progress is None:
+            warnings.warn(text, stacklevel=3)
+        else:
+            self.notify(text)
+            emit_progress(self.progress, 'warning', text, path=path, diagnostic=detail.copy())
 
     def parser(self, name, **details):
         self.parsers.append({name: details})
