@@ -15,6 +15,7 @@ from docx.oxml.ns import qn
 from docx.shared import Inches
 from lxml import etree as ET
 
+from typeast import DiagnosticError
 from typeast.builtins.hooks.docx_diff import compare_docx, NS
 from typeast.workspace import publish
 from typeast.builtins.git_input import snapshot, git
@@ -240,6 +241,154 @@ class GitReviewTests(unittest.TestCase):
             main(['publish', str(self.source), '--diff-base=HEAD', '--set',
                   'params.hook.git-review.base=HEAD~1', '--quiet'])
             self.assertEqual(settings(output), (self.base, 'strike'))
+
+    def invalid_history(self):
+        self.write('manuscripts/body.md', '---\nrenderer: chapter\n---\nOriginal.\n')
+        old = self.commit()
+        self.write('manuscripts/body.md', '---\nclasses: [chapter]\n---\nEdited.\n')
+        return old, self.commit()
+
+    def test_history_failures_identify_the_same_source_for_every_command(self):
+        from typeast.workspace import check, inspect_pipeline, render, render_bytes
+        old, current = self.invalid_history()
+        check(self.source)
+        original = publish(self.source, skip_hooks={'git-review'}).read_bytes()
+        for command, options in ((check, {}), (inspect_pipeline, {}), (inspect_pipeline, {'final': True}),
+                                 (render_bytes, {}), (render, {}), (publish, {})):
+            with self.subTest(command=command.__name__, options=options):
+                with self.assertRaises(DiagnosticError) as caught:
+                    command(self.source, input='git:HEAD~1', **options)
+                diagnostic = caught.exception.as_dict()
+                self.assertEqual(diagnostic['input'], {'provider': 'git', 'identity': old})
+                self.assertEqual(diagnostic['path'], 'manuscripts/body.md')
+                self.assertEqual((diagnostic['code'], diagnostic['field']), ('invalid_template', 'renderer'))
+                self.assertEqual((diagnostic['stage'], diagnostic['extension']), ('parser', 'composable-markdown'))
+                self.assertNotIn('typeast-git-', str(caught.exception))
+                self.assertIn('git:' + old, str(caught.exception))
+        for target in (None, 'git:' + current):
+            with self.subTest(target=target), self.assertRaises(DiagnosticError) as caught:
+                publish(self.source, input=target, overrides=review_params(base=old))
+            err = caught.exception
+            self.assertEqual(err.as_dict()['input'], {'provider': 'git', 'identity': old, 'role': 'baseline'})
+            self.assertEqual((err.path, err.stage, err.extension), ('manuscripts/body.md', 'parser', 'composable-markdown'))
+            self.assertIn('baseline', str(err))
+            self.assertNotIn(current, str(err))
+            self.assertEqual((self.root / 'output/layout.docx').read_bytes(), original)
+
+    def test_history_cli_diagnostics_use_resolved_ids_in_json_plain_and_rich(self):
+        from contextlib import redirect_stderr, redirect_stdout
+        from io import StringIO
+        from typeast.workspace.cli import main
+
+        old, _ = self.invalid_history()
+
+        def failure(*args):
+            stdout, stderr = StringIO(), StringIO()
+            with redirect_stdout(stdout), redirect_stderr(stderr), self.assertRaises(SystemExit) as exit:
+                main([*args, str(self.source)])
+            self.assertEqual(exit.exception.code, 1)
+            return stdout.getvalue(), stderr.getvalue()
+
+        for command in (('check',), ('inspect', 'pipeline', '--final')):
+            output, _ = failure(*command, '--input', 'git:HEAD~1', '--json')
+            item, = json.loads(output)['diagnostics']
+            self.assertEqual(item['input'], {'provider': 'git', 'identity': old})
+            self.assertEqual(item['path'], 'manuscripts/body.md')
+            self.assertNotIn('typeast-git-', output)
+        for args in (('check', '--format', 'plain'), ('check', '--format', 'rich'),
+                     ('render', '--quiet'), ('publish', '--quiet')):
+            _, text = failure(*args, '--input', 'git:HEAD~1')
+            self.assertIn('git:' + old, text)
+            self.assertIn('manuscripts/body.md', text)
+            self.assertNotIn('typeast-git-', text)
+        _, text = failure('publish', '--quiet', '--diff-base', 'HEAD~1')
+        self.assertIn('baseline', text)
+        self.assertIn('git:' + old, text)
+        self.assertNotIn('typeast-git-', text)
+
+    def test_snapshot_diagnostics_cover_config_entry_cycle_and_unresolved_revisions(self):
+        from typeast.workspace import check
+        original = self.source.read_bytes()
+        self.source.unlink()
+        missing = self.commit()
+        self.source.write_bytes(original)
+        self.write('manuscripts/body.md', '[Root](layout.md){.compose}\n')
+        cycle = self.commit()
+        self.write('manuscripts/body.md', '---\ntitle: [broken\n---\nBody\n')
+        malformed = self.commit()
+        config = self.root / 'pyproject.toml'
+        settings = config.read_bytes()
+        config.write_text('[tool.typeast]\nplugins = false\n', encoding='utf8')
+        invalid = self.commit()
+        config.write_bytes(settings)
+        for revision, code, path in [(missing, 'missing_source', 'manuscripts/layout.md'),
+                                     (cycle, 'template_cycle', 'manuscripts/layout.md'),
+                                     (malformed, 'invalid_template', 'manuscripts/body.md'),
+                                     (invalid, 'invalid_workspace', 'pyproject.toml')]:
+            with self.subTest(revision=revision):
+                with self.assertRaises(DiagnosticError) as caught:
+                    check(self.source, input='git:' + revision)
+                error = caught.exception
+                self.assertEqual((error.code, error.path), (code, path))
+                self.assertEqual(error.as_dict()['input'], {'provider': 'git', 'identity': revision})
+                with self.assertRaises(DiagnosticError) as reviewed:
+                    publish(self.source, input='git:' + self.base, overrides=review_params(base=revision))
+                baseline = reviewed.exception.as_dict()
+                self.assertEqual(baseline['input'].pop('role'), 'baseline')
+                self.assertEqual(baseline, error.as_dict())
+                if revision in (missing, invalid):
+                    self.assertEqual((error.stage, error.extension), ('input', 'git'))
+                for text in (str(error), repr(error), str(error.cycle), json.dumps(error.as_dict())):
+                    self.assertNotIn('typeast-git-', text)
+                if revision == malformed:
+                    self.assertEqual(str(error).count('body.md'), 1)
+                    self.assertTrue(error.message.startswith('invalid YAML'))
+                if revision == cycle:
+                    self.assertIn('manuscripts/layout.md -> manuscripts/body.md -> manuscripts/layout.md',
+                                  error.message)
+                    self.assertEqual([p.as_posix() for p in error.cycle],
+                                     ['manuscripts/layout.md', 'manuscripts/body.md', 'manuscripts/layout.md'])
+        with self.assertRaises(DiagnosticError) as missing:
+            check(self.source, input='git:absent-revision')
+        self.assertEqual(missing.exception.as_dict()['input'], {'provider': 'git', 'selector': 'absent-revision'})
+
+    def test_unresolved_review_baseline_never_inherits_the_target_identity(self):
+        for target in (None, 'git:HEAD'):
+            with self.subTest(target=target), self.assertRaises(DiagnosticError) as caught:
+                publish(self.source, input=target, overrides=review_params(base='absent-name'))
+            error = caught.exception
+            self.assertEqual(error.input, {'provider': 'git', 'selector': 'absent-name', 'role': 'baseline'})
+            self.assertEqual(error.field, 'params.hook.git-review.base')
+            self.assertEqual(error.path, 'manuscripts/layout.md')
+            self.assertEqual((error.stage, error.extension), ('pre-publish', 'git-review'))
+            self.assertNotIn('typeast-git-', str(error))
+            self.assertNotIn(self.base, str(error))
+
+    def test_snapshot_warnings_match_the_report_and_keep_host_output_paths(self):
+        from unittest.mock import Mock
+        from typeast.workspace import render_bytes
+        self.write('manuscripts/body.md', 'Text ![sample](bad.png).')
+        self.write('manuscripts/bad.png', 'plain text')
+        revision = self.commit()
+        with self.assertWarnsRegex(UserWarning, 'invalid_image') as captured:
+            render_bytes(self.source, input='git:HEAD')
+        self.assertIn('manuscripts/bad.png', str(captured.warning))
+        self.assertNotIn('typeast-git-', str(captured.warning))
+        progress = Mock()
+        output = publish(self.source, input='git:HEAD', progress=progress, skip_hooks={'git-review'})
+        report = json.loads(output.with_suffix('.build.json').read_bytes())
+        warning, = report['warnings']
+        self.assertEqual(warning['input'], {'provider': 'git', 'identity': revision})
+        self.assertEqual(warning['path'], 'manuscripts/layout.md')
+        self.assertEqual(warning['code'], 'invalid_image')
+        self.assertIn('manuscripts/bad.png', warning['message'])
+        events = [item.args[0] for item in progress.on_progress_event.call_args_list]
+        notice, = [event for event in events if event.kind == 'warning']
+        self.assertEqual(notice.diagnostic, warning)
+        self.assertEqual(notice.path.as_posix(), warning['path'])
+        self.assertIn(output, [event.path for event in events if event.kind == 'output'])
+        for value in (report, events, progress.call_args_list):
+            self.assertNotIn('typeast-git-', str(value))
 
     def test_git_input_without_review_is_available_to_all_document_commands(self):
         from typeast.workspace import check, inspect_pipeline, render, render_bytes
@@ -858,8 +1007,12 @@ class GitReviewTests(unittest.TestCase):
                 publish(self.source, output=output, overrides=review_params(base=revision))
         self.assertEqual(output.read_text(), 'existing output')
         new_entry = self.write('manuscripts/new.md', 'New file')
-        with self.assertRaisesRegex(ValueError, 'git:[0-9a-f]+ is missing'):
-            publish(new_entry, overrides=review_params(base=self.base))
+        with self.assertRaises(DiagnosticError) as caught:
+            publish(new_entry, output=output, overrides=review_params(base=self.base))
+        error = caught.exception
+        self.assertEqual((error.code, error.path), ('missing_source', 'manuscripts/new.md'))
+        self.assertEqual(error.input, {'provider': 'git', 'identity': self.base, 'role': 'baseline'})
+        self.assertEqual(output.read_text(), 'existing output')
 
     def test_snapshot_preserves_export_ignore_and_subst(self):
         self.write('.gitattributes', 'manuscripts/body.md export-ignore\nsubst.txt export-subst\n')

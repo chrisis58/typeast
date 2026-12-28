@@ -97,6 +97,8 @@ By default, `check --json` and `inspect pipeline --json` use the same preflight 
 
 `check --json` also reports errors from layout declaration callbacks. During `render` or `publish`, the `defer` stage identifies deferred work or final AST validation. `invalid_docx` indicates a failed [DOCX package check](../extending/word-and-postprocess#docx-integrity). In Python, catch `typeast.DiagnosticError`, use `as_dict()` for the diagnostic and inspect `__cause__` for the original exception.
 
+For `--input git:HEAD~1`, pair the [input identity](./build-report#input-diagnostics) with the workspace-relative path. Plain and Rich errors display the revision. In `check --json` or `inspect pipeline --json`, read `diagnostics[].input`. During `publish`, `baseline` identifies errors in the revision opened by `git-review`.
+
 ## Build progress
 
 ```sh

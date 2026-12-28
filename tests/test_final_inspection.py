@@ -358,6 +358,7 @@ class FinalInspectionTests(unittest.TestCase):
         with self.assertRaises(DiagnosticError) as caught:
             inspect_pipeline(self.entry, input='draft:v2', final=True)
         self.assertEqual(caught.exception.code, 'invalid_section_boundary')
-        self.assertEqual(caught.exception.path, str(self.root / 'part.md'))
+        self.assertEqual(caught.exception.path, 'part.md')
+        self.assertEqual(caught.exception.input, {'provider': 'draft', 'identity': 'v2'})
         self.assertEqual(caught.exception.match['ancestors'][-1]['classes'], ['card', 'changed'])
         self.assertFalse(roots[1].exists())

@@ -10,7 +10,7 @@ from typeast.engine.diagnostics import DiagnosticError, match_trail
 from typeast.engine.extensions import HOOK_KINDS
 from typeast.engine.selectors import compile_selector
 from .config import resolve_workspace
-from .inputs import open_input
+from .inputs import input_origin, open_input
 from .pipeline import WorkspaceEngine, initialize_workspace
 
 
@@ -314,12 +314,7 @@ def _pipeline_plan(source, *, explain=None, final=False, config, profile, output
         engine.input = selected
         engine.skip_hooks = skip_hooks
         engine.query = query
-        try:
-            return _inspect_plan(engine, source_root, version, selected, output, overrides, final)
-        except DiagnosticError as error:
-            if selected.provider and error.path:
-                error.path = _original_path(selected, error.path)
-            raise
+        return _inspect_plan(engine, source_root, version, selected, output, overrides, final)
 
 
 def _inspect_plan(engine, source_root, version, selected, output, overrides, final):
@@ -352,7 +347,7 @@ def _inspect_plan(engine, source_root, version, selected, output, overrides, fin
         plan['transforms'] = _transform_counts(engine.trace.rules)
     engine.describe_rules(plan)
     if selected.provider:
-        plan['input'] = {'provider': selected.provider, 'identity': selected.identity}
+        plan['input'] = input_origin(selected)
         plan['source'], plan['config'] = str(selected.original.source), str(selected.original.config)
         for group in ('templates', 'layouts', 'parts', 'explain', 'explain_post_parse'):
             for item in plan.get(group, ()):

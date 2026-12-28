@@ -60,6 +60,25 @@ Pass `overrides={"params": {"hook": {"git-review": {"base": "HEAD~1"}}}}` to set
 
 Import `Metadata`, `CliOption`, `BuildInput` and `input_provider` from `typeast`. All callback contexts expose `ctx.meta` for ordinary fields, `ctx.meta.param("key")` for private options and `ctx.meta.inject("key", default=None)` for inherited values. See [the extension guide](../extending/metadata-and-cli) for complete examples.
 
+### Inspect input errors {#input-errors}
+
+Catch `DiagnosticError` to identify the revision and file together. `error.input` is `None` for an ordinary working file. Read the [input fields](./build-report#input-diagnostics) directly or via `error.as_dict()`.
+
+```python
+from typeast import DiagnosticError
+from typeast.workspace import check
+
+try:
+    check("manuscript/main.md", input="git:HEAD~1")
+except DiagnosticError as error:
+    source = error.input or {}
+    revision = source.get("identity", source.get("selector"))
+    print(source.get("provider"), revision, error.path, error.code)
+    raise
+```
+
+For a failed `publish()`, `source.get("role") == "baseline"` identifies a Git review baseline. Use `error.stage`, `error.extension` and `error.match` to investigate the original failure.
+
 ### Parse an entry with workspace settings {#workspace-parse}
 
 Run this example at the root of a workspace with a `draft` profile. `parse()` returns the assembled Pandoc JSON. `inspect_pipeline()` runs by default through `post-parse` and returns the build plan.

@@ -22,7 +22,7 @@ from typeast.engine import (PostPublishContext, PostPublishResult, PostRenderCon
 from typeast.engine.docx_writer import _render_docx_from_ast, rebase_docx_links
 from typeast.engine.options import OptionValues
 from typeast.builtins import WORKSPACE_EXTENSIONS
-from .inputs import open_input
+from .inputs import InputProgress, describe_input_error, input_diagnostic, input_origin, open_input
 from .locking import publish_lock, writing_outputs
 from .config import (
     PROJECT_FILE, WorkspaceConfig, build_options, default_output_path, load_callable,
@@ -521,6 +521,10 @@ def _run_post_publish(engine, context, report, notify):
                 path = Path(output)
                 emit_progress(engine.trace.progress, 'output', path.suffix[1:].upper() or name, path=path)
         except DiagnosticError as error:
+            # The failure report is saved before the input context unwinds.
+            describe_input_error(error, engine.input)
+            if error.input:
+                engine.trace.hooks[step.stage][-1][name]['error'] = error.message
             executed.append({'name': name, 'status': 'failed', 'error': error.message,
                              'diagnostic': error.as_dict()})
             raise
@@ -595,6 +599,8 @@ def _build(source, *, output=None, config=None, progress=None, profile=None, ove
 def _build_document(selected, project, *, stages, output, profile, overrides, skip_hooks,
                     render_only, keep_intermediate, in_memory, nested):
     progress = stages.progress
+    if selected.provider:
+        progress = InputProgress(selected, progress)
     timings = {}
 
     def notify(message):
@@ -623,12 +629,18 @@ def _build_document(selected, project, *, stages, output, profile, overrides, sk
     engine._nested = nested
     overrides = engine._options(overrides)
 
-    def render_input(*, input, profile=None):
-        # Nested renders use the same host and explicit options. Forward text logs only,
-        # keeping progress stages and the publication queue local to the outer build.
-        return _build(selected.original.source, config=selected.original.config, input=input,
-                      profile=profile, overrides=overrides, skip_hooks=engine.skip_hooks,
-                      render_only=True, in_memory=True, progress=notify, _providers=engine.input_providers)
+    def render_input(*, input, profile=None, role=None):
+        # Nested renders share the host, but own their input identity and build stages.
+        if role is not None and (not isinstance(role, str) or not role.strip()):
+            raise ValueError('Input role must be a nonempty string')
+        try:
+            return _build(selected.original.source, config=selected.original.config, input=input,
+                          profile=profile, overrides=overrides, skip_hooks=engine.skip_hooks,
+                          render_only=True, in_memory=True, progress=notify, _providers=engine.input_providers)
+        except DiagnosticError as error:
+            if role and error.input:
+                error.input.setdefault('role', role)
+            raise
 
     engine.render_bytes = render_input
     stages.enter('LOAD')
@@ -684,7 +696,7 @@ def _build_document(selected, project, *, stages, output, profile, overrides, sk
         payload = dict(hooks=engine.trace.hooks, parsers=engine.trace.parsers, rules=engine.trace.rules,
                        layouts=engine.trace.layouts, style_sets=engine.active_style_sets)
         if engine.trace.warnings:
-            payload['warnings'] = engine.trace.warnings
+            payload['warnings'] = [input_diagnostic(selected, item) for item in engine.trace.warnings]
         if keep_intermediate:
             payload['intermediate_output'] = str(saved)
         report = json.loads(json.dumps(payload, ensure_ascii=False, allow_nan=False))
@@ -710,7 +722,7 @@ def _build_document(selected, project, *, stages, output, profile, overrides, sk
             'word_export': word_report, 'word_navigation': 'not-run',
         })
         if selected.provider:
-            report['input'] = {'provider': selected.provider, 'identity': selected.identity}
+            report['input'] = input_origin(selected)
         save_report(destination.with_suffix('.build.json'), 'running' if engine.post_publish else 'completed')
 
     notify('Write DOCX')

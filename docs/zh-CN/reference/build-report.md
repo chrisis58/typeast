@@ -149,6 +149,36 @@ for call in data["rules"]:
 
 在规划某个节点的规则时，若出现 `rule_conflict`、`unsupported_write_target` 或无效布局等错误，查看 `diagnostics[].match`。`ast_stage` 标明预检（`post-parse`）、Transform 匹配（`pre-render`）或最终 Write 与 Layout 匹配（`final`）。结合 `index`、`node`、`id`、`classes` 和 `ancestors` 定位节点。在 `candidates` 中按 `key` 比较选择器，`reason: "equal_priority"` 表示并列的候选都未选中。Python 中可读取 `DiagnosticError.match`。
 
+### 定位出错的输入版本 {#input-diagnostics}
+
+使用 `--input` 时，结合诊断里的 `input` 和 `path` 定位文件。所选工作区内的路径相对于该版本的工作区根目录，使用 `/` 分隔。已发布 DOCX 等位于该目录之外的文件保留原路径。直接读取当前工作树时，普通诊断省略 `input`。
+
+| 字段 | 含义 |
+| --- | --- |
+| `input.provider` | 已注册的输入提供器，例如 `git` |
+| `input.identity` | 提供器返回的版本标识，例如完整的 Git 提交哈希 |
+| `input.selector` | 无法打开输入且尚未取得版本标识时，记录请求值，例如 `HEAD~1` |
+| `input.role` | 调用嵌套渲染的 Hook 可选填的输入用途 |
+
+例如，旧章节仍声明了已移除的 `renderer` 字段。下面摘录的 `publish` 失败诊断指出了出错的[审阅基线](../builtins/git-review)和拒绝该字段的解析器。即使目标也是历史提交，这里的哈希仍指向出错的版本。
+
+```json
+{
+  "code": "invalid_template",
+  "field": "renderer",
+  "path": "manuscript/body.md",
+  "stage": "parser",
+  "extension": "composable-markdown",
+  "input": {
+    "provider": "git",
+    "identity": "0123456789abcdef0123456789abcdef01234567",
+    "role": "baseline"
+  }
+}
+```
+
+`check` 与 `inspect pipeline` 的 `diagnostics[]`、构建报告的 `warnings[]` 以及失败的 `post_publish[].diagnostic` 都按上述规则记录来源。报告顶层的 `input` 始终描述构建目标。Python 中可读取 [`DiagnosticError.input`](./python-api#input-errors)。
+
 ### 常见诊断码速查 {#diagnostic-codes}
 
 #### 阻断错误码（`diagnostics[]` / `DiagnosticError`）

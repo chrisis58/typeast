@@ -29,8 +29,14 @@ def git_review(ctx):
     if not isinstance(base, str) or not base.strip():
         raise DiagnosticError('invalid_params', 'A nonempty Git commit is required',
                               field='params.hook.git-review.base', path=ctx.entry)
-    repository = repository_root(root)
-    base_commit = commit(repository, base)
+    # Resolution can fail before the baseline has a BuildInput of its own.
+    try:
+        repository = repository_root(root)
+        base_commit = commit(repository, base)
+    except ValueError as cause:
+        error = DiagnosticError('invalid_params', str(cause), field='params.hook.git-review.base', path=ctx.entry)
+        error.input = {'provider': 'git', 'selector': base, 'role': 'baseline'}
+        raise error from cause
     is_snapshot = ctx.input.provider == 'git'
     target_commit = ctx.input.identity if is_snapshot else None
     if ctx.input.provider is None:
@@ -54,7 +60,7 @@ def git_review(ctx):
                   'skipped': 'identical-commits'}
     else:
         from .docx_diff import compare_docx
-        baseline = ctx.render_bytes(input=f'git:{base_commit}', profile=select_profile)
+        baseline = ctx.render_bytes(input=f'git:{base_commit}', profile=select_profile, role='baseline')
         notify('Highlight Git changes')
         data, counts = compare_docx(
             baseline, data, base_label=base_commit[:12], deletions=deletions)

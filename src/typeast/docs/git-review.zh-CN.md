@@ -35,6 +35,19 @@ publish("layout.md", input="git:HEAD", overrides={
 })
 ```
 
+## 定位出错的版本
+
+比较失败时，先看终端里有没有 `baseline`。如果打开或渲染审阅基线时出错，Hook 会把 `input.role` 设为 `baseline`。目标版本的错误没有这个标记。诊断仍保留实际失败的阶段和扩展，例如 `parser` 和 `composable-markdown`。
+
+可以在当前工作区单独检查出错的版本。
+
+```sh
+typeast check layout.md --input git:HEAD~1 --json
+typeast inspect pipeline layout.md --input git:HEAD~1 --final --json
+```
+
+失败时查看 `diagnostics[].input`。Git 输入的 `input.provider` 为 `git`，`input.identity` 是完整提交哈希。若未能打开该输入，`input.selector` 会记录请求的版本。HEAD 移动后，可用已解析的完整哈希复现问题。`chapters/body.md` 等路径相对于该版本的工作区根目录。上面两条命令将这个版本作为目标单独检查，不执行审阅 Hook。
+
 ## 比较时如何选择 profile
 
 目标先按常规构建规则选择 profile。`git-review` 根据目标的实际选择决定基准使用的配置。两边各自读取对应版本的 frontmatter、引入的 YAML 和工作区默认值，并应用相同的 `--set` 或 Python `overrides`。

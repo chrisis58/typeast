@@ -97,6 +97,8 @@ typeast check manuscript/main.md --json
 
 `check --json` 也会报告 Layout 声明回调的错误。执行 `render` 或 `publish` 时，`defer` 表示延迟回调或最终 AST 校验失败，`invalid_docx` 表示 [DOCX 包校验](../extending/word-and-postprocess#docx-integrity)失败。Python 调用方可捕获 `typeast.DiagnosticError`，通过 `as_dict()` 读取诊断字段，通过 `__cause__` 查看原始异常。
 
+使用 `--input git:HEAD~1` 时，结合[输入版本标识](./build-report#input-diagnostics)和工作区相对路径定位文件。Plain 与 Rich 都会显示版本。`check --json` 和 `inspect pipeline --json` 将来源写入 `diagnostics[].input`。发布时，`baseline` 标记表示出错的是 `git-review` 使用的审阅基线。
+
 ## 构建进度
 
 ```sh

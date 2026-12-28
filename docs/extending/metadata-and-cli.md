@@ -125,7 +125,7 @@ def edition(original: BuildInput, selector: str):
 
 @pre_publish("measure-edition", read_only=True)
 def measure_edition(ctx):
-    previous = ctx.render_bytes(input="edition:approved", profile=ctx.profile)
+    previous = ctx.render_bytes(input="edition:approved", profile=ctx.profile, role="reference")
     ctx.report["previous_bytes"] = len(previous)
     return ctx.data
 
@@ -137,3 +137,4 @@ Key guarantees:
 
 - The relocated tree supplies content, config, and plugin options, while plugin code and publication paths always resolve against the trusted host workspace (`ctx.input.original`).
 - During `pre-publish`, `ctx.render_bytes(...)` runs an isolated render through `post-render` (inheriting overrides and skipped hooks, writing no files or reports, never re-entering publication). Pass a [profile selector](../reference/python-api#workspace-parse) if the other revision may define different profile names.
+- In `ctx.render_bytes(...)`, use the optional nonempty string `role` to describe why the hook reads that input. On failure the workspace supplies the [provider, revision and path](../reference/build-report#input-diagnostics) and preserves the inner stage and extension. This example adds `input.role = "reference"`. The built-in `git-review` hook uses `"baseline"`.

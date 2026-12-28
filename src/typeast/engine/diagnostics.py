@@ -20,6 +20,7 @@ class DiagnosticError(ValueError):
         self.hint = hint
         self.stage = stage
         self.extension = extension
+        self.input = None
         self.cycle = ()
         self.match = None
         super().__init__(message)
@@ -44,12 +45,23 @@ class DiagnosticError(ValueError):
                 return f"{location}, selector {rule['selector']!r}"
         return location
 
+    @property
+    def input_label(self):
+        if not self.input:
+            return None
+        reference = self.input.get('identity') or self.input.get('selector')
+        return f"{self.input['provider']}:{reference}"
+
     def __str__(self):
         message = self.message
         if self.match:
             message = f'{message} at {self.match_location}'
+        if self.input:
+            message = f'{self.input_label}: {message}'
         if self.path and not message.startswith(self.path):
             message = f'{self.path}: {message}'
+        if self.input and self.input.get('role'):
+            message = f"[{self.input['role']}] {message}"
         label = f'{self.stage} {self.extension}' if self.extension else self.stage
         return f'[{label}] {message}' if label else message
 
@@ -60,6 +72,8 @@ class DiagnosticError(ValueError):
 
     def as_dict(self):
         result = dict(code=self.code, message=self.message, path=self.path, field=self.field, hint=self.hint)
+        if self.input:
+            result['input'] = dict(self.input)
         if self.match:
             result['match'] = self.match
         if self.stage:

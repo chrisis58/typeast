@@ -60,6 +60,25 @@ output_path = publish(
 
 从 `typeast` 导入 `Metadata`、`CliOption`、`BuildInput` 和 `input_provider`。各阶段的回调都用 `ctx.meta` 读取普通字段，用 `ctx.meta.param("key")` 读取专用参数，用 `ctx.meta.inject("key", default=None)` 读取继承值。完整示例见[扩展指南](../extending/metadata-and-cli)。
 
+### 查看输入错误 {#input-errors}
+
+捕获 `DiagnosticError` 后，可同时定位版本和文件。普通工作树文件的 `error.input` 为 `None`。可直接读取[输入字段](./build-report#input-diagnostics)，也可以调用 `error.as_dict()`。
+
+```python
+from typeast import DiagnosticError
+from typeast.workspace import check
+
+try:
+    check("manuscript/main.md", input="git:HEAD~1")
+except DiagnosticError as error:
+    source = error.input or {}
+    revision = source.get("identity", source.get("selector"))
+    print(source.get("provider"), revision, error.path, error.code)
+    raise
+```
+
+捕获 `publish()` 的错误时，`source.get("role") == "baseline"` 表示 Git 审阅基线出错。继续查看 `error.stage`、`error.extension` 和 `error.match` 可定位实际失败的操作。
+
 ### 使用工作区配置解析入口 {#workspace-parse}
 
 在定义了 `draft` 的工作区根目录运行此示例。`parse()` 返回组合后的 Pandoc JSON，`inspect_pipeline()` 默认执行到 `post-parse`，返回构建计划。

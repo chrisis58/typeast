@@ -149,6 +149,36 @@ for call in data["rules"]:
 
 When planning a node fails with `rule_conflict`, `unsupported_write_target` or an invalid layout, inspect `diagnostics[].match`. Its `ast_stage` identifies preview (`post-parse`), Transform selection (`pre-render`) or final Write and Layout selection (`final`). Locate the node using `index`, `node`, `id`, `classes` and `ancestors`. Compare selectors by `key` in `candidates`. Tied candidates have `reason: "equal_priority"` and none is selected. Python exposes the same data in `DiagnosticError.match`.
 
+### Locate a failure in a selected input {#input-diagnostics}
+
+When you use `--input`, look at the diagnostic's `input` alongside `path`. A path inside the selected workspace uses `/` and starts at that workspace's root. Paths to files outside it, such as the published DOCX, retain their original location. Diagnostics for ordinary working files omit `input`.
+
+| Field | Meaning |
+| --- | --- |
+| `input.provider` | Registered input provider, such as `git` |
+| `input.identity` | Identity returned by the provider, such as a full Git commit ID |
+| `input.selector` | Requested value, such as `HEAD~1`, when the input could not be opened and no identity is available |
+| `input.role` | Optional purpose of a nested input, supplied by the calling hook |
+
+For example, an old chapter may still declare a removed `renderer` field. This excerpt from a failed `publish` diagnostic identifies the [review baseline](../builtins/git-review) and the parser that rejected the field. Even when the target is another commit, the ID belongs to the failing input.
+
+```json
+{
+  "code": "invalid_template",
+  "field": "renderer",
+  "path": "manuscript/body.md",
+  "stage": "parser",
+  "extension": "composable-markdown",
+  "input": {
+    "provider": "git",
+    "identity": "0123456789abcdef0123456789abcdef01234567",
+    "role": "baseline"
+  }
+}
+```
+
+The same fields appear on `diagnostics[]` from `check` and `inspect pipeline`, on `warnings[]` in a build report and on a failed `post_publish[].diagnostic` when applicable. The report's top-level `input` always describes the target. In Python, read [`DiagnosticError.input`](./python-api#input-errors).
+
 ### Diagnostic codes {#diagnostic-codes}
 
 #### Fatal error codes (`diagnostics[]` / `DiagnosticError`)

@@ -125,7 +125,7 @@ def edition(original: BuildInput, selector: str):
 
 @pre_publish("measure-edition", read_only=True)
 def measure_edition(ctx):
-    previous = ctx.render_bytes(input="edition:approved", profile=ctx.profile)
+    previous = ctx.render_bytes(input="edition:approved", profile=ctx.profile, role="reference")
     ctx.report["previous_bytes"] = len(previous)
     return ctx.data
 
@@ -137,3 +137,4 @@ def measure_edition(ctx):
 
 - 选定目录提供正文、配置和插件选项，但插件代码加载与发布目标路径始终以受信任的宿主工作区（`ctx.input.original`）为准。
 - 在 `pre-publish` 中，`ctx.render_bytes(...)` 执行一次仅到 `post-render` 的隔离渲染（继承本次覆盖值与跳过列表，不写文件与报告，也不重入发布）。如果对比版本的 profile 名称可能不同，可传入 [profile 选择函数](../reference/python-api#workspace-parse)。
+- `ctx.render_bytes(...)` 接受可选的非空字符串 `role`，用于说明 Hook 读取该输入的目的。失败时，工作区负责提供[输入来源、版本和路径](../reference/build-report#input-diagnostics)，并保留内层的阶段和扩展名。上例会补充 `input.role = "reference"`。内置的 `git-review` 使用 `"baseline"`。

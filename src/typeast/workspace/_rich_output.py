@@ -27,7 +27,8 @@ def print_error(console, error, *, title='Error'):
         if error.cycle:
             tree = node = Tree(Text('Circular template reference'))
             for path in error.cycle:
-                node = node.add(Text(display_path(path)))
+                label = path.as_posix() if error.input and not path.is_absolute() else display_path(path)
+                node = node.add(Text(label))
             body = Group(tree, Text(f'Hint  {error.hint}'))
         else:
             body = Text(error.message)
@@ -37,6 +38,12 @@ def print_error(console, error, *, title='Error'):
                 if value:
                     body.append(f'\n{label}  ', style='bold')
                     body.append(str(value))
+        if error.input:
+            source = Text('Input  ', style='bold')
+            if error.input.get('role'):
+                source.append(error.input['role'] + ' ')
+            source.append(error.input_label, style='none')
+            body = Group(source, body)
     else:
         body = Text(str(error))
     if heading.cell_len + 6 > console.width:

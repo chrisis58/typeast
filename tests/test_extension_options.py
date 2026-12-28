@@ -425,6 +425,83 @@ profiles: {proof: {provide: {theme: {ink: purple}}}}
             self.assertFalse(path.exists())
             self.assertNotIn(str(path), str(plan))
 
+    def test_nested_input_diagnostic_keeps_inner_source_role_and_external_paths(self):
+        opened = []
+
+        @input_provider('edition')
+        @contextmanager
+        def edition(host, name):
+            with TemporaryDirectory() as tmp:
+                root = Path(tmp).resolve()
+                opened.append(root)
+                (root / host.config.name).write_bytes(host.config.read_bytes())
+                (root / 'defaults.yml').write_text('{}', encoding='utf8')
+                body = ('---\nbuild: {pre-publish: [compare]}\n---\nCurrent'
+                        if name == 'latest' else '[Part](part.md){.compose}')
+                (root / host.source.name).write_text(body, encoding='utf8')
+                (root / 'part.md').write_text('::: bad\nText\n:::', encoding='utf8')
+                yield host.relocate(root, provider='edition', identity='resolved-' + name)
+
+        @transform('Div.bad')
+        def broken(ctx):
+            raise DiagnosticError('bad_section', f'{ctx.path}: invalid section', field='mode', path=ctx.path,
+                                  hint=f'Check {ctx.path.as_posix()} and {self.config}')
+
+        @pre_publish('compare')
+        def compare(ctx):
+            return ctx.render_bytes(input='edition:v1', role='reference')
+
+        self.handlers.extend([edition, compare, broken])
+        with self.assertRaises(DiagnosticError) as caught:
+            publish(self.entry, input='edition:latest')
+        error = caught.exception
+        self.assertEqual((error.code, error.path, error.stage, error.extension, error.field),
+                         ('bad_section', 'part.md', 'transform', 'broken', 'mode'))
+        self.assertEqual(error.input, {'provider': 'edition', 'identity': 'resolved-v1', 'role': 'reference'})
+        self.assertEqual(error.hint, f'Check part.md and {self.config}')
+        self.assertIn('reference', str(error))
+        self.assertNotIn('latest', str(error))
+        self.assertEqual(len(opened), 2)
+        for root in opened:
+            self.assertFalse(root.exists())
+            self.assertNotIn(root.name, json.dumps(error.as_dict()))
+        error.as_dict()['input']['identity'] = 'mutated'
+        self.assertEqual(error.input['identity'], 'resolved-v1')
+        with self.assertRaises(DiagnosticError) as current:
+            render_bytes(self.entry, overrides={'classes': ['bad']})
+        self.assertEqual(current.exception.path, str(self.entry))
+        self.assertNotIn('input', current.exception.as_dict())
+
+    def test_input_post_publish_error_is_mapped_before_saving_the_failure_report(self):
+        roots = []
+
+        @input_provider('edition')
+        @contextmanager
+        def edition(host, name):
+            with TemporaryDirectory() as tmp:
+                root = Path(tmp).resolve()
+                roots.append(root)
+                (root / host.config.name).write_bytes(host.config.read_bytes())
+                (root / 'defaults.yml').write_text('{}', encoding='utf8')
+                (root / host.source.name).write_text('---\nbuild: {post-publish: [reject]}\n---\nText')
+                yield host.relocate(root, provider='edition', identity=name)
+
+        @post_publish('reject')
+        def reject(ctx):
+            raise DiagnosticError('invalid_result', f'Check {roots[-1] / "entry.md"}', path=ctx.docx)
+
+        self.handlers.extend([edition, reject])
+        with self.assertRaises(DiagnosticError) as caught:
+            publish(self.entry, input='edition:proof')
+        report = json.loads((self.root / 'output/entry.build.json').read_bytes())
+        action, = report['post_publish']
+        self.assertEqual(report['status'], 'failed')
+        self.assertEqual(action['diagnostic'], caught.exception.as_dict())
+        self.assertEqual(action['diagnostic']['input'], {'provider': 'edition', 'identity': 'proof'})
+        self.assertEqual(action['diagnostic']['path'], str(self.root / 'output/entry.docx'))
+        self.assertEqual(action['error'], 'Check entry.md')
+        self.assertNotIn(roots[-1].name, json.dumps(report))
+
     def test_input_cannot_expand_the_executable_plugin_list(self):
         @input_provider('archive')
         @contextmanager
@@ -495,7 +572,9 @@ profiles: {proof: {provide: {theme: {ink: purple}}}}
                 with self.assertRaises(DiagnosticError) as caught:
                     check(self.entry, input='temp:' + selector)
                 error = caught.exception
-                self.assertEqual((error.stage, error.extension, error.path), ('input', 'temp', str(self.entry)))
+                self.assertEqual((error.stage, error.extension, error.path), ('input', 'temp', 'entry.md'))
+                key = 'selector' if selector == 'open' else 'identity'
+                self.assertEqual(error.input, {'provider': 'temp', key: selector})
                 self.assertIsInstance(error.__cause__, KeyError)
         with self.assertRaises(DiagnosticError) as caught:
             render_bytes(self.entry, input='temp:valid', overrides={'classes': ['bad']})

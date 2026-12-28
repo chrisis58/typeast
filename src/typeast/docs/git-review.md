@@ -35,6 +35,19 @@ publish("layout.md", input="git:HEAD", overrides={
 })
 ```
 
+## Identify the failing revision
+
+When a comparison fails, look for `baseline` in the terminal. The hook sets `input.role` to `baseline` for failures opening or rendering the comparison revision. An error in the selected target has no such label. The stage and extension still identify the failing operation, such as `parser` and `composable-markdown`.
+
+To investigate a revision on its own, run these commands from the current workspace.
+
+```sh
+typeast check layout.md --input git:HEAD~1 --json
+typeast inspect pipeline layout.md --input git:HEAD~1 --final --json
+```
+
+Read `diagnostics[].input` on failure. For Git, `input.provider` is `git` and `input.identity` is the full commit ID. If Typeast could not open the input, `input.selector` records the requested revision instead. Use the resolved ID to reproduce a failure after HEAD moves. A path such as `chapters/body.md` is relative to the workspace at that revision. These commands inspect that revision as the target and do not run the review hook.
+
 ## Profile selection
 
 The target resolves its profile as in any other build. The `git-review` hook uses that selection to choose the baseline profile. Each revision reads its own front matter, YAML includes and workspace defaults. Both receive the same `--set` or Python `overrides` values.
