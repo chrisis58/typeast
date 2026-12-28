@@ -7,11 +7,11 @@
 | 命令 | 管线覆盖范围 | 结果 |
 | --- | --- | --- |
 | `typeast init [目录名]` | 包内工作区脚手架 | 交互式或通过参数直接创建新工作区 |
-| `typeast inspect` | 已注册扩展 | 输入提供器、解析器、渲染器、别名、布局、Hook 与样式集总览表 |
-| `typeast inspect inputs\|parsers\|renderers\|layouts\|hooks [NAME]` | 单个分类或扩展 | 简介列表或完整实现与包内帮助正文 |
+| `typeast inspect` | 已注册扩展 | 输入提供器、解析器、规则、Hook 和样式集总览 |
+| `typeast inspect inputs\|parsers\|rules\|hooks [NAME]` | 分类或扩展 | 概览表或实现详情与帮助 |
 | `typeast inspect styles [NAME]` | 命名样式集 | 数量与使用方，或样式键与 Python 默认定义 |
-| `typeast inspect pipeline entry.md` | 至 `post-parse` 和绑定校验 | 有效队列、部件来源、绑定信息与计划输出路径 |
-| `typeast check entry.md` | 至 `post-parse` 和绑定校验 | 校验组合链接、绑定、循环引用、渲染器与有效队列 |
+| `typeast inspect pipeline entry.md` | 至 `post-parse` 和规则规划 | 有效队列、来源、规则匹配与发布计划 |
+| `typeast check entry.md` | 相同的预检范围 | 校验组合链接、环路、规则选择和队列 |
 | `typeast render entry.md` | 至 `post-render` | 中间稿 DOCX（要求目标路径尚不存在） |
 | `typeast publish entry.md` | 全流程（含 `pre-publish` 与 `post-publish`） | 成品 DOCX、配套 `.build.json` 与发布后动作 |
 | `typeast clean` | 工作区 `output-dir` | 清空目录内容，可用 `--dry-run` 预览 |
@@ -36,6 +36,7 @@
 | `--input PROVIDER:SELECTOR` | `inspect pipeline`、`check`、`render`、`publish` | 选择输入，例如 `git:HEAD`。默认读取当前工作树 |
 | `--skip-hook NAME` | `inspect pipeline`、`check`、`render`、`publish` | 本次跳过指定 Hook，包括追加队列中的同名项。可多次传入 |
 | `-o, --output file.docx` | `inspect pipeline`、`render`、`publish` | 覆盖最终输出路径 |
+| `--explain SELECTOR` | `inspect pipeline` | 列出匹配的节点、候选规则、选择器优先级与选中结果 |
 | `--dry-run` | `clean` | 列出拟删除的文件、链接和子目录 |
 | `--format {auto,rich,plain}` | `inspect`、`check`、`init`、`clean` | 选择结果与诊断信息的显示方式 |
 | `--json` | `init`、`inspect`、`check` | 向 stdout 输出单个 UTF-8 JSON 对象（`schema_version: 1`） |
@@ -48,7 +49,8 @@
 typeast check manuscript/main.md --set build.read-only=false --json
 typeast inspect pipeline manuscript/main.md --set 'build.pre-publish=[]' --set build.output-filename=proof
 ```
-扩展可为自己的 `params` 命名空间[声明有类型的命令行选项](../extending/metadata-and-cli)。通过 `typeast publish --config pyproject.toml --help` 列出可用选项。在组合模板中使用 `typeast inspect renderers reading-note --json` 查看 `detail.cli`。扩展选项与 `--set` 按书写顺序应用，局部绑定仍可覆盖所得默认值。
+
+扩展可为自己的 `params` 命名空间[声明有类型的命令行选项](../extending/metadata-and-cli)。通过 `typeast publish --config pyproject.toml --help` 列出可用选项。在组合模板中使用 `typeast inspect rules reading-note --json` 查看 `detail.cli`。扩展选项与 `--set` 按书写顺序应用，局部参数仍可覆盖所得默认值。
 
 ## 结果展示
 
@@ -67,7 +69,7 @@ typeast check manuscript/main.md --json
 | `rich` | 强制使用表格、Markdown 帮助和错误面板。重定向后写出静态 UTF-8 文本，不含终端样式控制码。 |
 | `plain` | 保留原有的逐行输出与 Markdown 帮助源码。 |
 
-设置 `NO_COLOR` 可关闭颜色并保留布局。脚本调用 `inspect`、`check` 和 `init` 时，`--json` 优先于 `--format`。无论成功或失败，都沿用版本 1 的 JSON 结构。
+设置 `NO_COLOR` 可关闭颜色并保留布局。脚本调用 `inspect`、`check` 和 `init` 时，`--json` 优先于 `--format`。无论成功或失败，都沿用版本 1 的 JSON 结构。 重定向时，`inspect` 的所有输出格式均使用 UTF-8 编码。
 
 - `init` 列出本次写入的文件。Rich 视图还会按生成内容显示目录树和适用的后续命令。单独指定 `--format` 时保留交互提问。
 - `check` 成功时显示入口与所选 profile。失败时列出诊断码，以及可用的来源文件、字段和修复提示。遇到循环引用时，用树形结构展示引用路径。
@@ -89,7 +91,7 @@ typeast check manuscript/main.md --json
 }
 ```
 
-`invalid_parser_result` 表示解析器返回的文档结构有误，`invalid_renderer_result` 表示渲染器返回的块列表有误。请使用 `render` 或 `publish` 检查 `pre-render` Hook 和渲染器。详见[扩展执行边界](../extending/lifecycle-and-hooks#ast-validation)。
+`invalid_parser_result` 表示解析器返回的文档结构有误。Transform 替换的节点也会经过 AST 校验。使用 `render` 或 `publish` 验证 `pre-render` Hook 和规则回调，详见[扩展执行边界](../extending/lifecycle-and-hooks#ast-validation)。
 
 `check --json` 也会报告 Layout 声明回调的错误。执行 `render` 或 `publish` 时，`defer` 表示延迟回调或最终 AST 校验失败，`invalid_docx` 表示 [DOCX 包校验](../extending/word-and-postprocess#docx-integrity)失败。Python 调用方可捕获 `typeast.DiagnosticError`，通过 `as_dict()` 读取诊断字段，通过 `__cause__` 查看原始异常。
 
@@ -112,7 +114,7 @@ typeast publish manuscript/main.md --quiet
 
 `publish` 依次展示 `INIT`、`LOAD`、`PARSE`、`RENDER` 和 `PUBLISH`。每次执行的 Hook 都按顺序单独列出耗时，包括重复调用。`render` 在 `RENDER` 结束。工作区在 `post-parse` 完成后、`pre-render` 开始前从 `PARSE` 切换到 `RENDER`，两个队列都为空时也遵循这一边界。Rich 显示的各阶段最终耗时与[构建报告](./build-report)中的 `stage_timings_seconds` 一致。
 
-进度条分别统计已完成的渲染器调用和 `svg-rasterize` 处理的本地 SVG 文件。同一 SVG 被多次引用时只计一次。等待 Pandoc 或 Word 等无法预知总量的操作时，界面显示当前操作和耗时。结束时会列出产物路径和大小。失败时可查看出错的阶段或 Hook、可用的修复提示，以及模板循环引用的路径树。
+进度显示 Transform 调用和 `svg-rasterize` 处理的本地 SVG 文件，同一图片只计一次。没有已知总数时显示当前操作和耗时。摘要列出产物和大小。失败时请查看阶段、诊断提示和环路引用树。
 
 `publish` 摘要使用[构建报告](./build-report)中的 `elapsed_seconds`，包含发布后动作的耗时。Word 操作连续 15 秒没有进度更新时，纯文本日志和实时界面会提示检查隐藏的对话框以及 `TEMP`、`TMP` 目录的写入权限。Word 会继续运行。需要保留每个操作的日志时，可使用 `--progress plain`。
 
@@ -150,16 +152,17 @@ typeast init                                        # 可选，交互式选择
 typeast inspect
 typeast inspect --builtins --json
 typeast inspect parsers composable-markdown
-typeast inspect renderers markdown --lang zh-CN
-typeast inspect layouts page-layout --json
+typeast inspect rules keep-together --lang zh-CN
+typeast inspect rules page-layout --json
+typeast inspect pipeline manuscript/main.md --explain "Div.keep-together" --json
 typeast inspect hooks word-update
 typeast inspect styles
 typeast inspect pipeline manuscript/main.md --profile draft --json
 ```
 
-已有模板中若写了 `parser: markdown`，请删除该字段以使用默认解析器，或改为 `parser: composable-markdown`。`renderer: markdown` 保持不变。
+用 `inspect parsers composable-markdown` 查阅[语法和 AST 示例](/zh-CN/builtins/composable-markdown)，用 `inspect rules running-title` 查阅[页眉标题规则](/zh-CN/builtins/running-title)。三个规则阶段使用同一份目录。规则名称有歧义时，可传入 JSON 目录中的标识符。
 
-可按扩展类别分别查询解析器和渲染器。`typeast inspect parsers composable-markdown` 返回[原稿语法与 AST 参考](/zh-CN/builtins/composable-markdown)，`typeast inspect renderers markdown` 返回[正文渲染与页眉标题说明](/zh-CN/builtins/markdown)。
+`--explain` 接受[选择器](../extending/rules)，查询 `post-parse` 后的树。后续 Hook 和 Transform 可能在 Write 和 Layout 匹配前改变树结构，实际调用以[构建报告](./build-report)为准。
 
 - 按名查询帮助默认输出英文，传 `--lang zh-CN`（或简写 `--lang zh`）查看简体中文，`--lang en` 切回英文。
 - 传 `--builtins` 可跳过当前工作区插件，仅查询内置扩展（与 `--config` 互斥）。
@@ -169,13 +172,12 @@ typeast inspect pipeline manuscript/main.md --profile draft --json
 | --- | --- | --- |
 | `inputs` | `INPUT`、`SUMMARY` | 内置 `git` 输入提供器及自定义 `@input_provider` 扩展 |
 | `parsers` | `PARSER`、`SUMMARY` | 内置 `composable-markdown`（支持 `.compose` 链接）及插件解析器 |
-| `layouts` | `LAYOUT`、`SUMMARY` | 按名查询包含 `writes`、样式集依赖与完整帮助 |
-| `renderers` | `RENDERER`、`SUMMARY` | 别名显示目标映射，如 `note -> markdown` |
+| `rules` | `STAGE`、`RULE`、`SELECTOR`、`SUMMARY` | Transform、Write 和 Layout 声明 |
 | `hooks` | `STAGE`、`HOOK`、`SUMMARY` | 按阶段列出已注册回调（详情含 `requires_word`、`layout`、`read_only`） |
-| `styles` | `STYLE SET`、`STYLES`、`RENDERERS` | 样式数量及关联渲染器或 `global`（被布局引用时附加 `LAYOUTS` 列） |
+| `styles` | `STYLE SET`、`STYLES`、`RULES` | 样式数量及关联规则或 `global` |
 
 在 `--json` 模式下：
-- `inspect --json` 返回紧凑的 `inputs`、`parsers`、`renderers`、`aliases`、`layouts`、`hooks` 与 `styles` 数组。
+- `inspect --json` 返回 `inputs`、`parsers`、`rules`、`hooks` 和 `styles`。
 - 按名查询返回 `detail`，含 `kind`、`docs`（解析后的包内引用或 `null`）、`cli`（声明的选项，如有）和 `documentation`（Markdown 正文、文档字符串或空串）。
 - `inspect styles NAME --json` 在 `detail.styles` 中按样式键给出类型、显示名与 Python 默认属性。
 
@@ -185,18 +187,20 @@ typeast inspect pipeline manuscript/main.md --profile draft --json
 
 `inspect pipeline` 展示入口和所选 profile 实际安排的 Hook。实线标出引擎默认阶段，虚线标出 Hook。
 
-- **CHECKED** 表示已完成的检查，覆盖模板组装、`post-parse` 和绑定校验。
+- **CHECKED** 覆盖文档组合、`post-parse` 和规则规划。
 - **PLANNED** 从 `pre-render` 开始。查询不会渲染 DOCX、调用 Word 或发布文件。输出路径和 Word 标记描述的是发布计划。
-- **DOCUMENT ORDER** 按顺序列出部件、实例 ID 和渲染器。工作区内的路径相对于工作区根目录。能对应上的模板和绑定会合并展示，额外的 Div 绑定、布局写入目标和渲染器别名仍会列出。
+- **DOCUMENT ORDER** 依次列出文稿、ID 和类名。工作区内的路径相对于工作区根目录。
 
 ### `inspect pipeline` 的 JSON 字段
 
 | 字段 | 含义 |
 | --- | --- |
 | `config`、`source`、`profile`、`plugins`、`pandoc` | 配置文件、入口路径、选中 profile、插件工厂与 Pandoc 版本 |
-| `requested_parser`、`parser`、`requested_renderer`、`renderer` | 请求与实际解析后的处理器（未指定解析器时 `requested_parser` 为 `null`） |
+| `requested_parser`、`parser`、`classes` | 显式选择的解析器、实际解析器及入口类名 |
 | `queues` | 入口合并后的六个阶段有效队列 |
-| `templates`、`parts`、`bindings` | 已加载的模板、有序部件与显式 Div 绑定（含 `section`、`page_break`、`section_role`、`section_id`、`scope_index`、`writes`） |
+| `templates`、`parts`、`layouts` | 已加载的来源、按顺序排列的实例及计划的布局作用域 |
+| `rules` | 入选规则与匹配次数 |
+| `explain` | 使用 `--explain` 时，列出节点及候选规则，含 `selected` 和 `specificity` |
 | `ast_schedule` | 按执行顺序排列的整篇 AST 步骤（每项含 `paths`） |
 | `output`、`output_read_only`、`requires_word` | 计划输出路径、只读标记及发布队列声明的 Word 依赖 |
 

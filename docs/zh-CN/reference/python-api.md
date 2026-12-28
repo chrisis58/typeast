@@ -20,14 +20,14 @@ workspace_dir = init_workspace(".", lang="zh-CN")
 source = workspace_dir / "manuscript/main.md"
 config = workspace_dir / "pyproject.toml"
 
-# 预检配置、绑定与队列
+# 预检入口、规则计划与 Hook 队列
 check(source)
 
 # 获取管线执行计划（不生成 DOCX）
-plan = inspect_pipeline(source)
+plan = inspect_pipeline(source, explain="Div.keep-together")
 
 # 查询扩展元数据与包内双语帮助
-detail = inspect_extensions("renderers", name="markdown", lang="zh-CN", config=config)
+detail = inspect_extensions("rules", name="keep-together", lang="zh-CN", config=config)
 
 # 在内存中渲染到 post-render（不写文件与报告）
 docx_bytes = render_bytes(source)
@@ -47,8 +47,8 @@ output_path = publish(
 - **`publish(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=(), output=None, progress=None, ...)`** — 执行完整发布管线，写出 DOCX 与 `.build.json`，运行 `post-publish` 动作，并返回实际输出的 `Path`。
 - **`render(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=(), output=None, progress=None)`** — 执行到 `post-render`，写出中间稿 DOCX 到尚不存在的路径。
 - **`render_bytes(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=(), progress=None)`** — 在内存中返回 `post-render` 后的 DOCX `bytes`，不写入文件或报告，也不解析发布队列。
-- **`check(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=())`** — 完成 `post-parse` 和绑定校验后返回入口路径。
-- **`inspect_pipeline(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=(), ...)`** — 返回结构化管线计划字典。
+- `check(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=())` 执行至 `post-parse`，校验规则计划并返回入口路径。
+- `inspect_pipeline(source, *, explain=None, config=None, profile=None, overrides=None, output=None, input=None, skip_hooks=())` 返回管线计划。传入选择器后可在 `plan["explain"]` 中查看各节点的候选规则和选中结果。
 - **`inspect_extensions(kind=None, *, name=None, config=None, builtins=False, lang="en")`** — 查询扩展目录和包内帮助。
 
 ### 扩展参数与文档输入
@@ -114,36 +114,37 @@ with output.open("xb") as stream:
     stream.write(data)
 ```
 
-如需加载自定义扩展，在渲染前调用 `engine.load_extensions("extensions/notes.py")`。可以传入多个 Python 文件或目录。引擎按文件名顺序加载目录顶层的 `.py` 文件，跳过文件名以 `_` 或 `.` 开头的文件。
+工作区插件在 [`pyproject.toml`](../guide/workspace-and-config#local-plugins) 中声明。单独使用 Python 引擎时，可将装饰后的函数传给构造函数或调用 `engine.register(...)`。
 
-- **`RenderEngine(progress=None)`** — 预注册 `RENDER_EXTENSIONS`（`composable-markdown`、`markdown`、`page-layout`、`blank-compact`、`numbered-references`、`svg-rasterize`）。
-- **`RenderPipeline(*handlers, default_parser=None, default_renderer=None, progress=None)`** 从 `typeast.engine` 导入。初始注册表为空，按需传入处理器。
+- `RenderEngine(*handlers, progress=None)` 先加载内置解析器、规则和渲染阶段的 Hook，再注册传入的回调。
+- `RenderPipeline(*handlers, default_parser=None, progress=None)` 从空注册表开始。两者都可从 `typeast` 导入。
 - **`render_docx(source, *, engine=None, output_dir=None, overrides=None, profile=None)`** — 返回 DOCX 字节，并将本地附件链接重算为相对 `output_dir`（默认入口所在目录）。
-- **`engine.trace`** — 渲染后的内存追踪对象，包含 `.parsers`、`.hooks`、`.renderers` 和 `.layouts`（抛出异常时保留失败位置与已收集的部分统计）。
+- `engine.trace` 包含 `.parsers`、`.hooks`、`.rules` 和 `.layouts`。规则按执行顺序记录，布局记录覆盖的物理节。
 - **`engine.active_style_sets`** — 样式解析后实际激活的样式集名称集合。
-- **`engine.source_parameters(template, tree)`** — 在不调用 Hook 与渲染器的前提下，按顺序提取入口及各绑定的 `(source_path, parameters)` 对。
+- `engine.parse(source)` 返回执行 AST Hook 前的组合 AST。`engine.render(source)` 返回执行 Transform 后的 AST。调用 `render_docx(...)` 时才执行原生 Write 和 Layout 回调。
 
 ### 独立管线的默认处理器 {#pipeline-defaults}
 
-`RenderEngine` 默认使用 `composable-markdown` 解析器和 `markdown` 渲染器。直接构造 `RenderPipeline` 时可以使用其他注册名。
+`RenderEngine` 默认使用 `composable-markdown`。单独构建管线时，只需一个解析器即可得到 AST。可以按需注册任意数量的[选择器规则](../extending/rules)。
 
 ```python
-from typeast import parser, renderer
+from typeast import parser, select, transform
 from typeast.engine import RenderPipeline, parse_markdown
 
 @parser("source")
 def source(ctx):
     return parse_markdown(ctx.template.body, ctx.template.path.parent)
 
-@renderer("body")
-def body(ctx):
-    return ctx.blocks
+@transform("Div.draft")
+def omit_drafts(ctx):
+    return []
 
-engine = RenderPipeline(source, body, default_parser="source", default_renderer="body")
+engine = RenderPipeline(source, omit_drafts, default_parser="source")
 tree = engine.render("note.md")
+headers = select(tree, "Header")
 ```
 
-每类只有一个注册项时可以省略相应默认值。存在多个候选时，在管线中指定默认名称，或在模板中明确选择。模板别名省略的目标也使用默认值。局部 Layout 中没有显式绑定的正文使用默认 Renderer。注册顺序不参与选择。
+只注册一个解析器时可省略默认值。注册多个时，设置 `default_parser` 或由文稿指定解析器。未命中规则的节点交由 Pandoc 转换。
 
 `typeast.engine.nodes(tree, kind)` 按文档顺序逐个返回匹配节点的 `c` 值。`Space`、`SoftBreak`、`HorizontalRule` 等没有 `c` 的节点每次返回一个 `None`。例如 `sum(1 for _ in nodes(tree, "Space"))` 可以统计空格节点。
 
@@ -151,10 +152,10 @@ tree = engine.render("note.md")
 
 常用扩展构建块均可直接从顶层 `typeast` 导入：
 
-- **装饰器**：`input_provider`、`parser`、`renderer`、`layout`、`pre_parse`、`post_parse`、`pre_render`、`post_render`、`pre_publish`、`post_publish`
-- **别名、选项与样式**：`template_alias`、`CliOption`、`Metadata`、`BuildInput`、`StyleSpec`、`StyleSet`、`LayoutTarget`
-- **上下文、结果、诊断与事件**：`Template`、`ParserContext`、`RendererContext`、`RendererResult`、`LayoutContext`、`PreParseContext`、`PostParseContext`、`PreRenderContext`、`PostRenderContext`、`PrePublishContext`、`PostPublishContext`、`PostPublishResult`、`DiagnosticError`、`ProgressEvent`
-- **引擎与辅助工具**：`RenderEngine`、`render_docx`、`edit_bindings`、`plain`、`resource_path`、`image_target`
+- **装饰器** `input_provider`、`parser`、`transform`、`write`、`layout`、`pre_parse`、`post_parse`、`pre_render`、`post_render`、`pre_publish`、`post_publish`
+- **选项与样式** `CliOption`、`Metadata`、`BuildInput`、`StyleSpec`、`StyleSet`、`LayoutTarget`
+- **上下文与结果** `Template`、`ParserContext`、`TransformContext`、`WriteContext`、`LayoutContext`、`PreParseContext`、`PostParseContext`、`PreRenderContext`、`PostRenderContext`、`PrePublishContext`、`PostPublishContext`、`PostPublishResult`、`DiagnosticError`、`ProgressEvent`
+- **引擎与辅助函数** `RenderEngine`、`RenderPipeline`、`render_docx`、`select`、`plain`、`resource_path`、`image_target`
 - **组合辅助**（`typeast.builtins`）：`assemble(ctx, children)`
 - **Word 排版辅助**（`typeast.workspace.word`）：`AppliedWordLayout(data)`
 - **DOCX XML 差异对比**（`typeast.builtins.hooks.docx_diff`）：`compare_docx(baseline_bytes, target_bytes, base_label="baseline", deletions="comments")`

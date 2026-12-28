@@ -1,0 +1,201 @@
+"""Selectors over Pandoc nodes. Arrays such as Table rows do not introduce ancestors."""
+from dataclasses import dataclass
+from functools import lru_cache
+import re
+
+from .diagnostics import DiagnosticError
+from .validation import CONTENT_TYPES, is_content
+
+
+_ATTR_FIRST = frozenset('Div Span Table Figure Link Image Code CodeBlock'.split())
+_NAME = r'[\w-]+'
+_TOKEN = re.compile(
+    rf'(?P<id>#{_NAME})|(?P<classname>\.{_NAME})|(?P<root>:root\b)|'
+    rf'''\[\s*(?P<attr>[\w:-]+)\s*(?:=\s*(?:"([^"]*)"|'([^']*)'|({_NAME}))\s*)?\]''')
+_TYPE = re.compile(r'[a-zA-Z][\w-]*|\*')
+
+
+def attributes(node):
+    kind = node.get('t')
+    if kind == 'Header':
+        return node['c'][1]
+    if kind in _ATTR_FIRST:
+        return node['c'][0]
+    return '', (), ()
+
+
+@dataclass(frozen=True)
+class Simple:
+    kind: str
+    tests: tuple
+
+    def matches(self, frame):
+        if self.kind != '*' and self.kind != frame.kind:
+            return False
+        if not self.tests:
+            return frame.parent is not None or self.kind != '*'
+        identifier, classes, attrs = attributes(frame.node)
+        for key, value in self.tests:
+            if key == '#':
+                if value != identifier:
+                    return False
+            elif key == '.':
+                if value not in classes:
+                    return False
+            elif key == ':root':
+                if frame.parent is not None:
+                    return False
+            elif not any(k == key and (value is None or v == value) for k, v in attrs):
+                return False
+        return True
+
+
+@dataclass(frozen=True)
+class Branch:
+    steps: tuple
+    specificity: tuple
+
+    def matches(self, frame, index=-1):
+        relation, simple = self.steps[index]
+        if not simple.matches(frame):
+            return False
+        if not relation:
+            return True
+        ancestor = frame.parent
+        while ancestor is not None:
+            if self.matches(ancestor, index - 1):
+                return True
+            if relation == '>':
+                break
+            ancestor = ancestor.parent
+        return False
+
+
+@dataclass(frozen=True)
+class Selector:
+    branches: tuple
+
+    def score(self, frame):
+        return max((b.specificity for b in self.branches if b.matches(frame)), default=None)
+
+
+@lru_cache(maxsize=512)
+def compile_selector(text):
+    """Parse once. Reject malformed or unsupported syntax rather than partially matching."""
+    pos = 0
+
+    def invalid():
+        return DiagnosticError('invalid_selector', f'Invalid selector {text!r} at character {pos + 1}',
+                               field='selector', hint='Use Pandoc types, :root, .class, #id, [attr], space, > or comma.')
+
+    if not isinstance(text, str) or not text.strip():
+        raise invalid()
+    text = text.strip()
+    branches = []
+    while True:
+        steps, relation = [], ''
+        ids = qualifiers = types = 0
+        while True:
+            kind = _TYPE.match(text, pos)
+            if kind:
+                if kind[0] not in ('*', 'Document') and kind[0] not in CONTENT_TYPES:
+                    raise invalid()
+                pos = kind.end()
+                types += kind[0] != '*'
+            tests = []
+            while match := _TOKEN.match(text, pos):
+                pos = match.end()
+                if match['attr']:
+                    value = next((v for v in match.groups()[-3:] if v is not None), None)
+                    tests.append((match['attr'], value))
+                elif match['root']:
+                    tests.append((':root', None))
+                else:
+                    tests.append((match[0][0], match[0][1:]))
+                ids += bool(match['id'])
+                qualifiers += not match['id']
+            if not (kind or tests):
+                raise invalid()
+            steps.append((relation, Simple(kind[0] if kind else '*', tuple(tests))))
+            end = pos
+            while pos < len(text) and text[pos].isspace():
+                pos += 1
+            if pos == len(text) or text[pos] == ',':
+                break
+            if text[pos] == '>':
+                relation = '>'
+                pos += 1
+                while pos < len(text) and text[pos].isspace():
+                    pos += 1
+            elif pos != end:
+                relation = ' '
+            else:
+                raise invalid()
+        branches.append(Branch(tuple(steps), (ids, qualifiers, types)))
+        if pos == len(text):
+            return Selector(tuple(branches))
+        pos += 1
+        while pos < len(text) and text[pos].isspace():
+            pos += 1
+
+
+def children(value):
+    """Yield immediate tagged children, including inlines in citations and table cells."""
+    if isinstance(value, list):
+        for item in value:
+            if isinstance(item, (dict, list)):
+                yield from children(item)
+    elif isinstance(value, dict):
+        if 't' in value:
+            if is_content(value):
+                yield value
+        else:
+            for item in value.values():
+                if isinstance(item, (dict, list)):
+                    yield from children(item)
+
+
+@dataclass(slots=True, eq=False)
+class Cursor:
+    node: dict
+    parent: object = None
+
+    @property
+    def kind(self):
+        return self.node.get('t', 'Document')
+
+    @property
+    def contents(self):
+        return self.node.get('c') if self.parent is not None else self.node['blocks']
+
+    def matches(self, selector):
+        return compile_selector(selector).score(self) is not None
+
+    def closest(self, selector):
+        pattern = compile_selector(selector)
+        current = self
+        while current is not None:
+            if pattern.score(current) is not None:
+                return current
+            current = current.parent
+        return None
+
+    def select(self, selector):
+        """Return a snapshot of descendant nodes, preserving the outer ancestry."""
+        pattern = compile_selector(selector)
+        return [frame.node for frame in self.descendants() if pattern.score(frame) is not None]
+
+    def descendants(self):
+        for node in children(self.contents):
+            frame = Cursor(node, self)
+            yield frame
+            yield from frame.descendants()
+
+
+def select(value, selector):
+    """Query a Pandoc document, list of blocks or individual node, including the supplied root."""
+    root = Cursor(value if isinstance(value, dict) and 'blocks' in value else {'blocks': value})
+    result = root.select(selector)
+    if root.matches(selector) and value is root.node:
+        result.insert(0, value)
+    return result

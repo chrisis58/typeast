@@ -18,7 +18,7 @@ Typeast 将排版样式、构建队列与章节正文彻底分离：在根目录
 - **独立插件**：不生成原稿目录，用以下命令检查注册并运行隔离测试：
 
 ```sh
-typeast inspect renderers reading-note
+typeast inspect rules reading-note
 python -m unittest discover -s tests -v
 ```
 
@@ -46,7 +46,7 @@ my-project/
 ::: code-group
 
 ```sh [uv]
-uv add "typeast>=0.2.0a5,<0.3"
+uv add "typeast>=0.2.0a6.dev0,<0.3"
 uv run typeast init . --lang zh-CN
 ```
 
@@ -116,7 +116,7 @@ factory = "typeast_my_report_plugin::Plugin"
 path = "src"
 ```
 
-`path` 必须位于工作区内（不能含 `..`），插件包内请使用相对导入（如 `from .renderers import render_note`）。使用已安装的插件 wheel 时省略 `path`。
+`path` 必须位于工作区内，包内使用相对导入，例如 `from .rules import add_label`。省略 `path` 可加载已安装的包。每个插件通过 `install(engine)` 注册规则。针对同一个键，选择器优先级相同时，后加载的插件胜出。详见[选择器与规则](../extending/rules)。
 
 ### 指定目标模板 {#template-path}
 
@@ -211,7 +211,7 @@ typeast publish manuscript/main.md --profile pdf
 ```
 
 - 在 profile 中写 `pre-publish: []` 清空继承队列，写 `pre-publish-append` 则在保留原队列的前提下追加步骤。
-- 子模板和 Div 可定义同名 `profiles.<名称>` 覆盖自身局部参数与 `provide`，但不能修改 `parser`、`renderer`、`include` 或 `build`。
+- 子文稿和 Div 可使用同名 `profiles.<名称>` 调整局部参数及 `provide`。局部覆盖中不能修改 `parser`、`include` 或 `build`。
 
 ### 临时覆盖参数（`--set`） {#entry-overrides}
 
@@ -228,11 +228,11 @@ typeast render manuscript/main.md --set 'title=Review copy' --set article.anonym
 
 将 `title`、`author`、`date` 等文档字段留在顶层，扩展配置按作用域区分：
 
-- **扩展专用默认值（`params.<类别>.<名称>`）**：限定到具体的 `parser`、`renderer`、`layout` 或 `hook`：
+- **扩展专用默认值**使用 `params.<类别>.<名称>`，适用于 `parser`、`transform`、`write`、`layout` 和 `hook`。例如，组合模板注册了一条名为 `reading-note` 的 Transform 规则。
 
 ```yaml
 params:
-  renderer:
+  transform:
     reading-note:
       label: 会前准备
 ```

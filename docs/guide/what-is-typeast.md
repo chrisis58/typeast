@@ -19,7 +19,7 @@ Typeast shines for **theses and dissertations**, **technical specifications**, *
 
 ### Keep the focus on the content
 
-Plain Markdown should stay easy to read and edit. A heading like `## Methods` already conveys both its text and level; a reusable renderer and [shared styles](./styling-and-layout) decide how it looks in Word. If a publisher changes heading spacing, one style update covers every chapter.
+A Markdown heading like `## Methods` conveys the text and its level. Reusable rules and [shared styles](./styling-and-layout) control how it appears in Word. A change to the spacing in one style reaches every chapter.
 
 ### Authors are responsible for their content
 
@@ -73,7 +73,7 @@ build:
 From the workspace root, validate, preview, or publish with a single command:
 
 ```sh
-typeast check manuscript/main.md                      # Preflight links, bindings & queues
+typeast check manuscript/main.md                      # Preflight links, rules and queues
 typeast publish manuscript/main.md --profile draft    # Fast draft without Word or Git diff
 typeast publish manuscript/main.md                    # Full publication + .build.json report
 ```

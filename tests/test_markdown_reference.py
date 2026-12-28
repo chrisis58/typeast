@@ -11,7 +11,7 @@ from typeast.workspace import inspect_extensions
 
 
 def help_page(group, lang):
-    name = 'composable-markdown' if group == 'parsers' else 'markdown'
+    name = 'composable-markdown' if group == 'parsers' else 'running-title'
     return inspect_extensions(group, name=name, builtins=True, lang=lang)['detail']['documentation']
 
 
@@ -88,11 +88,10 @@ class MarkdownReferenceTests(unittest.TestCase):
                 self.assertEqual([b['t'] for b in blocks], ['Div', 'Div'])
                 for block, name, target in zip(blocks, ['main', 'appendix'], ['energy', 'appendix--energy']):
                     attrs, body = block['c']
-                    self.assertEqual(attrs, [name, [], [['renderer', 'markdown']]])
-                    params, paragraph, equation = body
-                    self.assertEqual(params['t'], 'CodeBlock')
-                    self.assertEqual(params['c'][0][1], ['yaml', 'typeast-params'])
-                    self.assertIn('parts/method.md', params['c'][1])
+                    self.assertEqual(attrs, [name, [], []])
+                    paragraph, equation = body
+                    self.assertEqual(block.source_path, child.resolve())
+                    self.assertNotIn('method.md', json.dumps(block))
                     link, = nodes(paragraph, 'Link')
                     self.assertEqual(link[1:], [[], ['#' + target, '']])
                     self.assertEqual(equation['c'][0][0], target)
@@ -102,7 +101,7 @@ class MarkdownReferenceTests(unittest.TestCase):
                 for label in labels:
                     self.assertIn(label, page)
 
-    def test_title_blocks_and_renderer_attributes_at_the_documented_stages(self):
+    def test_title_blocks_and_selector_attributes_at_the_documented_stages(self):
         for lang, page in self.pages.items():
             with self.subTest(lang=lang):
                 samples = fences(page, 'markdown')
@@ -114,17 +113,16 @@ class MarkdownReferenceTests(unittest.TestCase):
 
                 binding, = [s for s in samples if '{#note ' in s]
                 attrs = self.parse(binding)['blocks'][0]['c'][0]
-                self.assertEqual(dict(attrs[2]), {'level': 'high', 'renderer': 'markdown'})
+                self.assertEqual(dict(attrs[2]), {'level': 'high'})
                 result = self.engine.render(self.source)
                 self.assertEqual(result['blocks'][0]['c'][0], ['note', ['example'], [['level', 'high']]])
 
-                renderer = help_page('renderers', lang)
-                sample, = [s for s in fences(renderer, 'markdown') if 'header-title:' in s]
+                rule = help_page('rules', lang)
+                sample, = [s for s in fences(rule, 'markdown') if 'header-title:' in s]
                 original = self.parse(sample)
                 rendered = self.engine.render(self.source)
                 self.assertEqual(original['blocks'], rendered['blocks'])
-                exported = self.engine.trace.renderers[0]['markdown']['exports']
-                self.assertEqual(exported['header-title'], plain(original['meta']['header-title']))
+                self.assertEqual(self.engine.state['typeast.title'], plain(original['meta']['header-title']))
 
 
 if __name__ == '__main__':

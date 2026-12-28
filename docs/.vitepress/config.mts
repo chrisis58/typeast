@@ -19,6 +19,8 @@ export default defineConfig({
   title: 'Typeast',
   base: process.env.VITEPRESS_BASE || '/typeast/',
   cleanUrls: true,
+  // Agent-facing Markdown is already served as static content.
+  srcExclude: ['public/**'],
   lastUpdated: true,
 
   head: [
@@ -100,12 +102,13 @@ export default defineConfig({
               ],
             },
             {
-              text: 'Renderers',
-              items: [{ text: 'Markdown renderer', link: '/builtins/markdown' }],
-            },
-            {
-              text: 'Layouts',
-              items: [{ text: 'page-layout', link: '/builtins/layout' }],
+              text: 'Selector rules',
+              items: [
+                { text: 'Running title', link: '/builtins/running-title' },
+                { text: 'Keep a group together', link: '/builtins/keep-together' },
+                { text: 'Table header rules', link: '/builtins/table-header' },
+                { text: 'Page layout and defaults', link: '/builtins/layout' },
+              ],
             },
             {
               text: 'Lifecycle Hooks',
@@ -125,6 +128,7 @@ export default defineConfig({
               text: 'Extension Development',
               items: [
                 { text: 'Rendering Pipeline & Architecture', link: '/extending/architecture' },
+                { text: 'Selectors and Rules', link: '/extending/rules' },
                 { text: 'Build a Plugin (Tutorial)', link: '/extending/plugin-tutorial' },
                 { text: 'Metadata & CLI Options', link: '/extending/metadata-and-cli' },
                 { text: 'Lifecycle Hooks, Styles & Packaging', link: '/extending/lifecycle-and-hooks' },
@@ -201,12 +205,13 @@ export default defineConfig({
               ],
             },
             {
-              text: '渲染器',
-              items: [{ text: 'Markdown 渲染器', link: '/zh-CN/builtins/markdown' }],
-            },
-            {
-              text: '布局',
-              items: [{ text: 'page-layout', link: '/zh-CN/builtins/layout' }],
+              text: '选择器规则',
+              items: [
+                { text: '页眉标题', link: '/zh-CN/builtins/running-title' },
+                { text: '同页组', link: '/zh-CN/builtins/keep-together' },
+                { text: '表头横线', link: '/zh-CN/builtins/table-header' },
+                { text: '页面布局与默认设置', link: '/zh-CN/builtins/layout' },
+              ],
             },
             {
               text: '生命周期 Hook',
@@ -226,7 +231,8 @@ export default defineConfig({
               text: '扩展开发',
               items: [
                 { text: '渲染管线与核心架构', link: '/zh-CN/extending/architecture' },
-                { text: '从零开发插件（实战）', link: '/zh-CN/extending/plugin-tutorial' },
+                { text: '选择器与规则', link: '/zh-CN/extending/rules' },
+                { text: '从零开发插件', link: '/zh-CN/extending/plugin-tutorial' },
                 { text: '元数据与命令行参数', link: '/zh-CN/extending/metadata-and-cli' },
                 { text: '生命周期 Hook、样式集与打包', link: '/zh-CN/extending/lifecycle-and-hooks' },
                 { text: '后处理与 Word 自动化', link: '/zh-CN/extending/word-and-postprocess' },

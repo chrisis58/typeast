@@ -41,7 +41,7 @@ name = "typeast-demo-notes"
 version = "0.1.0"
 readme = {text = "A Typeast plugin for rendering reading notes and checking publication requirements.", content-type = "text/markdown"}
 requires-python = ">=3.10"
-dependencies = ["typeast>=0.2.0a5,<0.3", "python-docx>=1.1,<2"]
+dependencies = ["typeast>=0.2.0a6.dev0,<0.3", "python-docx>=1.1,<2"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -50,12 +50,12 @@ where = ["src"]
 demo_notes = ["presets/**/*.yml", "presets/**/*.yaml"]
 ```
 
-### 2. Render notes in Word
+### 2. Transform a note and style its body
 
-Save as `src/demo_notes/handlers.py`. The renderer defines a reusable `StyleSet`, prepends a styled title, and preserves inline emphasis, links, and nested blocks in the body:
+Save this as `src/demo_notes/handlers.py`. The first rule inserts a title and declares its style. The second rule indents direct child paragraphs. Inline emphasis, links and nested content stay intact.
 
 ```python
-from typeast import CliOption, StyleSet, StyleSpec, renderer
+from typeast import CliOption, StyleSet, StyleSpec, transform, write
 
 TITLE = StyleSpec(
     "Guide Note Title",
@@ -65,26 +65,35 @@ TITLE = StyleSpec(
 NOTE_STYLES = StyleSet("guide.notes", (TITLE,))
 
 
-@renderer("guide-note", styles=(NOTE_STYLES,), summary="Add a title to each note.",
-          cli={"--guide-label": CliOption("label", help="Default note label")})
+@transform("Div.guide-note", name="guide-note", when="leave", styles=(NOTE_STYLES,),
+           summary="Add a title to each note.",
+           cli={"--guide-label": CliOption("label", help="Default note label")})
 def render_note(ctx):
     fallback = ctx.meta.inject("guide.label", default="Note")
     label = ctx.meta.param("label", fallback)
     if not isinstance(label, str) or not label.strip():
         raise ValueError(f"{ctx.path}: guide-note requires a nonempty text label")
     title = {"t": "Para", "c": [{"t": "Str", "c": label.strip()}]}
-    ctx.report["body_blocks"] = len(ctx.blocks)
-    return [TITLE.wrap([title]), *ctx.blocks]
+    body = ctx.node["c"][1]
+    ctx.report["body_blocks"] = len(body)
+    body.insert(0, TITLE.wrap([title]))
+
+
+@write("Div.guide-note > Para", name="guide-body")
+def format_body(ctx):
+    from docx.shared import Pt
+
+    ctx.native.paragraph_format.left_indent = Pt(12)
 ```
 
-Key concepts here:
+`ctx.node["c"][1]` is the Div’s list of blocks. The title sits inside another Div, so `Div.guide-note > Para` only indents the body. See [selectors and rules](./rules).
 
-- `ctx.blocks` holds the node's Pandoc AST blocks (inner renderers run first and pass their results upward).
+- `when="leave"` processes children first.
 - `TITLE.wrap([title])` wraps the title paragraph in a Pandoc Div naming the Word style.
 - `styles=(NOTE_STYLES,)` activates the style set automatically whenever `guide-note` is used.
-- `ctx.meta.param("label", fallback)` reads `params.renderer.guide-note.label` or a local label. `ctx.meta.inject("guide.label", default="Note")` supplies the shared fallback. Use `ctx.meta.get("title")` for a document field. See [metadata and CLI options](./metadata-and-cli).
+- `ctx.meta.param("label", fallback)` reads `params.transform.guide-note.label` or a local label. `ctx.meta.inject("guide.label", default="Note")` supplies the shared fallback. Use `ctx.meta.get("title")` for a document field. See [metadata and CLI options](./metadata-and-cli).
 
-### 3. Register the renderer and publication check
+### 3. Register the rules and publication check
 
 Save as `src/demo_notes/__init__.py`. Typeast invokes `Plugin(root, options)` with the configuration directory and the `options` mapping from `[tool.typeast.plugins.options]`:
 
@@ -94,7 +103,7 @@ from io import BytesIO
 from docx import Document
 from typeast import pre_publish
 
-from .handlers import TITLE, render_note
+from .handlers import TITLE, format_body, render_note
 
 
 class Plugin:
@@ -105,7 +114,7 @@ class Plugin:
         self.minimum = minimum
 
     def install(self, engine):
-        engine.register(render_note, self.check_notes)
+        engine.register(render_note, format_body, self.check_notes)
 
     @pre_publish("guide-check", read_only=True, summary="Count note titles in the document body.")
     def check_notes(self, ctx):
@@ -154,11 +163,11 @@ profiles:
 
 # Publication checklist
 
-::: {renderer="guide-note"}
+::: guide-note
 Check the **title** and table of contents first.
 :::
 
-::: {renderer="guide-note" label="Before delivery"}
+::: {.guide-note label="Before delivery"}
 Check that attachment links open.
 :::
 ```
@@ -168,10 +177,11 @@ Check that attachment links open.
 Run these commands in `note-demo`. With Poetry, install dependencies using `poetry install --no-root` and replace `uv run` with `poetry run` below. Omit `uv run` in an active Conda or venv environment with the dependencies installed.
 
 ```sh
-uv run typeast inspect renderers guide-note
+uv run typeast inspect rules guide-note
+uv run typeast inspect rules guide-body
 uv run typeast inspect styles guide.notes
 uv run typeast inspect hooks guide-check
-uv run typeast inspect pipeline manuscript/chapters/checklist.md --json
+uv run typeast inspect pipeline manuscript/chapters/checklist.md --explain "Div.guide-note > Para" --json
 uv run typeast check manuscript/chapters/checklist.md
 uv run typeast publish manuscript/chapters/checklist.md
 ```
@@ -230,11 +240,11 @@ with TemporaryDirectory() as folder:
 
 ## Part 2: Composition & running headers
 
-Now combine an introduction and the checklist into a digest with a dynamic running header passed from a renderer to a native Word layout:
+Combine an introduction and the checklist into a digest. A Transform rule exports the short title and a Layout rule writes it into the header.
 
 1. A `@parser` selects files and calls `typeast.builtins.assemble`.
-2. A `@renderer(..., section=True)` owns a logical section and exports `guide-title`.
-3. A `@layout(..., writes=LayoutTarget.HEADER_CONTENT)` reads `ctx.exports["guide-title"]` and writes the Word section header.
+2. `@transform("Div.guide-page")` exports `guide-title` for the scope.
+3. `@layout("Div.guide-page", ...)` reads `ctx.exports["guide-title"]` and sets the header.
 
 Append to `src/demo_notes/handlers.py`:
 
@@ -248,21 +258,21 @@ def parse_digest(ctx):
     return assemble(ctx, ["chapters/intro.md", "chapters/checklist.md"])
 
 
-@renderer("guide-intro", summary="Display the introduction as a block quote.")
+@transform("Div.guide-intro", when="leave", summary="Display the introduction as a block quote.")
 def render_intro(ctx):
-    return [{"t": "BlockQuote", "c": ctx.blocks}]
+    body = ctx.node["c"][1]
+    body[:] = [{"t": "BlockQuote", "c": list(body)}]
 
 
-@renderer("guide-page", section=True, page_break="none")
+@transform("Div.guide-page", name="guide-title")
 def render_page(ctx):
     title = ctx.meta.get("short-title")
     if not isinstance(title, str) or not title.strip():
         raise ValueError(f"{ctx.path}: guide-page requires a valid short-title")
     ctx.section.export("guide-title", title.strip())
-    return ctx.blocks
 
 
-@layout("guide-header", writes=LayoutTarget.HEADER_CONTENT)
+@layout("Div.guide-page", name="guide-header", writes=LayoutTarget.HEADER_CONTENT)
 def apply_header(ctx):
     header = ctx.section.header
     header.is_linked_to_previous = False
@@ -275,7 +285,7 @@ Update `install` in `src/demo_notes/__init__.py`:
     def install(self, engine):
         from .handlers import apply_header, parse_digest, render_intro, render_page
         engine.register(
-            render_note, self.check_notes, parse_digest, render_intro, render_page, apply_header
+            render_note, format_body, self.check_notes, parse_digest, render_intro, render_page, apply_header
         )
 ```
 
@@ -283,14 +293,14 @@ Create `manuscript/chapters/intro.md`:
 
 ```markdown
 ---
-renderer: guide-intro
+classes: [guide-intro]
 ---
 
 This issue covers checks to run before publication.
 ```
 
 ::: warning One write per export key per section
-The built-in `markdown` renderer exports `header-title`. Because `guide-page` owns one shared section covering both `intro.md` and `checklist.md`, `intro.md` uses `guide-intro` so only `checklist.md` exports `header-title`. Give parts separate logical sections if each needs its own header title.
+The digest shares one section. Only the `guide-title` rule exports this key. For independent chapter titles, match each chapter with a separate section scope.
 :::
 
 ### Ship a YAML preset {#ship-a-preset}
@@ -298,7 +308,7 @@ The built-in `markdown` renderer exports `header-title`. Because `guide-page` ow
 Save the shared layout, publication queue and draft settings in `src/demo_notes/presets/digest.yml`. The `package-data` rule in step 1 includes this file in the plugin wheel.
 
 ```yaml
-layout: guide-header
+classes: [guide-page]
 build:
   pre-publish: [guide-check]
 profiles:
@@ -316,7 +326,6 @@ Create `manuscript/main.md`:
 ---
 include: demo_notes::presets/digest.yml
 parser: guide-digest
-renderer: guide-page
 short-title: Editorial digest
 ---
 ```
@@ -325,7 +334,7 @@ Inspect and publish:
 
 ```sh
 uv run typeast inspect parsers guide-digest
-uv run typeast inspect layouts guide-header
+uv run typeast inspect rules guide-header
 uv run typeast inspect pipeline manuscript/main.md --json
 uv run typeast publish manuscript/main.md
 ```
@@ -334,19 +343,19 @@ uv run typeast publish manuscript/main.md
 
 | Need | Interface | Scope |
 | --- | --- | --- |
-| Current note label or local option | `ctx.meta.param("label")` | Single template or Div binding |
-| Shared defaults for a subtree | `provide` & `ctx.meta.inject("guide.label", default=...)` | Current binding and descendants, isolated from siblings |
+| Current note label | `ctx.meta.param("label")` | One source or Div |
+| Shared defaults | `provide` and `ctx.meta.inject("guide.label", default=...)` | This scope and its descendants |
 | Mutable counters or cross-part lookup tables | `ctx.state` | Single render pass (prefix keys with plugin name) |
-| Validation after all parts finish rendering | `ctx.defer(callback)` | Zero-argument callback run at end of rendering |
-| Passing section data from renderer to layout | `ctx.section.export(...)` → `ctx.exports` | One write per key per logical section |
+| Work before final AST validation | `ctx.defer(callback)` | A zero-argument callback after Transform traversal |
+| Transform to Layout | `ctx.section.export(...)` → `ctx.exports` | Each key can be exported once per logical section |
 | Per-call metrics and progress logs | `ctx.report` & `ctx.log` | Build report and stderr progress callbacks |
 
 ## Troubleshooting
 
 | Symptom | First checks |
 | --- | --- |
-| `plugin_load_error` | Check `path = "src"`, `src/demo_notes/__init__.py` and the `::` separator in `factory`. Run `uv run typeast inspect renderers` to see what the workspace loads. |
+| `plugin_load_error` | Check `path = "src"`, `src/demo_notes/__init__.py` and the `::` separator in `factory`. Run `uv run typeast inspect rules` to see what the workspace loads. |
 | Listed hook never runs | Inspect `queues` with `uv run typeast inspect pipeline ... --profile ...`. Confirm the hook is declared on the entry (not only on a child) and not cleared by a profile. |
 | `check` passes but `publish` fails | Run `uv run typeast render manuscript/chapters/checklist.md -o preview.docx` to an unused path to separate rendering errors from `pre-publish` steps. |
-| `layout_conflict` or `missing_section` | Check declared `writes`, parent/child `section=True` ownership, and guard reusable containers with `if ctx.section is not None`. |
+| `layout_conflict` | Check whether `writes` declarations in one chain overlap. |
 | Missing help after wheel install | Check `[tool.setuptools.package-data]`, `docs="pkg::path.md"` syntax, and inspect the archive with `python -m zipfile -l file.whl`. |

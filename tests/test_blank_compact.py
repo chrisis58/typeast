@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from typeast import RenderEngine, edit_bindings, plain, post_parse, pre_parse
+from typeast import RenderEngine, plain, post_parse, pre_parse
 from typeast.workspace import configure_pandoc
 from typeast.engine import nodes, parse_markdown
 
@@ -120,9 +120,9 @@ $$
 
         @post_parse('after')
         def after(ctx):
-            with edit_bindings(ctx) as bindings:
-                observed.append(tuple(plain(blocks) for _, _, blocks in bindings))
-                bindings[0][2].append({'t': 'Para', 'c': [{'t': 'Str', 'c': '后 加 空 格。'}]})
+            blocks = [node['c'][1] for node in ctx.sources if not any(b['t'] == 'Div' for b in node['c'][1])]
+            observed.append(tuple(plain(body) for body in blocks))
+            blocks[0].append({'t': 'Para', 'c': [{'t': 'Str', 'c': '后 加 空 格。'}]})
 
         root = self.write('root.md', '---\nbuild:\n  pre-parse: [before]\n  post-parse: [blank-compact, after]\n---\n'
                           '[Inner](nested/inner.md){.compose}\n\n[Defs](defs.md){.compose}\n')

@@ -13,9 +13,13 @@ description: 预览六页可编辑的 Word 论文，跟踪 CSV 数据如何生�
 
 示例将一篇 [JOSS 论文](https://doi.org/10.21105/joss.07110)重新排版，论文和插图沿用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。[来源与许可][notice]列出了作者、改动和第三方资源。预览中的分页来自桌面版 Word 导出的 PDF。
 
+::: info 复现已发布的文章
+预览来自示例仓库的 `article-v0.1.0` 标签，使用 Typeast `0.2.0a2`。复现原稿请保留该版本的锁文件。下文同时说明如何使用[当前的选择器规则](../extending/rules)实现同类需求。
+:::
+
 ## 用 Markdown 组合章节
 
-[论文入口][sections]指定 `renderer: article` 和 `layout: article-page`。下面的组合链接各自独占一段。内置 `composable-markdown` 解析器在链接处展开子稿，调整链接的先后顺序就能重排章节。
+[论文入口][sections]的每个组合链接独占一段。当前的 `composable-markdown` 解析器会在链接处引入章节，调整链接顺序即可重排章节。
 
 <!-- @include: @/.vitepress/article.inc#sections -->
 
@@ -29,20 +33,29 @@ description: 预览六页可编辑的 Word 论文，跟踪 CSV 数据如何生�
 本示例沿用了自带前缀约定的 `cross-references` Hook。新建文稿可直接启用内置 [`numbered-references`](/zh-CN/builtins/numbered-references)，它会按 AST 结构自动识别图、表和公式，ID 直接写 `#files` 或 `#energy` 即可。
 :::
 
-参考文献同样沿用类 LaTeX 的体验：入口声明 `bibliography: paper.bib`、`csl: ../apa.csl` 与 `link-citations: true` 后，内置 Pandoc `--citeproc` 会自动格式化 `[@key]` 并排序生成文末 11 条文献。更换顺序编码 CSL 即可按首次引用顺序自动编号（`[1], [2]`）；遇到超出 CSL 的机构规则，也可通过 `@post_parse` 与 `@renderer` 接管。
+入口声明 `bibliography: paper.bib`、`csl: ../apa.csl` 与 `link-citations: true`。Pandoc citeproc 处理 `[@key]` 引用和 11 条参考文献。额外规则可以通过 `post-parse` Hook 或匹配 `Cite` 的 Transform 实现。
 
 ## 从 CSV 生成 Word 表格
 
-[数学短稿][brief]的数据量小，适合动手改一行。正文用 `[Small grid counts](counts.md){.compose}` 引入[表格模板][table]。只有这个块使用模板指定的解析器和渲染器。
+[数学短稿][brief]通过 `[Small grid counts](counts.md){.compose}` 引入[表格模板][table]。新插件可以沿用 CSV 解析思路，用 `.data-table Table` 匹配表格。下面是面向新接口的输入示例。
 
-<!-- @include: @/.vitepress/article.inc#table -->
+```md
+---
+parser: csv-table
+classes: [data-table]
+source: counts.csv
+anchor: tab_paths
+---
+
+Shortest routes from one corner to the opposite corner.
+```
 
 [源文件 counts.csv][counts] 的第一行是列名，其余各行是数据。
 
 <!-- @include: @/.vitepress/article.inc#counts -->
 
 1. [`csv-table` 解析器][parser]读取模板旁的 CSV，按 Markdown 解析表题，生成一个 Pandoc `Table` 节点。
-2. [`data-table` 渲染器][renderer]为表格分配列宽。短稿默认等宽，[论文的表格模板][costs]给五列分别设置权重，并将第一列作为公式处理。
+2. [表格处理代码][content]为短稿分配等宽列。[论文的表格模板][costs]给五列分别设置权重，并将第一列作为公式处理。在新插件中，可用 Transform 规则设置 `Table` 的列宽。
 3. DOCX 写入器生成 Word 原生表格。`print-styles` 钩子统一设置这张表和普通 Markdown 表格的样式。
 
 ## 两篇稿件复用同一套版式
@@ -54,23 +67,23 @@ description: 预览六页可编辑的 Word 论文，跟踪 CSV 数据如何生�
 | 页面 | [`issue.yml`][issue] 提供期刊侧栏信息 | 继承普通文章的页边距 |
 | 成品 | [DOCX][paper-docx] · [六页 PDF][paper-pdf] | [DOCX][brief-docx] · [一页 PDF][brief-pdf] |
 
-两篇稿件都使用 `article` 渲染器和 [`article-page` 布局][layout]。渲染器将作者和单位信息导出到当前 Word 节，布局读取这些信息和注入的页面参数。只有论文入口写了 `include: issue.yml`，因此短稿不会出现期刊侧栏。
+两篇稿件共享[页面布局][layout]，长文通过 `include: issue.yml` 补充期刊信息。使用当前接口时，由 Transform 通过 `ctx.section.export(...)` 导出作者和单位，Layout 通过 `ctx.exports` 读取当前节的数据。
 
 ## 跟踪实际构建管线
 
-[`Plugin.install`][register] 注册可用扩展。稿件选择解析器、渲染器和布局，[`defaults.yml`][defaults] 安排各阶段要执行的 Hook。
+[原版插件][register]注册扩展，[`defaults.yml`][defaults] 安排各阶段的 Hook。当前工作区使用 `[[tool.typeast.plugins]]` 加载插件，由选择器匹配节点。
 
-<!-- @include: @/.vitepress/article.inc#register -->
+新插件可以用 `@transform("Div.section", when="leave")` 在子节点就绪后添加标题，用 `@write(".data-table Table")` 设置 Word 原生表格边框，用 `@layout("Div.article")` 设置页眉页脚。
 
-[论文发布清单][pipeline]记录了这次构建实际执行的步骤。嵌套渲染器先处理子块，再处理父块。
+[发布清单][pipeline]记录了原稿构建中实际执行的步骤。
 
 | 阶段 | 在论文中完成的工作 |
 | --- | --- |
 | 解析前 Hook | `author-index` 为四位作者关联两个单位编号。 |
 | 解析器 | `composable-markdown` 组合正文，`csv-table` 读入三行五列数据。 |
-| 解析后 Hook | `cross-references` 解析七处指向图、公式和表格的引用。 |
+| 解析器 | 组合章节，通过 `csv-table` 读取三行五列。 |
 | 渲染前 Hook | `local-images` 检查两幅图，为未指定尺寸的一幅设置宽度。 |
-| 渲染器 | `section` 加入节标题，`markdown` 渲染实现片段，`data-table` 分配列宽，`article` 导出题录。 |
+| 内容处理 | 补充节标题、设置表格列宽并导出题录信息。 |
 | 布局 | `article-page` 排列作者信息、期刊侧栏、页眉和页脚。 |
 | 渲染后 Hook | `print-styles` 设置正文、公式、表格和参考文献的样式，`embed-fonts` 嵌入六个字体文件。 |
 | 发布前 Hook | `check-links` 核验 DOCX 中的 20 处内部链接。 |
@@ -116,6 +129,6 @@ uv run --locked --extra word typeast publish manuscript/paper/index.md --profile
 
 ## 继续扩展
 
-用 `uv run --locked typeast inspect parsers csv-table --lang zh-CN` 查看插件说明。要支持新的数据格式，可以让解析器继续输出 `Table` 节点，复用已有的 `data-table` 渲染器。接口约定见[从零开发插件](../extending/plugin-tutorial)和 [Python API](../reference/python-api)。[示例集首页][examples]随 `main` 更新，提供各工作区的最新版本。
+用 `uv run --locked typeast inspect parsers csv-table --lang zh-CN` 查看插件说明。要支持新的数据格式，可以让解析器继续输出 `Table` 节点，复用处理 `Table` 的规则。接口约定见[从零开发插件](../extending/plugin-tutorial)和 [Python API](../reference/python-api)。[示例集首页][examples]随 `main` 更新，提供各工作区的最新版本。
 
 <!-- @include: @/.vitepress/article.inc#links -->

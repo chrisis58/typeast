@@ -3,24 +3,28 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from typeast import RenderEngine, layout, render_docx, renderer
+from typeast import RenderEngine, layout, render_docx, transform
 from typeast.workspace import configure_pandoc
 
 
-@renderer('box')
+@transform('.box', name='box', when='leave')
 def box(ctx):
-    return ctx.blocks
+    return None
 
 
-@renderer('leaf')
+@transform('.leaf', name='leaf', when='leave')
 def leaf(ctx):
     ctx.section.export('label', 'child')
-    return ctx.blocks
+    return None
 
 
-@renderer('page', page_break='all')
+@layout('.page', name='page-section', page_break='all')
+def page_section(ctx):
+    pass
+
+@transform('.page', name='page', when='leave')
 def page(ctx):
-    return ctx.blocks
+    return None
 
 
 class SectionTreeReviewTests(unittest.TestCase):
@@ -34,11 +38,15 @@ class SectionTreeReviewTests(unittest.TestCase):
         self.root = Path(folder.name).resolve()
         self.calls = []
 
-        @layout('show')
+        @layout('.show', name='show')
         def show(ctx):
             self.calls.append((ctx.section_index, ctx.is_first, dict(ctx.exports)))
 
-        self.engine = RenderEngine(show, box, leaf, page)
+        @layout('.leaf', section=True)
+        def leaf_section(ctx):
+            pass
+
+        self.engine = RenderEngine(show, box, leaf, leaf_section, page, page_section)
 
     def write(self, text, name='entry.md'):
         path = self.root / name
@@ -46,25 +54,24 @@ class SectionTreeReviewTests(unittest.TestCase):
         return path
 
     def test_container_layout_covers_own_prose_on_both_sides_of_a_leaf(self):
-        source = self.write('Outside\n\n:::: {renderer="box" layout="show"}\n\n'
-                            'Lead\n\n::: {renderer="leaf"}\n\nChild\n\n:::\n\nTail\n\n::::\n\nOutside')
+        source = self.write('Outside\n\n:::: {.box .show}\n\n'
+                            'Lead\n\n::: {.leaf}\n\nChild\n\n:::\n\nTail\n\n::::\n\nOutside')
         render_docx(source, engine=self.engine)
         self.assertEqual(self.calls, [(1, True, {}), (2, False, {'label': 'child'}), (3, False, {})])
 
     def test_planned_and_reported_indices_match_with_implicit_markdown(self):
-        source = self.write('---\nlayout: show\n---\nLead\n\n::: {renderer="leaf"}\n\nChild\n\n:::\n\nTail')
+        source = self.write('---\nclasses: [show]\n---\nLead\n\n::: {.leaf}\n\nChild\n\n:::\n\nTail')
         self.engine._parse_document(source, run_pre_render=False)
-        planned, = [b for b in self.engine.bindings if b['renderer'] == 'leaf']
+        planned, = [frame.index for frame in self.engine.scopes.frames.values()
+                    if frame.matches('Div.leaf')]
         render_docx(source, engine=self.engine)
-        children = self.engine.trace.renderers[0]['markdown']['children']
-        actual, = [child['leaf'] for child in children if 'leaf' in child]
-        for key in ('section_id', 'section_role'):
-            self.assertEqual(planned[key], actual[key], key)
+        actual, = [row for row in self.engine.trace.rules if row['name'] == 'leaf']
+        self.assertEqual(planned, actual['index'])
 
     def test_preflight_rejects_page_requests_inside_footnotes_and_cells(self):
-        note = 'Text [^a]\n\n[^a]: Note\n\n    ::: {renderer="page"}\n\n    Body\n\n    :::'
+        note = 'Text [^a]\n\n[^a]: Note\n\n    ::: {.page}\n\n    Body\n\n    :::'
         cell = ('+-----------------------+\n'
-                '| ::: {renderer="page"} |\n'
+                '| ::: {.page}           |\n'
                 '|                       |\n'
                 '| Body                  |\n'
                 '|                       |\n'
@@ -73,11 +80,16 @@ class SectionTreeReviewTests(unittest.TestCase):
         for name, text in [('note', note), ('cell', cell)]:
             with self.subTest(location=name):
                 with self.assertRaises(ValueError) as error:
-                    self.engine.parse(self.write(text))
-                self.assertEqual(error.exception.code, 'invalid_page_boundary')
+                    self.engine._parse_document(self.write(text), run_pre_render=False)
+                self.assertEqual(error.exception.code, 'invalid_section_boundary')
 
-    def test_markdown_titles_survive_nested_compose(self):
-        child = self.write('---\nlayout: show\n---\n# Lead\n\n::: {renderer="leaf"}\n\n'
+    def test_custom_heading_exports_survive_nested_compose(self):
+        @transform('Header')
+        def title(ctx):
+            ctx.section.export(ctx.node['c'][1][0], ctx.node['c'][2][0]['c'])
+
+        self.engine.register(title)
+        child = self.write('---\nclasses: [show]\n---\n# Lead\n\n::: {.leaf}\n\n'
                            'Child\n\n:::\n\n# Tail', 'child.md')
         self.write('[Child](child.md){.compose}', 'group.md')
         source = self.write('[Group](group.md){.compose}')
@@ -85,12 +97,12 @@ class SectionTreeReviewTests(unittest.TestCase):
             with self.subTest(source=path.name):
                 self.calls.clear()
                 render_docx(path, engine=self.engine)
-                self.assertEqual(self.calls, [(0, True, {'header-title': 'Lead'}),
+                self.assertEqual(self.calls, [(0, True, {'lead': 'Lead', 'tail': 'Tail'}),
                                               (1, False, {'label': 'child'}),
-                                              (2, False, {'header-title': 'Tail'})])
+                                              (2, False, {'lead': 'Lead', 'tail': 'Tail'})])
 
     def test_custom_root_does_not_export_implicit_titles_around_child(self):
-        source = self.write('---\nrenderer: box\nlayout: show\n---\nLead\n\n'
-                            '::: {renderer="leaf"}\n\nChild\n\n:::\n\nTail')
+        source = self.write('---\nclasses: [box, show]\n---\nLead\n\n'
+                            '::: {.leaf}\n\nChild\n\n:::\n\nTail')
         render_docx(source, engine=self.engine)
         self.assertEqual(self.calls, [(0, True, {}), (1, False, {'label': 'child'}), (2, False, {})])

@@ -13,7 +13,7 @@ _LABELS = {
 
 def _equation(div):
     (_, classes, pairs), body = div
-    if any(name != 'equation' for name in classes) or any(key in ('renderer', 'layout') for key, _ in pairs):
+    if any(name != 'equation' for name in classes):
         return False
     if len(body) != 1 or body[0]['t'] not in ('Para', 'Plain'):
         return False
@@ -64,7 +64,7 @@ def _objects(value, *, in_figure=False):
 @post_parse('numbered-references', docs='typeast::docs/numbered-references.md',
             summary='Index figures, tables and equations by native ID and fill empty reference links.')
 def numbered_references(ctx):
-    """Keep target nodes intact so renderers own captions and equation layout."""
+    """Keep target nodes intact so rules own captions and equation layout."""
     language = str(ctx.meta.get('lang', 'en')).lower().split('-')[0]
     labels = _LABELS.get(language, _LABELS['en'])
     counts, anchors, targets, links = Counter(), set(), {}, []

@@ -13,7 +13,7 @@ from unittest.mock import patch
 from docx import Document
 
 from typeast import (RenderEngine, parser, plain, post_parse, post_publish,
-                     post_render, pre_parse, pre_publish, pre_render, render_docx, renderer)
+                     post_render, pre_parse, pre_publish, pre_render, render_docx, transform)
 from typeast.engine import parse_markdown
 from typeast.engine.diagnostics import DiagnosticError
 from typeast.workspace import WorkspaceEngine, check, inspect_pipeline, publish, render_bytes
@@ -61,12 +61,12 @@ class EntryOptionsTests(unittest.TestCase):
         def ready(ctx):
             ctx.ast['meta']['details']['status'] = 'ready'
 
-        @renderer('note')
+        @transform('.note', name='note', when='leave')
         def note(ctx):
             self.assertEqual(ctx.meta['label'], 'normalized')
             self.assertEqual(ctx.meta['details']['status'], 'ready')
             self.assertEqual(ctx.meta.inject('theme', default=None), 'local')
-            return ctx.blocks
+            return None
 
         @pre_publish('observe')
         def observe(ctx):
@@ -92,7 +92,7 @@ build: {profile: draft}
 profiles:
   draft:
     parser: custom
-    renderer: note
+    classes: [note]
     label: original
     provide: {theme: local}
     build:
@@ -171,19 +171,19 @@ Text
         self.write('included.yml', 'article: {shared: included, defaults: 2}\n')
         seen = []
 
-        @renderer('sample')
+        @transform('.sample', name='sample', when='leave')
         def sample(ctx):
             seen.append(dict(ctx.meta))
-            return ctx.blocks
+            return None
 
         self.extensions.append(sample)
-        self.write('leaf.md', '---\nrenderer: sample\ntitle: local\nbuild: {profile: other}\n'
+        self.write('leaf.md', '---\nclasses: [sample]\ntitle: local\nbuild: {profile: other}\n'
                               'profiles: {final: {tag: local}}\n---\nBody')
         entry = self.write('entry.md', '---\ninclude: included.yml\narticle: {shared: entry}\n'
                            'profiles:\n  final:\n    article: {shared: final}\n---\n[Leaf](leaf.md){.compose}')
         self.assertEqual(inspect_pipeline(entry)['profile'], 'draft')
         args = {'build': {'profile': 'final', 'read-only': False, 'post-render': []},
-                'renderer': 'sample', 'title': 'cli', 'article': {'items': [], 'ok': False, 'v': 0}}
+                'classes': ['sample'], 'title': 'cli', 'article': {'items': [], 'ok': False, 'v': 0}}
         before = deepcopy(args)
         self.assertEqual(check(entry, overrides=args), entry)
         self.assertEqual(inspect_pipeline(entry, profile='draft', overrides=args)['profile'], 'draft')
@@ -193,13 +193,13 @@ Text
                                                                'items': [], 'ok': False, 'v': 0}})
         self.assertEqual(args, before)
         seen.clear()
-        flags = ['--set', 'build.profile=final', '--set', 'build.read-only=false', '--set', 'renderer=sample',
+        flags = ['--set', 'build.profile=final', '--set', 'build.read-only=false', '--set', 'classes=[sample]',
                  '--set', 'title=old', '--set', 'title=cli', '--set', 'article.items=[]',
                  '--set', 'article.ok=false', '--set', 'article.v=0']
         with redirect_stdout(StringIO()) as output:
             main(['inspect', 'pipeline', str(entry), '--json', *flags])
         plan = json.loads(output.getvalue())
-        self.assertEqual((plan['profile'], plan['output_read_only'], plan['renderer']), ('final', False, 'sample'))
+        self.assertEqual((plan['profile'], plan['output_read_only'], plan['classes']), ('final', False, ['sample']))
         with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
             main(['render', str(entry), *flags])
         self.assertEqual(seen[1]['article'], {'defaults': 2, 'shared': 'final', 'items': [], 'ok': False, 'v': 0})
@@ -264,11 +264,11 @@ Text
         expected = {'label': 'false', 'date': '2026-01-01', 'items': [1, False, None], 'meta': {'deep': 'yes'}}
         calls = []
 
-        @renderer('typed')
+        @transform('.typed', name='typed', when='leave')
         def typed(ctx):
             self.assertEqual(ctx.meta['custom'], expected)
             calls.append(ctx.meta['title'])
-            return ctx.blocks
+            return None
 
         @pre_publish('record')
         def record(ctx):
@@ -279,7 +279,7 @@ Text
             return ctx.data
 
         self.extensions += [typed, record]
-        flags = ['--set', 'renderer=typed', '--set', 'custom.label="false"', '--set', 'custom.date=2026-01-01',
+        flags = ['--set', 'classes=[typed]', '--set', 'custom.label="false"', '--set', 'custom.date=2026-01-01',
                  '--set', 'custom.items=[1, false, null]', '--set', 'custom.meta={deep: yes}',
                  '--set', 'build.pre-publish=[git-review, record]', '--set', 'build.output-filename=ignored']
         with redirect_stdout(StringIO()) as check_json:
@@ -294,7 +294,7 @@ Text
         with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
             main(['publish', str(source), '-o', str(dest), '--skip-hook', 'git-review', *flags])
         self.assertTrue(dest.is_file())
-        opts = {'custom': expected, 'renderer': 'typed', 'build': {'pre-publish': ['git-review', 'record']}}
+        opts = {'custom': expected, 'classes': ['typed'], 'build': {'pre-publish': ['git-review', 'record']}}
         publish(source, skip_hooks={'git-review'}, overrides=opts)
         self.assertTrue(render_docx(source, engine=RenderEngine(typed), overrides=opts).startswith(b'PK'))
         self.assertEqual(calls, ['Draft'] * 3)

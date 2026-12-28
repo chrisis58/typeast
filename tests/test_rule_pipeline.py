@@ -1,15 +1,15 @@
-"""Renderer aliases and ordered Markdown preprocessing regressions."""
+"""Selector rules and ordered Markdown preprocessing regressions."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
 from typeast.builtins import assemble
-from typeast import (RenderEngine, RendererContext, Template, edit_bindings, plain, post_parse,
-                     parser, pre_parse, renderer, template_alias)
+from typeast import (RenderEngine, TransformContext, Template, plain, post_parse,
+                     parser, pre_parse, transform, select)
 from typeast.workspace import WorkspaceEngine, configure_pandoc
 
 
-class RendererPipelineTests(unittest.TestCase):
+class RulePipelineTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         configure_pandoc()
@@ -27,7 +27,7 @@ class RendererPipelineTests(unittest.TestCase):
 
     def test_repeated_dynamic_template_ignores_local_build_without_mutating_original(self):
         params = {'build': {'post-parse': ['suffix']}}
-        child = Template(Path('cached.md'), params, 'Body', 'markdown')
+        child = Template(Path('cached.md'), params, 'Body')
 
         @parser('repeat')
         def repeat(ctx):
@@ -35,9 +35,8 @@ class RendererPipelineTests(unittest.TestCase):
 
         @post_parse('suffix')
         def suffix(ctx):
-            with edit_bindings(ctx) as bindings:
-                for _, _, blocks in bindings:
-                    blocks[0]['c'].append({'t': 'Str', 'c': '!'})
+            for paragraph in ctx.select('Para'):
+                paragraph['c'].append({'t': 'Str', 'c': '!'})
 
         root = self.write('root.md', '---\nparser: repeat\n---\nUnused.')
         engine = RenderEngine(repeat, suffix)
@@ -76,23 +75,23 @@ class RendererPipelineTests(unittest.TestCase):
         self.assertEqual(engine.output_subdir, Path('test'))
         self.assertEqual(len(engine.trace.hooks['post-parse']), 1)
 
-    def test_each_renderer_receives_its_own_context(self):
+    def test_each_rule_receives_its_own_context(self):
         calls = []
 
-        @renderer('node', section=True)
-        def node(ctx: RendererContext):
+        @transform('.node')
+        def node(ctx: TransformContext):
             calls.append(ctx)
-            return ctx.blocks
+            return None
 
-        @renderer('child')
-        def child(ctx: RendererContext):
+        @transform('.child', name='child')
+        def child(ctx: TransformContext):
             calls.append(ctx)
-            return ctx.blocks
+            return None
 
-        entry = self.write('nested.md', '---\nrenderer: node\n---\n::: {renderer="child"}\nBody\n:::\n')
+        entry = self.write('nested.md', '---\nclasses: [node]\n---\n::: {.child}\nBody\n:::\n')
         tree = RenderEngine(node, child).render(entry)
         self.assertEqual(plain(tree['blocks']), 'Body')
-        self.assertEqual([type(ctx) for ctx in calls], [RendererContext, RendererContext])
+        self.assertEqual([type(ctx) for ctx in calls], [TransformContext, TransformContext])
         self.assertIsNot(calls[0], calls[1])
         self.assertIs(calls[0].state, calls[1].state)
         self.assertFalse(hasattr(calls[0], 'index'))
@@ -101,11 +100,9 @@ class RendererPipelineTests(unittest.TestCase):
     def test_nested_compose_expands_once_and_processes_whole_parts_in_order(self):
         events = []
 
-        @renderer('leaf')
-        class LeafRenderer:
-            def render(self, ctx):
-                events.append(('render', plain(ctx.meta['name']), hasattr(ctx, 'layout_groups')))
-                return ctx.blocks
+        @transform('.leaf')
+        def leaf(ctx):
+            events.append(('transform', plain(ctx.meta['name']), hasattr(ctx, 'layout_groups')))
 
         def recorder(name):
             @pre_parse(name)
@@ -121,7 +118,7 @@ build:
   pre-parse: [outer-first, outer-last]
 ---
 
-::: {layout="page-layout"}
+::: {.page-layout}
 
 [Nested](nested/inner.md){.compose}
 
@@ -132,22 +129,22 @@ build:
         self.write('nested/inner.md', '---\nbuild:\n  pre-parse: [inner-step]\n---\n'
                    '[A](alpha.md){.compose}\n\n[B](beta.md){.compose}\n')
         for path, label in (('nested/alpha.md', 'Alpha'), ('nested/beta.md', 'Beta'), ('last.md', 'Last')):
-            self.write(path, f'---\nrenderer: leaf\nname: {label}\nbuild: {{pre-parse: [leaf-step]}}\n---\n{label}\n')
+            self.write(path, f'---\nclasses: [leaf]\nname: {label}\nbuild: {{pre-parse: [leaf-step]}}\n---\n{label}\n')
 
         config = {'plugins': []}
         engine = WorkspaceEngine(self.root, root, config)
-        engine.register(LeafRenderer, *(recorder(name) for name in steps))
+        engine.register(leaf, *(recorder(name) for name in steps))
         document = engine.render(root)
         self.assertEqual([next(iter(r)) for r in engine.trace.hooks['pre-parse']],
                          ['outer-first', 'outer-last'])
         expected = ['Alpha', 'Beta', 'Last']
         self.assertEqual(engine.trace.parsers[0]['composable-markdown']['report']['sources'], 3)
-        self.assertEqual([plain(block) for block in document['blocks']], expected)
+        self.assertEqual([plain(block) for block in select(document, 'Div.leaf')], expected)
         self.assertEqual(events, [
             ('outer-first', 'root.md'),
             ('outer-last', 'root.md'),
-            ('render', 'Alpha', False), ('render', 'Beta', False),
-            ('render', 'Last', False),
+            ('transform', 'Alpha', False), ('transform', 'Beta', False),
+            ('transform', 'Last', False),
         ])
         events.clear()
         engine.parse(root)
@@ -156,19 +153,14 @@ build:
     def test_custom_parser_can_assemble_generated_templates(self):
         @parser('make-child')
         def make_child(ctx):
-            return assemble(ctx, [Template(Path('generated.md'), {}, 'Generated text.', 'markdown')])
+            return assemble(ctx, [Template(Path('generated.md'), {}, 'Generated text.')])
 
-        root = self.write('root.md', '---\nrenderer: book\n---\nUnused.')
-        engine = RenderEngine(template_alias('book', parser='make-child'),
-                              make_child)
+        root = self.write('root.md', '---\nparser: make-child\n---\nUnused.')
+        engine = RenderEngine(make_child)
         self.assertEqual([plain(block) for block in engine.render(root)['blocks']], ['Generated text.'])
 
     def test_bare_pipeline_does_not_assign_semantics_to_expand(self):
         from typeast.engine import RenderPipeline
-
-        @renderer('markdown')
-        def markdown(ctx):
-            return ctx.blocks
 
         @pre_parse('expand')
         def replace_source(ctx):
@@ -179,7 +171,7 @@ build:
 
         source = self.write('custom.md', '---\nbuild: {pre-parse: [expand]}\n---\n[Absent](absent.md){.compose}')
         from typeast.builtins import composable_markdown as parse_source
-        document = RenderPipeline(parse_source, markdown, replace_source).render(source)
+        document = RenderPipeline(parse_source, replace_source).render(source)
         self.assertEqual(plain(document['blocks']), 'Local content.')
 
     def test_source_hooks_feed_the_parser_in_order(self):
@@ -221,78 +213,92 @@ build:
         self.assertEqual(caught.exception.code, 'invalid_parser_result')
         self.assertEqual(Path(caught.exception.path), root.resolve())
 
-    def test_bound_renderer_keeps_its_plugin_instance(self):
+    def test_bound_rule_keeps_its_plugin_instance(self):
         class Plugin:
             def __init__(self, prefix):
                 self.prefix = prefix
 
-            @renderer('bound')
+            @transform('.bound', name='bound')
             def render_note(self, ctx):
-                ctx.blocks[0]['c'][0]['c'] = self.prefix + plain(ctx.blocks[0])
-                return ctx.blocks
+                ctx.node['c'][1][0]['c'][0]['c'] = self.prefix + plain(ctx.node['c'][1][0])
+                return None
 
-        source = self.write('note.md', '---\nrenderer: bound\n---\nText')
+        source = self.write('note.md', '---\nclasses: [bound]\n---\nText')
         engines = [RenderEngine(Plugin(prefix).render_note) for prefix in ('A', 'B')]
         self.assertEqual([plain(engine.render(source)['blocks']) for engine in engines], ['AText', 'BText'])
 
-    def test_extension_file_registers_renderer_and_preprocessor(self):
-        extension = self.write('extension.py', """from typeast import parser, pre_parse, renderer, template_alias
+    def test_workspace_loads_declared_plugin_only(self):
+        self.write('rules.py', 'raise AssertionError("Do not scan unrelated scripts")')
+        self.write('src/example/__init__.py', """from typeast import parser, pre_parse, transform
 from typeast.engine import parse_markdown
 
-alias = template_alias('from-file', renderer='file-renderer', parser='custom')
-
-@renderer('file-renderer')
-def render(ctx):
-    return ctx.blocks
+@transform('.file-rule')
+def punctuate(ctx):
+    ctx.node['c'][1][0]['c'].append({'t': 'Str', 'c': '.'})
 
 @pre_parse('external')
 def prepare(ctx):
-    ctx.template.body = 'Configured extension.'
+    ctx.template.body = 'Configured extension'
     return ctx.template
 
 @parser('custom')
 def parse(ctx):
     return parse_markdown(ctx.template.body, ctx.template.path.parent)
+
+class Plugin:
+    def __init__(self, root, options):
+        pass
+
+    def install(self, engine):
+        engine.register(prepare, parse, punctuate)
 """)
-        root = self.write('external.md', '---\nrenderer: from-file\nbuild: {pre-parse: [external]}\n---\nUnused')
-        engine = RenderEngine()
-        engine.load_extensions(extension)
+        self.write('pyproject.toml', '[[tool.typeast.plugins]]\npath = "src"\nfactory = "example::Plugin"\n')
+        root = self.write('manuscript/external.md', '---\nparser: custom\nclasses: [file-rule]\nbuild: {pre-parse: [external]}\n---\nUnused')
+        engine = WorkspaceEngine(self.root, root)
         self.assertEqual([plain(block) for block in engine.render(root)['blocks']], ['Configured extension.'])
 
-    def test_resolves_profile_alias_after_merging_and_preserves_child_renderer(self):
-        @renderer('uppercase')
+    def test_resolves_profile_classes_after_merging_and_preserves_child_class(self):
+        @transform('.uppercase', name='uppercase')
         def uppercase(ctx):
-            ctx.blocks[0]['c'][0]['c'] = plain(ctx.blocks[0]['c'][0]).upper()
-            return ctx.blocks
+            ctx.node['c'][1][0]['c'][0]['c'] = plain(ctx.node['c'][1][0]['c'][0]).upper()
+            return None
 
         root = self.write('root.md', '---\ninclude: base.yml\n---\n[Child](child.md){.compose}\n')
-        self.write('base.yml', 'renderer: markdown\nprofiles: {selected: {renderer: assembled}}\n')
-        self.write('child.md', '---\nrenderer: uppercase\n---\nChild')
+        self.write('base.yml', 'classes: [draft]\nprofiles: {selected: {classes: [assembled]}}\n')
+        self.write('child.md', '---\nclasses: [uppercase]\n---\nChild')
         engine = WorkspaceEngine(self.root, root, {})
-        engine.register(template_alias('assembled', parser='composable-markdown'), uppercase)
+        engine.register(uppercase)
         engine.build_profile = 'selected'
         effective = engine._load(root)
-        self.assertEqual(effective.renderer, 'markdown')
+        self.assertEqual(effective.params['classes'], ['assembled'])
         self.assertEqual(effective.parser, 'composable-markdown')
         self.assertEqual([plain(block) for block in engine.render(root)['blocks']], ['CHILD'])
 
-    def test_alias_registration_validates_renderer_and_parser_before_load(self):
-        @post_parse('late')
-        def late(ctx):
-            self.fail('INIT must not run a hook')
+    def test_composed_class_profile_selects_the_same_rule_as_a_standalone_file(self):
+        @transform('Div.preview > Para')
+        def mark(ctx):
+            ctx.node['c'].append({'t': 'Str', 'c': '!'})
 
-        missing_file = self.root / 'unread.md'
-        for alias, expected in (
-            (template_alias('broken', renderer='missing-renderer'), 'targets unregistered renderer'),
-            (template_alias('broken', parser='late'), 'targets unregistered parser'),
-        ):
-            with self.subTest(alias=alias):
-                engine = RenderEngine(alias, late)
-                with self.assertRaisesRegex(ValueError, expected):
-                    engine.render(missing_file)
+        child = self.write('part.md', '---\nclasses: [published]\nprofiles:\n  draft: {classes: [preview]}\n---\nBody')
+        entry = self.write('book.md', '---\nprofiles: {draft: {}}\n---\n[Part](part.md){.compose}')
+        engine = RenderEngine(mark)
+        for source in (entry, child):
+            self.assertEqual(plain(engine.render(source, profile='draft')['blocks']), 'Body!')
+            self.assertEqual(plain(engine.render(source)['blocks']), 'Body')
+
+    def test_removed_entry_points_fail_instead_of_redirecting(self):
+        import typeast
+        from typeast import engine
+
+        for name in ('renderer', 'RendererContext', 'template_alias', 'edit_bindings'):
+            self.assertFalse(hasattr(typeast, name))
+            self.assertFalse(hasattr(engine, name))
         engine = RenderEngine()
-        with self.assertRaisesRegex(ValueError, 'duplicate renderer or alias'):
-            engine.register(template_alias('markdown', renderer='markdown'))
+        for name in ('bindings', 'renderers', 'default_renderer', 'aliases', 'load_extensions'):
+            self.assertFalse(hasattr(engine, name))
+        for fields in ('renderer: markdown', 'layout: page-layout', 'params: {renderer: {x: {}}}'):
+            with self.subTest(fields=fields), self.assertRaises(ValueError):
+                engine.render(self.write('obsolete.md', f'---\n{fields}\n---\nBody'))
 
     def test_nested_compose_reports_full_cycle(self):
         root = self.write('outer.md', '[Inner](sub/inner.md){.compose}\n')

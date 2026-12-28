@@ -68,7 +68,7 @@ Use a fresh directory for each starter and language (`--lang en` or `--lang zh-C
 | Initialize | Verify |
 | --- | --- |
 | `typeast init .` | Check, inspect and publish `manuscript/main.md` as above. |
-| `typeast init . --starter plugin` | Run `typeast inspect renderers reading-note` and `python -m unittest discover -s tests -v`. |
+| `typeast init . --starter plugin` | Run `typeast inspect rules reading-note` and `python -m unittest discover -s tests -v`. |
 | `typeast init . --starter combined` | Run both the manuscript and plugin checks. |
 
 For automated tests, create the inputs each test needs in a temporary directory. Use `init_workspace(".", output_dir=...)` or the CLI when testing the starter itself.
@@ -106,7 +106,7 @@ pnpm --dir docs build  # Sync src/typeast/docs/ and check for dead links
 
 ```sh
 uv run --no-sync typeast inspect --builtins
-uv run --no-sync typeast inspect renderers markdown --builtins --lang zh-CN
+uv run --no-sync typeast inspect rules running-title --builtins --lang zh-CN
 ```
 
 ## Architecture boundaries

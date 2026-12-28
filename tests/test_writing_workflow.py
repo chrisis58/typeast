@@ -62,10 +62,10 @@ class WritingWorkflowTests(unittest.TestCase):
         self.assertTrue(events[-1].startswith('Complete'))
 
     def test_failure_has_no_completion_event_and_keeps_old_output(self):
-        entry = self.write('bad.md', '---\nrenderer: missing\n---\n# Text\n')
+        entry = self.write('bad.md', '---\nclasses: missing\n---\n# Text\n')
         output = self.write('result/bad.docx', 'previous')
         events = []
-        with self.assertRaisesRegex(ValueError, 'Unknown renderer'):
+        with self.assertRaisesRegex(ValueError, 'classes must be a list'):
             publish(entry, progress=events.append)
         self.assertFalse(any(message.startswith('Complete') for message in events))
         self.assertEqual(output.read_text(), 'previous')

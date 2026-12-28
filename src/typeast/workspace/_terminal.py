@@ -18,16 +18,20 @@ def waiting_hint(message, elapsed):
     return ''
 
 
+def output_stream(stream):
+    """Keep redirected documentation and diagnostics readable on legacy Windows code pages."""
+    if interactive(stream) or getattr(stream, 'buffer', None) is None:
+        return stream
+    stream.flush()
+    return codecs.getwriter('utf-8')(stream.buffer, errors='backslashreplace')
+
+
 def console_for(stream):
     from rich.console import Console
 
     terminal = interactive(stream)
     colors = terminal and 'NO_COLOR' not in os.environ
-    # A redirected Rich view may contain translated help, paths and line art.
-    # Write UTF-8 without changing the encoding of the caller's text stream.
-    if not terminal and getattr(stream, 'buffer', None) is not None:
-        stream.flush()
-        stream = codecs.getwriter('utf-8')(stream.buffer, errors='backslashreplace')
+    stream = output_stream(stream)
     return Console(file=stream, force_terminal=terminal, color_system='auto' if colors else None,
                    markup=False, highlight=False, emoji=False, legacy_windows=None if terminal else False)
 

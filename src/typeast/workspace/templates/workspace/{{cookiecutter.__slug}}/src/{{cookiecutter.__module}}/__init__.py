@@ -1,6 +1,6 @@
 """Register local extensions for the workspace."""
 
-from .renderers import render_note
+from .rules import add_label, format_body, reading_header
 
 
 class Plugin:
@@ -9,4 +9,4 @@ class Plugin:
         self.options = options
 
     def install(self, engine):
-        engine.register(render_note)
+        engine.register(add_label, format_body, reading_header)

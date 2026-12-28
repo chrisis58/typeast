@@ -51,18 +51,18 @@ $$
 :::
 ```
 
-The `.equation` class is optional. A different class, `renderer` or `layout` binding, inline math, extra text or a second formula keeps a Div out of the equation index. Objects without an ID stay unnumbered. The hook ignores HTML comments and leaves image alt text, captions, table cells and math source under the control of their renderers.
+The `.equation` class is optional. Other classes, inline math, extra text or a second formula keep a Div out of the equation index. Objects without an ID stay unnumbered. The hook leaves image alt text, captions, table cells and math source intact.
 
 ## Links and checks
 
 - The hook sees the full document after [composition](compose.md). A reference can precede its target or live in another chapter. Repeated templates use the instance IDs and local links already resolved by the parser.
 - Only empty local links to recognized objects receive text. Explicit labels keep their formatting. Links to headings, other existing anchors and external files keep their usual meaning.
-- `typeast check manuscript/main.md` catches duplicate target IDs and empty local links to missing IDs. A labeled link can refer to an anchor a later renderer will create.
+- `typeast check manuscript/main.md` catches duplicate target IDs and empty local links to missing IDs. A labeled link can refer to an anchor a later Transform rule will create.
 - The hook report records counts by kind in `targets`, matching links in `links` and automatic labels in `filled`. `RenderEngine.parse()` stops before this hook.
 
-## Use the index in a renderer
+## Use the index in a rule
 
-The hook supplies numbers for reference links. The default [Markdown renderer](markdown.md) keeps captions and equation layout as authored. A custom renderer can typeset the same numbers next to the targets. For example, read the document-wide index inside the renderer.
+The hook supplies the text for empty reference links. A Transform rule can read the document-wide index to add numbers next to the targets. A Write rule can adjust the associated Word objects.
 
 ```python
 records = ctx.meta.inject("numbered-references", default=())
@@ -70,4 +70,4 @@ by_id = {item["id"]: item for item in records}
 energy = by_id["energy"]  # kind = "equation", number = 1
 ```
 
-The records are read-only and ordered by appearance. Reserve `provide.numbered-references` for the hook. IDs are values, so dots in an ID work as written. The hook generates ordinary Pandoc links with text fixed at build time. Renderers can choose their own Word fields, alignment and caption styles.
+The records are read-only and ordered by appearance. Reserve `provide.numbered-references` for the hook. IDs are values, so dots work as written. The generated links contain text fixed at build time. Plugins can supply Word fields, alignment and caption styles.

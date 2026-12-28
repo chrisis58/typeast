@@ -1,6 +1,6 @@
 # 内置扩展
 
-Typeast 在同一个 wheel 中内置了开箱即用的解析器、渲染器、布局和生命周期 Hook，每个内置扩展都自带中英双语帮助，可直接通过 CLI 离线查询。
+Typeast 的 wheel 内含解析器、选择器规则、生命周期 Hook 和中英双语帮助。下列命令均可离线运行。
 
 ::: tip 单一事实来源（Single Source of Truth）
 本栏目下的每一篇内置扩展详情页，均直接同步自 Python 包内的 `src/typeast/docs/`——与 `typeast inspect` 在本地离线展示的 Markdown 完全一致。
@@ -12,16 +12,20 @@ Typeast 在同一个 wheel 中内置了开箱即用的解析器、渲染器、�
 typeast inspect                                           # 浏览全部已注册扩展
 typeast inspect --builtins                                # 仅查看内置扩展（忽略当前工作区插件）
 typeast inspect parsers composable-markdown --lang zh-CN  # 原稿语法、组合与 AST
-typeast inspect renderers markdown --lang zh-CN           # 正文渲染、页眉标题与局部参数
+typeast inspect rules running-title --lang zh-CN          # 页眉标题与章节导出
+typeast inspect rules keep-together --lang zh-CN          # Word 同页组
 typeast inspect hooks word-update --json                  # 获取 JSON 结构化详情
 ```
 
-## 解析器、渲染器与布局
+## 解析器与规则
 
 | 扩展 | 分类 | 默认加载位置 | 简介 |
 | --- | --- | --- | --- |
 | [Composable Markdown 解析器](./composable-markdown) | 解析器 | `RenderEngine` | 读取 Pandoc Markdown，处理[组合链接](./compose)与资源路径，生成一棵 AST |
-| [Markdown 渲染器](./markdown) | 渲染器 | `RenderEngine` | 传递正文块，向所属节导出 `header-title` |
+| [running-title](./running-title) | Transform | `RenderEngine` | 离开 `:root` 时计算默认页眉标题 |
+| [keep-together](./keep-together) | Write | `RenderEngine` | 将 `Div.keep-together` 内的段落和表格尽量排在同一页 |
+| [table-header](./table-header) | Write | `RenderEngine` | 为设置了样式的表格绘制表头横线 |
+| [page-defaults](./layout) | Layout | `RenderEngine` | 读取文档默认的页眉与页码设置 |
 | [`page-layout`](./layout) | 布局 | `RenderEngine` | 按节配置页眉（固定文字、STYLEREF 标题域、左右制表对齐）与页码格式 |
 
 ## 生命周期 Hook

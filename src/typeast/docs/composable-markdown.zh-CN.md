@@ -2,7 +2,7 @@
 
 [English](composable-markdown.md) · **简体中文**
 
-内置 `composable-markdown` 解析器将入口及其引用的模板读成一棵 Pandoc 抽象语法树（AST）。单文件原稿和多文件组合都可以省略 `parser`。若显式指定，请使用 `parser: composable-markdown`。默认渲染器仍为 `renderer: markdown`。同一份原稿可以选用不同的[渲染器](markdown.zh-CN.md)，分别控制各部分的呈现方式。
+内置的 `composable-markdown` 解析器将入口和引用的模板读成一棵 Pandoc 抽象语法树（AST）。单文件与多文件原稿均默认使用此解析器，也可以显式指定 `parser: composable-markdown`。插件可以根据 AST 结构匹配排版规则，例如[页眉标题规则](running-title.zh-CN.md)。
 
 ## 一段写法由谁处理
 
@@ -11,7 +11,7 @@
 | 标题、链接、公式、文献引用、表格、Div 和 Span | Pandoc 读取原生节点及属性。 |
 | `[方法](method.md){.compose}` | Typeast 解析器建立依赖关系，在链接处插入子模板。 |
 | HTML 的 `<img>`、`<figure>` 和 `<table>` | Typeast 在 AST Hook 执行前将支持的元素转换为原生 Pandoc 节点。 |
-| `renderer="markdown"` 或 `layout="page-layout"` | 解析器保留 Div 的属性，引擎据此绑定对应的扩展。 |
+| `::: {.example level="high"}` | Pandoc 将类名和属性保留在 Div 上，插件可用 `Div.example[level=high]` 匹配。 |
 | `[](#energy)` | 解析器生成文字为空的链接。按需启用 [numbered-references](numbered-references.zh-CN.md) 后，Hook 会补上引用文字。 |
 | 本地 SVG | 解析时保留资源引用。渲染前可用 [svg-rasterize](svg-rasterize.zh-CN.md) 转为位图。 |
 
@@ -43,11 +43,11 @@ tree = WorkspaceEngine(Path.cwd(), source).parse(source)
 
 | 操作 | 执行到哪一步 |
 | --- | --- |
-| `engine.parse(source)` | 已完成原稿预处理、解析、组合和绑定识别，ID 与资源路径已解析，尚未执行 AST Hook。 |
-| `typeast check manuscript/main.md` | 还会执行入口的 `post-parse` 队列并校验绑定，不写出 DOCX。 |
-| `engine.render(source)` | 继续执行 `pre-render`、渲染器和延迟回调，返回渲染后的 Pandoc 语法树。 |
+| `engine.parse(source)` | 返回解析与组合后的 Pandoc 树。此时 ID 和资源路径已解析，尚未执行 AST Hook 或规则。 |
+| `typeast check manuscript/main.md` | 还会运行入口的 `post-parse` 队列，预检规则匹配，不写 DOCX。 |
+| `engine.render(source)` | 继续执行 `pre-render`、Transform 规则和延迟回调，返回最终 Pandoc 树。此时尚未调用 Write 和 Layout。 |
 
-用 `typeast inspect pipeline manuscript/main.md --json` 查看模板路径、选中的扩展和执行队列。需要核对具体节点时使用 `parse()`。
+运行 `typeast inspect pipeline manuscript/main.md --explain "Div.example"`，查看 `post-parse` 后预计命中的规则。随后执行的 Transform 还可能为 Write 或 Layout 生成新节点。
 
 ## Frontmatter 与文档字段
 
@@ -65,7 +65,7 @@ title: 观察记录
 
 文档标题保留“观察记录”，Pandoc 补入缺失的作者“记录员”。如果在 `% 草稿` 前留一个空行，这两行就会成为普通正文。解析器返回的元数据只补充已解析模板中缺失的字段，嵌套映射也按字段补充。默认配置、frontmatter、所选 profile 和运行时覆盖值已经提供的字段优先。子模板的元数据只在当前实例中生效。
 
-用 `include` 加载配置。例如 `include: typeast::presets/review.yml` 会新增一个 profile，`package::presets/book.yml::params.renderer` 可以选取配置子树。需要插入正文时使用 `.compose`。
+用 `include` 加载配置。例如 `include: typeast::presets/review.yml` 会新增一个 profile，`package::presets/book.yml::params.transform` 可以选取配置子树。需要插入正文时使用 `.compose`。
 
 ## Markdown 与 AST 对照
 
@@ -101,7 +101,7 @@ Figure #setup
     └── src "assets/setup.png"
 ```
 
-Pandoc 的 `implicit_figures` 将独立成段且带说明文字的图片解析为 `Figure`。ID 位于 Figure 上，尺寸和替代文字保留在 Image 上。若写成 `![](assets/setup.png){#setup}`，段落中的 `Image` 自身携带 ID。题注的呈现方式由渲染器决定。
+Pandoc 的 `implicit_figures` 将独立成段且带说明文字的图片解析为 `Figure`。ID 位于 Figure 上，尺寸和替代文字保留在 Image 上。若写成 `![](assets/setup.png){#setup}`，段落中的 `Image` 自身携带 ID。题注的呈现方式由Transform 规则决定。
 
 ### 表格
 
@@ -197,12 +197,10 @@ $$
 
 ```text
 blocks
-├── Div #main       renderer="markdown"
-│   ├── CodeBlock .yaml .typeast-params
+├── Div #main
 │   ├── Para → Link #energy
 │   └── Div #energy → Para → Math
-└── Div #appendix   renderer="markdown"
-    ├── CodeBlock .yaml .typeast-params
+└── Div #appendix
     ├── Para → Link #appendix--energy
     └── Div #appendix--energy → Para → Math
 ```
@@ -214,21 +212,22 @@ blocks
 
 解析后，链接文字仍为空。解析器为重复的 ID 和对应的局部链接同步改名，生成新名字前会先保留已有 ID。不同文件使用相同的 ID 会报错。Hook 随后按组合后的正文顺序编号。布局、继承设置和自定义章节清单详见[组合链接](compose.zh-CN.md)。
 
-## 扩展绑定与作用域
+## 类名与作用域
 
 ```markdown
-::: {#note .example renderer="markdown" level="high"}
+::: {#note .example level="high"}
 
 正文。
 
 :::
 ```
 
-解析后的 Div 带有 ID `note`、类名 `example` 和两个字符串属性。调度时，引擎读取并移除 `renderer` 属性，渲染器可通过 `ctx.meta.param("level")` 读取局部值。渲染后的 Div 保留 `note`、`example` 和 `level`。单独的类名不会触发渲染器调度。
+节点保留 ID、类名和字符串属性。匹配 `@transform("Div.example")` 的规则可以通过 `ctx.meta.param("level")` 读取局部参数。未匹配的 Div 也会保留内容和属性。
 
-- 参数需要保留类型时，在绑定的 Div 开头放一个 `{.yaml .typeast-params}` 代码块。引擎在调用扩展前取出该块，普通代码示例留在正文中。
-- 组合后的叶模板通过同一机制携带局部参数和 `typeast.context.source`。子模板可以为入口选中的 profile 覆盖本地默认值。需要向后代传递的设置使用 `provide` 与 `ctx.meta.inject()`。详见[渲染器绑定](markdown.zh-CN.md)。
-- 使用 `::: {layout="page-layout"}` 等[布局 Div](layout.zh-CN.md) 组织文档级内容。组合链接可以直接放在该布局中。
+- 在文件的前置元数据中写 `classes: [chapter]`，入口和被组合的章节都会产生 `Div.chapter`。
+- 需要保留参数类型时，在正文 Div 开头放一个 `{.yaml .typeast-params}` 代码块。只有第一个参数块会被消费，紧跟的代码示例保留在正文中。
+- 每次插入的文稿都有独立的来源路径和选项。这些信息在内存中随节点传递，不会写入 Pandoc 的块 JSON。跨作用域传值请使用 `provide` 与 `ctx.meta.inject()`。
+- 使用 `::: page-layout` 为一组章节应用[页面布局](layout.zh-CN.md)。其他语义 Div 中也能放组合链接。
 
 ## HTML 与资源路径
 
@@ -240,7 +239,7 @@ blocks
 
 `data-docx-width` 和 `data-docx-height` 接受正数，单位可以是 `cm`、`mm`、`in`、`pt` 或 `px`。结构完整的 HTML 插图块和表格块会转换为 `Figure` 和 `Table` 节点。Typeast 保留单元格中支持的公式、文献引用和链接等 Markdown 内容。代码块中的 HTML 示例保持原样。
 
-相对路径以声明它的文件为起点。若 `parts/method.md` 中写有 `assets/plot.png`，相对于 `main.md` 的资源路径就是 `parts/assets/plot.png`。调用渲染器前，本地图片地址会转换为经过编码的绝对路径。DOCX 写出阶段会按输出目录调整本地附件链接。
+相对路径以声明它的文件为起点。若 `parts/method.md` 中写有 `assets/plot.png`，相对于 `main.md` 的资源路径就是 `parts/assets/plot.png`。调用Transform 规则前，本地图片地址会转换为经过编码的绝对路径。DOCX 写出阶段会按输出目录调整本地附件链接。
 
 ## 在插件中复用 Markdown 解析能力
 
@@ -251,17 +250,17 @@ blocks
 | 读取一段 Markdown 字符串 | `typeast.engine.parse_markdown(text, directory)` 返回 Pandoc 文档，并转换支持的 HTML。它不会加载模板，所以 `.compose` 链接仍是 `Link`。 |
 | 解析整份原稿 | 用 `engine.parse(source)` 加载入口并调用选中的解析器，查看组合后的块。 |
 | 在自定义解析器里解析一个子模板 | 先调用 `child = ctx.load_template("parts/method.md")`，再调用 `ctx.parse(child)`。子模板使用自己的解析器，自己的构建队列不会执行。 |
-| 按清单组合多个章节 | 从 `typeast.builtins` 导入 `assemble`，在解析器里返回 `assemble(ctx, children)`。它保留子模板的绑定、资源路径和布局。详见[自定义清单](compose.zh-CN.md#自定义清单)。 |
+| 按清单组合多个章节 | 从 `typeast.builtins` 导入 `assemble`，在解析器里返回 `assemble(ctx, children)`。它保留子模板的局部作用域和资源路径。详见[自定义清单](compose.zh-CN.md#自定义清单)。 |
 | 检查或修改组合后的全部块 | 注册 `@post_parse` Hook，通过 `ctx.ast["blocks"]` 访问全文。其他解析器生成的 AST 同样适用。 |
 
-自定义 `@parser` 需要返回完整的 Pandoc 文档，元数据使用带类型标记的 Pandoc 节点。`build`、`parser` 和 `renderer` 等 Typeast 控制字段留在模板配置中。下一阶段的说明可用 `typeast inspect renderers markdown --lang zh-CN` 查看。
+自定义 `@parser` 应返回完整的 Pandoc 文档，元数据使用 Pandoc 的带类型标记的节点。`build`、`parser`、`classes` 等控制字段保留在模板上。运行 `typeast inspect rules --builtins` 可以查看可用的内置规则。
 
 ## 常见问题
 
 | 现象 | 检查方法 |
 | --- | --- |
 | 章节仍是一个链接 | 使用 `[标题](chapter.md){.compose}`。链接文字方便阅读原稿，实际标题写在子模板中。 |
-| 组合位置不合法 | 把链接独立成段，前后留空行，放在文档顶层或布局中。列表、引用块、表格单元格和绑定了渲染器的 Div 里不能放组合链接。 |
+| 组合位置不合法 | 链接应独立成段，前后留空行，可放在文档顶层或 Div 内。列表、引用块和表格单元格中不能放组合链接。 |
 | 路径或属性不合法 | 使用不含协议、查询参数和片段的相对 `.md` 路径。花括号中只写 `.compose` 和可选的实例 `#id`。 |
 | 锚点有歧义 | 给不同对象分配唯一的 ID。同时检查实例 ID 和文件内部的 ID。 |
 | 引用没有编号 | 先用 `parse()` 查看目标节点，再检查入口的 `post-parse` 队列，以及[编号引用](numbered-references.zh-CN.md)要求的目标结构。 |

@@ -85,8 +85,8 @@ class ProgressTests(unittest.TestCase):
         self.assertEqual([e.path for e in obs.events if e.kind == 'output'],
                          [result, result.with_suffix('.build.json')])
         self.assertEqual([(e.current, e.total) for e in obs.events if e.name == 'SVG'], [(0, 1), (1, 1)])
-        self.assertEqual([(e.current, e.total) for e in obs.events if e.name == 'Renderers'],
-                         [(0, 3), (1, 3), (2, 3), (3, 3)])
+        self.assertEqual([(e.current, e.total) for e in obs.events if e.name == 'Transforms'],
+                         [(0, 1), (1, 1)])
         completed = [e for e in obs.events if e.kind == 'hook' and e.status == 'completed']
         self.assertEqual([e.name for e in completed], ['blank-compact', 'blank-compact', 'svg-rasterize'])
         self.assertTrue(all(e.elapsed >= 0 for e in completed))
@@ -155,7 +155,7 @@ class ProgressTests(unittest.TestCase):
         out, err = self.cli('publish', str(self.source), '-o', str(target), '--progress', 'rich')
         self.assertEqual(out, f'DOCX: {target}\n')
         self.assertNotIn('\x1b', err)
-        for label in ('INIT', 'LOAD', 'PARSE', 'RENDER', 'PUBLISH', '3 templates', '3/3 Renderers',
+        for label in ('INIT', 'LOAD', 'PARSE', 'RENDER', 'PUBLISH', '3 templates', '1/1 Transforms',
                       '1/1 SVG', 'Build succeeded', 'published.docx', 'published.build.json'):
             self.assertIn(label, err)
         self.assertEqual(err.count('post-parse / blank-compact'), 2)
@@ -230,14 +230,14 @@ class ProgressTests(unittest.TestCase):
         os.environ['COLUMNS'] = '46'
         with self.assertRaises(ValueError), ConsoleProgress(stream=stream) as progress:
             progress.on_progress_event(ProgressEvent('stage', 'RENDER'))
-            progress.on_progress_event(ProgressEvent('work', 'Renderers', current=1, total=3))
+            progress.on_progress_event(ProgressEvent('work', 'Transforms', current=1, total=3))
             progress('Word [red]field[/red]')
             progress.display.live.refresh()
             progress.on_progress_event(ProgressEvent('warning', 'Warning [link]'))
             raise ValueError('failed')
         self.assertFalse(progress.display.live.is_started)
         text = stream.getvalue()
-        self.assertIn('1/3 Renderers', text)
+        self.assertIn('1/3 Transforms', text)
         self.assertIn('Word [red]field[/red]', text)
         self.assertIn('Warning [link]', text)
         self.assertIn('Build failed', text)

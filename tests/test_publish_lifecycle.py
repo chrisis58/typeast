@@ -19,7 +19,7 @@ from docx import Document
 
 from typeast import (
     PostParseContext, PostPublishContext, PostRenderContext, PreParseContext, PrePublishContext, PreRenderContext,
-    PostPublishResult, post_parse, post_publish, post_render, pre_parse, pre_publish, pre_render, renderer,
+    PostPublishResult, post_parse, post_publish, post_render, pre_parse, pre_publish, pre_render, transform,
 )
 from typeast.workspace.cli import main
 from typeast.engine import DiagnosticError
@@ -232,7 +232,7 @@ class PublishLifecycleTests(unittest.TestCase):
         self.assertEqual(Document(final.with_stem('entry-1')).paragraphs[0].text, 'Chapter')
 
     def test_stage_clock_partitions_parse_render_and_publication(self):
-        self.write_template('renderer: timed\nbuild: {post-parse: [parse-step], pre-render: [prepare], '
+        self.write_template('classes: [timed]\nbuild: {post-parse: [parse-step], pre-render: [prepare], '
                             'post-render: [finish], pre-publish: [write-step]}')
         clock = 100.0
 
@@ -246,11 +246,11 @@ class PublishLifecycleTests(unittest.TestCase):
             nonlocal clock
             clock += 3
 
-        @renderer('timed')
+        @transform('.timed', name='timed', when='leave')
         def timed(ctx):
             nonlocal clock
             clock += 4
-            return ctx.blocks
+            return None
 
         @post_render('finish')
         def finish(ctx):
@@ -583,9 +583,9 @@ class PublishLifecycleTests(unittest.TestCase):
                         check(self.source)
 
     def test_invalid_mixed_batch_does_not_register_any_handlers(self):
-        @renderer('new-renderer')
-        def new_renderer(ctx):
-            return ctx.blocks
+        @transform('.new-transform', name='new-transform', when='leave')
+        def new_transform(ctx):
+            return None
 
         @post_publish('test-report')
         def report(ctx):
@@ -597,12 +597,12 @@ class PublishLifecycleTests(unittest.TestCase):
 
         engine = WorkspaceEngine(self.root, self.source, {})
         with self.assertRaisesRegex(ValueError, "duplicate lifecycle hook 'blank-compact'"):
-            engine.register(new_renderer, report, duplicate)
+            engine.register(new_transform, report, duplicate)
         # Both declarations can still be registered after the failed batch.
-        engine.register(new_renderer, report)
+        engine.register(new_transform, report)
 
     def test_commands_stop_at_their_pipeline_boundaries(self):
-        self.write_template('renderer: trace-render\n'
+        self.write_template('classes: [trace-render]\n'
                             'build:\n'
                             '  pre-parse: [trace-source]\n'
                             '  post-parse: [trace-ast]\n'
@@ -633,10 +633,10 @@ class PublishLifecycleTests(unittest.TestCase):
             self.assertTrue(ctx.ast['blocks'])
             calls.append('pre-render')
 
-        @renderer('trace-render')
+        @transform('.trace-render', name='trace-render', when='leave')
         def render_part(ctx):
             calls.append('render')
-            return ctx.blocks
+            return None
 
         @post_render('trace-docx')
         def docx_step(ctx):

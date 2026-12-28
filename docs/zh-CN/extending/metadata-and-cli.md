@@ -1,41 +1,41 @@
 # 元数据与命令行参数
 
-每个解析器、渲染器、布局和生命周期 Hook 都会在 `ctx.meta` 收到只读的 `Metadata` 视图。按数据的归属选择写入和读取位置：
+解析器、规则和生命周期 Hook 均可通过 `ctx.meta` 读取只读的 `Metadata` 视图。按数据归属选择存放位置。
 
 | 扩展需要的数据 | 作者填写的位置 | 扩展读取方式 |
 | --- | --- | --- |
 | 多个扩展共享的文档内容 | `title` | `ctx.meta.get("title")` |
-| 单个扩展专用的配置 | `params.renderer.reading-note.label` | `ctx.meta.param("label", "Note")` |
+| 单个扩展专用的配置 | `params.transform.reading-note.label` | `ctx.meta.param("label", "Note")` |
 | 从外层作用域继承的共享值 | `provide.theme.ink` | `ctx.meta.inject("theme.ink", default="black")` |
 
 ## 声明有类型的命令行选项（`CliOption`）
 
-在 `@parser`、`@renderer`、`@layout` 或任意 Hook 装饰器上传入 `cli={...}`，即可声明长选项并直接映射到该扩展的 `params` 命名空间：
+在解析器、Transform、Write、Layout 或 Hook 的装饰器上传入 `cli={...}`。每个长选项写入对应扩展的 `params` 命名空间。
 
 ```python
-from typeast import CliOption, renderer
+from typeast import CliOption, transform
 
 
-@renderer(
-    "reading-note",
+@transform(
+    "Div.reading-note", name="reading-note", when="leave",
     cli={"--note-label": CliOption("label", metavar="TEXT", help="Default note label")},
 )
-def render_note(ctx):
+def label_note(ctx):
     fallback = ctx.meta.inject("reading.label", default="Note")
     label = ctx.meta.param("label", fallback)
     if not isinstance(label, str) or not label.strip():
         raise ValueError(f"{ctx.path}: expected a nonempty label")
     heading = {"t": "Para", "c": [{"t": "Str", "c": label.strip()}]}
-    return [heading, *ctx.blocks]
+    ctx.node["c"][1].insert(0, heading)
 ```
 
-在 `Plugin.install(engine)` 中通过 `engine.register(render_note)` 注册。每个 `CliOption` 只需填写相对 `params.<类别>.<名称>` 的键路径：
+在 `Plugin.install(engine)` 中通过 `engine.register(label_note)` 注册。每个 `CliOption` 只需填写相对 `params.<类别>.<名称>` 的键路径：
 
 ```markdown
 ---
 title: 阅读记录
 params:
-  renderer:
+  transform:
     reading-note:
       label: 回顾
 provide:
@@ -43,11 +43,11 @@ provide:
     label: 笔记
 ---
 
-::: {renderer="reading-note"}
+::: {.reading-note}
 概括文章的主要论点。
 :::
 
-::: {renderer="reading-note" label="提问"}
+::: {.reading-note label="提问"}
 哪些假设发生了变化？
 :::
 ```
@@ -56,8 +56,8 @@ provide:
 
 ```sh
 typeast publish manuscript/main.md --note-label 讨论
-typeast publish manuscript/main.md --set params.renderer.reading-note.label=讨论
-typeast inspect renderers reading-note --json
+typeast publish manuscript/main.md --set params.transform.reading-note.label=讨论
+typeast inspect rules reading-note --json
 ```
 
 在 Python API 中通过 `overrides` 传入相同结构：
@@ -67,7 +67,7 @@ from typeast.workspace import publish
 
 publish(
     "manuscript/main.md",
-    overrides={"params": {"renderer": {"reading-note": {"label": "讨论"}}}},
+    overrides={"params": {"transform": {"reading-note": {"label": "讨论"}}}},
 )
 ```
 
@@ -75,9 +75,9 @@ publish(
 
 ### 命名空间与优先级
 
-- **四类命名空间**：`params.parser.NAME`、`params.renderer.NAME`、`params.layout.NAME` 与 `params.hook.NAME`。同名解析器与渲染器彼此独立。六个 Hook 阶段共享同一注册表。模板别名沿用解析后的目标名称。
+- 支持 `params.parser.NAME`、`params.transform.NAME`、`params.write.NAME`、`params.layout.NAME` 与 `params.hook.NAME`。三个规则阶段各有独立的命名空间，六个 Hook 阶段共享一个。
 - **合并顺序**：入口遵循[工作区合并优先级](../guide/workspace-and-config#配置合并优先级)。命令行中的 `--set` 与扩展选项按书写顺序合并（同一叶子字段后者覆盖前者；未传选项不写入默认值）。
-- **局部覆盖**：子模板或 Div 上直接写的局部属性覆盖当前实例的入口默认值；局部显式 `params.<类别>.<名称>` 优先于局部简写。非字符串类型写在开头的 [`.typeast-params` 块](../builtins/markdown)中。
+- **局部覆盖**只影响当前实例。子文稿元数据和 Div 属性优先于入口默认值，局部 `params.<类别>.<名称>` 优先于简写。非字符串类型写在开头的 [`.typeast-params` 块](../builtins/composable-markdown)中。
 
 ### 读取 `ctx.meta`
 
@@ -86,7 +86,7 @@ publish(
 
 ### 校验与 Hook 调度
 
-- **严格校验显式覆盖**：通过 `--set` 或 Python `overrides` 指定的扩展必须已注册（例如拼错为 `params.renderer.markdwon` 会在解析前报 `unknown_renderer`）。若 `pre-render` 后被覆盖的渲染器或布局仍未绑定，构建会记录警告并继续。共享 YAML 预设可安全保留当前工作区未安装扩展的默认值。
+- 显式 `--set` 或 Python `overrides` 须指向已注册的扩展。例如规则不存在时，`params.transform.missing.label` 会触发 `unknown_transform`。显式覆盖已注册但未匹配的规则会产生警告。共享 YAML 预设可以包含其他工作区的默认值。
 - **传参不自动调度 Hook**：为未调度的 Hook 传参会在解析前报错；单次跳过某 Hook 使用 `--skip-hook NAME`。
 
 ### 类型转换与选项冲突

@@ -31,7 +31,7 @@ features:
   - title: Cross-Platform Core, Optional Word Automation
     details: Build DOCX files anywhere with bundled Pandoc; opt into Windows desktop Word automation only when you need TOC field updates, pagination passes, or PDF export.
   - title: Extensible Python Pipeline
-    details: Plug in custom parsers, Pandoc AST renderers, section layouts, and lifecycle hooks through one clean Python API—packaged with offline bilingual help.
+    details: Select Pandoc nodes with CSS-style selectors. Transform the AST, edit native Word objects and lay out sections with Python.
 ---
 
 ## A six-page journal article

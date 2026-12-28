@@ -1,17 +1,13 @@
-"""Declare Python renderers and discover them in explicit extension paths."""
+"""Declare parsers, selector rules, input providers and lifecycle hooks."""
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from enum import Enum
-from inspect import isclass, isfunction
-from pathlib import Path
+from inspect import isfunction
 import re
-import runpy
 
 from .options import CliOption, declarations
 from .styles import StyleSet
-
-
-RendererResult = list[dict]
+from .selectors import compile_selector
 
 
 def extension_name(name, kind):
@@ -40,24 +36,6 @@ class Extension:
             raise ValueError(f"{self.name!r}: docs must be a package resource like 'mypkg::docs/guide.md'")
 
 
-@dataclass(frozen=True)
-class Renderer(Extension):
-    styles: tuple[StyleSet, ...] = ()
-    section: bool = False
-    page_break: str | None = None
-
-    def pagination(self, section):
-        return self.page_break or ('all' if section else 'none')
-
-    def __post_init__(self):
-        super().__post_init__()
-        if not isinstance(self.section, bool):
-            raise ValueError(f"Renderer {self.name!r}: section must be a bool")
-        if self.page_break not in (None, 'none', 'before', 'after', 'all'):
-            raise ValueError(f"Renderer {self.name!r}: page_break must be none, before, after or all")
-        object.__setattr__(self, 'styles', _style_dependencies(self.name, self.styles))
-
-
 def _style_dependencies(name, styles):
     if isinstance(styles, str):
         raise TypeError(f'{name!r}: styles must contain StyleSet objects')
@@ -71,7 +49,7 @@ def _style_dependencies(name, styles):
 
 
 def _declared(handler):
-    return any(hasattr(handler, key) for key in ('__typeast_parser__', '__typeast_renderer__', '__typeast_layout__',
+    return any(hasattr(handler, key) for key in ('__typeast_parser__', '__typeast_rule__',
                                                         '__typeast_hook__', '__typeast_input__'))
 
 
@@ -94,11 +72,18 @@ class LayoutTarget(str, Enum):
 
 
 @dataclass(frozen=True)
-class Layout(Extension):
+class Rule(Extension):
+    stage: str
+    selector: str
+    key: str | None
+    when: str | None = None
     styles: tuple[StyleSet, ...] = ()
     validate: object = None
     style_keys: object = None
     writes: object = ()
+    docx_keys: tuple = ()
+    section: bool = False
+    page_break: str | None = None
 
     def targets(self, params):
         return write_targets(self.writes(params)) if callable(self.writes) else self.writes
@@ -119,46 +104,52 @@ def write_targets(values):
     return tuple(result)
 
 
-def layout(name, *, summary='', docs=None, cli=None, styles=(), validate=None, style_keys=None, writes=()):
-    """Declare a section callback. writes accepts LayoutTarget members, custom
-    paths, a sequence of either, or a function of local parameters returning them.
-    """
-    extension_name(name, 'layout')
-    if validate is not None and not callable(validate):
-        raise TypeError('layout expects an optional callable validator')
-    if style_keys is not None and not callable(style_keys):
-        raise TypeError('layout style_keys must be callable')
-    declaration = Layout(name, _style_dependencies(name, styles), validate, style_keys,
-                         writes if callable(writes) else write_targets(writes),
-                         summary=summary, docs=docs, cli=cli)
+def _rule(stage, selector, *, name, key, summary, docs, cli, styles, when=None, **options):
+    if not isinstance(selector, str):
+        raise TypeError(f'{stage} expects a selector string')
+    compile_selector(selector)
+    if key is not None and (not isinstance(key, str) or not re.fullmatch(r'[\w-]+(?:\.[\w-]+)*', key)):
+        raise ValueError(f'Invalid rule key: {key!r}')
 
     def declare(handler):
         if not isfunction(handler) or _declared(handler):
-            raise ValueError(f'Layout {name!r}: expected an undecorated function or method')
-        handler.__typeast_layout__ = declaration
+            raise ValueError(f'{stage} expects an undecorated function or method')
+        identifier = handler.__name__ if name is None else name
+        extension_name(identifier, stage)
+        handler.__typeast_rule__ = Rule(
+            identifier, stage, selector, key, when, _style_dependencies(identifier, styles),
+            summary=summary, docs=docs, cli=cli, **options)
         return handler
 
     return declare
 
 
-def renderer(name, *, summary='', docs=None, cli=None, styles=(), section=False,
-             page_break=None):
-    """Declare a renderer. An isolated section starts and ends on new pages by default."""
-    extension_name(name, 'renderer')
-    declaration = Renderer(name, summary=summary, docs=docs, cli=cli, styles=styles,
-                           section=section, page_break=page_break)
+def transform(selector, *, name=None, key=None, when='enter', summary='', docs=None, cli=None, styles=()):
+    """Apply a rule once on entering or leaving a matching AST node."""
+    if when not in ('enter', 'leave'):
+        raise ValueError("transform when must be 'enter' or 'leave'")
+    return _rule('transform', selector, name=name, key=key, when=when, summary=summary, docs=docs,
+                 cli=cli, styles=styles)
 
-    def declare(handler):
-        if _declared(handler):
-            raise ValueError(f"{handler.__qualname__} already has an extension declaration")
-        if isfunction(handler):
-            handler.render = handler
-        elif not (isclass(handler) and callable(getattr(handler, 'render', None))):
-            raise ValueError(f"Renderer {name!r}: expected a Python function or a class with render")
-        handler.__typeast_renderer__ = declaration
-        return handler
 
-    return declare
+def write(selector, *, name=None, key=None, summary='', docs=None, cli=None, styles=()):
+    """Map matched blocks in the final AST to native document objects."""
+    return _rule('write', selector, name=name, key=key, summary=summary, docs=docs, cli=cli, styles=styles)
+
+
+def layout(selector, *, name=None, key=None, section=False, page_break=None, summary='', docs=None,
+           cli=None, styles=(), validate=None, style_keys=None, writes=(), docx_keys=()):
+    """Apply page settings to physical sections within a matched document or Div."""
+    if not isinstance(section, bool):
+        raise ValueError('section must be a bool')
+    if page_break not in (None, 'none', 'before', 'after', 'all'):
+        raise ValueError('page_break must be none, before, after or all')
+    for check in (validate, style_keys):
+        if check is not None and not callable(check):
+            raise TypeError('layout validators and style_keys must be callable')
+    return _rule('layout', selector, name=name, key=key, summary=summary, docs=docs, cli=cli, styles=styles,
+                 section=section, page_break=page_break, docx_keys=tuple(docx_keys), validate=validate, style_keys=style_keys,
+                 writes=writes if callable(writes) else write_targets(writes))
 
 
 def parser(name, *, summary='', docs=None, cli=None):
@@ -173,22 +164,6 @@ def parser(name, *, summary='', docs=None, cli=None):
         return handler
 
     return declare
-
-
-@dataclass(frozen=True)
-class TemplateAlias(Extension):
-    parser: str | None
-    renderer: str | None
-
-
-def template_alias(name, *, parser=None, renderer=None, summary='', docs=None):
-    """Select a parser and a content renderer from a template's renderer field."""
-    extension_name(name, 'template alias')
-    if parser is not None:
-        extension_name(parser, 'parser')
-    if renderer is not None:
-        extension_name(renderer, 'renderer')
-    return TemplateAlias(name, parser, renderer, summary=summary, docs=docs)
 
 
 HOOK_KINDS = {
@@ -283,39 +258,3 @@ def input_provider(name, *, summary='', docs=None):
         return handler
 
     return declare
-
-
-def extension_handlers(paths):
-    seen = set()
-    for location in paths:
-        path = Path(location).resolve()
-        directory = path.is_dir()
-        if directory:
-            files = sorted(p for p in path.iterdir() if p.is_file() and p.suffix == ".py"
-                           and not p.name.startswith(("_", ".")))
-        elif path.is_file() and path.suffix == ".py":
-            files = [path]
-        else:
-            raise ValueError(f"{path}: expected a Python file or an extension directory")
-
-        for file in files:
-            file = file.resolve()
-            if file in seen:
-                continue
-            seen.add(file)
-            module_name = f"<pandoc extension {file}>"
-            try:
-                namespace = runpy.run_path(str(file), run_name=module_name)
-            except Exception as exc:
-                raise ValueError(f"{file}: {exc}") from exc
-            handlers = dict.fromkeys(
-                value for value in namespace.values()
-                if isinstance(value, TemplateAlias)
-                or ((isfunction(value) or isclass(value)) and value.__module__ == module_name
-                    and (_declared(value))))
-            hook = namespace.get("register")
-            if isfunction(hook) and hook.__module__ == module_name and hook not in handlers:
-                raise ValueError(f"{file}: replace the legacy register(engine) hook with decorated declarations")
-            if not handlers and not directory:
-                raise ValueError(f"{file}: no parser, renderer, template alias, layout or lifecycle hook declarations found")
-            yield from handlers

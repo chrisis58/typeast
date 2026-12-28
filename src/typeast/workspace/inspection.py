@@ -8,6 +8,7 @@ from pathlib import Path
 
 from typeast.engine.diagnostics import DiagnosticError
 from typeast.engine.extensions import HOOK_KINDS
+from typeast.engine.selectors import attributes, compile_selector
 from .config import resolve_workspace
 from .inputs import open_input
 from .pipeline import WorkspaceEngine, initialize_workspace
@@ -69,28 +70,17 @@ def _parser(engine, name, *, detail=False):
     return dict(**_metadata(handler.__typeast_parser__, handler, detail=detail), **_implementation(handler))
 
 
-def _renderer(engine, name, *, detail=False):
-    handler = engine.renderers[name]
-    callback = handler if inspect.isroutine(handler) else handler.render
-    declaration = handler.__typeast_renderer__
-    return dict(styles=list(engine._styles.by_renderer.get(name, ())),
-                section=declaration.section, page_break=declaration.pagination(declaration.section),
-                **_metadata(declaration, callback, owner=handler, detail=detail),
-                **_implementation(callback))
-
-
-def _layout(engine, name, *, detail=False):
-    handler = engine.layouts[name]
-    declaration = handler.__typeast_layout__
-    writes = 'dynamic' if callable(declaration.writes) else list(declaration.writes)
-    return dict(writes=writes, styles=[item.name for item in declaration.styles],
-                **_metadata(declaration, handler, detail=detail), **_implementation(handler))
-
-
-def _alias(engine, alias, *, detail=False):
-    alias = engine._resolve_alias(alias)
-    return dict(target=alias.renderer, parser=alias.parser,
-                source=engine.alias_sources[alias.name], **_metadata(alias, detail=detail))
+def _rule(rule, *, detail=False):
+    declaration = rule.declaration
+    result = dict(**rule.describe(), identifier=rule.identifier)
+    result.update(_metadata(declaration, rule.callback, detail=detail))
+    result.update(_implementation(rule.callback))
+    result['styles'] = [style.name for style in declaration.styles]
+    if declaration.stage == 'layout':
+        result.update(writes='dynamic' if callable(declaration.writes) else list(declaration.writes),
+                      section=declaration.section,
+                      page_break=declaration.page_break or ('all' if declaration.section else 'none'))
+    return result
 
 
 def _hook(engine, step, *, detail=False):
@@ -109,15 +99,12 @@ def _style_value(value):
 
 def _style_set(engine, name, *, detail=False):
     group, scope = engine._styles.groups[name]
-    consumers = sorted(key for key, names in engine._styles.by_renderer.items() if name in names)
-    users = [key for key in consumers if not key.startswith('layout:')]
-    layouts = [key[7:] for key in consumers if key.startswith('layout:')]
+    consumers = sorted(r.declaration.name for r in engine.rules
+                       if name in engine._styles.by_rule.get(r.identifier, ()))
     size = len(group.styles)
     summary = f"{size} style{'s' if size != 1 else ''}  " + (', '.join(consumers) if scope else 'global')
-    result = dict(name=name, summary=summary, global_scope=not scope, renderers=users,
+    result = dict(name=name, summary=summary, global_scope=not scope, rules=consumers,
                   keys=[spec.key for spec in group.styles])
-    if layouts:
-        result['layouts'] = layouts
     if detail:
         # StyleSpec recursively freezes nested option maps. Expose JSON values, not Pandoc nodes.
         result['styles'] = {spec.key: dict(type=spec.kind, display_name=spec.display_name,
@@ -133,19 +120,18 @@ def _detail(engine, kind, name):
                     **_implementation(callback))
     if kind == 'parsers' and name in engine.parsers:
         return dict(kind='parser', **_parser(engine, name, detail=True))
-    if kind == 'renderers':
-        if name in engine.renderers:
-            return dict(kind='renderer', **_renderer(engine, name, detail=True))
-        if name in engine._aliases:
-            alias = _alias(engine, engine._aliases[name], detail=True)
-            return dict(kind='alias', **alias, target_renderer=_renderer(engine, alias['target']))
-    if kind == 'layouts' and name in engine.layouts:
-        return dict(kind='layout', **_layout(engine, name, detail=True))
+    if kind == 'rules':
+        matches = [r for r in engine.rules if name in (r.declaration.name, r.identifier)]
+        if len(matches) > 1:
+            ids = ', '.join(r.identifier for r in matches)
+            raise DiagnosticError('ambiguous_rule', f'Use a qualified rule name: {ids}', field='rule')
+        if matches:
+            return dict(kind='rule', **_rule(matches[0], detail=True))
     if kind == 'hooks' and name in engine._hooks:
         return dict(kind='hook', **_hook(engine, engine._hooks[name], detail=True))
     if kind == 'styles' and name in engine._styles.groups:
         return dict(kind='style_set', **_style_set(engine, name, detail=True))
-    item = {'inputs': 'input', 'parsers': 'parser', 'renderers': 'renderer', 'layouts': 'layout', 'hooks': 'hook', 'styles': 'style_set'}[kind]
+    item = {'inputs': 'input', 'parsers': 'parser', 'rules': 'rule', 'hooks': 'hook', 'styles': 'style_set'}[kind]
     label = item.replace('_', ' ')
     raise DiagnosticError(f'unknown_{item}', f'Unknown {label}: {name!r}', field=item,
                           path=engine.config_path, hint=f'List registered names with typeast inspect {kind}.')
@@ -173,8 +159,8 @@ def inspect_extensions(kind=None, *, name=None, config=None, builtins=False, com
     """
     if lang not in ('en', 'zh', 'zh-CN'):
         raise ValueError('Expected documentation language en, zh-CN or zh')
-    if kind not in (None, 'inputs', 'parsers', 'renderers', 'layouts', 'hooks', 'styles') or (kind is None and name is not None):
-        raise ValueError('Expected parsers, renderers, layouts, hooks or styles for extension details')
+    if kind not in (None, 'inputs', 'parsers', 'rules', 'hooks', 'styles') or (kind is None and name is not None):
+        raise ValueError('Expected parsers, rules, hooks or styles for extension details')
     if builtins and config is not None:
         raise ValueError('Choose either --builtins or --config')
     engine = extension_registry(Path.cwd(), config=config, builtins=builtins)
@@ -185,7 +171,7 @@ def inspect_extensions(kind=None, *, name=None, config=None, builtins=False, com
         options = {flag: dict(path=bound.path, type=bound.option.type.__name__,
                               choices=list(bound.option.choices), metavar=bound.option.metavar, help=bound.option.help)
                    for flag, bound in engine.cli_options.items()
-                   if bound.kind == detail['kind'] and bound.name == name}
+                   if bound.kind == (detail['stage'] if kind == 'rules' else detail['kind']) and bound.name == detail['name']}
         if options:
             detail['cli'] = options
         if detail.get('docs'):
@@ -197,19 +183,16 @@ def inspect_extensions(kind=None, *, name=None, config=None, builtins=False, com
                             for _, handler in sorted(engine.input_providers.items())]
     if kind in (None, 'parsers'):
         result['parsers'] = [_parser(engine, name) for name in sorted(engine.parsers)]
-    if kind in (None, 'renderers'):
-        result['renderers'] = [_renderer(engine, name) for name in sorted(engine.renderers)]
-        result['aliases'] = [_alias(engine, alias) for _, alias in sorted(engine._aliases.items())]
-    if kind in (None, 'layouts'):
-        result['layouts'] = [_layout(engine, name) for name in sorted(engine.layouts)]
+    if kind in (None, 'rules'):
+        result['rules'] = [_rule(rule) for rule in engine.rules]
     if kind in (None, 'hooks'):
         result['hooks'] = [_hook(engine, step) for stage in HOOK_KINDS
                            for _, step in sorted(engine._hooks.items()) if step.stage == stage]
     if kind in (None, 'styles'):
         result['styles'] = [_style_set(engine, key) for key in sorted(engine._styles.groups)]
     if kind is None and compact:
-        for group in ('inputs', 'parsers', 'renderers', 'aliases', 'layouts', 'hooks', 'styles'):
-            result[group] = [{key: item[key] for key in ('name', 'summary', 'stage', 'target', 'parser') if key in item}
+        for group in ('inputs', 'parsers', 'rules', 'hooks', 'styles'):
+            result[group] = [{key: item[key] for key in ('name', 'summary', 'stage', 'selector', 'key', 'plugin', 'identifier') if key in item}
                              for item in result[group]]
     return result
 
@@ -224,13 +207,12 @@ class _PlanEngine(WorkspaceEngine):
         super().__init__(*args, **kwargs)
 
     def resolve_template(self, template):
-        requested = template.renderer if template.renderer is not None else self.default_renderer
         requested_parser = template.params.get("parser", template.parser)
         template = super().resolve_template(template)
         queues = {stage: [] for stage in ('pre-parse', 'post-parse', 'pre-render')}
-        self.templates.append(dict(path=str(template.path), requested_renderer=requested,
+        self.templates.append(dict(path=str(template.path), classes=template.params.get('classes', []),
                                    requested_parser=requested_parser, parser=template.parser,
-                                   renderer=template.renderer, queues=queues))
+                                   queues=queues))
         return template
 
     def _parse_queue(self, build, stage):
@@ -239,10 +221,10 @@ class _PlanEngine(WorkspaceEngine):
         self.templates[0]['queues'][stage] = [name for name, _ in steps]
         return steps
 
-    def _validate_bindings(self, parsed):
-        result = super()._validate_bindings(parsed)
+    def _validate_rules(self, parsed, *, preview=False):
+        result = super()._validate_rules(parsed, preview=preview)
         root = result[0]
-        self.templates[0].update(parser=root.parser, renderer=root.renderer)
+        self.templates[0].update(parser=root.parser, classes=root.params.get('classes', []))
         paths = [part['path'] for part in self.parts]
         self.ast_schedule = {
             stage: [dict(name=name, paths=paths) for name in self.templates[0]['queues'][stage]]
@@ -251,23 +233,23 @@ class _PlanEngine(WorkspaceEngine):
         return result
 
 
-def inspect_pipeline(source, *, config=None, profile=None, overrides=None, output=None, input=None, skip_hooks=()):
+def inspect_pipeline(source, *, explain=None, config=None, profile=None, overrides=None, output=None, input=None, skip_hooks=()):
     """Execute check through post-parse and return a JSON-compatible plan for publication."""
-    plan, _ = _pipeline_plan(source, config=config, profile=profile, overrides=overrides,
+    plan, _ = _pipeline_plan(source, explain=explain, config=config, profile=profile, overrides=overrides,
                              output=output, input=input, skip_hooks=skip_hooks)
     return plan
 
 
-def _pipeline_plan(source, *, config, profile, output, input=None, skip_hooks=(), overrides=None):
+def _pipeline_plan(source, *, explain=None, config, profile, output, input=None, skip_hooks=(), overrides=None):
     """Collect per-hook Word requirements in the same pass, outside the public plan."""
     with open_input(source, config, input) as (selected, project):
         engine, source_root, version = initialize_workspace(selected.source, project, profile=profile,
                                                             engine_type=_PlanEngine)
         engine.skip_hooks = skip_hooks
-        return _inspect_plan(engine, source_root, version, selected, output, overrides)
+        return _inspect_plan(engine, source_root, version, selected, output, overrides, explain)
 
 
-def _inspect_plan(engine, source_root, version, selected, output, overrides):
+def _inspect_plan(engine, source_root, version, selected, output, overrides, explain):
     engine.check_assembly(overrides=overrides)
     relative = engine.entry.relative_to(source_root)
     destination = (Path(output) if output else engine.output_path(relative, root=selected.original.root)).resolve()
@@ -281,14 +263,29 @@ def _inspect_plan(engine, source_root, version, selected, output, overrides):
     word_steps = {step.name for step in (*engine.pre_publish, *engine.post_publish) if step.requires_word}
     plan = dict(source=str(engine.entry), config=str(engine.config_path), profile=engine.effective_profile,
                 parser=entry['parser'], requested_parser=entry['requested_parser'],
-                requested_renderer=entry['requested_renderer'], renderer=entry['renderer'],
+                classes=entry['classes'],
                 queues=queues, style_sets=engine.active_style_sets,
-                templates=engine.templates, parts=engine.parts, layouts=engine.layout_bindings,
-                bindings=engine.bindings, ast_schedule=engine.ast_schedule,
+                templates=engine.templates, parts=engine.parts, layouts=engine.planned_layouts,
+                ast_schedule=engine.ast_schedule,
                 output=str(destination),
                 output_read_only=engine.output_read_only, pandoc=version,
                 requires_word=bool(word_steps),
                 plugins=[item['factory'] for item in engine.config.get('plugins', [])])
+    counts = {}
+    for frame in engine.scopes.frames.values():
+        for rules in frame.rules.values():
+            for rule in rules:
+                counts[rule] = counts.get(rule, 0) + 1
+    plan['rules'] = [dict(**rule.describe(), matches=count) for rule, count in counts.items()]
+    if explain is not None:
+        selector = compile_selector(explain)
+        plan['explain'] = []
+        for frame in engine.scopes.frames.values():
+            if selector.score(frame) is not None:
+                identifier, classes, _ = attributes(frame.node)
+                candidates = engine._index.resolve(frame, ('transform', 'write', 'layout'), explain=True)
+                plan['explain'].append(dict(node=frame.kind, index=frame.index, id=identifier, classes=classes,
+                                            path=str(frame.path), candidates=candidates))
     if selected.provider:
         plan['input'] = {'provider': selected.provider, 'identity': selected.identity}
         plan['source'], plan['config'] = str(selected.original.source), str(selected.original.config)
@@ -298,8 +295,8 @@ def _inspect_plan(engine, source_root, version, selected, output, overrides):
                 return str(selected.original.root / path.relative_to(selected.root))
             return str(path)
 
-        for group in ('templates', 'layouts', 'bindings', 'parts'):
-            for item in plan[group]:
+        for group in ('templates', 'layouts', 'parts', 'explain'):
+            for item in plan.get(group, ()):
                 if 'path' in item:
                     item['path'] = original(item['path'])
         for steps in plan['ast_schedule'].values():
@@ -315,15 +312,16 @@ def _detail_fields(item):
         yield 'CLI', f"{flag} ({values}) -> {option['path']}"
     if item.get('writes'):
         yield 'Writes', 'dynamic' if item['writes'] == 'dynamic' else ', '.join(item['writes'])
-    if 'target' in item:
-        target = item['target_renderer']
-        yield 'Target', f"{item['target']}  {target['source']}{target['signature'] or ''}"
-        yield 'Parser', item['parser']
-    target = item.get('target_renderer', item)
-    if 'section' in target:
-        yield 'Section', f"{target['section']}  Page break  {target['page_break']}"
-    if target.get('styles'):
-        yield 'Styles', ', '.join(target['styles'])
+    if 'selector' in item:
+        yield 'Selector', item['selector']
+        yield 'Key', item['key']
+        yield 'Plugin', item['plugin']
+        if item.get('when'):
+            yield 'When', item['when']
+    if 'section' in item:
+        yield 'Section', f"{item['section']}  Page break  {item['page_break']}"
+    if item.get('styles'):
+        yield 'Styles', ', '.join(item['styles'])
     flags = [flag for flag in ('requires_word', 'layout', 'read_only') if item.get(flag)]
     if flags:
         yield 'Flags', ', '.join(flags)
@@ -338,9 +336,7 @@ def _print_detail(item):
     print(title)
     if item['kind'] == 'style_set':
         print('Global  ' + str(item['global_scope']))
-        print('Renderers  ' + (', '.join(item['renderers']) or '-'))
-        if item.get('layouts'):
-            print('Layouts  ' + ', '.join(item['layouts']))
+        print('Rules  ' + (', '.join(item['rules']) or '-'))
         for key, style in item['styles'].items():
             print(key + '  ' + json.dumps(style, ensure_ascii=False))
         return
@@ -380,15 +376,9 @@ def _print_catalog(kind, result):
         _print_table(('PARSER', 'SUMMARY'), [(i['name'], i['summary'] or '-') for i in result['parsers']])
         if kind is None:
             print()
-    if kind in (None, 'renderers'):
-        rows = [(item['name'], item['summary'] or '-') for item in result['renderers']]
-        rows.extend((f"{item['name']} -> {item['target']}", item['summary'] or '-')
-                    for item in result['aliases'])
-        _print_table(('RENDERER', 'SUMMARY'), rows)
-    if kind in (None, 'layouts'):
-        if kind is None:
-            print()
-        _print_table(('LAYOUT', 'SUMMARY'), [(i['name'], i['summary'] or '-') for i in result['layouts']])
+    if kind in (None, 'rules'):
+        rows = [(i['stage'], i['name'], i['selector'], i['summary'] or '-') for i in result['rules']]
+        _print_table(('STAGE', 'RULE', 'SELECTOR', 'SUMMARY'), rows)
     if kind in (None, 'hooks'):
         if kind is None:
             print()
@@ -402,9 +392,9 @@ def _print_catalog(kind, result):
                 _print_table(('STYLE SET', 'SUMMARY'), [(s['name'], s['summary']) for s in result['styles']])
                 return
         rows = [(item['name'], str(len(item['keys'])),
-                 'global' if item['global_scope'] else ', '.join(item['renderers']) or '-')
+                 'global' if item['global_scope'] else ', '.join(item['rules']) or '-')
                 for item in result['styles']]
-        columns = ('STYLE SET', 'STYLES', 'RENDERERS')
+        columns = ('STYLE SET', 'STYLES', 'RULES')
         if any(i.get('layouts') for i in result['styles']):
             columns += ('LAYOUTS',)
             rows = [(*row, ', '.join(item.get('layouts', ())) or '-')
@@ -419,26 +409,42 @@ def format_inspection(kind, result):
     if kind != 'pipeline':
         _print_catalog(kind, result)
         if kind is None:
-            print('\nDetails  typeast inspect inputs NAME  |  typeast inspect parsers NAME  |  typeast inspect renderers NAME  |  typeast inspect layouts NAME  |  typeast inspect hooks NAME  |  typeast inspect styles NAME')
+            print('\nDetails  typeast inspect inputs NAME  |  typeast inspect parsers NAME  |  typeast inspect rules NAME  |  typeast inspect hooks NAME  |  typeast inspect styles NAME')
         return
     print(f"{result['source']} -> {result['output']}")
     print("parser  " + result["parser"])
-    print(f"renderer  {result['requested_renderer']} -> {result['renderer']}")
     print('profile  ' + (result['profile'] or '(default)'))
     if result['style_sets']:
         print('Styles  ' + ', '.join(result['style_sets']))
     for stage, names in result['queues'].items():
         print(f"{stage}  {', '.join(names) or '-'}")
     for child in result['templates'][1:]:
-        print(f"template  {child['requested_renderer']} -> {child['renderer']}  {child['path']}  parser={child['parser']}")
+        print(f"template  {child['path']}  parser={child['parser']}")
         for stage, names in child['queues'].items():
             if names:
                 print(f"  {stage}  {', '.join(names)}")
     for part in result['parts']:
-        print(f"part  {part['renderer']}  {part['path']}")
+        labels = ['#' + part['id']] if part['id'] else []
+        labels.extend('.' + s for s in part['classes'])
+        print(f"part  {' '.join(labels)}  {part['path']}")
     for binding in result['layouts']:
         targets = ', '.join(binding['writes']) or '-'
         print(f"layout  {binding['layout']}  {binding['path']}  writes={targets}")
-    for binding in result['bindings']:
-        print(f"div  {binding['renderer']}  {binding['path']}  {binding['id']}")
+    for line in rule_lines(result):
+        print(line)
     print(f"Pandoc  {result['pandoc']}   Word steps  {result['requires_word']}")
+
+
+def rule_lines(plan):
+    yield 'Rule preview after post-parse'
+    for rule in plan['rules']:
+        yield f"  {rule['stage']}  {rule['name']}  {rule['selector']}  matches={rule['matches']}"
+    for node in plan.get('explain', []):
+        label = '#' + node['id'] if node['id'] else ''
+        label += ''.join('.' + name for name in node['classes'])
+        yield f"  {node['node']}{label}  {node['path']}"
+        for row in node['candidates']:
+            status = 'selected' if row['selected'] else 'overridden'
+            score = ','.join(map(str, row['specificity']))
+            yield (f"    {status}  {row['stage']}  {row['name']}  {row['selector']}  "
+                   f"key={row['key']}  plugin={row['plugin']}  specificity={score}  {row['reason']}")

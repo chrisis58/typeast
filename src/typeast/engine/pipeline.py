@@ -1,36 +1,35 @@
 """Template dispatch and rendering of a single Pandoc document."""
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
-from inspect import ismethod
 import json
 import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
-from types import MappingProxyType
 from urllib.parse import quote, unquote, urlsplit
 
 from .diagnostics import DiagnosticError, extension_boundary
 from .execution import Execution, ExecutionTrace, emit_progress, extension_logger
-from .extensions import HOOK_KINDS, TemplateAlias, extension_handlers, hook_registration
+from .extensions import HOOK_KINDS, hook_registration
 from .html_blocks import normalize_col_tags, normalize_html_blocks
 from .html_images import normalize_html_images
-from .bindings import (Binding, BindingPlan, arguments, binding_name, hook_views, owns_section,
-                       source_name, sync_edits, take_source, with_source)
+from .sources import SourceDiv, classes, source_name, take_source, with_source
+from .scopes import Scopes, consume_parameters
+from .rules import Registration, RuleIndex, TransformPass
+from .selectors import select
 from .metadata import (build_metadata, local_parameters,
                        merge_metadata, merge_parser_meta, metadata_mapping, resolve_metadata_includes, resolve_profile,
                        same_value, to_meta, yaml_mapping)
 from .options import bind_options
-from .parameters import Metadata, namespaces, view
+from .parameters import namespaces, view
 from .providers import Scope, provided
-from .sections import SectionNode, SectionWriter
 from .styles import ResolvedStyles, StyleRegistry, StyleSet, explicit_style_keys
 from .resources import image_target, relative_image
-from .validation import validate_blocks, validate_document
+from .validation import validate_document
 
 PANDOC_FORMAT = "markdown+fenced_divs"
 FRONT_MATTER = re.compile(r"\A(?:[ \t]*\n)*---[ \t]*\n(?P<yaml>.*?)^(?:---|\.\.\.)[ \t]*(?:\n|\Z)", re.M | re.S)
@@ -113,9 +112,8 @@ def nodes(value, kind):
 @dataclass
 class Template:
     path: Path
-    params: dict  # YAML values, excluding structural parser and renderer fields
+    params: dict  # YAML values, excluding the parser field
     body: str
-    renderer: str | None = None
     parser: str | None = None
     identifier: str | None = None
 
@@ -131,46 +129,11 @@ class Template:
                 header = None
             else:
                 meta = resolve_metadata_includes(yaml_mapping(raw, path), path, packages=packages)
-        if 'renderer' in meta and (not isinstance(meta['renderer'], str) or not meta['renderer'].strip()):
-            raise DiagnosticError('invalid_renderer', 'renderer must be a nonempty name',
-                                  field='renderer', path=path)
-        name = meta.pop('renderer', None)
+        classes(meta, path)
         if 'parser' in meta and (not isinstance(meta['parser'], str) or not meta['parser'].strip()):
             raise DiagnosticError('invalid_parser', 'parser must be a nonempty name', field='parser', path=path)
         parser = meta.pop('parser', None)
-        return cls(path, meta, text[header.end():] if header else text, name, parser=parser)
-
-
-@dataclass
-class RendererContext(Execution):
-    """Inputs and runtime services for one content renderer invocation."""
-
-    path: Path
-    blocks: list
-    styles: ResolvedStyles = field(default_factory=lambda: ResolvedStyles({}))
-    section: SectionWriter | None = field(default=None, init=False, repr=False, compare=False)
-    state: dict = field(default_factory=dict)  # transient state shared within this render
-    _pending: list = field(default_factory=list, repr=False)  # shared, in renderer completion order
-    _deferred: list | None = field(default=None, init=False, repr=False)
-
-    def defer(self, callback):
-        """Run a check or finish existing AST nodes after all parts are rendered."""
-        if not callable(callback):
-            raise TypeError('deferred callback must be callable')
-        if self._deferred is None:
-            raise RuntimeError('defer is only available during renderer execution')
-        self._deferred.append(callback)
-
-
-@dataclass(eq=False)
-class LayoutScope:
-    name: str
-    path: Path
-    params: dict
-    meta: Metadata
-    blocks: list
-    index: int
-    writes: tuple = ()
+        return cls(path, meta, text[header.end():] if header else text, parser=parser)
 
 
 @dataclass
@@ -186,9 +149,6 @@ class ParserContext(Execution):
     profile: str | None
     _load: Callable = field(repr=False)
     _parse: Callable = field(repr=False)
-    _check: Callable = field(repr=False)
-    _renderers: Mapping = field(repr=False)
-    _default_renderer: str | None = field(repr=False)
     _reference_dirs: dict = field(repr=False)
 
     def load_template(self, source, *, relative_to=None):
@@ -205,12 +165,16 @@ class ParserContext(Execution):
 
 @dataclass
 class _AstContext(Execution):
-    """One complete Pandoc tree. Binding edits are opt-in."""
+    """One Pandoc tree and per-occurrence source metadata."""
 
     ast: dict
     resource_base: Path
-    _plan: BindingPlan = field(repr=False)
+    sources: tuple = field(repr=False)
+
     _progress: Callable | None = field(default=None, kw_only=True, repr=False, compare=False)
+
+    def select(self, selector):
+        return select(self.ast, selector)
 
     def advance(self, name, current, total, *, path=None):
         """Report completed work for a bounded AST operation."""
@@ -223,15 +187,6 @@ class PostParseContext(_AstContext):
 
 class PreRenderContext(_AstContext):
     """Complete parsed document immediately before content rendering."""
-
-
-@contextmanager
-def edit_bindings(ctx):
-    """Edit top-level (renderer, params, blocks) views during an AST hook."""
-    parts, edits = hook_views(ctx._plan.root.name, ctx.ast, ctx._plan.values())
-    yield parts
-    for edit in edits:
-        sync_edits(*edit)
 
 
 def relative_target(target, directory, base):
@@ -263,30 +218,8 @@ def _resolve_images(blocks, base):
 def _check_images(blocks):
     for _, _, target in nodes(blocks, 'Image'):
         if relative_image(target[0]):
-            raise DiagnosticError('invalid_ast', f'Renderer returned relative image {target[0]!r}',
+            raise DiagnosticError('invalid_ast', f'Transform returned relative image {target[0]!r}',
                                   field='blocks', hint='Use image_target(resource_path(__file__, ...)) for a bundled image.')
-
-
-def _unbind(div, blocks):
-    """Consume the binding, preserving Pandoc anchors, classes and other attributes."""
-    identifier, classes, attrs = div['c'][0]
-    attrs = [pair for pair in attrs if pair[0] not in ('renderer', 'layout', 'render-disable-section')]
-    if identifier or classes or attrs:
-        return [{'t': 'Div', 'c': [[identifier, classes, attrs], blocks]}]
-    return blocks
-
-
-@contextmanager
-def _layout_parameters(item):
-    """Keep a failing declaration distinct from the AST hook that bound it."""
-    with extension_boundary('layout', item.name, item.path):
-        try:
-            yield
-        except DiagnosticError:
-            raise
-        except (KeyError, TypeError, ValueError) as error:
-            raise DiagnosticError('invalid_layout_params', f'layout {item.name}: {error}',
-                                  field='layout', path=item.path) from error
 
 
 def _queue_fields(stage):
@@ -294,19 +227,15 @@ def _queue_fields(stage):
 
 
 class RenderPipeline:
-    """Load templates, run their ordered preprocessing, then render the leaves."""
+    """Parse one document, resolve selectors and execute rules with build-local state."""
 
-    _docx_defaults = None
-
-    def __init__(self, *handlers, progress=None, default_parser=None, default_renderer=None):
+    def __init__(self, *handlers, progress=None, default_parser=None):
         self._default_parser = default_parser
-        self._default_renderer = default_renderer
+        self._plugin_source, self._plugin_order = 'python', 0
+        self.rules = ()
         self._progress = progress
         self.build_profile = None  # Requested by the caller, independent of the last entry.
         self.parsers = {}
-        self.renderers = {}
-        self.layouts = {}
-        self._aliases = {}
         self._hooks = {}
         self.input_providers = {}
         self._include_packages = {}
@@ -323,12 +252,6 @@ class RenderPipeline:
         return self._default_parser
 
     @property
-    def default_renderer(self):
-        if self._default_renderer is None and len(self.renderers) == 1:
-            return next(iter(self.renderers))
-        return self._default_renderer
-
-    @property
     def skip_hooks(self):
         return self._skip_hooks
 
@@ -340,16 +263,17 @@ class RenderPipeline:
 
     def _reset_execution(self):
         self.trace = ExecutionTrace(self.notify, progress=self._progress)
-        self.layout_bindings = []
-        self.bindings = []
+        self.planned_layouts = []
+        self.state = {}
+        self.scopes = self.layout_plan = None
         self.parts = []
         self._reference_dirs = {}
         self.effective_profile = None
         self._entry_build = {}
         self._entry_params = {}
         self._native_meta = None
-        self._binding_overrides = set()
-        self._style_renderers = set()
+        self._rule_overrides = set()
+        self._style_rules = set()
         self._style_keys = set()
 
     def notify(self, message):
@@ -357,140 +281,87 @@ class RenderPipeline:
         if self._progress is not None:
             self._progress(message)
 
-    def load_extensions(self, *paths):
-        """Load a batch of decorated extension files or directories into this engine."""
-        self.register(*extension_handlers(paths))
-
-    def register(self, *handlers, styles=(), scoped_styles=None):
-        """Register inputs, parsers, renderers, aliases, layouts, hooks and styles as one batch."""
-        parsers, renderers, hooks, aliases, layouts, inputs = self._extension_registry(
-            handler for handler in handlers if not isinstance(handler, StyleSet))
-        registry = self._styles.copy()
-        registry.add(handler for handler in handlers if isinstance(handler, StyleSet))
+    def register(self, *handlers, styles=()):
+        """Atomically add declarations. Re-registering the same rule is idempotent."""
+        parsers, hooks = self.parsers.copy(), self._hooks.copy()
+        inputs, rules, registry = self.input_providers.copy(), list(self.rules), self._styles.copy()
         registry.add(styles)
-        for name, handler in renderers.items():
-            if name not in self.renderers:
-                registry.add(handler.__typeast_renderer__.styles, (name,))
-        for name, handler in layouts.items():
-            if name not in self.layouts:
-                registry.add(handler.__typeast_layout__.styles, ('layout:' + name,))
-        for name, specs in (scoped_styles or {}).items():
-            if name not in renderers:
-                raise ValueError(f'Unknown style renderer: {name}')
-            registry.add(specs, (name,))
-        self.cli_options = bind_options(parsers, renderers, layouts, hooks)
-        self.input_providers = inputs
-        self.parsers, self.layouts = parsers, layouts
-        self.renderers, self._hooks, self._aliases, self._styles = renderers, hooks, aliases, registry
-
-    def _resolve_alias(self, alias):
-        # Infer defaults from the complete registry, including later batches.
-        if alias.parser is not None and alias.renderer is not None:
-            return alias
-        return replace(alias, parser=alias.parser or self.default_parser,
-                       renderer=alias.renderer or self.default_renderer)
-
-    def _validate_extensions(self):
-        for kind, name, registry in (('parser', self.default_parser, self.parsers),
-                                     ('renderer', self.default_renderer, self.renderers)):
-            if name is not None and (not isinstance(name, str) or name not in registry):
-                raise DiagnosticError(f'unknown_{kind}', f'Unknown default {kind}: {name!r}', field=kind)
-        for declaration in self._aliases.values():
-            alias = self._resolve_alias(declaration)
-            for kind, name, registry in (('renderer', alias.renderer, self.renderers),
-                                         ('parser', alias.parser, self.parsers)):
-                if name is None:
-                    raise DiagnosticError(f'missing_{kind}', f'Select a {kind} for template alias {alias.name!r}',
-                                          field=kind)
-                if name not in registry:
-                    raise DiagnosticError(f'unknown_{kind}',
-                                          f"template alias {alias.name!r} targets unregistered {kind} {name!r}",
-                                          field=kind)
-
-    def register_parameter_check(self, callback):
-        """Check local configuration, including templates consumed by the parser."""
-        if not callable(callback):
-            raise TypeError('parameter check must be callable')
-        self._parameter_checks.append(callback)
-
-    def _check_parameters(self, name, params, path, *, renderers=()):
-        for check in self._parameter_checks:
-            with extension_boundary('parameter-check', getattr(check, '__qualname__', type(check).__name__), path):
-                check(name, params, path, renderers=renderers)
-
-    def register_styles(self, *specs, renderers=()):
-        """Register styles before rendering, optionally limited to named renderers."""
-        if isinstance(renderers, str):
-            raise TypeError('renderers must be a collection of renderer names')
-        scope = frozenset(renderers)
-        unknown = scope - self.renderers.keys()
-        if unknown:
-            raise ValueError(f'Unknown style renderer: {", ".join(sorted(unknown))}')
-        registry = self._styles.copy()
-        registry.add(specs, scope)
-        self._styles = registry
-
-    @property
-    def active_style_sets(self):
-        """Names selected for the last parsed document, including nested bindings."""
-        return self._styles.active_names(self._style_renderers, self._style_keys)
-
-    def _style_defaults(self, tree):
-        active = self.active_style_sets
-        styles = self._styles.metadata(self._style_renderers, active)
-        if not styles:
-            return
-        docx = metadata_mapping(tree['meta'].get('docx', {}), 'docx')
-        overrides = metadata_mapping(docx.get('styles', {}), 'docx.styles')
-        resolved = merge_metadata(styles, overrides, path=('docx', 'styles'))
-        tree['meta']['docx'] = {**docx, 'styles': resolved}
-
-    def _extension_registry(self, handlers):
-        parsers = self.parsers.copy()
-        renderers = self.renderers.copy()
-        hooks = self._hooks.copy()
-        aliases = self._aliases.copy()
-        layouts = self.layouts.copy()
-        inputs = self.input_providers.copy()
         for handler in handlers:
+            if isinstance(handler, StyleSet):
+                registry.add((handler,))
+                continue
+            declaration = getattr(handler, '__typeast_rule__', None)
+            if declaration is not None:
+                if any(r.callback == handler for r in rules):
+                    continue
+                rule = Registration(declaration, handler, self._plugin_source, self._plugin_order)
+                if any(r.identifier == rule.identifier for r in rules):
+                    raise ValueError(f'duplicate {declaration.stage} rule {declaration.name!r} in {rule.source}')
+                registry.add(declaration.styles, (rule.identifier,))
+                rules.append(rule)
+                continue
             provider = getattr(handler, '__typeast_input__', None)
             if provider is not None:
                 if provider.name in inputs:
                     raise ValueError(f'duplicate input provider {provider.name!r}')
                 inputs[provider.name] = handler
                 continue
-            declaration = getattr(handler, "__typeast_parser__", None)
+            declaration = getattr(handler, '__typeast_parser__', None)
             if declaration is not None:
                 if declaration.name in parsers:
-                    raise ValueError(f"duplicate parser {declaration.name!r}")
+                    raise ValueError(f'duplicate parser {declaration.name!r}')
                 parsers[declaration.name] = handler
-                continue
-            if isinstance(handler, TemplateAlias):
-                if handler.name in renderers or handler.name in aliases:
-                    raise ValueError(f"duplicate renderer or alias {handler.name!r}")
-                aliases[handler.name] = handler
-                continue
-            declaration = getattr(handler, "__typeast_renderer__", None)
-            if declaration is not None:
-                name = declaration.name
-                if name in renderers or name in aliases:
-                    raise ValueError(f"duplicate renderer or alias {name!r}")
-                renderers[name] = handler() if isinstance(handler, type) else handler
-                continue
-            declaration = getattr(handler, "__typeast_layout__", None)
-            if declaration is not None:
-                if declaration.name in layouts:
-                    raise ValueError(f"duplicate layout {declaration.name!r}")
-                layouts[declaration.name] = handler
                 continue
             step = hook_registration(handler)
             if step is None:
-                raise ValueError(f"{handler!r}: expected a parser, renderer, template alias, layout or hook declaration")
+                raise ValueError(f'{handler!r}: expected a parser, rule, input provider, style set or hook')
             previous = hooks.get(step.name)
             if previous is not None:
-                raise ValueError(f"duplicate lifecycle hook {step.name!r} in {previous.stage} and {step.stage}")
+                raise ValueError(f'duplicate lifecycle hook {step.name!r} in {previous.stage} and {step.stage}')
             hooks[step.name] = step
-        return parsers, renderers, hooks, aliases, layouts, inputs
+        self.cli_options = bind_options(parsers, rules, hooks)
+        self.input_providers, self.parsers, self._hooks = inputs, parsers, hooks
+        self.rules, self._styles = tuple(rules), registry
+        self._index = RuleIndex(rules)
+
+    @contextmanager
+    def plugin(self, source, order):
+        """Group registrations from one plugin, in host-declared order."""
+        previous = self._plugin_source, self._plugin_order
+        self._plugin_source, self._plugin_order = source, order
+        try:
+            yield
+        finally:
+            self._plugin_source, self._plugin_order = previous
+
+    def _validate_extensions(self):
+        name = self.default_parser
+        if name is not None and (not isinstance(name, str) or name not in self.parsers):
+            raise DiagnosticError('unknown_parser', f'Unknown default parser: {name!r}', field='parser')
+
+    def register_parameter_check(self, callback):
+        """Validate each source occurrence with its classes, effective fields and path."""
+        if not callable(callback):
+            raise TypeError('parameter check must be callable')
+        self._parameter_checks.append(callback)
+
+    def register_styles(self, *specs):
+        registry = self._styles.copy()
+        registry.add(specs)
+        self._styles = registry
+
+    @property
+    def active_style_sets(self):
+        return self._styles.active_names(self._style_rules, self._style_keys)
+
+    def _style_defaults(self, tree, *, apply=True):
+        styles = self._styles.metadata(self._style_rules, self.active_style_sets)
+        docx = metadata_mapping(tree['meta'].get('docx', {}), 'docx')
+        overrides = metadata_mapping(docx.get('styles', {}), 'docx.styles')
+        resolved = merge_metadata(styles, overrides, path=('docx', 'styles'))
+        self.resolved_styles = ResolvedStyles(resolved)
+        if apply and styles:
+            tree['meta']['docx'] = {**docx, 'styles': resolved}
 
     def _require_hook(self, stage, name):
         step = self._hooks.get(name)
@@ -506,7 +377,7 @@ class RenderPipeline:
                               hint="Check the hook name and registered plugins with typeast inspect hooks.")
 
     def _load(self, path, *, child=False, overrides=None, profile=None):
-        """Load the template, its configuration and its structural alias."""
+        """Load the a template and select its parser."""
         self.notify(f"Read template: {path}")
         try:
             template = Template.load(path, packages=self._include_packages)
@@ -523,11 +394,11 @@ class RenderPipeline:
 
     def _child_parameters(self, params, path):
         # A child may also be a standalone entry. Only the selected business
-        # parameters survive inclusion. Resolve structural aliases afterwards.
+        # parameters survive inclusion.
         return local_parameters(params, self.effective_profile, path)
 
     def resolve_template(self, template):
-        """Resolve structural fields after profile selection. Divs never resolve aliases."""
+        """Resolve structural fields after profile selection."""
         if 'parser' in template.params:
             template.parser = template.params.pop('parser')
             if template.parser is None:
@@ -538,22 +409,7 @@ class RenderPipeline:
         return resolved
 
     def _resolve_names(self, template):
-        if template.renderer is None:
-            template.renderer = self.default_renderer
-        if template.renderer is None:
-            raise DiagnosticError('missing_renderer', 'Select a renderer or set default_renderer on the pipeline',
-                                  field='renderer', path=template.path)
-        if not isinstance(template.renderer, str) or not template.renderer.strip():
-            raise DiagnosticError('invalid_renderer', 'renderer must be a nonempty name',
-                                  field='renderer', path=template.path)
-        alias = self._aliases.get(template.renderer)
-        if alias is not None:
-            alias = self._resolve_alias(alias)
-            if template.parser is not None and template.parser != alias.parser:
-                raise DiagnosticError('parser_conflict',
-                                      f'parser {template.parser!r} conflicts with alias {alias.name!r} '
-                                      f'which selects {alias.parser!r}', field='parser', path=template.path)
-            template.parser, template.renderer = alias.parser, alias.renderer
+        classes(template.params, template.path)
         if template.parser is None:
             template.parser = self.default_parser
         if template.parser is None:
@@ -565,14 +421,13 @@ class RenderPipeline:
         if template.parser not in self.parsers:
             raise DiagnosticError('unknown_parser', f'Unknown parser: {template.parser!r}',
                                   field='parser', path=template.path, hint='List registered parsers with typeast inspect parsers.')
-        if template.renderer not in self.renderers:
-            raise DiagnosticError("unknown_renderer", f"Unknown renderer: {template.renderer!r}", path=template.path,
-                                  field="renderer", hint="Check the renderer name and registered plugins.")
         return template
 
     def _select_runtime(self, template, overrides, *, excluded=()):
         """Check explicitly targeted extensions before running any callbacks."""
-        owners = {'parser': self.parsers, 'renderer': self.renderers, 'layout': self.layouts, 'hook': self._hooks}
+        owners = {'parser': self.parsers, 'hook': self._hooks}
+        for stage in ('transform', 'write', 'layout'):
+            owners[stage] = {r.declaration.name for r in self.rules if r.declaration.stage == stage}
         overrides = overrides or {}
         profile = overrides.get('profiles', {}).get(self.effective_profile, {})
         requested = set()
@@ -584,11 +439,11 @@ class RenderPipeline:
                     if name not in owners[kind]:
                         raise DiagnosticError(f'unknown_{kind}', f'Unknown {kind}: {name!r}', path=template.path,
                                               field=f'params.{kind}.{name}',
-                                              hint=f'List registered {kind}s with typeast inspect {kind}s.')
+                                              hint='List installed extensions with typeast inspect.')
                     if kind == 'hook':
                         requested.add(name)
-                    elif kind in ('renderer', 'layout'):
-                        self._binding_overrides.add((kind, name))
+                    elif kind in ('transform', 'write', 'layout'):
+                        self._rule_overrides.add((kind, name))
         if not self.skip_hooks and not requested:
             return
         build = build_metadata(template.params, template.path)
@@ -618,151 +473,54 @@ class RenderPipeline:
                 overrides=overrides, packages=self._include_packages)
             self._entry_params = namespaces(template.params, template.path)
             self._select_runtime(template, overrides)
-            if 'renderer' in template.params:
-                template.renderer = template.params.pop('renderer')
-                if template.renderer is None:
-                    raise DiagnosticError('invalid_renderer', 'renderer must be a nonempty name',
-                                          field='renderer', path=template.path)
         return template
 
     def _hook_meta(self, name, fields, path):
         return view(fields, 'hook', name, Scope(provided(fields, path)), entry=namespaces(fields, path))
 
-    def source_parameters(self, template, tree):
-        """Resolve local resources and return source/parameter pairs without running hooks."""
-        source = take_source(dict(template.params), template.path)
-        plan, _ = self._scan(template, tree, resolve_resources=True, source=source)
-        return [(source, template.params), *((b.path, b.params) for b in plan.values())]
+    def _scan(self, root, tree, *, resolve_resources=False, previous=None):
+        consume_parameters(tree['blocks'], self._source, self.effective_profile)
+        plan = Scopes(tree, self._source, self.effective_profile, previous=previous)
+        if resolve_resources:
+            for frame in plan.frames.values():
+                if frame.kind in ('Image', 'Link'):
+                    target = frame.node['c'][2]
+                    origin = self._reference_dirs.get(id(target), frame.path.parent)
+                    target[0] = relative_target(target[0], origin, root.path.parent)
+        return plan
 
-    def _scan(self, root, tree, *, resolve_resources=False, source=None):
-        """Collect the renderer tree and layout scopes before assigning section ownership."""
-        provided(root.params, root.path)
-        self._entry_params = namespaces(root.params, root.path)
-        declaration = getattr(self.renderers.get(root.renderer), '__typeast_renderer__', None)
-        entry = SectionNode(root.renderer, root.path, owns_section(declaration, root.params, root.path))
-        bindings = BindingPlan(entry)
-        containers = {}
-        base = root.path.parent
-        entry_scope = Scope(root.params.get('provide'))
+    def _plan_rules(self, scopes, stages):
+        from .layouts import LayoutPlan
+        from .tracking import validate_target
 
-        def bind(key, name, path, params, scope, blocks, parents=()):
-            if not isinstance(name, str) or name not in self.layouts:
-                raise DiagnosticError('unknown_layout', f'Unknown layout: {name!r}', path=path,
-                                      field='layout', hint='See typeast inspect layouts.')
-            meta = view(params, 'layout', name, scope, entry=self._entry_params,
-                        local=namespaces(params, path) if key is not None else None)
-            item = LayoutScope(name, path, meta._layout_options(), meta, blocks, len(containers))
-            declaration = self.layouts[name].__typeast_layout__
-            with _layout_parameters(item):
-                item.writes = declaration.targets(deepcopy(item.params))
-            for parent in parents:
-                for outer in parent.writes:
-                    for inner in item.writes:
-                        if outer == inner or outer.startswith(inner + '.') or inner.startswith(outer + '.'):
-                            raise DiagnosticError('layout_conflict',
-                                f'Layouts {parent.name!r} (scope {parent.index}, {parent.path}) and '
-                                f'{name!r} (scope {item.index}) both write {outer!r} / {inner!r}',
-                                path=path, field='layout', hint='Use disjoint layout targets or sibling bindings.')
-            containers[key] = item
-            return item
+        self.scopes = scopes
+        self.parts = [dict(path=str(f.path), classes=f.fields.values.get('classes', []),
+                           id=f.node['c'][0][0] if f.parent else '')
+                      for f in scopes.frames.values() if not f.parent or isinstance(f.node, SourceDiv)]
+        self._style_keys = set(explicit_style_keys(scopes.root.fields.values))
+        self.layout_plan = LayoutPlan(self, scopes) if 'layout' in stages else None
+        for frame in scopes.frames.values():
+            self._index.resolve(frame, stages)
+            if not frame.rules and not isinstance(frame.node, SourceDiv):
+                continue
+            for phase, rules in frame.rules.items():
+                self._style_rules.update(rule.identifier for rule in rules)
+                if phase == 'write':
+                    validate_target(frame)
+            if self.layout_plan:
+                self.layout_plan.add(frame)
+        if self.layout_plan:
+            self.planned_layouts = self.layout_plan.describe()
 
-        initial = ()
-        if 'layout' in root.params:
-            initial = (bind(None, root.params['layout'], source or self._source, root.params,
-                            entry_scope, tree['blocks']),)
-
-        def visit(value, path, scopes=(), flow=False, parent_node=entry, enclosure=None):
-            if isinstance(value, list):
-                for item in value:
-                    visit(item, path, scopes, flow, parent_node, enclosure)
-                return
-            if not isinstance(value, dict):
-                return
-            kind = value.get('t')
-            if kind == 'Div':
-                attr, body = value['c']
-                name = binding_name(self.renderers, attr, path)
-                layouts = [v for k, v in attr[2] if k == 'layout']
-                if layouts or name:
-                    kind = 'renderer' if name else 'layout'
-                    child, params, blocks, providers = arguments(value, path, self.effective_profile, kind=kind)
-                    namespaces(params, child)
-                    if name:
-                        declaration = self.renderers[name].__typeast_renderer__
-                        section = owns_section(declaration, params, child)
-                    if layouts or 'layout' in params:
-                        if not flow or len(layouts) > 1:
-                            raise DiagnosticError('invalid_layout', 'Expected one layout at a document boundary',
-                                                  field='layout', path=path)
-                        target = params.get('layout') if name else layouts[0]
-                        if not blocks and not name:
-                            raise DiagnosticError('invalid_layout', f'Empty layout {target!r}', path=child, field='layout')
-                        parent = scopes[-1].meta._scope if scopes else entry_scope
-                        scope = parent.child(*providers, params.get('provide'))
-                        item = bind(id(value), target, child, params, scope, blocks, scopes)
-                        scopes = (*scopes, item)
-                        if not name:
-                            visit(blocks, path, scopes, True, parent_node, enclosure)
-                            return
-                        providers = ()
-                    page_break = declaration.pagination(section)
-                    if not section and page_break != 'none' and enclosure in ('Table', 'Note'):
-                        raise DiagnosticError('invalid_page_boundary',
-                                              f'Renderer {name!r} cannot request a page break inside {enclosure}',
-                                              field='page_break', path=child)
-                    node = SectionNode(name, child, section, enclosure is None, ordinal=len(bindings) + 1)
-                    parent_node.children.append(node)
-                    bindings[id(value)] = Binding(name, child, params, blocks, value,
-                                                  scopes, flow, providers, node, page_break)
-                    visit(blocks, child, scopes, False, node, enclosure)
-                    return
-            if resolve_resources and kind in ('Image', 'Link'):
-                target = value['c'][2]
-                src = self._reference_dirs.get(id(target), path.parent)
-                target[0] = relative_target(target[0], src, base)
-            # Word cannot split inside a table cell, list item or footnote.
-            if kind in ('Table', 'Note') or (enclosure is None and kind not in ('Div', 'BlockQuote')):
-                enclosure = kind
-            visit(value.get('c'), path, scopes, False, parent_node, enclosure)
-
-        visit(tree['blocks'], source or self._source, initial, flow=not entry.explicit)
-        entry.assign()
-        return bindings, containers
-
-    def _validate_bindings(self, parsed):
-        from .layouts import mark_flow
-
-        root, tree, plan, containers = mark_flow(parsed, self)
-        self._style_renderers.add(root.renderer)
-        names = frozenset([root.renderer, *(item.name for item in plan.values())])
-        self._check_parameters(root.renderer, root.params, root.path, renderers=names)
-        self._style_keys = set(explicit_style_keys(tree['meta'], defaults=self._docx_defaults))
-        self.layout_bindings = []
-        self.bindings = []
-        self.parts = []
-        for item in containers.values():
-            self._style_renderers.add('layout:' + item.name)
-            self.layout_bindings.append(dict(layout=item.name, path=str(item.path), scope_index=item.index,
-                                             writes=list(item.writes)))
-            declaration = self.layouts[item.name].__typeast_layout__
-            with _layout_parameters(item):
-                if declaration.validate:
-                    declaration.validate(deepcopy(item.params))
-                if declaration.style_keys:
-                    self._style_keys.update(declaration.style_keys(deepcopy(item.params)))
-        for item in plan.values():
-            self._check_parameters(item.name, item.params, item.path)
-            self._style_renderers.add(item.name)
-            self._style_keys.update(explicit_style_keys(item.params, part=True, defaults=self._docx_defaults))
-            self.bindings.append(dict(renderer=item.name,
-                                      section=item.node.explicit, page_break=item.page_break,
-                                      section_role=item.node.role, section_id=item.node.section_id,
-                                      id=item.identifier, path=str(item.path)))
-            if item.outer:
-                self.parts.append(dict(id=item.identifier, path=str(item.path), renderer=item.name))
-        if not self.parts:
-            self.parts.append(dict(path=str(self._source), renderer=root.renderer))
-        return root, tree, plan, containers
+    def _validate_rules(self, parsed, *, preview=False):
+        root, tree, scopes = parsed
+        for source in (root, *scopes.sources):
+            path = source.path if isinstance(source, Template) else source.source_path
+            for check in self._parameter_checks:
+                with extension_boundary('parameter-check', getattr(check, '__qualname__', type(check).__name__), path):
+                    check(tuple(source.params.get('classes', ())), source.params, path)
+        self._plan_rules(scopes, ('transform', 'write', 'layout') if preview else ('transform',))
+        return parsed
 
     def _load_input(self, path, source):
         if isinstance(source, Template):
@@ -839,10 +597,9 @@ class RenderPipeline:
                 return self._parse_input(child, (*parents, path), scope.child(*providers))
 
             ctx = ParserContext(template, self.effective_profile, self._load_input, parse_child,
-                                self._check_parameters, self._parser_renderers, self.default_renderer,
                                 self._reference_dirs,
                                 meta=meta, log=run.log, report=run.report)
-            structural = {'parser': name, 'renderer': template.renderer, 'path': template.path}
+            structural = {'parser': name, 'path': template.path}
             tree = self.parsers[name](ctx)
             for field, expected in structural.items():
                 if getattr(template, field) != expected:
@@ -870,12 +627,12 @@ class RenderPipeline:
         return steps
 
     def _apply_ast_steps(self, stage, steps, parsed):
-        root, tree, plan, containers = parsed
+        root, tree, plan = parsed
         context_type = {'post-parse': PostParseContext, 'pre-render': PreRenderContext}[stage]
         for name, prepare in steps:
             with extension_boundary(stage, name, root.path), self.trace.run(stage, name) as run:
                 meta = self._hook_meta(name, tree['meta'], root.path)
-                ctx = context_type(tree, root.path.parent, plan, meta=meta, log=run.log, report=run.report,
+                ctx = context_type(tree, root.path.parent, tuple(plan.sources), meta=meta, log=run.log, report=run.report,
                                    _progress=self._progress)
                 if prepare(ctx) is not None or ctx.ast is not tree:
                     raise DiagnosticError('invalid_ast', 'AST hooks must edit ctx.ast in place and return None',
@@ -885,13 +642,12 @@ class RenderPipeline:
                 root.params = tree['meta']
                 # Rebuild inside this hook's trace. The next consumer can use
                 # this plan until another callback has had access to the AST.
-                plan, containers = self._scan(root, tree)
-        return root, tree, plan, containers
+                plan = self._scan(root, tree)
+        return root, tree, plan
 
     def _prepare_render(self, parsed, steps):
-        # A pre-render hook can supply bindings required by the final AST.
         parsed = self._apply_ast_steps('pre-render', steps, parsed)
-        return self._validate_bindings(parsed)
+        return self._validate_rules(parsed)
 
     def _load_entry(self, target, *, overrides=None, profile=None):
         self._reset_execution()
@@ -903,7 +659,7 @@ class RenderPipeline:
         parsed, steps = self._parse_loaded_template(root)
         if run_pre_render:
             return self._prepare_render(parsed, steps)
-        return self._validate_bindings(parsed)
+        return self._validate_rules(parsed, preview=True)
 
     def _parse_loaded_template(self, root):
         parsed = self._parse_source(root)
@@ -924,160 +680,52 @@ class RenderPipeline:
         """Run the entry source hooks and parser. Only the parser assembles children."""
         root = self._prepare_source(root)
         self._source = take_source(root.params, root.path)
-        self._parser_renderers = MappingProxyType({n: h.__typeast_renderer__ for n, h in self.renderers.items()})
         tree = self._parse_input(root)
         tree['meta'] = root.params
-        plan, containers = self._scan(root, tree, resolve_resources=True)
+        if names := classes(root.params, root.path):
+            attr = ['', names, []]
+            tree['blocks'] = [dict(t='Div', c=[attr, tree['blocks']])]
+        plan = self._scan(root, tree, resolve_resources=True)
         self._reference_dirs.clear()
-        return root, tree, plan, containers
+        return root, tree, plan
 
     def parse(self, target, *, source_base=None, overrides=None, profile=None):
         """Return Pandoc JSON after source hooks and parsing, before AST hooks and rendering."""
         entry = self._load_entry(target, overrides=overrides, profile=profile)
-        root, tree, _, _ = self._parse_source(entry)
+        root, tree, _ = self._parse_source(entry)
         base = Path(source_base).resolve() if source_base else Path(target).resolve().parent
         meta = with_source(tree['meta'], source_name(self._source, base))
-        if root.renderer != self.default_renderer:
-            meta['renderer'] = root.renderer
         tree['meta'] = to_meta(meta, native=self._native_meta)['c']
         return tree
 
-    def _dispatch_divs(self, value, ctx, base, plan, containers, wrap):
-        """One bottom-up dispatcher for every explicit renderer binding."""
-        if isinstance(value, dict):
-            self._dispatch_divs(value.get('c'), ctx, base, plan, containers, wrap)
-        elif isinstance(value, list):
-            output = []
-            for item in value:
-                if id(item) in containers and id(item) not in plan:
-                    body = containers[id(item)].blocks
-                    self._dispatch_divs(body, ctx, base, plan, containers, wrap)
-                    output.extend(_unbind(item, body))
-                    continue
-                binding = plan.get(id(item))
-                if binding is None:
-                    self._dispatch_divs(item, ctx, base, plan, containers, wrap)
-                    output.append(item)
-                    continue
-                parent = binding.scopes[-1].meta._scope if binding.outer and binding.scopes else ctx.meta._scope
-                scope = parent.child(*binding.providers, binding.params.get('provide'))
-                meta = view(binding.params, 'renderer', binding.name, scope, entry=self._entry_params,
-                            local=binding.params.get('params', {}))
-                child = replace(ctx, blocks=binding.blocks, meta=meta, path=binding.path)
-                blocks = self._invoke_renderer(binding.node, child, base, plan, containers, wrap,
-                                               div_id=binding.identifier)
-                blocks = _unbind(item, blocks)
-                output.extend(wrap(binding, child, blocks) if wrap else blocks)
-            value[:] = output
-
-    def _invoke_renderer(self, node, ctx, base, plan, containers, wrap, *, div_id=None):
-        name = node.name
-        details = dict(source=source_name(ctx.path, base), exports={},
-                       section_role=node.role, section_id=node.section_id)
-        if div_id is not None:
-            details['div_id'] = div_id
-        source = ctx.path
-        with self.trace.renderer(name, details) as callback_timer:
-            if plan or containers:
-                self._dispatch_divs(ctx.blocks, ctx, base, plan, containers, wrap)
-            with extension_boundary('renderer', name, ctx.path), callback_timer as run:
-                ctx.log, ctx.report = run.log, run.report
-                writer = ctx.section = SectionWriter() if node.data is not None else None
-                callbacks = ctx._deferred = []
-                try:
-                    blocks = self._call_renderer(name, ctx)
-                except AttributeError as error:
-                    if writer is None and error.name == 'export' and error.obj is None:
-                        raise DiagnosticError('missing_section', f'Renderer {name!r} has no section to export to',
-                                              path=ctx.path, field='exports',
-                                              hint='Declare section=True or export from an owned descendant.') from error
-                    raise
-                finally:
-                    ctx._deferred = None
-                    exports = writer._close() if writer is not None else {}
-                if callbacks:
-                    ctx._pending.append((name, source, details, callbacks))
-                if exports:
-                    origin = f'{name!r} ({ctx.path}, invocation {node.ordinal}, div {div_id!r})'
-                    node.data.include(origin, ctx.path, exports)
-                    details['exports'].update(exports)
-                self._rendered += 1
-                emit_progress(self._progress, 'work', 'Renderers', current=self._rendered, total=len(plan) + 1)
-                return blocks
-
-    def _call_renderer(self, name, ctx):
-        self.notify(f"Render {name}: {ctx.path}")
-        handler = self.renderers[name]
-        # A decorated method's .render attribute is the original unbound function.
-        callback = handler if ismethod(handler) else handler.render
-        blocks = validate_blocks(callback(ctx))
-        _check_images(blocks)
-        return blocks
-
-    def _finish_deferred(self, tree, pending):
-        """Allow callbacks to complete one another's edits. Validate once after all of them."""
-        for name, path, record, callbacks in pending:
-            with self.trace.deferred(record, len(callbacks)), extension_boundary('defer', name, path):
-                for callback in callbacks:
-                    callback()
-
-        # Without deferred edits the root renderer already validated the final blocks.
-        if not pending:
-            return
-        # With multiple producers there is no reliable way to attribute a bad
-        # shared node to the last callback. Report the document boundary instead.
-        name, path, owner = None, self._source, None
-        if len(pending) == 1:
-            name, path, owner, _ = pending[0]
-        try:
-            with extension_boundary('defer', name, path):
-                validate_document(tree)
-                _check_images(tree['blocks'])
-        except DiagnosticError as error:
-            if owner is not None:
-                owner.update(status='failed', error=str(error))
-                owner['deferred'].update(status='failed', error=str(error))
-            raise
-
-    def render(self, target, *, wrap_part=None, overrides=None, profile=None):
-        """Render a source document to Pandoc JSON."""
-        def outer(binding, ctx, blocks):
-            return wrap_part(ctx, blocks) if binding.outer else blocks
-
-        wrap = outer if wrap_part else None
-        parsed = self._parse_document(target, overrides=overrides, profile=profile)
-        return self._render_ast(parsed, wrap_part=wrap)
+    def render(self, target, *, overrides=None, profile=None):
+        """Return the transformed Pandoc document without invoking any DOCX callbacks."""
+        return self._render_ast(self._parse_document(target, overrides=overrides, profile=profile))
 
     def _render_metadata(self, tree):
         self._style_defaults(tree)
-        meta = tree['meta']
-        meta.pop('render-disable-section', None)
-        return meta
+        return tree['meta']
 
-    def _render_ast(self, parsed, *, wrap_part=None):
-        root, tree, plan, containers = parsed
-        # A pre-render hook can still introduce a binding after preflight.
-        if self._binding_overrides:
-            active = {('renderer', root.renderer)}
-            active.update(('renderer', b.name) for b in plan.values())
-            active.update(('layout', scope.name) for scope in containers.values())
-            for kind, name in sorted(self._binding_overrides - active):
-                extension_logger(self.notify, progress=self._progress).warning(
-                    'Unused override: params.%s.%s has no binding in this document', kind, name)
-        meta = self._render_metadata(tree)
-        styles = ResolvedStyles(meta.get('docx', {}).get('styles', {}))
-        fields = view(meta, 'renderer', root.renderer, Scope(meta.pop('provide', {})), entry=self._entry_params)
-        meta.pop('params', None)
-        ctx = RendererContext(self._source, tree['blocks'], styles=styles, meta=fields)
-        self._rendered = 0
-        emit_progress(self._progress, 'work', 'Renderers', current=0, total=len(plan) + 1)
-        # Resolve entry-relative inputs once, before the first renderer can copy them.
+    check_images = staticmethod(_check_images)
+
+    def _render_ast(self, parsed):
+        root, tree, scopes = parsed
         _resolve_images(tree['blocks'], root.path.parent)
-        try:
-            tree['blocks'] = self._invoke_renderer(plan.root, ctx, root.path.parent, plan, containers, wrap_part)
-            self.notify("Resolve references and deferred renderers")
-            self._finish_deferred(tree, ctx._pending)
-        finally:
-            ctx._pending.clear()
-        tree['meta'] = to_meta(tree['meta'], native=self._native_meta)['c']
+        self._style_defaults(tree, apply=False)
+        TransformPass(self).run()
+        validate_document(tree)
+        _check_images(tree['blocks'])
+        self._check_entry_config(tree['meta'], root.path, 'transform', 'document')
+        final = self._scan(root, tree, previous=scopes)
+        self._plan_rules(final, ('write', 'layout'))
+        self.layout_plan.collect_exports(final)
+        active = {(r.declaration.stage, r.declaration.name) for r in self.rules if r.identifier in self._style_rules}
+        for kind, name in sorted(self._rule_overrides - active):
+            extension_logger(self.notify, progress=self._progress).warning(
+                'Unused override: params.%s.%s has no match in this document', kind, name)
+        meta = self._render_metadata(tree).copy()
+        meta.pop('provide', None)
+        meta.pop('params', None)
+        meta.pop('classes', None)
+        tree['meta'] = to_meta(meta, native=self._native_meta)['c']
         return tree

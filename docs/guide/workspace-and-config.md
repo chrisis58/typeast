@@ -18,7 +18,7 @@ All three create `pyproject.toml`, `.gitignore`, bilingual READMEs, and scoped `
 - **Plugin**: no manuscript is generated; verify registration and run isolated tests with:
 
 ```sh
-typeast inspect renderers reading-note
+typeast inspect rules reading-note
 python -m unittest discover -s tests -v
 ```
 
@@ -46,7 +46,7 @@ Keep `manuscript/` top-level tidy (`AGENTS.md`, `defaults.yml`, `main.md`) and p
 ::: code-group
 
 ```sh [uv]
-uv add "typeast>=0.2.0a5,<0.3"
+uv add "typeast>=0.2.0a6.dev0,<0.3"
 uv run typeast init .
 ```
 
@@ -116,7 +116,7 @@ factory = "typeast_my_report_plugin::Plugin"
 path = "src"
 ```
 
-`path` must stay inside the workspace (no `..`), and code inside the plugin should use relative imports (e.g. `from .renderers import render_note`). Omit `path` when using an installed wheel.
+Keep `path` inside the workspace and use relative imports such as `from .rules import add_label`. Omit `path` to import an installed package. Each listed plugin registers its rules through `install(engine)`. At equal specificity, the later plugin wins for a shared key. See [Selectors and rules](../extending/rules).
 
 ### Select a template {#template-path}
 
@@ -211,7 +211,7 @@ typeast publish manuscript/main.md --profile pdf
 ```
 
 - Set `pre-publish: []` in a profile to clear inherited hooks, or `pre-publish-append` to keep them and add more.
-- Child templates and Divs can define matching `profiles.<name>` blocks for local parameters and `provide`, without changing `parser`, `renderer`, `include`, or `build`.
+- Child sources and Divs can define `profiles.<name>` for local settings and `provide`. Keep `parser`, `include` and `build` outside these local overrides.
 
 ### Per-run overrides (`--set`) {#entry-overrides}
 
@@ -228,11 +228,11 @@ Each `--set` accepts a dotted key path and a YAML value (quote values with space
 
 Keep document content fields (`title`, `author`, `date`) at the top level, and organize extension settings cleanly:
 
-- **Private defaults (`params.<kind>.<name>`)**: scope settings to a specific `parser`, `renderer`, `layout`, or `hook`:
+- **Private defaults** under `params.<kind>.<name>` apply to a `parser`, `transform`, `write`, `layout` or `hook`. For example, the combined starter registers a Transform rule named `reading-note`.
 
 ```yaml
 params:
-  renderer:
+  transform:
     reading-note:
       label: Before the meeting
 ```

@@ -64,7 +64,7 @@ def git_review(ctx):
         'target': target_commit if is_snapshot else (ctx.input.provider or 'working-tree'),
         'scope': 'rendered-body-content',
         'deletions': deletions,
-        'renderer': 'currently installed engine and plugins for both versions',
+        'rendering': 'currently installed engine and plugins for both versions',
         **counts,
     })
     ctx.state['reviewed'] = True

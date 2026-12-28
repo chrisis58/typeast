@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from typeast import RenderEngine, Template, parser, plain, pre_parse, renderer, template_alias
+from typeast import RenderEngine, Template, parser, plain, pre_parse, transform
 from typeast.builtins import assemble
 from typeast.engine import nodes, parse_markdown
 from typeast.engine.diagnostics import DiagnosticError
@@ -32,10 +32,11 @@ class ParserTests(unittest.TestCase):
     def test_markdown_composes_in_place_with_nested_prose_and_layout(self):
         self.write('parts/inner.md', 'Before\n\n[Leaf](child%20file.md){.compose}\n\nAfter')
         self.write('parts/child file.md', 'Child')
-        entry = self.write('entry.md', '# Start\n\n::: {layout="page-layout"}\n\n'
+        entry = self.write('entry.md', '# Start\n\n::: {.page-layout}\n\n'
                            '[Inner](parts/inner.md){.compose}\n\n:::\n\nEnd')
         blocks = RenderEngine().render(entry)['blocks']
-        self.assertEqual([plain(block) for block in blocks], ['Start', 'Before', 'Child', 'After', 'End'])
+        self.assertEqual([plain(block) for block in blocks], ['Start', 'Before\nChild\nAfter', 'End'])
+        self.assertEqual(blocks[1]['c'][0][1], ['page-layout'])
 
     def test_ordinary_links_lists_and_code_are_not_directives(self):
         for tail in ('', '\n\n[Insert](leaf.md){.compose}'):
@@ -75,10 +76,10 @@ class ParserTests(unittest.TestCase):
             blocks = engine.render(entry)['blocks']
         discover.assert_not_called()
         joint.assert_called_once()
-        scan.assert_called_once()
+        self.assertEqual(scan.call_count, 2)  # before Transform and on its final output
         self.assertEqual(blocks[0]['t'], 'Header')
         self.assertEqual(plain(blocks[0]), '文档 1')
-        self.assertEqual(plain(blocks[1:]), 'BodyBody')
+        self.assertEqual(plain(blocks[1:]), 'Body\nBody')
 
     def test_literal_compose_uses_one_reader_and_never_loads_code_samples(self):
         from typeast.engine import pipeline
@@ -133,8 +134,7 @@ class ParserTests(unittest.TestCase):
     def test_invalid_placements_and_paths_report_the_declaring_template(self):
         entry = self.write('entry.md', '[Nested](sub/child.md){.compose}')
         link = '[Leaf](leaf.md){.compose}'
-        for body in ('Text ' + link, '- ' + link, '> ' + link, link + '\n' + link,
-                     '::: {renderer="markdown"}\n\n' + link + '\n\n:::'):
+        for body in ('Text ' + link, '- ' + link, '> ' + link, link + '\n' + link):
             with self.subTest(body=body):
                 child = self.write('sub/child.md', body)
                 with self.assertRaisesRegex(DiagnosticError, 'own paragraph') as exc:
@@ -151,13 +151,12 @@ class ParserTests(unittest.TestCase):
         engine = RenderEngine()
         self.assertEqual(set(engine.parsers), {'composable-markdown'})
         self.assertEqual(engine.default_parser, 'composable-markdown')
-        self.assertEqual(engine.default_renderer, 'markdown')
         self.write('nested/part.md', '---\nparser: composable-markdown\n---\n[Leaf](leaf.md){.compose}')
         self.write('nested/leaf.md', 'A [shared][ref] link.')
         body = '[Part](nested/part.md){.compose}\n\n[ref]: https://example.org'
         entry = self.write('entry.md', body)
         default = engine.parse(entry)
-        self.write('entry.md', '---\nparser: composable-markdown\nrenderer: markdown\n---\n' + body)
+        self.write('entry.md', '---\nparser: composable-markdown\n---\n' + body)
         explicit = engine.parse(entry)
         self.assertEqual(default, explicit)
         link, = nodes(explicit, 'Link')
@@ -184,25 +183,21 @@ class ParserTests(unittest.TestCase):
         run, = report['parsers']
         self.assertEqual(run['composable-markdown']['report'], {'sources': 1})
 
-    def test_composition_alias_requires_explicit_registration(self):
+    def test_unmatched_classes_preserve_composition_and_native_attributes(self):
         self.write('child.md', 'Body')
-        entry = self.write('entry.md', '---\nrenderer: compose\n---\n[Child](child.md){.compose}')
-        with self.assertRaisesRegex(ValueError, 'Unknown renderer'):
-            RenderEngine().render(entry)
-        alias = template_alias('book', parser='composable-markdown', renderer='markdown')
-        entry.write_text('---\nrenderer: book\n---\n[Child](child.md){.compose}', encoding='utf-8')
-        actual = RenderEngine(alias).render(entry)
-        entry.write_text('[Child](child.md){.compose}', encoding='utf-8')
-        self.assertEqual(actual, RenderEngine().render(entry))
+        entry = self.write('entry.md', '---\nclasses: [book]\n---\n::: {#front .part}\n\n[Child](child.md){.compose}\n\n:::')
+        tree = RenderEngine().render(entry)
+        self.assertEqual(tree['blocks'][0]['c'][0], ['', ['book'], []])
+        self.assertEqual(tree['blocks'][0]['c'][1][0]['c'][0], ['front', ['part'], []])
+        self.assertEqual(plain(tree['blocks']), 'Body')
 
     def test_choice_errors_include_the_template_path(self):
         for field, code in [('parser: missing', 'unknown_parser'), ('parser: []', 'invalid_parser'),
-                            ('parser: custom\nrenderer: book', 'parser_conflict')]:
+                            ('renderer: custom', 'invalid_template'), ('layout: book', 'invalid_template')]:
             with self.subTest(field=field):
                 entry = self.write('entry.md', f'---\n{field}\n---\nBody')
                 with self.assertRaises(DiagnosticError) as exc:
-                    alias = template_alias('book', parser='composable-markdown', renderer='markdown')
-                    RenderEngine(alias).render(entry)
+                    RenderEngine().render(entry)
                 self.assertEqual(exc.exception.code, code)
                 self.assertEqual(Path(exc.exception.path), entry)
 
@@ -231,15 +226,16 @@ class ParserTests(unittest.TestCase):
         with self.assertRaisesRegex(DiagnosticError, 'must return a Template'):
             RenderEngine(bad).render(path)
 
-    def test_custom_renderer_consumes_the_composed_tree(self):
-        @renderer('wrapper')
+    def test_custom_transform_consumes_the_composed_tree(self):
+        @transform('.wrapper', name='wrapper', when='leave')
         def wrapper(ctx):
-            ctx.blocks.append({'t': 'Para', 'c': [{'t': 'Str', 'c': 'Tail'}]})
-            return ctx.blocks
+            ctx.node['c'][1].append({'t': 'Para', 'c': [{'t': 'Str', 'c': 'Tail'}]})
+            return None
 
         self.write('leaf.md', 'Body')
-        entry = self.write('entry.md', '---\nrenderer: wrapper\n---\n[L](leaf.md){.compose}')
-        self.assertEqual([plain(b) for b in RenderEngine(wrapper).render(entry)['blocks']], ['Body', 'Tail'])
+        entry = self.write('entry.md', '---\nclasses: [wrapper]\n---\n[L](leaf.md){.compose}')
+        container, = RenderEngine(wrapper).render(entry)['blocks']
+        self.assertEqual([plain(b) for b in container['c'][1]], ['Body', 'Tail'])
 
     def test_repeated_custom_sources_rebind_links_at_parse_time(self):
         class Plugin:
@@ -290,7 +286,7 @@ class ParserTests(unittest.TestCase):
         entry = self.write('entry.md', '[A](a/book.md){.compose}\n\n[B](b/book.md){.compose}')
         for directory in ('a', 'b'):
             self.write(directory + '/book.md', '---\nparser: book\n---\nIndex')
-            self.write(directory + '/sub/inner.md', '---\nlayout: page-layout\n'
+            self.write(directory + '/sub/inner.md', '---\nclasses: [page-layout]\n'
                        'page-numbering: {format: upperRoman}\n---\n[L](../../leaf.md){.compose}')
         self.write('leaf.md', '# Heading {#anchor}\n\n[Here](#anchor)')
         blocks = RenderEngine(book).render(entry)['blocks']
@@ -331,7 +327,7 @@ class ParserTests(unittest.TestCase):
         self.assertEqual([target[0] for _, _, target in nodes(tree['blocks'], 'Link')],
                          ['#' + name for name in anchors])
         plan = inspect_pipeline(root)
-        self.assertEqual(len(plan['parts']), 3)
+        self.assertEqual(len(plan['parts']), 9)  # entry and every composition occurrence
         self.assertEqual(len(plan['templates']), 5)
         self.assertNotIn('replay', plan['templates'][0])
 

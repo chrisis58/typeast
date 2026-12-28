@@ -85,7 +85,7 @@ class PackageIncludeTests(unittest.TestCase):
         self.assertEqual(inspect_pipeline(self.entry, profile='review')['queues']['pre-publish'], ['git-review'])
 
     def test_child_can_read_metadata_but_cannot_change_entry_queue(self):
-        self.preset('chapter.yml', 'build: {post-parse: [missing]}\nrenderer: markdown\n')
+        self.preset('chapter.yml', 'build: {post-parse: [missing]}\nclasses: [chapter]\n')
         self.write('child.md', '---\ninclude: notes::presets/chapter.yml\n---\n# Part\n')
         self.write('main.md', '[Part](child.md){.compose}\n')
         plan = inspect_pipeline(self.entry)

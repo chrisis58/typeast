@@ -14,9 +14,10 @@ class PackageBoundaryTests(unittest.TestCase):
         distribution = metadata.distribution("typeast")
         files = {str(path).replace("\\", "/") for path in distribution.files}
         for module in ("engine/pipeline", "engine/extensions", "engine/validation", "engine/docx_validation",
-                       "workspace/cli",
+                       "engine/rules", "engine/selectors", "engine/sources", "engine/scopes", "engine/tracking",
+                       "builtins/rules/pagination", "builtins/rules/tables", "workspace/cli",
                        "workspace/pipeline",
-                       "builtins/renderers/markdown", "builtins/hooks/git_review", "builtins/hooks/numbered_references",
+                       "builtins/rules/markdown", "builtins/hooks/git_review", "builtins/hooks/numbered_references",
                        "builtins/parsers/composable_markdown",
                        "builtins/parsers/composition", "builtins/parsers/assembly"):
             self.assertIn(f"typeast/{module}.py", files)
@@ -39,9 +40,15 @@ class PackageBoundaryTests(unittest.TestCase):
         self.assertTrue(all(file.startswith('typeast/') for file in modules))
         self.assertEqual({file.split('/')[1] for file in modules},
                          {'__init__.py', '__main__.py', 'engine', 'workspace', 'builtins'})
-        for topic in ('composable-markdown', 'markdown'):
+        for topic in ('composable-markdown', 'running-title', 'keep-together', 'table-header', 'layout'):
             for suffix in ('.md', '.zh-CN.md'):
                 self.assertIn(f'typeast/docs/{topic}{suffix}', files)
+        for obsolete in ('engine/bindings.py', 'engine/keep_together.py', 'docs/markdown.md',
+                         'docs/markdown.zh-CN.md', 'builtins/renderers.py'):
+            self.assertNotIn(f'typeast/{obsolete}', files)
+        self.assertFalse(any('/renderers/' in path or path.endswith('/renderers.py') for path in files))
+        self.assertIn('typeast/workspace/templates/workspace/{{cookiecutter.__slug}}/'
+                      'src/{{cookiecutter.__module}}/rules.py', files)
         self.assertNotIn('typeast/docs/markdown-parser.md', files)
         self.assertNotIn('typeast/docs/markdown-parser.zh-CN.md', files)
         self.assertIn('typeast/presets/review.yml', files)
@@ -60,16 +67,16 @@ class PackageBoundaryTests(unittest.TestCase):
         self.assertFalse(hasattr(workspace, "build"))
         self.assertFalse(hasattr(builtins, "markdown"))
         self.assertIs(engine.RenderEngine().parsers["composable-markdown"], builtins.composable_markdown)
-        self.assertIs(engine.RenderEngine().renderers["markdown"], builtins.render_markdown)
-        self.assertEqual(engine.RenderPipeline().renderers, {})
+        self.assertIn(builtins.running_header, [r.callback for r in engine.RenderEngine().rules])
+        self.assertEqual(engine.RenderPipeline().rules, ())
         workspace_engine = workspace.WorkspaceEngine(ROOT, None, config={})
         self.assertIs(workspace_engine._hooks["git-review"].callback, builtins.git_review)
 
-    def test_core_and_default_renderers_load_without_workspace(self):
+    def test_core_and_default_rules_load_without_workspace(self):
         script = (
             "import sys, typeast\n"
             "engine = typeast.RenderEngine()\n"
-            "assert 'markdown' in engine.renderers and set(engine.parsers) == {'composable-markdown'} and 'expand' not in engine._hooks\n"
+            "assert 'running-title' in [r.declaration.name for r in engine.rules] and set(engine.parsers) == {'composable-markdown'} and 'expand' not in engine._hooks\n"
             "assert 'git-review' not in engine._hooks\n"
             "assert 'typeast.workspace' not in sys.modules\n"
         )

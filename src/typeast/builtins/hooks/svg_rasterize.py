@@ -1,4 +1,4 @@
-"""Rasterize local SVG image targets before dispatch to Markdown renderers."""
+"""Rasterize local SVG image targets before dispatch to Markdown rules."""
 from base64 import b64encode
 from io import BytesIO
 from pathlib import Path

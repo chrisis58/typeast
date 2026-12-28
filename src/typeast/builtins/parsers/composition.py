@@ -5,7 +5,7 @@ import re
 from urllib.parse import unquote, urlsplit
 
 from typeast.engine import Template, nodes
-from typeast.engine.bindings import arguments
+from typeast.engine.sources import div_parameters
 from typeast.engine.diagnostics import DiagnosticError
 from typeast.engine.pipeline import read_markdown
 
@@ -58,13 +58,6 @@ def _directive(block):
     return None
 
 
-def is_layout(block):
-    if block['t'] != 'Div':
-        return False
-    keys = dict(block['c'][0][2])
-    return 'layout' in keys and 'renderer' not in keys
-
-
 def directives(blocks, source, *, providers=None, profile=None):
     """Only whole paragraphs in document flow can be replaced by blocks."""
     for block in blocks:
@@ -74,19 +67,18 @@ def directives(blocks, source, *, providers=None, profile=None):
             if classes != ['compose'] or attrs:
                 raise DiagnosticError('invalid_template', 'Expected {.compose} with an optional #id', path=source)
             yield block, _target(target, source), link, providers
-        elif is_layout(block):
-            # Graph discovery only needs paths. Resolve each lexical layout once
+        elif block['t'] == 'Div':
+            # Graph discovery only needs paths. Resolve each lexical scope once
             # on the joint tree, before its child parsers run.
             layers = providers
             if layers is not None:
-                _, values, _, inherited = arguments(block, source, profile, kind='layout')
-                layers = (*layers, *inherited)
+                values = div_parameters(block, source, profile)
                 if values.get('provide'):
                     layers = (*layers, values['provide'])
             yield from directives(block['c'][1], source, providers=layers, profile=profile)
         elif any('compose' in attr[1] for attr, _, _ in nodes(block, 'Link')):
             raise DiagnosticError('invalid_template', 'A .compose link must occupy its own paragraph '
-                                  'at document level or inside a layout', path=source,
+                                  'at document level or inside a Div', path=source,
                                   hint='Separate [Title](file.md){.compose} from other blocks with blank lines.')
 
 

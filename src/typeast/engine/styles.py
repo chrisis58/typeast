@@ -62,7 +62,7 @@ class StyleSpec:
 
 @dataclass(frozen=True, slots=True)
 class StyleSet:
-    """A named group of Word styles shared by renderer declarations."""
+    """A named group of Word styles shared by rule declarations."""
 
     name: str
     styles: tuple[StyleSpec, ...]
@@ -83,13 +83,10 @@ class StyleSet:
         object.__setattr__(self, 'styles', specs)
 
 
-def explicit_style_keys(meta, *, part=False, defaults=None):
-    """Collect direct style references and explicit document overrides."""
+def explicit_style_keys(meta):
+    """Styles explicitly requested by the document also activate their sets."""
     docx = metadata_mapping(meta.get('docx', {}), 'docx')
-    if defaults:
-        yield from defaults.style_keys(docx, part=part)
-    if not part:
-        yield from metadata_mapping(docx.get('styles', {}), 'docx.styles').keys()
+    return metadata_mapping(docx.get('styles', {}), 'docx.styles').keys()
 
 
 class ResolvedStyles(Mapping):
@@ -120,21 +117,21 @@ class StyleRegistry:
         self.groups = {}
         self.specs = {}
         # Preserve declared dependencies even when global registration clears the scope.
-        self.by_renderer = {}
+        self.by_rule = {}
 
     def copy(self):
         other = StyleRegistry()
         other.groups = self.groups.copy()
         other.specs = self.specs.copy()
-        other.by_renderer = self.by_renderer.copy()
+        other.by_rule = self.by_rule.copy()
         return other
 
     @staticmethod
     def _union(first, second):
         return first | second if first and second else frozenset()
 
-    def add(self, items, renderers=()):
-        scope = frozenset(renderers)
+    def add(self, items, rules=()):
+        scope = frozenset(rules)
         for item in items:
             if isinstance(item, StyleSet):
                 previous = self.groups.get(item.name)
@@ -144,10 +141,10 @@ class StyleRegistry:
                 self.groups[item.name] = item, combined
                 for spec in item.styles:
                     self._add_spec(spec, scope)
-                for renderer in scope:
-                    names = self.by_renderer.get(renderer, ())
+                for rule in scope:
+                    names = self.by_rule.get(rule, ())
                     if item.name not in names:
-                        self.by_renderer[renderer] = (*names, item.name)
+                        self.by_rule[rule] = (*names, item.name)
             elif isinstance(item, StyleSpec):
                 self._add_spec(item, scope)
             else:
@@ -161,11 +158,11 @@ class StyleRegistry:
             scope = self._union(previous[1], scope)
         self.specs[spec.key] = spec, scope
 
-    def active_names(self, renderers, explicit_keys):
+    def active_names(self, rules, explicit_keys):
         return sorted(name for name, (group, scope) in self.groups.items()
-                      if not scope or scope & renderers or any(s.key in explicit_keys for s in group.styles))
+                      if not scope or scope & rules or any(s.key in explicit_keys for s in group.styles))
 
-    def metadata(self, renderers, active_names):
+    def metadata(self, rules, active_names):
         selected = {spec.key for name in active_names for spec in self.groups[name][0].styles}
         return {key: spec.definition() for key, (spec, scope) in self.specs.items()
-                if key in selected or not scope or scope & renderers}
+                if key in selected or not scope or scope & rules}

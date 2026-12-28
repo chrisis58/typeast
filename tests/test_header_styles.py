@@ -7,8 +7,7 @@ import unittest
 
 from docx import Document
 import yaml
-from typeast import RenderEngine, render_docx
-from typeast.engine import nodes
+from typeast import RenderEngine, layout, render_docx, select, transform
 from typeast.workspace import configure_pandoc
 
 
@@ -31,8 +30,17 @@ class HeaderStyleTests(unittest.TestCase):
             'front': {'page-numbering': {'format': 'upperRoman', 'start': 1}},
             'english': {'header': {'style': 'Header EN'}},
             'review': {'header': {'left': 'Anonymous'}}}
+        @transform('.chapter')
+        def title(ctx):
+            ctx.section.export('header-title', ctx.meta['header-title'])
+
+        @layout('.chapter', section=True)
+        def chapter(ctx):
+            pass
+
+        self.engine = RenderEngine(title, chapter)
         for name in ('before', 'inside', 'more', 'after'):
-            self.write(name + '.md', {'header-title': name}, 'Text.')
+            self.write(name + '.md', {'classes': ['chapter'], 'header-title': name}, 'Text.')
 
     def write(self, name, meta, body):
         path = self.root / name
@@ -41,7 +49,7 @@ class HeaderStyleTests(unittest.TestCase):
 
     def scope(self, name, body, fence=':::'):
         params = yaml.safe_dump(self.layouts[name], allow_unicode=True)
-        return (f'{fence} {{layout="page-layout"}}\n\n```{{.yaml .typeast-params}}\n'
+        return (f'{fence} {{.page-layout}}\n\n```{{.yaml .typeast-params}}\n'
                 f'{params}```\n\n{body}\n{fence}')
 
     def entry(self, body):
@@ -63,7 +71,7 @@ class HeaderStyleTests(unittest.TestCase):
         return self.entry(self.scope('outer', front, ':::::'))
 
     def test_style_only_scope_inherits_titles_and_restores_without_restart(self):
-        data = render_docx(self.scoped())
+        data = render_docx(self.scoped(), engine=self.engine)
         snapshot = self.snapshot(data)
         self.assertEqual([row[:2] for row in snapshot], [
             ('Institution\tbefore', 'Header'), ('Institution\tinside', 'Header EN'),
@@ -91,7 +99,7 @@ class HeaderStyleTests(unittest.TestCase):
         field = self.scope('field', '[Inside](inside.md){.compose}')
         english = self.scope('english', literal + '\n\n' + field, '::::')
         path = self.entry(english + '\n\n' + self.scope('outer', '[After](after.md){.compose}'))
-        doc = Document(BytesIO(render_docx(path)))
+        doc = Document(BytesIO(render_docx(path, engine=self.engine)))
         self.assertEqual(doc.sections[0].header.paragraphs[0].text, 'Literal')
         self.assertTrue(doc.sections[1].header._element.xpath('.//w:fldSimple[contains(@w:instr,"STYLEREF 1")]'))
         self.assertEqual(doc.sections[-1].header.paragraphs[0].text, 'Institution\tafter')
@@ -99,8 +107,7 @@ class HeaderStyleTests(unittest.TestCase):
 
     def test_parse_keeps_nested_header_scopes(self):
         tree = RenderEngine().parse(self.scoped())
-        params = [yaml.safe_load(text) for attr, text in nodes(tree['blocks'], 'CodeBlock')
-                  if 'typeast-params' in attr[1]]
+        params = [div.params for div in select(tree, 'Div') if hasattr(div, 'params')]
         self.assertEqual([p['header'] for p in params if 'header' in p],
                          [self.layouts['outer']['header'], self.layouts['english']['header']])
 
@@ -112,24 +119,24 @@ class HeaderStyleTests(unittest.TestCase):
             with self.subTest(header=header):
                 self.layouts['english']['header'] = header
                 with self.assertRaisesRegex(ValueError, 'header'):
-                    render_docx(self.scoped())
+                    render_docx(self.scoped(), engine=self.engine)
 
     def local_entry(self, *, static=False):
         if static:
             self.layouts['outer']['header']['right'] = 'Fixed'
-        self.write('inside.md', {'header-title': 'inside', 'docx': {'header-style': 'Header EN'}}, 'Text.')
+        self.write('inside.md', {'classes': ['chapter'], 'header-title': 'inside', 'docx': {'header-style': 'Header EN'}}, 'Text.')
         parts = '\n\n'.join(f'[{name.title()}]({name}.md){{.compose}}' for name in ('before', 'inside', 'more', 'after'))
         return self.entry(self.scope('outer', self.scope('front', parts), '::::'))
 
     def test_frontmatter_style_is_local_and_preserves_numbering(self):
-        rows = self.snapshot(render_docx(self.local_entry()))
+        rows = self.snapshot(render_docx(self.local_entry(), engine=self.engine))
         self.assertEqual([r[:2] for r in rows], [('Institution\tbefore', 'Header'),
             ('Institution\tinside', 'Header EN'), ('Institution\tmore', 'Header'), ('Institution\tafter', 'Header')])
         for index, row in enumerate(rows):
             self.assertEqual(list(row[2].values()), ['upperRoman', '1'] if index == 0 else ['upperRoman'])
 
     def test_static_header_style_changes_create_boundaries_and_restore(self):
-        rows = self.snapshot(render_docx(self.local_entry(static=True)))
+        rows = self.snapshot(render_docx(self.local_entry(static=True), engine=self.engine))
         self.assertEqual([r[:2] for r in rows], [('Institution\tFixed', 'Header'),
             ('Institution\tFixed', 'Header EN'), ('Institution\tFixed', 'Header'), ('Institution\tFixed', 'Header')])
         self.assertTrue(all('upperRoman' in r[2].values() for r in rows))
@@ -137,8 +144,7 @@ class HeaderStyleTests(unittest.TestCase):
     def test_parse_keeps_child_header_style_local(self):
         tree = RenderEngine().parse(self.local_entry())
         self.assertNotIn('header-style', tree['meta']['docx']['c'])
-        params = [yaml.safe_load(text) for attr, text in nodes(tree['blocks'], 'CodeBlock')
-                  if 'typeast-params' in attr[1]]
+        params = [div.params for div in select(tree, 'Div') if hasattr(div, 'params')]
         self.assertEqual([p['docx']['header-style'] for p in params if 'header-style' in p.get('docx', {})],
                          ['Header EN'])
 

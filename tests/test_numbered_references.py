@@ -8,7 +8,7 @@ from zipfile import ZipFile
 from lxml import etree as ET
 from PIL import Image
 
-from typeast import DiagnosticError, RenderEngine, plain, post_parse, render_docx, renderer
+from typeast import DiagnosticError, RenderEngine, plain, post_parse, render_docx, transform
 from typeast.engine import nodes
 from typeast.workspace import check, init_workspace, inspect_extensions
 
@@ -95,8 +95,8 @@ $$
 
     def test_equation_must_be_the_only_expression_in_a_content_div(self):
         examples = [('eq_inline', '$x$'), ('two', '$$x$$\n\n$$y$$'), ('explanation', '$$x$$\n\nMore.'),
-                    ('suffix', '$$x$$.'), ('eq_named .note', '$$x$$'), ('bound renderer="markdown"', '$$x$$'),
-                    ('page layout="page-layout"', '$$x$$'), ('nested', '> $$x$$')]
+                    ('suffix', '$$x$$.'), ('eq_named .note', '$$x$$'), ('bound .aside', '$$x$$'),
+                    ('page .page-layout', '$$x$$'), ('nested', '> $$x$$')]
         text = '\n\n'.join('::: {#' + attr + '}\n\n' + content + '\n\n:::' for attr, content in examples)
         text += r"""
 
@@ -130,19 +130,19 @@ $$
                          {'equation': 2})
 
     def test_composed_instances_share_an_index_and_keep_their_own_links(self):
-        self.write('---\nrenderer: part\n---\n\n[](#energy) [](#scores)\n\n' + HTML_MATH + '\n\n' + PIPE,
+        self.write('---\nclasses: [part]\n---\n\n[](#energy) [](#scores)\n\n' + HTML_MATH + '\n\n' + PIPE,
                    'child.md')
         source = self.write(ENABLED + '[](#scores) [](#energy)\n\n[One](child.md){.compose #one}\n\n'
                             '[Two](child.md){.compose #two}\n')
         indices = []
 
-        @renderer('part')
+        @transform('.part')
         def part(ctx):
             entries = ctx.meta.inject('numbered-references', default=())
             indices.append([(row['id'], row['kind'], row['number']) for row in entries])
             with self.assertRaises(TypeError):
                 entries[0]['number'] = 10
-            return ctx.blocks
+            return None
 
         tree = RenderEngine(part).render(source)
         expected = [('energy', 'equation', 1), ('scores', 'table', 1),

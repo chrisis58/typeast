@@ -20,14 +20,14 @@ workspace_dir = init_workspace(".")
 source = workspace_dir / "manuscript/main.md"
 config = workspace_dir / "pyproject.toml"
 
-# Preflight validation
+# Preflight the entry, rule plan and hook queues
 check(source)
 
 # Pipeline plan without rendering
-plan = inspect_pipeline(source)
+plan = inspect_pipeline(source, explain="Div.keep-together")
 
 # Catalog / packaged help inspection
-detail = inspect_extensions("renderers", name="markdown", lang="zh-CN", config=config)
+detail = inspect_extensions("rules", name="keep-together", lang="zh-CN", config=config)
 
 # Render post-render DOCX bytes in memory (no files or build report written)
 docx_bytes = render_bytes(source)
@@ -47,8 +47,8 @@ output_path = publish(
 - **`publish(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=(), output=None, progress=None, ...)`** — runs the complete publication pipeline, writes the DOCX and `.build.json`, runs `post-publish` hooks, and returns the actual output `Path`.
 - **`render(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=(), output=None, progress=None)`** — runs through `post-render` and writes an intermediate DOCX to an unused path.
 - **`render_bytes(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=(), progress=None)`** — returns post-render DOCX `bytes` in memory without writing files or reports or resolving publication hooks.
-- **`check(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=())`** — runs through `post-parse`, validates bindings and returns the entry path.
-- **`inspect_pipeline(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=(), ...)`** — returns the structured pipeline plan dictionary.
+- `check(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=())` checks through `post-parse`, validates the rule plan and returns the entry path.
+- `inspect_pipeline(source, *, explain=None, config=None, profile=None, overrides=None, output=None, input=None, skip_hooks=())` returns a plan. Pass a selector to add per-node candidates and the selection result in `plan["explain"]`.
 - **`inspect_extensions(kind=None, *, name=None, config=None, builtins=False, lang="en")`** — queries registered extension metadata and packaged help.
 
 ### Extension options and document inputs
@@ -114,36 +114,37 @@ with output.open("xb") as stream:
     stream.write(data)
 ```
 
-To load custom extensions, call `engine.load_extensions("extensions/notes.py")` before rendering. Pass one or more Python files or directories. For each directory, the engine loads top-level `.py` files in filename order, skipping names that begin with `_` or `.`.
+Workspace plugins are declared in [`pyproject.toml`](../guide/workspace-and-config#local-plugins). For standalone Python use, pass decorated functions to the constructor or call `engine.register(...)`.
 
-- **`RenderEngine(progress=None)`** — pre-registers `RENDER_EXTENSIONS` (`composable-markdown`, `markdown`, `page-layout`, `blank-compact`, `numbered-references`, `svg-rasterize`).
-- **`RenderPipeline(*handlers, default_parser=None, default_renderer=None, progress=None)`** is available from `typeast.engine`. It starts with an empty registry and accepts handlers from the caller.
+- `RenderEngine(*handlers, progress=None)` loads the built-in parser, rules and rendering hooks before registering your callbacks.
+- `RenderPipeline(*handlers, default_parser=None, progress=None)` starts with an empty registry. Import either class from `typeast`.
 - **`render_docx(source, *, engine=None, output_dir=None, overrides=None, profile=None)`** — renders DOCX bytes and rebases local attachment links relative to `output_dir` (defaults to the entry directory).
-- **`engine.trace`** — in-memory trace exposing `.parsers`, `.hooks`, `.renderers`, and `.layouts` after a render (including partial failure traces on exceptions).
+- `engine.trace` exposes `.parsers`, `.hooks`, `.rules` and `.layouts`. Rule records follow execution order. Layout records cover physical sections.
 - **`engine.active_style_sets`** — set of active style set names after resolution.
-- **`engine.source_parameters(template, tree)`** — extracts `(source_path, parameters)` pairs for the entry and bindings in order without running hooks or renderers.
+- `engine.parse(source)` returns the assembled Pandoc AST before AST hooks. `engine.render(source)` returns the transformed AST. Call `render_docx(...)` to execute native Write and Layout callbacks.
 
 ### Defaults for a standalone pipeline {#pipeline-defaults}
 
-`RenderEngine` selects the built-in `composable-markdown` parser and `markdown` renderer. A standalone `RenderPipeline` can use any registered names.
+`RenderEngine` defaults to `composable-markdown`. A standalone pipeline only needs a parser to convert input to a tree. Register any number of [selector rules](../extending/rules).
 
 ```python
-from typeast import parser, renderer
+from typeast import parser, select, transform
 from typeast.engine import RenderPipeline, parse_markdown
 
 @parser("source")
 def source(ctx):
     return parse_markdown(ctx.template.body, ctx.template.path.parent)
 
-@renderer("body")
-def body(ctx):
-    return ctx.blocks
+@transform("Div.draft")
+def omit_drafts(ctx):
+    return []
 
-engine = RenderPipeline(source, body, default_parser="source", default_renderer="body")
+engine = RenderPipeline(source, omit_drafts, default_parser="source")
 tree = engine.render("note.md")
+headers = select(tree, "Header")
 ```
 
-With a single registered parser or renderer, you may omit its default. When several are available, specify a default name or make the selection in the template. Omitted alias targets use the pipeline defaults. Unbound text inside a local layout uses the default renderer. Registration order never determines the choice.
+A single registered parser is the implicit default. With multiple parsers, set `default_parser` or select one in the template. Nodes that match no rule pass through to Pandoc.
 
 `typeast.engine.nodes(tree, kind)` yields each matching node's `c` value in document order. A tag without `c`, such as `Space`, `SoftBreak` or `HorizontalRule`, yields one `None` per occurrence. For example, `sum(1 for _ in nodes(tree, "Space"))` counts space nodes.
 
@@ -151,10 +152,10 @@ With a single registered parser or renderer, you may omit its default. When seve
 
 Import extension building blocks directly from top-level `typeast`:
 
-- **Decorators**: `input_provider`, `parser`, `renderer`, `layout`, `pre_parse`, `post_parse`, `pre_render`, `post_render`, `pre_publish`, `post_publish`
-- **Aliases, options & styles**: `template_alias`, `CliOption`, `Metadata`, `BuildInput`, `StyleSpec`, `StyleSet`, `LayoutTarget`
-- **Contexts, results, diagnostics & events**: `Template`, `ParserContext`, `RendererContext`, `RendererResult`, `LayoutContext`, `PreParseContext`, `PostParseContext`, `PreRenderContext`, `PostRenderContext`, `PrePublishContext`, `PostPublishContext`, `PostPublishResult`, `DiagnosticError`, `ProgressEvent`
-- **Engine & helpers**: `RenderEngine`, `render_docx`, `edit_bindings`, `plain`, `resource_path`, `image_target`
+- **Decorators** `input_provider`, `parser`, `transform`, `write`, `layout`, `pre_parse`, `post_parse`, `pre_render`, `post_render`, `pre_publish`, `post_publish`
+- **Options and styles** `CliOption`, `Metadata`, `BuildInput`, `StyleSpec`, `StyleSet`, `LayoutTarget`
+- **Contexts and results** `Template`, `ParserContext`, `TransformContext`, `WriteContext`, `LayoutContext`, `PreParseContext`, `PostParseContext`, `PreRenderContext`, `PostRenderContext`, `PrePublishContext`, `PostPublishContext`, `PostPublishResult`, `DiagnosticError`, `ProgressEvent`
+- **Engine and helpers** `RenderEngine`, `RenderPipeline`, `render_docx`, `select`, `plain`, `resource_path`, `image_target`
 - **Composition helper** (`typeast.builtins`): `assemble(ctx, children)`
 - **Word layout helper** (`typeast.workspace.word`): `AppliedWordLayout(data)`
 - **DOCX XML diff helper** (`typeast.builtins.hooks.docx_diff`): `compare_docx(baseline_bytes, target_bytes, base_label="baseline", deletions="comments")`

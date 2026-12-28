@@ -21,11 +21,11 @@ Typeast 提供两套面向脚本、CI 流水线和 AI Coding Agent 的结构化 
 - `elapsed_seconds` 从选择输入计时，直到最后一个实际执行的动作结束，包含 PDF 导出。CLI 发布摘要使用同一数值。`generated_utc` 记录当前报告的生成时间。
 - `stage_timings_seconds` 记录工作区连续执行的五个阶段。Rich 展示的已结束阶段耗时与这里一致。除舍入误差外，各阶段耗时之和等于 `elapsed_seconds`。
 - `timings_seconds` 按操作名称汇总耗时。例如多次调用 `export-pdf` 的耗时累加到 `Post-publish: export-pdf`，每次调用的明细见 `hooks`。嵌套操作的计时有重叠，直接求和会重复计算。
-- `style_sets` — 实际激活的样式集排序列表（比预检更准确，因为 `pre-render` 可能改动绑定）。
+- `style_sets` 列出实际激活的样式集。`pre-render` 或 Transform 可能改变规则的匹配结果。
 - `parsers` — 按启动顺序记录解析器调用（`source`、`status`、`elapsed_seconds`、`report`）；联合读取记为一次 `composable-markdown`，叶模板出现次数记在 `report.sources`。
 - `hooks` — 按阶段分组记录实际执行的 Hook（重复步骤各自单独计时）。
-- `renderers` — 按文档顺序组织的渲染器调用树，以入口渲染器为根。
-- `layouts` — 按声明顺序记录执行的布局绑定，按绑定汇总覆盖的物理 Word 节与累计耗时。
+- `rules` 按执行顺序记录 Transform 和 Write 调用。
+- `layouts` 按作用域汇总各物理 Word 节上的 Layout 调用。
 - `post_publish` 记录发布后动作的状态和派生产物 `outputs`。失败的动作保留 `error` 文本和 `diagnostic` 结构化诊断。
 - `intermediate_output` — 启用 `--keep-intermediate` 时保留的中间稿路径。
 
@@ -40,7 +40,7 @@ Typeast 提供两套面向脚本、CI 流水线和 AI Coding Agent 的结构化 
 | `INIT` | 选择输入、初始化工作区并检查 Pandoc |
 | `LOAD` | 加载入口模板并确定生效的 profile |
 | `PARSE` | 执行 `pre-parse`、解析文档、扫描 AST，直到 `post-parse` 完成 |
-| `RENDER` | 执行 `pre-render`、校验绑定、渲染 AST、执行延迟回调、生成 DOCX 并应用版式，直到 `post-render` 完成 |
+| `RENDER` | 执行 `pre-render`、Transform 和延迟回调，经 Pandoc 转换后执行 Write、Layout 和 `post-render` |
 | `PUBLISH` | 按需保留中间文件、执行 `pre-publish`、写入成品并执行 `post-publish` |
 
 例如，`pre-render` 中的 SVG 栅格化耗时计入 `Render document`，也包含在所属的 `RENDER` 阶段内。各项 `Post-render: <名称>` 同样属于 `RENDER`。只看解析器回调的耗时，查阅 `parsers`。要把解析前后的 Hook 一并计入，查阅 `Parse document`。
@@ -85,43 +85,36 @@ Typeast 提供两套面向脚本、CI 流水线和 AI Coding Agent 的结构化 
       {"expand-macros": {"elapsed_seconds": 0.35, "status": "completed", "report": {"expanded": 3}}}
     ]
   },
-  "renderers": [
+  "rules": [
     {
-      "markdown": {
-        "source": "intro.md",
-        "elapsed_seconds": 0.03,
-        "status": "completed",
-        "section_role": "container",
-        "section_id": null,
-        "exports": {},
-        "report": {},
-        "children": [
-          {"callout": {"source": "intro.md", "div_id": "tip", "section_role": "leaf", "section_id": 0, "elapsed_seconds": 0.01, "status": "completed", "exports": {}, "report": {"kind": "tip"}}},
-          {"callout": {"source": "intro.md", "div_id": "", "section_role": "leaf", "section_id": 1, "elapsed_seconds": 0.02, "status": "completed", "exports": {}, "report": {"kind": "note"}}}
-        ]
-      }
+      "source": "intro.md",
+      "node": "Document",
+      "index": 0,
+      "id": "",
+      "stage": "transform",
+      "name": "running-title",
+      "selector": ":root",
+      "key": "page.title",
+      "plugin": "typeast.builtins",
+      "when": "leave",
+      "report": {},
+      "status": "completed",
+      "elapsed_seconds": 0.000221
     }
   ],
   "layouts": [
-    {"label": {"source": "parts/notes.md", "sections": [2, 3], "section_ids": {"3": 2}, "elapsed_seconds": 0.002, "report": {"2": {"labels": 3}}}}
+    {"reading-header": {"source": "intro.md", "sections": [0], "elapsed_seconds": 0.000523, "report": {}, "section_ids": {"0": 1}}}
   ]
 }
 ```
 
-### 按执行顺序遍历 `renderers` 树
+### 查看单次规则调用
 
-子节点先于父节点执行。每个 Renderer 的 `elapsed_seconds` 只统计自身回调。登记了 [`ctx.defer()`](../extending/lifecycle-and-hooks#deferred-rendering) 的调用会额外记录 `deferred.count`、`deferred.elapsed_seconds` 和 `deferred.status`。回调失败后可在 `engine.trace.renderers` 查看所属调用及 `deferred.error`。
+`rules` 按实际调用顺序排列。Transform 的 `when` 为 `enter` 或 `leave`。节点 `index` 属于本轮遍历，替换子树后可能改变。识别内容时结合来源文件、原生 ID 和选择器。`elapsed_seconds` 记录回调本身的耗时。登记[延迟操作](../extending/lifecycle-and-hooks#deferred-rendering)时，`deferred` 单独记录数量、状态和耗时。
 
 ```python
-def renderer_calls(nodes):
-    for node in nodes:
-        name, record = next(iter(node.items()))
-        yield from renderer_calls(record.get("children", ()))
-        yield name, record
-
-
-for name, record in renderer_calls(data["renderers"]):
-    print(name, record["source"], record["report"])
+for call in data["rules"]:
+    print(call["stage"], call["name"], call["source"], call["node"], call["elapsed_seconds"])
 ```
 
 ### 读取 `layouts` 记录
@@ -129,7 +122,7 @@ for name, record in renderer_calls(data["renderers"]):
 - `sections` 按调用顺序列出从 0 开始的物理 Word 节序号（首项对应 `ctx.is_first`）。
 - `section_ids` 将十进制物理节序号字符串映射到不同的逻辑 `section_id`（无归属时为 `null`）。可用 `record.get("section_ids", {}).get(str(index), index)` 换算。
 - `report` 按物理节序号字符串存放非空的逐节 `ctx.report`。
-- 未命中的布局绑定不会出现在最终报告中；失败时内存中的 `engine.trace.layouts` 保留 `status: "failed"`、`failed_section`、`error` 及失败前已收集的统计。
+- 未执行的布局不会写入报告。失败时，`engine.trace.layouts` 保留 `status: "failed"`、`failed_section`、`error` 和已收集的报告。
 
 ---
 
@@ -163,20 +156,23 @@ for name, record in renderer_calls(data["renderers"]):
 | `output_exists`、`scaffold_error` | 已有 `[tool.typeast]`、目标目录或模板路径冲突，或工作区生成失败 |
 | `workspace_not_found`、`invalid_workspace`、`invalid_toml` | `pyproject.toml` 路径、TOML 语法、`[tool.typeast]` 结构与字段类型 |
 | `invalid_template` | 模板错误，含 `defaults.yml`、引入文件或 Markdown frontmatter 中的 YAML 语法 |
-| `invalid_params`、`invalid_renderer_params` | `params.<类别>.<名称>` 结构、`.typeast-params` 映射、键类型、Div 属性冲突或扩展参数值 |
+| `invalid_params`、`invalid_classes` | 检查 `params.<类别>.<名称>` 映射、参数代码块、Div 属性和 `classes` 列表 |
 | `unknown_option`、`invalid_option` | `init` 选项或扩展声明的 CLI 选项、类型与可选值 |
 | `unknown_input`、`invalid_input`、`missing_source` | 输入提供器名称、选择值与入口文件路径 |
-| `unknown_parser`、`unknown_renderer`、`unknown_layout`、`unknown_hook`、`wrong_hook_stage`、`inactive_hook`、`unknown_style_set` | 同 `--config` 下的扩展目录、Hook 所属阶段、profile 队列与 `--skip-hook` |
-| `missing_parser`、`missing_renderer` | 独立 `RenderPipeline` 无法推断默认处理器，请显式指定注册名 |
+| `unknown_parser`、`unknown_transform`、`unknown_write`、`unknown_layout`、`unknown_rule`、`unknown_hook` | 核对当前工作区的扩展清单和参数命名空间 |
+| `wrong_hook_stage`、`inactive_hook` | 核对 Hook 队列、profile 和 `--skip-hook` |
+| `missing_parser` | 选择解析器或在管线中设置 `default_parser` |
+| `invalid_selector`、`ambiguous_rule`、`rule_conflict` | 检查选择器语法、规则标识符、键和优先级 |
 | `unknown_profile`、`invalid_profile`、`unknown_build_option`、`invalid_queue`、`invalid_override` | Profile 名称（禁止嵌套 `build.profile`）、`build` 键名与列表类型、`--set` 路径/YAML 值或 API `overrides` |
 | `frozen_entry_config` | 回调在加载后改写了入口保留字段（`build`、`profiles`、`include`），检查报错回调与 `field` |
 | `template_cycle` | `.compose` 组合或 YAML `include` 出现循环引用 |
 | `plugin_load_error`、`plugin_init_error` | 本地插件 `path` 与相对导入、外部包安装状态、`module::callable` 工厂写法与 `options` |
 | `documentation_error` | 包名、`docs` 资源路径及 UTF-8 编码 |
 | `extension_failed`、`io_error` | 按 `stage`、`extension` 与 `path` 定位失败回调或文件 I/O 错误 |
-| `invalid_ast`、`invalid_parser_result`、`invalid_renderer_result` | 沿 `field` 定位解析器、Hook、渲染器或延迟回调中结构有误的 Pandoc 节点 |
+| `invalid_ast`、`invalid_parser_result`、`invalid_transform_result`、`ambiguous_node` | 根据 `field` 和 `stage` 定位错误或复用的节点 |
+| `unsupported_write_target`、`docx_mapping_invalid`、`invalid_write_result` | 核对目标类型、Word 对象范围和 Write 回调返回值 |
 | `invalid_docx`、`read_only_violation` | [DOCX 包校验](../extending/word-and-postprocess#docx-integrity)（含脚注图片关系）或 `read_only=True` Hook 返回了改动后的字节 |
-| `layout_conflict`、`invalid_page_boundary`、`missing_section` | 布局写入目标重叠、单元格/脚注内分页，或在无节容器中调用 `ctx.section.export` |
+| `layout_conflict`、`invalid_layout_params`、`invalid_section_boundary`、`invalid_section_export` | 核对写入目标冲突、选项、文档级 Div 和节导出值 |
 
 #### 非阻断警告码（`.build.json` 中的 `warnings[]`）
 

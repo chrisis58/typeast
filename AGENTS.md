@@ -47,11 +47,11 @@ uv run --project ../typeast --no-sync typeast publish manuscript/main.md
 ## 3. 内置帮助与 VitePress 文档站（SSOT）
 
 - **`src/typeast/docs/` 是单一事实来源**：其中的 `*.md` / `*.zh-CN.md` 与 `pipeline*.svg` 同时供 wheel 内 `typeast inspect` 离线读取，并由 `docs/scripts/sync-builtins.mjs` 自动同步到 VitePress 文档站。**不要直接编辑**同步生成的 `docs/builtins/<topic>.md`、`docs/zh-CN/builtins/<topic>.md` 与 `docs/public/images/pipeline*.svg`。
-- **内置扩展帮助契约**（受 `tests/test_inspection.py` 校验）：每个内置解析器、渲染器、布局和 Hook 都应声明 `summary` 和 `docs="typeast::docs/<topic>.md"`，并在同目录维护 `<topic>.zh-CN.md`，保留 `# 标题` 及顶部双语链接行。重建 wheel 后可用以下命令抽查：
+- **内置扩展帮助契约**（受 `tests/test_inspection.py` 校验）：每个内置解析器、选择器规则和 Hook 都应声明 `summary` 和 `docs="typeast::docs/<topic>.md"`，并在同目录维护 `<topic>.zh-CN.md`，保留 `# 标题` 及顶部双语链接行。重建 wheel 后可用以下命令抽查：
 
 ```sh
 uv run --no-sync typeast inspect --builtins
-uv run --no-sync typeast inspect renderers markdown --builtins --lang zh-CN
+uv run --no-sync typeast inspect rules running-title --builtins --lang zh-CN
 ```
 
 - **文档站独立构建**：`docs/` 仅用于 VitePress 站点（自带 `docs/package.json`），**不得打入 Python wheel**。修改文档或 `src/typeast/docs/` 后运行 `pnpm --dir docs run build` 确认同步成功且无死链；推送到 `main` 由 `.github/workflows/docs.yml` 自动部署到 GitHub Pages。
@@ -64,8 +64,8 @@ uv run --no-sync typeast inspect renderers markdown --builtins --lang zh-CN
 | Starter | 生成内容 | 验收 |
 | --- | --- | --- |
 | `manuscript`（默认） | 原稿和共享样式，无本地源码、测试和打包后端 | 对 `manuscript/main.md` 执行 `check` 和 `publish` |
-| `plugin` | 独立 Python 插件包与隔离测试，无原稿目录 | 检查 `inspect renderers reading-note`、`tests/test_plugin.py` 与插件 wheel |
-| `combined` | 原稿、本地插件与隔离测试，示例原稿调用本地渲染器 | 同时检查原稿构建和插件测试 |
+| `plugin` | 独立 Python 插件包与隔离测试，无原稿目录 | 检查 `inspect rules reading-note`、`tests/test_plugin.py` 与插件 wheel |
+| `combined` | 原稿、本地插件与隔离测试，示例原稿匹配本地规则 | 同时检查原稿构建和插件测试 |
 
 在安装新 wheel 后运行 `uv run --no-sync python -m unittest discover -s tests -p test_workspace_template.py -v`，覆盖 `en` 和 `zh-CN` 共六种组合。检查 `init .` 保留已有项目配置，预览只列出实际写入的文件。插件模板的 `init --json` 返回 `entry: null`，其他两种返回示例原稿路径。所有文档命令都要显式传入模板路径。
 

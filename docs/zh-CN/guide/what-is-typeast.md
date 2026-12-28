@@ -19,7 +19,7 @@ Typeast 尤其适合**学位论文与研究报告**、**技术规格书**、**�
 
 ### 让作者和开发者专注于内容
 
-延续 Markdown 易读、易改的初衷。写下 `## 研究方法` 就表达了标题的内容与层级；可复用的渲染器和[共享样式](./styling-and-layout)统一决定它在 Word 中的外观。出版方调整标题间距时，改一处样式即可覆盖全部章节。
+延续 Markdown 易读、易改的初衷。写下 `## 研究方法` 就表达了标题的内容与层级。可复用的规则和[共享样式](./styling-and-layout)统一决定它在 Word 中的外观。出版方调整标题间距时，改一处样式即可覆盖全部章节。
 
 ### 作者对内容负责
 
@@ -73,7 +73,7 @@ build:
 在工作区根目录，一条命令即可完成预检、草稿预览或正式发布：
 
 ```sh
-typeast check manuscript/main.md                      # 预检组合链接、绑定与队列
+typeast check manuscript/main.md                      # 预检组合链接、规则与队列
 typeast publish manuscript/main.md --profile draft    # 快速草稿（跳过 Word 与 Git 差异）
 typeast publish manuscript/main.md                    # 完整发布并生成 .build.json 报告
 ```

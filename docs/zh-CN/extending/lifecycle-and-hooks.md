@@ -1,32 +1,26 @@
 # 生命周期 Hook、样式集与打包
 
-本页覆盖扩展注册、解析器与分节归属、六阶段 Hook 契约、边界校验、`StyleSet` 自动依赖收集，以及随插件 wheel 分发双语帮助的最佳实践。
+本页介绍注册、解析器、生命周期 Hook、样式和帮助资源。Transform、Write 和 Layout 的匹配与执行见[选择器与规则](./rules)。
 
-九类回调上下文均提供 `ctx.meta`（`get`、`param`、`inject`）。`CliOption` 选项、输入提供器与嵌套渲染见[元数据与命令行参数](./metadata-and-cli)。
+各阶段的回调上下文均提供 `ctx.meta`（`get`、`param`、`inject`）。命令行选项、值的提供与嵌套作用域见[元数据与命令行参数](./metadata-and-cli)。
 
 ## 统一注册原则
 
-从顶层 `typeast` 导入装饰器与上下文类型，在 `Plugin.install(engine)` 中通过 `engine.register(...)` 一次性批量注册：
+使用 `[[tool.typeast.plugins]]` 加载插件。从 `typeast` 顶层导入装饰器和上下文类型，在 `Plugin.install(engine)` 中统一注册回调。
 
 ```python
-engine.register(
-    my_parser,
-    my_alias,
-    my_renderer,
-    my_layout,
-    my_hook,
-)
+engine.register(my_parser, my_transform, my_write, my_layout, my_hook)
 ```
 
-- 处理器可以是函数、插件实例的绑定方法（共享构造参数），或实现 `render(ctx)` 的无参渲染器类。
-- 批量注册具备原子性：任意一项重名或样式键冲突时，整批均不登记。
+- 可以使用函数或插件实例上的绑定方法，通过构造函数传入共享设置。
+- 注册失败会回滚整批注册。同一个插件内避免重名，样式键也应保持唯一。
 - 建议为扩展名、`ctx.state` 键名与 `StyleSet` 名称统一加插件前缀（如 `acme.body`、`acme-check`）。
 - 保持模块导入、插件构造及 `pre-parse` / `post-parse` 轻量无副作用——`typeast inspect` 与 `typeast check` 会调用它们。
 
-## 解析器、模板别名与渲染器分节
+## 解析器与文档分节
 
 ```python
-from typeast import parser, template_alias
+from typeast import parser
 from typeast.builtins import assemble
 
 
@@ -34,14 +28,10 @@ from typeast.builtins import assemble
 def chapter_list(ctx):
     paths = [line.strip() for line in ctx.template.body.splitlines() if line.strip()]
     return assemble(ctx, paths)
-
-
-chapters = template_alias("chapters", parser="chapter-list", renderer="markdown")
 ```
 
-- **`ParserContext`** 提供 `ctx.template`、`ctx.profile`、`ctx.log`、`ctx.report`、`ctx.load_template(source, relative_to=...)` 和 `ctx.parse(child, providers=...)`。返回合法的 Pandoc JSON 字典（解析普通 Markdown 可调用 `typeast.engine.parse_markdown(text, base_dir)`）。
-- **`template_alias(name, parser=..., renderer=...)`** 让模板只需写 `renderer: chapters` 即可同时选中解析器与渲染器（若同时声明冲突的 `parser:`，预检报错）。
-- **渲染器分节归属**：`@renderer("chapter", section=True, page_break="all")` 创建覆盖全部后代的逻辑 Word 节（`page_break` 支持 `"before"`、`"after"`、`"all"`、`"none"`）。未覆盖的叶节点获得连续节，普通容器满足 `ctx.section is None`。嵌入实例可设 `render-disable-section=true` 取消独立节隔离与隐含分页；相邻分页请求自动合并。
+- 入口可用 `parser: chapter-list` 选择解析器。`ParserContext` 提供 `template`、`profile`、`log`、`report`、`load_template(source, relative_to=...)` 和 `parse(child, providers=...)`。请返回 Pandoc JSON 文档。
+- 给文档级 Div 添加类名并注册 `@layout("Div.chapter", section=True)` 即可分节。详见[页面布局](/zh-CN/builtins/layout)。
 
 ### 解析器元数据 {#parser-metadata}
 
@@ -77,47 +67,47 @@ Python 装饰器使用下划线（`@pre_parse`），YAML `build` 队列使用连
 
 ### 冻结的入口配置
 
-Typeast 在加载阶段确定 profile、输出路径和 Hook 队列。`@pre_parse` 可返回新 `Template`（通过 `Template.parser` / `Template.renderer` 切换处理器），解析器与 AST Hook 可修改含 `provide` 和 `docx` 在内的内容元数据。若扩展修改保留的 `build` 配置、补回已消费队列或重新声明 `profiles`/`include`，会触发 `frozen_entry_config` 并指出回调名与字段。
+Typeast 在加载阶段确定 profile、输出路径和 Hook 队列。`pre-parse` 可以返回新的 `Template` 并设置 `Template.parser`。加载后再修改构建计划、profile 或 include 会触发 `frozen_entry_config`。
 
-### 在 AST Hook 中编辑顶层绑定
+### 在 AST Hook 中处理来源元数据
 
-在 `@post_parse` 或 `@pre_render` 中，通过 `edit_bindings(ctx)` 简洁地读取或规范化顶层 Div 绑定：
+用 `ctx.select("Div.note")` 查询整棵树。在 `post-parse` 或 `pre-render` 中，`ctx.sources` 可以访问每次引入文稿的来源数据。
 
 ```python
-from typeast import edit_bindings, post_parse
+from typeast import post_parse
 
 
 @post_parse("trim-labels")
 def trim_labels(ctx):
-    with edit_bindings(ctx) as bindings:
-        for renderer_name, params, blocks in bindings:
-            if renderer_name == "reading-note" and isinstance(params.get("label"), str):
-                params["label"] = params["label"].strip()
+    for source in ctx.sources:
+        label = source.params.get("label")
+        if isinstance(label, str):
+            source.params["label"] = label.strip()
 ```
 
-正常退出上下文自动写回修改；更深层嵌套的 Div 请直接编辑 `ctx.ast["blocks"]`（避免同一步骤中通过两种视图改同一字段）。
+来源节点是带有 `source_path` 和 `params` 的 Div。保留原节点即可保留来源关联。入口元数据通过 `ctx.ast["meta"]` 编辑。
 
 ### 扩展执行边界校验 {#ast-validation}
 
-Typeast 在每次解析器返回、`post-parse`/`pre-render` Hook 结束以及渲染器返回块列表时，都会先做结构校验再交给下游：
+Typeast 校验解析结果、每次 AST Hook 执行后的文档、Transform 返回的替换节点，以及延迟操作完成后的最终 AST。
 
 - AST Hook 须就地修改 `ctx.ast` 并返回 `None`。
 - 保持 Pandoc API 版本数组、元数据映射、带类型标记的块列表、属性三元组和链接目标结构完整。
-- 校验失败立即中止构建，并生成[结构化诊断](../reference/cli#extension-diagnostics)指向最内层出错的 `stage`、`extension`、`path` 与 `field`（同样覆盖布局的 `writes`/`validate`/`style_keys`、`parameter-check` 与 `input` 提供器）。Python 调用方可捕获 `typeast.DiagnosticError` 并调用 `error.as_dict()`。
+- [结构化诊断](../reference/cli#extension-diagnostics) 标明失败的阶段和扩展，并在可用时给出来源路径及字段。
 
 ### 延迟回填与校验 {#deferred-rendering}
 
-需要等待全文渲染完成后才能执行的跨章节工作，可在渲染器中通过 `ctx.defer(callback)` 登记无参回调。所有渲染器自底向上返回后，引擎按登记顺序执行回调原地补全节点，再统一校验最终 AST 与图片路径。
+跨章引用可以在 Transform 规则中通过 `ctx.defer(callback)` 登记无参回调。遍历结束后，引擎按登记顺序执行，再校验最终 AST 并匹配 Write 规则。
 
 - 延迟回调内部不可继续登记新回调。
-- 异常报告 `stage="defer"` 与登记渲染器及来源；执行计数与错误记录在[构建报告](../reference/build-report)及 `engine.trace.renderers` 中。
+- 失败时报告 `stage="defer"`、登记规则及来源。详见 `engine.trace.rules` 和[构建报告](../reference/build-report)。
 
 ## 样式集（`StyleSet`）与自动注册
 
 用 `StyleSpec` 声明样式并打包为具名 `StyleSet`：
 
 ```python
-from typeast import StyleSet, StyleSpec, renderer
+from typeast import StyleSet, StyleSpec, transform
 
 BODY = StyleSpec(
     "Example Body",
@@ -128,12 +118,13 @@ BODY = StyleSpec(
 BODY_STYLES = StyleSet("example.body", styles=(BODY,))
 
 
-@renderer("example", styles=(BODY_STYLES,))
-def render_example(ctx):
-    return [BODY.wrap(ctx.blocks)]
+@transform("Div.example", when="leave", styles=(BODY_STYLES,))
+def apply_body_style(ctx):
+    blocks = ctx.node["c"][1]
+    blocks[:] = [BODY.wrap(blocks[:])]
 ```
 
-- **自动激活**：注册 `render_example` 时自动登记 `BODY_STYLES`，并在实际使用 `example`（或其别名）时激活；直接调用 `engine.register(BODY_STYLES)` 则全局生效。
+- 规则匹配时自动激活 `BODY_STYLES`。需要全局启用时，单独调用 `engine.register(BODY_STYLES)`。
 - **YAML 显式覆盖自动激活**：在 YAML 中覆盖 `docx.styles.<key>` 或选择页眉样式时，包含该键的已注册样式集会自动激活。
 - **共享实例与运行时读取**：跨模块复用同一个 `StyleSet`/`StyleSpec` 对象（重名或样式键冲突会拒绝整批注册）；在回调中用 `ctx.styles[key]` 和 `ctx.styles.display_name(key)` 读取。
 - **合并优先级**：Python `StyleSpec` 默认值 < 工作区 `defaults` < 入口 `include` < 入口 `docx.styles`。
@@ -143,15 +134,15 @@ def render_example(ctx):
 ### 自定义参数校验器
 
 ```python
-def validate_params(name, params, path, *, renderers):
-    if params.get("strict") and "my-bibliography" not in renderers:
-        raise ValueError(f"{path}: strict mode requires my-bibliography")
+def validate_params(classes, params, path):
+    if "review" in classes and not params.get("reviewer"):
+        raise ValueError(f"{path} requires a reviewer")
 
 
 engine.register_parameter_check(validate_params)
 ```
 
-`renderers` 包含入口留存的全部渲染器名称（单独校验绑定时为空集合）；发现冲突时抛出 `ValueError`。
+回调依次接收来源的类名元组、元数据和文件路径。遇到无效组合时抛出 `ValueError`。
 
 ### 包内素材与 Pandoc 图片目标
 
@@ -164,20 +155,20 @@ pandoc_image = {"t": "Image", "c": [["", [], []], [], [image_target(LOGO), ""]]}
 ```
 
 - 插件自带素材基于 `__file__` 解析，作者文稿中的相对文件基于 `ctx.path` 解析。
-- 分派渲染器前，引擎统一将正文里的本地图片路径解析为编码后的绝对路径（保留查询串、片段、远程 URL 与数据 URI）。
-- 渲染器自行构造 Pandoc `Image` 节点时，须使用 `image_target(path)` 编码绝对本地路径。
+- 在 Transform 运行前，Typeast 将正文的本地图片路径解析为编码后的绝对路径，保留查询串、片段、远程 URL 和数据 URI。
+- 规则创建本地图片节点时，使用 `image_target(path)` 编码路径。
 
 ## 扩展元数据与双语包内文档
 
 所有装饰器都支持可选的 `summary`（显示在 `typeast inspect` 列表中）与 `docs`（`可导入包名::相对路径.md`，按名查询时按需读取）：
 
 ```python
-@renderer(
-    "callout",
+@transform(
+    "Div.callout", name="callout",
     summary="Format a note as a styled callout.",
     docs="my_plugin::docs/callout.md",
 )
-def render_callout(ctx):
+def format_callout(ctx):
     ...
 ```
 
@@ -189,4 +180,4 @@ def render_callout(ctx):
 my_plugin = ["docs/*.md", "presets/**/*.yml", "assets/*"]
 ```
 
-分发前务必构建 wheel（`uv build --wheel`），在独立环境安装并用 `typeast inspect renderers <名称> --json` 核对 `detail.documentation`，避免 editable 安装掩盖遗漏文件。
+在独立环境安装插件 wheel，检查 `typeast inspect rules callout --json` 的 `detail.documentation`，确认帮助文件已随包分发。

@@ -7,11 +7,11 @@
 | Command | Pipeline scope | Result |
 | --- | --- | --- |
 | `typeast init [PROJECT_SLUG]` | Bundled workspace starter | Creates a new workspace interactively or with explicit flags |
-| `typeast inspect` | Registered extensions | Overview tables of input providers, parsers, renderers, aliases, layouts, hooks, and style sets |
-| `typeast inspect inputs\|parsers\|renderers\|layouts\|hooks [NAME]` | One category or item | Summary table or full implementation & Markdown help |
+| `typeast inspect` | Registered extensions | Input providers, parsers, rules, hooks and style sets |
+| `typeast inspect inputs\|parsers\|rules\|hooks [NAME]` | Category or item | Summary table or implementation and help |
 | `typeast inspect styles [NAME]` | Named style sets | Counts & users, or style keys & Python default definitions |
-| `typeast inspect pipeline entry.md` | Through `post-parse` and binding validation | Effective queues, part sources, bindings, and planned output |
-| `typeast check entry.md` | Through `post-parse` and binding validation | Validates assembly, bindings, cycles, renderers, and effective queues |
+| `typeast inspect pipeline entry.md` | Through `post-parse` and rule planning | Effective queues, sources, matched rules and publication plan |
+| `typeast check entry.md` | Same preflight checks | Validates assembly, cycles, rule selection and queues |
 | `typeast render entry.md` | Through `post-render` | Intermediate DOCX (requires an unused path) |
 | `typeast publish entry.md` | Full pipeline (`pre-publish` + `post-publish`) | Final DOCX, matching `.build.json`, and post-publish actions |
 | `typeast clean` | Workspace `output-dir` | Empties the directory. Preview with `--dry-run`. |
@@ -37,6 +37,7 @@ For a single `entry.md`, add an empty `[tool.typeast]` table to `pyproject.toml`
 | `--skip-hook NAME` | `inspect pipeline`, `check`, `render`, `publish` | Remove a hook from this run, including appended entries. Repeat for more names |
 | `-o, --output file.docx` | `inspect pipeline`, `render`, `publish` | Override final output path |
 | `--dry-run` | `clean` | List every file, link and subdirectory that would be removed |
+| `--explain SELECTOR` | `inspect pipeline` | Show matching nodes, candidate rules, specificity and selected rules |
 | `--format {auto,rich,plain}` | `inspect`, `check`, `init`, `clean` | Choose how to display results and diagnostics |
 | `--json` | `init`, `inspect`, `check` | Emit a single UTF-8 JSON object (`schema_version: 1`) to stdout |
 | `--progress {auto,rich,plain}` | `publish`, `render` | Choose how to display progress on stderr |
@@ -49,7 +50,7 @@ typeast check manuscript/main.md --set build.read-only=false --json
 typeast inspect pipeline manuscript/main.md --set 'build.pre-publish=[]' --set build.output-filename=proof
 ```
 
-Extensions can [declare typed CLI flags](../extending/metadata-and-cli) for their own `params` namespace. Use `typeast publish --config pyproject.toml --help` to list available flags. Use `typeast inspect renderers reading-note --json` in a combined starter to see `detail.cli`. Flags and `--set` are applied in the order written. A local binding can override the resulting default.
+Extensions can [declare typed CLI flags](../extending/metadata-and-cli) for their own `params` namespace. Use `typeast publish --config pyproject.toml --help` to list available flags. Use `typeast inspect rules reading-note --json` in a combined starter to see `detail.cli`. Flags and `--set` are applied in the order written. A local parameter can override the resulting default.
 
 ## Result formatting
 
@@ -68,7 +69,7 @@ Use `--format` for command results and `--progress` for live builds. For `inspec
 | `rich` | Format tables, Markdown help and error panels even when redirected. Redirected Rich output is static UTF-8 text without terminal styling codes. |
 | `plain` | Keep the original line-oriented output and raw Markdown help. |
 
-Set `NO_COLOR` to keep the layout without colors. For scripts, `--json` on `inspect`, `check` and `init` takes precedence over `--format` and keeps the version 1 JSON schema, including on failure.
+Set `NO_COLOR` to keep the layout without colors. Redirected `inspect` output uses UTF-8 in all formats. For scripts, `--json` on `inspect`, `check` and `init` takes precedence over `--format` and keeps the version 1 JSON schema, including on failure.
 
 - `init` lists the files written. Rich adds a directory tree and next steps for the selected starter. `--format` alone keeps interactive prompts.
 - `check` shows the source and profile on success. A failed check reports the diagnostic code, source, field and hint when available. Circular references appear as a path tree.
@@ -90,7 +91,7 @@ Set `NO_COLOR` to keep the layout without colors. For scripts, `--json` on `insp
 }
 ```
 
-`invalid_parser_result` identifies a malformed parser document. `invalid_renderer_result` identifies a malformed block list returned by a renderer. Use `render` or `publish` to exercise `pre-render` hooks and renderers. See [extension boundaries](../extending/lifecycle-and-hooks#ast-validation).
+`invalid_parser_result` identifies a malformed parser document. A malformed Transform replacement fails AST validation. Use `render` or `publish` to exercise `pre-render` hooks and the rule callbacks. See [extension boundaries](../extending/lifecycle-and-hooks#ast-validation).
 
 `check --json` also reports errors from layout declaration callbacks. During `render` or `publish`, the `defer` stage identifies deferred work or final AST validation. `invalid_docx` indicates a failed [DOCX package check](../extending/word-and-postprocess#docx-integrity). In Python, catch `typeast.DiagnosticError`, use `as_dict()` for the diagnostic and inspect `__cause__` for the original exception.
 
@@ -113,7 +114,7 @@ To capture the path, pipe or redirect stdout. For example, `> result.txt` saves 
 
 During `publish`, the display tracks `INIT`, `LOAD`, `PARSE`, `RENDER` and `PUBLISH`. Each hook appears in execution order with its own duration, including repeated calls. `render` stops at `RENDER`. The workspace switches from `PARSE` to `RENDER` after `post-parse` and before `pre-render`, even when both queues are empty. The final stage durations in Rich match `stage_timings_seconds` in the [build report](./build-report).
 
-The bars count completed renderer calls and distinct local SVG files processed by `svg-rasterize`. For operations without a known total, such as waiting for Pandoc or Word, the display shows the current operation and elapsed time. The summary lists files and sizes. On failure, look for the failed stage or hook, diagnostic hints when available, and the reference tree for a template cycle.
+Progress tracks Transform calls and distinct local files processed by `svg-rasterize`. For operations without a known total, the display shows the operation and elapsed time. The summary lists outputs and sizes. On failure, check the stage, hints and reference tree for a template cycle.
 
 The `publish` summary uses `elapsed_seconds` from the [build report](./build-report), including post-publication actions. After 15 seconds without an update during a Word operation, plain and live progress suggest checking for a hidden dialog and writable `TEMP` and `TMP` folders. Word continues running. Use `--progress plain` to keep a log of the individual operations.
 
@@ -151,16 +152,17 @@ You can also create a subdirectory with `typeast init my-report`. An existing di
 typeast inspect
 typeast inspect --builtins --json
 typeast inspect parsers composable-markdown
-typeast inspect renderers markdown --lang zh-CN
-typeast inspect layouts page-layout --json
+typeast inspect rules keep-together --lang zh-CN
+typeast inspect rules page-layout --json
+typeast inspect pipeline manuscript/main.md --explain "Div.keep-together" --json
 typeast inspect hooks word-update
 typeast inspect styles
 typeast inspect pipeline manuscript/main.md --profile draft --json
 ```
 
-If an existing template sets `parser: markdown`, remove the field to use the default or set `parser: composable-markdown`. Keep `renderer: markdown` unchanged.
+Use `inspect parsers composable-markdown` for [syntax and AST examples](/builtins/composable-markdown). Use `inspect rules running-title` for [the title rule](/builtins/running-title). All three stages share one rule catalog. If a rule name is ambiguous, pass the identifier from the JSON catalog.
 
-The category selects the help topic. `typeast inspect parsers composable-markdown` returns the [syntax and AST reference](/builtins/composable-markdown). `typeast inspect renderers markdown` returns the [body rendering and running title guide](/builtins/markdown).
+`--explain` accepts a [selector](../extending/rules). It queries the tree after `post-parse`. Later hooks and transforms can change the tree before Write and Layout match. See the [build report](./build-report) for actual calls.
 
 - Named help defaults to English; pass `--lang zh-CN` (or `--lang zh`) for Simplified Chinese, or `--lang en` to switch back.
 - Pass `--builtins` to inspect built-ins without loading the current workspace's plugins (mutually exclusive with `--config`).
@@ -170,13 +172,12 @@ The category selects the help topic. `typeast inspect parsers composable-markdow
 | --- | --- | --- |
 | `inputs` | `INPUT`, `SUMMARY` | Built-in `git` input provider and custom `@input_provider` extensions |
 | `parsers` | `PARSER`, `SUMMARY` | Built-in `composable-markdown` (including `.compose` links) and plugin parsers |
-| `layouts` | `LAYOUT`, `SUMMARY` | Named queries include `writes`, style dependencies, and help |
-| `renderers` | `RENDERER`, `SUMMARY` | Aliases show their target, e.g. `note -> markdown` |
+| `rules` | `STAGE`, `RULE`, `SELECTOR`, `SUMMARY` | Transform, Write and Layout declarations |
 | `hooks` | `STAGE`, `HOOK`, `SUMMARY` | Registered callbacks by stage (`requires_word`, `layout`, `read_only` in details) |
-| `styles` | `STYLE SET`, `STYLES`, `RENDERERS` | Style count and associated renderers or `global` (adds `LAYOUTS` when referenced) |
+| `styles` | `STYLE SET`, `STYLES`, `RULES` | Style count and associated rules or `global` |
 
 In `--json` mode:
-- `inspect --json` returns compact `inputs`, `parsers`, `renderers`, `aliases`, `layouts`, `hooks`, and `styles` arrays.
+- `inspect --json` lists `inputs`, `parsers`, `rules`, `hooks` and `styles`.
 - Named queries return `detail` with `kind`, `docs` (resolved package reference or `null`), `cli` (declared flags, if any), and `documentation` (Markdown help, docstring, or `""`).
 - `inspect styles NAME --json` returns the Word style type, display name, and Python default options by style key in `detail.styles`.
 
@@ -186,18 +187,20 @@ In `--json` mode:
 
 `inspect pipeline` shows which hooks the selected entry and profile actually schedule. Solid lines mark engine stages and dotted lines mark hooks.
 
-- **CHECKED** covers assembly through `post-parse` and binding validation.
+- **CHECKED** covers assembly through `post-parse` and rule planning.
 - **PLANNED** starts at `pre-render`. Inspection does not render a DOCX, run Word or publish files. The output path and Word labels describe the planned publication.
-- **DOCUMENT ORDER** lists parts, IDs and renderers in order. Paths inside the workspace are relative to its root. Matching template and binding records share a row where possible. Additional Div bindings, layout targets and renderer aliases remain visible.
+- **DOCUMENT ORDER** lists parts, IDs and classes in order. Paths within the workspace are relative to its root.
 
 ### `inspect pipeline` JSON fields
 
 | Field | Meaning |
 | --- | --- |
 | `config`, `source`, `profile`, `plugins`, `pandoc` | Configuration path, entry path, active profile, plugin factories, Pandoc version |
-| `requested_parser`, `parser`, `requested_renderer`, `renderer` | Requested vs. resolved handlers (`requested_parser` is `null` if omitted) |
+| `requested_parser`, `parser`, `classes` | Explicit parser if any, resolved parser and entry classes |
 | `queues` | Effective entry queues for all six hook stages |
-| `templates`, `parts`, `bindings` | Loaded templates, ordered parts, and explicitly bound Divs (with `section`, `page_break`, `section_role`, `section_id`, `scope_index`, `writes`) |
+| `templates`, `parts`, `layouts` | Loaded sources, occurrences in order and planned layout scopes |
+| `rules` | Selected declarations and match counts |
+| `explain` | With `--explain`, matching nodes and candidates with `selected` and `specificity` |
 | `ast_schedule` | Whole-AST steps in execution order (`paths` per invocation) |
 | `output`, `output_read_only`, `requires_word` | Planned path, read-only flag, and declared Word requirements in publication queues |
 

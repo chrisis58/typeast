@@ -1,4 +1,4 @@
-"""Content review of rendered DOCX files, independent of application renderers.
+"""Content review of rendered DOCX files, independent of application rules.
 
 Compare visible body paragraphs (including table cells) and annotate the target.
 Formatting, page layout, headers, footnotes and field instructions are not diffed.

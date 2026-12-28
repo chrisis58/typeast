@@ -69,7 +69,7 @@ def print_workspace(console, result):
         console.print(Text(f'  cd "{display_path(root)}"', style=ACCENT))
     console.print(Text('  Run in the project environment', style='dim'))
     if result['starter'] != 'manuscript':
-        console.print(Text('  typeast inspect renderers reading-note', style=ACCENT))
+        console.print(Text('  typeast inspect rules reading-note', style=ACCENT))
         console.print(Text('  python -m unittest discover -s tests -v', style=ACCENT))
     if result['entry']:
         console.print(Text('  typeast check manuscript/main.md\n  typeast publish manuscript/main.md', style=ACCENT))

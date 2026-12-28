@@ -5,7 +5,7 @@
 <h1 align="center">Type·ast</h1>
 
 <p align="center">
-  用 Markdown 写作，把排版交给可复用的 Python 渲染器，生成可编辑的 Word 文档。
+  用 Markdown 写作，让可复用的 Python 规则负责排版，生成可编辑的 Word 文档。
 </p>
 
 <p align="center">
@@ -23,11 +23,11 @@
 
 ---
 
-![Markdown 经 Pandoc AST 转为 DOCX。渲染器添加提示语，布局设置页眉。解析前后和渲染前后都可以接入 Hook。](docs/public/images/markdown-to-docx.zh-CN.svg)
+![Markdown 经 Pandoc AST 转为 DOCX。Transform 添加提示语，Write 设置样式，Layout 设置页眉。解析前后和渲染前后都可以接入 Hook。](docs/public/images/markdown-to-docx.zh-CN.svg)
 
-这张读书卡片的正文只有 `**沙丘**`。渲染器加上“本周共读”，布局将“读书会”写入页眉。
+读书卡片的正文只有 `**沙丘**`。Transform 规则加上“本周共读”，Write 规则设置提示语样式，Layout 规则将“读书会”写入页眉。
 
-[运行示例](https://chrisis58.github.io/typeast/zh-CN/extending/architecture#reading-card) · [查看管线与扩展点](https://chrisis58.github.io/typeast/zh-CN/extending/architecture#五阶段构建管线)
+[运行示例](https://chrisis58.github.io/typeast/zh-CN/extending/architecture#reading-card) · [查看管线与扩展点](https://chrisis58.github.io/typeast/zh-CN/extending/architecture#five-stage-pipeline) · [选择器与规则](https://chrisis58.github.io/typeast/zh-CN/extending/rules)
 
 ## 快速开始
 

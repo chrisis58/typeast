@@ -9,7 +9,7 @@ from docx import Document
 from docx.shared import Pt
 
 from typeast import (RenderEngine, StyleSet, StyleSpec, plain, pre_render,
-                     render_docx, renderer, template_alias)
+                     render_docx, transform)
 from typeast.workspace import configure_pandoc
 
 
@@ -46,33 +46,30 @@ class StyleSetTests(unittest.TestCase):
             StyleSet('invalid', ('note',))
         for invalid in ('demo.note', ('demo.note',), (self.note,)):
             with self.assertRaisesRegex(TypeError, 'StyleSet'):
-                renderer('bad', styles=invalid)
+                transform('.bad', name='bad', styles=invalid)(lambda ctx: None)
 
-    def test_shared_reference_nested_div_alias_and_reuse(self):
+    def test_shared_reference_nested_div_multiple_selectors_and_reuse(self):
         calls = []
 
-        @renderer('note', styles=(self.group, self.group))
+        @transform('.note', name='note', when='leave', styles=(self.group, self.group))
         def note(ctx):
             calls.append('note')
-            return [self.note.wrap(ctx.blocks)]
+            return [self.note.wrap(ctx.node['c'][1])]
 
-        @renderer('box', styles=(self.group,))
-        class Box:
-            def render(inner, ctx):
-                calls.append('box')
-                return ctx.blocks
+        @transform('.box, .panel', name='box', when='leave', styles=(self.group,))
+        def box(ctx):
+            calls.append('box')
 
-        engine = RenderEngine(note)
-        engine.register(Box, template_alias('panel', renderer='box'))
+        engine = RenderEngine(note, box)
         doc = self.write('nested.md', '---\ndocx: {styles: {Note: {size-pt: 13}}}\n---\n'
-                         ':::: {renderer="box"}\n\n::: {renderer="note"}\nNested\n:::\n\n::::\n')
+                         ':::: {.box}\n\n::: {.note}\nNested\n:::\n\n::::\n')
         result = Document(BytesIO(render_docx(doc, engine=engine)))
         self.assertEqual(result.paragraphs[0].style.name, 'Note')
         self.assertEqual(result.styles['Note'].font.size.pt, 13)
         self.assertEqual(engine.active_style_sets, ['demo.note'])
         self.assertEqual(calls, ['note', 'box'])
         for name in ('note', 'panel'):
-            engine.render(self.write('leaf.md', f'---\nrenderer: {name}\n---\nTest'))
+            engine.render(self.write('leaf.md', f'---\nclasses: [{name}]\n---\nTest'))
             self.assertEqual(engine.active_style_sets, ['demo.note'])
         self.assertNotIn('docx', engine.render(self.write('plain.md', 'Plain'))['meta'])
         self.assertEqual(engine.active_style_sets, [])
@@ -82,16 +79,16 @@ class StyleSetTests(unittest.TestCase):
         group = StyleSet('alpha.style', (self.note, spaced))
         other = StyleSet('other', (self.note, spaced, StyleSpec('Normal', 'paragraph', options={'size-pt': 38})))
 
-        @renderer('alpha', styles=(group,))
+        @transform('.alpha', name='alpha', when='leave', styles=(group,))
         def alpha(ctx):
-            return ctx.blocks
+            return None
 
-        @renderer('beta', styles=(other,))
+        @transform('.beta', name='beta', when='leave', styles=(other,))
         def beta(ctx):
-            return ctx.blocks
+            return None
 
         engine = RenderEngine(alpha, beta)
-        source = self.write('source.md', '---\nrenderer: alpha\n---\nHello')
+        source = self.write('source.md', '---\nclasses: [alpha]\n---\nHello')
         self.assertNotIn('docx', engine.parse(source)['meta'])
         doc = Document(BytesIO(render_docx(source, engine=engine)))
         self.assertEqual(engine.active_style_sets, ['alpha.style'])
@@ -107,12 +104,12 @@ class StyleSetTests(unittest.TestCase):
         self.assertEqual(doc.styles['Note'].font.size.pt, 12)
 
     def test_composition_preserves_leaf_styles_across_nested_assemblies(self):
-        @renderer('note', styles=(self.group,))
+        @transform('.note', name='note', when='leave', styles=(self.group,))
         def note(ctx):
-            return ctx.blocks
+            return None
 
         engine = RenderEngine(note)
-        self.write('leaf.md', '---\nrenderer: note\n---\nHello')
+        self.write('leaf.md', '---\nclasses: [note]\n---\nHello')
         self.write('bundle.md', '[Leaf](leaf.md){.compose}')
         for name, child in [('parent.md', 'bundle.md'), ('outer.md', 'parent.md')]:
             parent = self.write(name, f'[Entry]({child}){{.compose}}\n')
@@ -124,21 +121,21 @@ class StyleSetTests(unittest.TestCase):
         engine = RenderEngine(self.group)
         for other in (StyleSet('demo.note', (StyleSpec('Other'),)),
                       StyleSet('demo.other', (StyleSpec('Note', 'character'),))):
-            @renderer('bad', styles=(other,))
+            @transform('.bad', name='bad', when='leave', styles=(other,))
             def bad(ctx):
-                return ctx.blocks
+                return None
 
             with self.assertRaisesRegex(ValueError, 'Duplicate style'):
                 engine.register(StyleSet('temporary', (StyleSpec('Temporary'),)), bad)
-            self.assertNotIn('bad', engine.renderers)
+            self.assertNotIn(bad, [rule.callback for rule in engine.rules])
             self.assertEqual(engine.active_style_sets, ['demo.note'])
         engine.register(StyleSet('demo.other', (self.note,)), self.group)
         self.assertEqual(engine.active_style_sets, ['demo.note', 'demo.other'])
 
     def test_global_registration_wins_in_both_orders(self):
-        @renderer('note', styles=(self.group,))
+        @transform('.note', name='note', when='leave', styles=(self.group,))
         def note(ctx):
-            return ctx.blocks
+            return None
 
         source = self.write('plain.md', 'Plain')
         for first, second in ((note, self.group), (self.group, note)):
@@ -150,36 +147,35 @@ class StyleSetTests(unittest.TestCase):
             self.assertEqual(engine.active_style_sets, ['demo.note'])
 
     def test_composition_resolves_later_dependencies_before_first_part(self):
-        @renderer('reader')
+        @transform('.reader', name='reader', when='leave')
         def reader(ctx):
             options = ctx.styles['Note']
             self.assertEqual(plain(options['size-pt']), '10')
-            return ctx.blocks
+            return None
 
-        @renderer('writer', styles=(self.group,))
+        @transform('.writer', name='writer', when='leave', styles=(self.group,))
         def writer(ctx):
-            return ctx.blocks
+            return None
 
-        self.write('first.md', '---\nrenderer: reader\n---\nFirst')
-        self.write('last.md', '---\nrenderer: writer\n---\nLast')
+        self.write('first.md', '---\nclasses: [reader]\n---\nFirst')
+        self.write('last.md', '---\nclasses: [writer]\n---\nLast')
         entry = self.write('doc.md', '[A](first.md){.compose}\n\n[B](last.md){.compose}\n')
         engine = RenderEngine(reader, writer)
         engine.render(entry)
         self.assertEqual(engine.active_style_sets, ['demo.note'])
 
-    def test_file_extension_and_pre_render_created_binding(self):
-        self.write('sample.py', """from typeast import StyleSet, StyleSpec, renderer
-GROUP = StyleSet('file.style', (StyleSpec('File', 'paragraph'),))
-@renderer('file', styles=(GROUP,))
-def render(ctx):
-    return ctx.blocks
-""")
+    def test_style_activation_for_a_class_created_by_pre_render(self):
+        group = StyleSet('file.style', (StyleSpec('File', 'paragraph'),))
+
+        @transform('.file', name='file', when='leave', styles=(group,))
+        def file_style(ctx):
+            pass
+
         @pre_render('bind')
         def bind(ctx):
-            ctx.ast['blocks'] = [{'t': 'Div', 'c': [['', [], [['renderer', 'file']]], ctx.ast['blocks']]}]
+            ctx.ast['blocks'] = [{'t': 'Div', 'c': [['', ['file'], []], ctx.ast['blocks']]}]
 
-        engine = RenderEngine(bind)
-        engine.load_extensions(self.root / 'sample.py')
+        engine = RenderEngine(bind, file_style)
         self.assertNotIn('docx', engine.render(self.write('no.md', 'Text'))['meta'])
         source = self.write('doc.md', '---\nbuild: {pre-render: [bind]}\n---\nText')
         self.assertIn('File', engine.render(source)['meta']['docx']['c']['styles']['c'])

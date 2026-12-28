@@ -61,8 +61,8 @@
     <g id="RENDER" class="stage">
       <rect x="726" y="64" width="212" height="128" rx="12" fill="#EEF4FF" stroke="#8399C9" stroke-width="2"/>
       <text x="832" y="106" font-size="31" font-weight="700" fill="#1B1F24" text-anchor="middle">RENDER</text>
-      <text x="832" y="144" font-size="26" font-weight="700" fill="#236B4B" text-anchor="middle">@renderer</text>
-      <text x="832" y="175" font-size="22" fill="#236B4B" text-anchor="middle">StyleSet · @layout</text>
+      <text x="832" y="144" font-size="26" font-weight="700" fill="#236B4B" text-anchor="middle">@transform</text>
+      <text x="832" y="175" font-size="22" fill="#236B4B" text-anchor="middle">@write · @layout</text>
     </g>
   </g>
 

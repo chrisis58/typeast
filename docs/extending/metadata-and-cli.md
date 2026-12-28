@@ -1,41 +1,41 @@
 # Metadata & CLI Options
 
-Every parser, renderer, layout, and lifecycle hook receives a read-only `Metadata` view at `ctx.meta`. Choose the right bucket based on who owns the value:
+Every parser, rule and hook receives a read-only `Metadata` view at `ctx.meta`. Choose the location according to who owns the value.
 
 | What the extension needs | Where the author writes it | How the extension reads it |
 | --- | --- | --- |
 | Document content shared by extensions | `title` | `ctx.meta.get("title")` |
-| Private setting for one extension | `params.renderer.reading-note.label` | `ctx.meta.param("label", "Note")` |
+| Private setting for one extension | `params.transform.reading-note.label` | `ctx.meta.param("label", "Note")` |
 | Setting inherited from an enclosing scope | `provide.theme.ink` | `ctx.meta.inject("theme.ink", default="black")` |
 
 ## Declare a typed CLI flag (`CliOption`)
 
-Attach `cli={...}` to any `@parser`, `@renderer`, `@layout`, or hook decorator to expose ergonomic long flags that write straight into that extension's `params` namespace:
+Supply `cli={...}` to a parser, Transform, Write, Layout or hook decorator. Each long option writes to the extension’s private `params` namespace.
 
 ```python
-from typeast import CliOption, renderer
+from typeast import CliOption, transform
 
 
-@renderer(
-    "reading-note",
+@transform(
+    "Div.reading-note", name="reading-note", when="leave",
     cli={"--note-label": CliOption("label", metavar="TEXT", help="Default note label")},
 )
-def render_note(ctx):
+def label_note(ctx):
     fallback = ctx.meta.inject("reading.label", default="Note")
     label = ctx.meta.param("label", fallback)
     if not isinstance(label, str) or not label.strip():
         raise ValueError(f"{ctx.path}: expected a nonempty label")
     heading = {"t": "Para", "c": [{"t": "Str", "c": label.strip()}]}
-    return [heading, *ctx.blocks]
+    ctx.node["c"][1].insert(0, heading)
 ```
 
-Register `render_note` via `engine.register(render_note)` inside `Plugin.install(engine)`. Each `CliOption` maps one long flag to a relative key under `params.<kind>.<name>`:
+Register `label_note` via `engine.register(label_note)` inside `Plugin.install(engine)`. Each `CliOption` maps one long flag to a relative key under `params.<kind>.<name>`:
 
 ```markdown
 ---
 title: Reading log
 params:
-  renderer:
+  transform:
     reading-note:
       label: Review
 provide:
@@ -43,11 +43,11 @@ provide:
     label: Notes
 ---
 
-::: {renderer="reading-note"}
+::: {.reading-note}
 Summarize the argument.
 :::
 
-::: {renderer="reading-note" label="Question"}
+::: {.reading-note label="Question"}
 Which assumptions changed?
 :::
 ```
@@ -56,8 +56,8 @@ With this entry, the first note displays **Review** by default—or **Discussion
 
 ```sh
 typeast publish manuscript/main.md --note-label Discussion
-typeast publish manuscript/main.md --set params.renderer.reading-note.label=Discussion
-typeast inspect renderers reading-note --json
+typeast publish manuscript/main.md --set params.transform.reading-note.label=Discussion
+typeast inspect rules reading-note --json
 ```
 
 From Python, pass the same structure in `overrides`:
@@ -67,7 +67,7 @@ from typeast.workspace import publish
 
 publish(
     "manuscript/main.md",
-    overrides={"params": {"renderer": {"reading-note": {"label": "Discussion"}}}},
+    overrides={"params": {"transform": {"reading-note": {"label": "Discussion"}}}},
 )
 ```
 
@@ -75,9 +75,9 @@ publish(
 
 ### Namespaces & precedence
 
-- **Four namespaces**: `params.parser.NAME`, `params.renderer.NAME`, `params.layout.NAME`, and `params.hook.NAME`. Parsers and renderers have separate namespaces even when they share a name. All six hook stages share one namespace. Template aliases use their resolved target names.
+- Use `params.parser.NAME`, `params.transform.NAME`, `params.write.NAME`, `params.layout.NAME` or `params.hook.NAME`. Each rule stage has its own namespace. The six hook stages share one.
 - **Merge order**: Entry config follows [workspace precedence](../guide/workspace-and-config#configuration-precedence). Repeated `--set` and extension flags apply in command-line order (last leaf wins; omitted flags write nothing).
-- **Local bindings**: On a child template or Div, direct local attributes override entry defaults for that instance; an explicit local `params.<kind>.<name>` overrides the local shorthand. Put non-string types in a leading [`.typeast-params` block](../builtins/markdown).
+- **Local overrides** apply to the current occurrence. Child metadata and Div attributes override entry defaults. Local `params.<kind>.<name>` takes precedence over shorthand. Use a leading [`.typeast-params` block](../builtins/composable-markdown) for typed values.
 
 ### Reading `ctx.meta`
 
@@ -86,7 +86,7 @@ publish(
 
 ### Validation & hook scheduling
 
-- **Strict override checks**: Explicit `--set` or Python `overrides` must target a registered extension (e.g. a typo like `params.renderer.markdwon` fails early with `unknown_renderer`). If an overridden renderer/layout is still unbound after `pre-render`, Typeast logs a warning and continues. Shared YAML presets may safely retain defaults for extensions absent from the current workspace.
+- Explicit `--set` or Python `overrides` must target registered names. For example, `params.transform.missing.label` fails with `unknown_transform` if no such rule exists. An unmatched registered rule produces a warning for an explicit override. Shared YAML presets may include defaults for other workspaces.
 - **Flags never schedule hooks**: Passing an option for an unscheduled hook fails before parsing; use `--skip-hook NAME` to remove a hook for one run.
 
 ### Types & flag conflicts

@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from typeast import pre_parse, template_alias
+from typeast import pre_parse
 from typeast.workspace import open_output
 from typeast.workspace.cli import main
 from typeast.workspace.pipeline import initialize_workspace
@@ -30,17 +30,15 @@ class OutputActionTests(unittest.TestCase):
             self.assertEqual(error.exception.code, 2)
             self.assertIn('unrecognized arguments', stderr.getvalue())
 
-    def test_load_resolves_alias_and_profile_before_hooks_close_and_open_output(self):
+    def test_load_resolves_classes_and_profile_before_hooks_close_and_open_output(self):
         events = []
 
         @pre_parse('prepare')
         def prepare(ctx):
-            events.append(('alias', ctx.template.path))
+            events.append(('prepare', ctx.template.path))
             return ctx.template
 
-        alias = template_alias('example')
-        plugin = SimpleNamespace(install=lambda engine: engine.register(
-            alias, prepare))
+        plugin = SimpleNamespace(install=lambda engine: engine.register(prepare))
 
         def close(path):
             self.assertFalse(path.exists())
@@ -55,7 +53,7 @@ class OutputActionTests(unittest.TestCase):
             root = Path(temporary).resolve()
             source = root / 'entry.md'
             source.write_text(
-                '---\nrenderer: example\nbuild: {pre-parse: [prepare]}\nprofiles:\n  edition:\n    build:\n      output-subdir: editions\n'
+                '---\nclasses: [example]\nbuild: {pre-parse: [prepare]}\nprofiles:\n  edition:\n    build:\n      output-subdir: editions\n'
                 '      output-filename: custom\n      pre-publish: [close-output]\n'
                 '      post-publish: [open-output]\n---\n# Chapter\n',
                 encoding='utf-8')
@@ -66,12 +64,12 @@ class OutputActionTests(unittest.TestCase):
                     patch.object(open_output, 'open_path', side_effect=open_published):
                 engine, _, _ = initialize_workspace(source, profile='edition')
                 template = engine._load(source)
-                self.assertEqual(template.renderer, 'markdown')
+                self.assertEqual(template.params['classes'], ['example'])
                 self.assertEqual(events, [])
                 with redirect_stdout(StringIO()):
                     main(['publish', str(source), '--profile', 'edition', '--skip-hook', 'git-review', '--quiet'])
             output = root / 'output/editions/custom.docx'
-            self.assertEqual(events, [('alias', source), ('close', output), ('open', output)])
+            self.assertEqual(events, [('prepare', source), ('close', output), ('open', output)])
 
 
 @unittest.skipUnless(sys.platform == 'win32', 'Windows document launcher')

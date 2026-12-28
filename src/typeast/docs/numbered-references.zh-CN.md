@@ -52,18 +52,18 @@ $$
 :::
 ```
 
-`.equation` 可省略。带有其他类名、绑定了 `renderer` 或 `layout` 的 Div，以及包含行内公式、附加文字或多条公式的 Div，都不会被识别为公式。没有 ID 的对象不参与编号。Hook 忽略 HTML 注释，图片替代文字、题注、表格内容和公式源码均留给渲染器处理。
+`.equation` 可省略。包含其他类名、行内公式、附加文字或多条公式的 Div 不参与公式编号。没有 ID 的对象不编号。Hook 保留图片替代文字、题注、表格单元格和公式原文。
 
 ## 链接与检查
 
 - Hook 在[组合](compose.zh-CN.md)完成后读取全文，允许先引用后定义和跨章节引用。重复组合同一模板时，沿用解析器为各个实例分配的 ID 和局部链接。
 - 只有指向已识别对象的空文本内部链接才会自动补字。自定义链接文字保留原格式。指向标题、其他已有锚点或外部文件的链接保持原意。
-- `typeast check manuscript/main.md` 会检查目标 ID 重复、空文本内部链接找不到 ID 等问题。带文字的普通链接也可以指向后续渲染器生成的锚点。
+- `typeast check manuscript/main.md` 可发现重复的目标 ID 和指向缺失 ID 的空文本链接。有文字的普通链接也可以指向后续 Transform 规则生成的锚点。
 - Hook 报告中的 `targets` 按类型统计目标数量，`links` 记录匹配的链接数，`filled` 记录补入文字的链接数。`RenderEngine.parse()` 在此 Hook 执行前返回。
 
-## 渲染器如何使用编号
+## 在规则中使用编号
 
-Hook 提供正文链接的编号。[默认 Markdown 渲染器](markdown.zh-CN.md)保留原有题注和公式布局。如需在目标旁排印相同编号，自定义渲染器可读取全文索引。
+Hook 填充空引用链接的文字。Transform 规则可读取全文索引，在目标旁排印相同编号。Write 规则可以调整对应的 Word 原生对象。
 
 ```python
 records = ctx.meta.inject("numbered-references", default=())
@@ -71,4 +71,4 @@ by_id = {item["id"]: item for item in records}
 energy = by_id["energy"]  # kind = "equation", number = 1
 ```
 
-记录只读，按目标出现顺序排列。请将 `provide.numbered-references` 留给该 Hook。ID 作为记录的值保存，包含点号也能正常使用。生成的引用为普通 Pandoc 链接，文字在构建时确定。Word 域、对齐方式和题注样式均由渲染器决定。
+索引记录只读，按目标出现顺序排列。请将 `provide.numbered-references` 留给此 Hook。ID 作为值保存，包含点号也可正常使用。生成的引用为普通 Pandoc 链接，文字在构建时确定。插件可另行设置 Word 域、对齐方式和题注样式。

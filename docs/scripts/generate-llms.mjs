@@ -31,7 +31,9 @@ const SECTIONS = [
       'builtins/index',
       'builtins/composable-markdown',
       'builtins/compose',
-      'builtins/markdown',
+      'builtins/running-title',
+      'builtins/keep-together',
+      'builtins/table-header',
       'builtins/layout',
       'builtins/blank-compact',
       'builtins/numbered-references',
@@ -47,6 +49,7 @@ const SECTIONS = [
     zh: '扩展开发',
     pages: [
       'extending/architecture',
+      'extending/rules',
       'extending/plugin-tutorial',
       'extending/metadata-and-cli',
       'extending/lifecycle-and-hooks',

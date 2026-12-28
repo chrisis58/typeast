@@ -2,7 +2,7 @@
 import re
 import unicodedata
 
-from typeast.engine import edit_bindings, post_parse
+from typeast.engine import post_parse
 
 
 BOUNDARY = '\x00'
@@ -121,7 +121,5 @@ def blank_compact(ctx):
     """Remove ordinary spaces beside Chinese text and punctuation."""
     compact_blocks(ctx.ast["blocks"])
     compact_keywords(ctx.ast["meta"])
-    with edit_bindings(ctx) as bindings:
-        for _, params, _ in bindings:
-            if params is not ctx.ast["meta"]:
-                compact_keywords(params)
+    for source in ctx.sources:
+        compact_keywords(source.params)

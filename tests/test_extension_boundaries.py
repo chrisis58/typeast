@@ -10,7 +10,7 @@ from zipfile import ZipFile
 from lxml import etree
 
 from typeast import (RenderEngine, Template, image_target, layout, parser, post_parse, pre_parse, pre_render,
-                     render_docx, renderer, template_alias)
+                     render_docx, transform)
 from typeast.engine import DiagnosticError, RenderPipeline, nodes, parse_markdown
 from typeast.workspace import WorkspaceEngine, check, inspect_pipeline
 from typeast.workspace.cli import main
@@ -41,9 +41,9 @@ class BoundaryTests(unittest.TestCase):
         return error
 
     def test_layout_attributes_and_docx_bookmarks_survive_dispatch(self):
-        self.write('part.md', '---\nlayout: page-layout\n---\n[leaf](leaf.md){.compose}')
+        self.write('part.md', '---\nclasses: [page-layout]\n---\n[leaf](leaf.md){.compose}')
         self.write('leaf.md', '# Heading\n\nBody')
-        for content in ('::: {#part .chapter layout="page-layout" lang="en"}\n\n# Heading\n\n:::',
+        for content in ('::: {#part .chapter .page-layout lang="en"}\n\n# Heading\n\n:::',
                         '[part](part.md){.compose #part}'):
             with self.subTest(content=content):
                 self.write('main.md', '[Go](#part)\n\n' + content)
@@ -52,7 +52,7 @@ class BoundaryTests(unittest.TestCase):
                 after = engine.render(self.entry)['blocks']
                 attr, = [a for a, _ in nodes(before, 'Div') if a[0] == 'part']
                 kept, = [a for a, _ in nodes(after, 'Div') if a[0] == 'part']
-                self.assertEqual(kept, [attr[0], attr[1], [pair for pair in attr[2] if pair[0] != 'layout']])
+                self.assertEqual(kept, attr)
                 self.assertFalse(list(nodes(after, 'CodeBlock')))
                 with ZipFile(BytesIO(render_docx(self.entry))) as doc:
                     xml = etree.fromstring(doc.read('word/document.xml'))
@@ -116,13 +116,13 @@ class BoundaryTests(unittest.TestCase):
         def extract(ctx):
             return parse_markdown('% *Child*\n\nBody', self.root)
 
-        @renderer('note')
+        @transform('.note', name='note', when='leave')
         def note(ctx):
             seen.append(ctx.meta['title'])
-            return ctx.blocks
+            return None
 
         self.write('main.md', '---\ntitle: Parent\n---\n[leaf](leaf.md){.compose}')
-        self.write('leaf.md', '---\nparser: extract\nrenderer: note\n---\nBody')
+        self.write('leaf.md', '---\nparser: extract\nclasses: [note]\n---\nBody')
         tree = RenderEngine(extract, note).render(self.entry)
         self.assertEqual(seen, ['Child'])
         self.assertEqual(tree['meta']['title']['c'], 'Parent')
@@ -156,7 +156,7 @@ class BoundaryTests(unittest.TestCase):
                                      ('invalid_ast', stage, 'broken', field))
                     self.assertEqual(error.path, str(self.entry))
                     self.assertEqual(engine.trace.hooks[stage][0]['broken']['status'], 'failed')
-                    self.assertFalse(engine.trace.renderers)
+                    self.assertFalse(engine.trace.rules)
 
     def test_parser_result_and_structural_configuration_are_checked_at_source(self):
         @parser('broken')
@@ -172,7 +172,7 @@ class BoundaryTests(unittest.TestCase):
                 (lambda ctx, d: d.update(meta={'title': 42}), 'invalid_parser_result', 'meta.title'),
                 (lambda ctx, d: d.update(meta={'build': {'t': 'MetaMap', 'c': {}}}),
                  'frozen_entry_config', 'meta.build'),
-                (lambda ctx, d: setattr(ctx.template, 'renderer', 'oops'), 'frozen_entry_config', 'renderer'),
+                (lambda ctx, d: d.update(meta={'classes': {'t': 'MetaList', 'c': []}}), 'frozen_entry_config', 'meta.classes'),
                 (lambda ctx, d: setattr(ctx.template, 'parser', 'oops'), 'frozen_entry_config', 'parser')]:
             with self.subTest(field=field):
                 with self.assertRaises(DiagnosticError) as caught:
@@ -223,17 +223,17 @@ class Plugin:
         self.assertEqual((error.stage, error.extension, error.path), ('parser', 'inner', str(leaf)))
         self.assertIn('inner', str(error))
 
-    def test_renderer_result_has_a_precise_block_path(self):
-        @renderer('broken')
+    def test_transform_result_has_a_precise_block_path(self):
+        @transform('.broken', name='broken', when='leave')
         def broken(ctx):
             return [{'t': 'BlockQuote', 'c': [None]}]
 
-        self.write('main.md', '---\nrenderer: broken\n---\nBody')
+        self.write('main.md', '---\nclasses: [broken]\n---\nBody')
         with self.assertRaises(DiagnosticError) as caught:
             RenderEngine(broken).render(self.entry)
         error = caught.exception
         self.assertEqual((error.stage, error.extension, error.code, error.field),
-                         ('renderer', 'broken', 'invalid_renderer_result', 'blocks[0].c[0]'))
+                         ('transform', 'broken', 'invalid_transform_result', 'blocks[0].c[0]'))
 
     def test_explicit_namespaces_require_an_owner_before_callbacks_but_presets_can_be_shared(self):
         @pre_parse('observe')
@@ -242,10 +242,10 @@ class Plugin:
             return ctx.template
 
         seen = []
-        self.write('main.md', '---\nparams:\n  renderer: {not-installed: {label: test}}\n---\nText')
+        self.write('main.md', '---\nparams:\n  transform: {not-installed: {label: test}}\n---\nText')
         check(self.entry)
         engine = RenderEngine(observe)
-        for kind in ('parser', 'renderer', 'layout', 'hook'):
+        for kind in ('parser', 'transform', 'write', 'layout', 'hook'):
             field = f'params.{kind}.not-installed'
             with self.subTest(kind=kind):
                 options = {'params': {kind: {'not-installed': {'label': 'a'}}}}
@@ -263,14 +263,14 @@ class Plugin:
     def test_composed_yaml_metadata_does_not_cross_template_boundaries(self):
         seen = []
 
-        @renderer('chapter')
+        @transform('.chapter', name='chapter', when='leave')
         def chapter(ctx):
             seen.append((ctx.meta['lang'], ctx.meta['title']))
-            return ctx.blocks
+            return None
 
         self.write('main.md', '% *Book*\n  title\n% Writer\n\nIntro\n\n---\nlang: en\n---\n\n'
                    '[A](a.md){.compose}\n\n[B](a.md){.compose}\n\n[ref]: https://example.org\n')
-        self.write('a.md', '---\nrenderer: chapter\n---\n% Local\n\n[ref]\n\n---\nlang: fr\n---\n')
+        self.write('a.md', '---\nclasses: [chapter]\n---\n% Local\n\n[ref]\n\n---\nlang: fr\n---\n')
         tree = RenderEngine(chapter).render(self.entry)
         self.assertEqual(seen, [('fr', 'Local'), ('fr', 'Local')])
         self.assertEqual(tree['meta']['lang']['c'][0]['c'], 'en')
@@ -376,26 +376,26 @@ class Plugin:
             self.assertIs(error.__cause__, cause)
 
     def test_unused_binding_warnings_wait_for_pre_render_and_reset_between_runs(self):
-        @renderer('card')
+        @transform('.card', name='card', when='leave')
         def card(ctx):
-            return ctx.blocks
+            return None
 
         @pre_render('add-layout')
         def add_layout(ctx):
-            ctx.ast['meta']['layout'] = 'page-layout'
+            ctx.ast['blocks'] = [dict(t='Div', c=[['', ['page-layout'], []], ctx.ast['blocks']])]
 
         messages = []
         engine = RenderEngine(card, add_layout, progress=messages.append)
-        overrides = {'params': {'renderer': {'card': {'label': 'A'}},
+        overrides = {'params': {'transform': {'card': {'label': 'A'}},
                                 'layout': {'page-layout': {'header': {'text': 'Example'}}}}}
         self.write('main.md', '---\nbuild: {pre-render: [add-layout]}\n---\nText')
         engine.render(self.entry, overrides=overrides)
-        self.assertEqual(len([s for s in messages if 'params.renderer.card' in s]), 1)
+        self.assertEqual(len([s for s in messages if 'params.transform.card' in s]), 1)
         self.assertFalse(any('params.layout.page-layout' in s for s in messages))
         messages.clear()
-        self.write('main.md', '---\nparams: {renderer: {card: {label: preset}}}\n---\nText')
+        self.write('main.md', '---\nparams: {transform: {card: {label: preset}}}\n---\nText')
         engine.render(self.entry)
-        self.assertFalse(any('params.renderer.card' in s for s in messages))
+        self.assertFalse(any('params.transform.card' in s for s in messages))
         engine.render(self.entry, overrides=overrides)
         self.assertEqual(len([s for s in messages if 'params.layout.page-layout' in s]), 1)
 
@@ -424,14 +424,14 @@ class Plugin:
         self.assertEqual(caught.exception.code, 'frozen_entry_config')
         self.assertEqual(caught.exception.path, str(leaf))
 
-    def test_defer_failure_has_its_renderer_child_path_and_failed_trace(self):
-        @renderer('resolve')
+    def test_defer_failure_has_its_transform_child_path_and_failed_trace(self):
+        @transform('.resolve', name='resolve', when='leave')
         def resolve(ctx):
             ctx.defer(lambda: {}['undefined'])
             ctx.defer(lambda: self.fail('callbacks after failure must not run'))
-            return ctx.blocks
+            return None
 
-        child = self.write('part/chapter.md', '---\nrenderer: resolve\n---\nText')
+        child = self.write('part/chapter.md', '---\nclasses: [resolve]\n---\nText')
         self.write('main.md', '[Chapter](part/chapter.md){.compose}')
         engine = RenderEngine(resolve)
         with self.assertRaises(DiagnosticError) as caught:
@@ -440,21 +440,21 @@ class Plugin:
         self.assertEqual((error.code, error.stage, error.extension, error.path),
                          ('extension_failed', 'defer', 'resolve', str(child)))
         self.assertIsInstance(error.__cause__, KeyError)
-        record = engine.trace.renderers[0]['markdown']['children'][0]['resolve']
+        record = engine.trace.rules[0]
         self.assertEqual(record['status'], 'failed')
         self.assertEqual(record['deferred']['status'], 'failed')
         self.assertIn('undefined', record['deferred']['error'])
         self.write('main.md', 'Second run')
         engine.render(self.entry)
-        self.assertNotIn('deferred', engine.trace.renderers[0]['markdown'])
+        self.assertNotIn('deferred', engine.trace.rules[0])
 
     def test_defer_revalidates_the_final_tree_before_json_or_docx(self):
-        @renderer('broken')
+        @transform('.broken', name='broken', when='leave')
         def broken(ctx):
-            ctx.defer(lambda: ctx.blocks[0].clear())
-            return ctx.blocks
+            ctx.defer(lambda: ctx.node['c'][1][0].clear())
+            return None
 
-        self.write('main.md', '---\nrenderer: broken\n---\nBody')
+        self.write('main.md', '---\nclasses: [broken]\n---\nBody')
         engine = RenderEngine(broken)
         for action in (engine.render, lambda source: render_docx(source, engine=engine)):
             with self.subTest(action=action):
@@ -462,97 +462,95 @@ class Plugin:
                     action(self.entry)
                 error = caught.exception
                 self.assertEqual((error.code, error.stage, error.extension, error.field),
-                                 ('invalid_ast', 'defer', 'broken', 'blocks[0].t'))
-                self.assertEqual(engine.trace.renderers[0]['broken']['status'], 'failed')
+                                 ('invalid_ast', 'defer', 'broken', 'blocks[0].c[1][0].t'))
+                self.assertEqual(engine.trace.rules[0]['status'], 'failed')
 
     def test_defer_runs_in_registration_order_and_validates_only_after_the_queue(self):
         calls = []
 
-        @renderer('child')
+        @transform('.child', name='child', when='leave')
         def child(ctx):
-            node = ctx.blocks[0]
+            node = ctx.node['c'][1][0]
             ctx.defer(lambda: calls.append('child'))
             ctx.defer(lambda: node.clear())
-            return ctx.blocks
+            return None
 
-        @renderer('parent')
+        @transform('.parent', name='parent', when='leave')
         def parent(ctx):
             def finish():
                 calls.append('parent')
-                ctx.blocks[0].update(t='Para', c=[dict(t='Str', c='resolved')])
+                ctx.node['c'][1][0].update(t='Para', c=[dict(t='Str', c='resolved')])
             ctx.defer(finish)
-            return ctx.blocks
+            return None
 
-        self.write('main.md', '---\nrenderer: parent\n---\n::: {renderer="child"}\nBody\n:::')
+        self.write('main.md', '---\nclasses: [parent]\n---\n::: {.child}\nBody\n:::')
         engine = RenderEngine(child, parent)
         tree = engine.render(self.entry)
         self.assertEqual(list(nodes(tree, 'Str')), ['resolved'])
         self.assertEqual(calls, ['child', 'parent'])
-        record = engine.trace.renderers[0]['parent']
+        record = engine.trace.rules[1]
         self.assertEqual(record['deferred']['status'], 'completed')
-        self.assertEqual(record['children'][0]['child']['deferred']['count'], 2)
+        self.assertEqual(engine.trace.rules[0]['deferred']['count'], 2)
 
     def test_defer_cannot_schedule_more_callbacks_while_draining(self):
-        @renderer('recursive')
+        @transform('.recursive', name='recursive', when='leave')
         def recursive(ctx):
             ctx.defer(lambda: ctx.defer(lambda: None))
-            return ctx.blocks
+            return None
 
         with self.assertRaises(DiagnosticError) as caught:
-            RenderEngine(recursive).render(self.entry, overrides={'renderer': 'recursive'})
+            RenderEngine(recursive).render(self.entry, overrides={'classes': ['recursive']})
         self.assertEqual((caught.exception.stage, caught.exception.extension), ('defer', 'recursive'))
 
-    def test_bare_pipeline_uses_registered_defaults_for_templates_aliases_and_layout_runs(self):
+    def test_bare_pipeline_needs_only_a_parser_and_uses_explicit_selectors(self):
         @parser('source')
         def source(ctx):
             return parse_markdown(ctx.template.body, ctx.template.path.parent)
 
-        @renderer('prose')
+        @transform('.prose', name='prose', when='leave')
         def prose(ctx):
-            return ctx.blocks
+            return None
 
-        @renderer('aside')
+        @transform('.aside', name='aside', when='leave')
         def aside(ctx):
-            return ctx.blocks
+            return None
 
-        @layout('frame')
+        @layout('.frame', name='frame')
         def frame(ctx):
             pass
 
-        self.write('main.md', 'Lead\n\n::: {layout="frame"}\nBody\n:::\n\nEnd')
+        self.write('main.md', 'Lead\n\n::: {.frame}\nBody\n:::\n\nEnd')
         engine = RenderPipeline(source, prose, frame)
         self.assertEqual([*nodes(engine.render(self.entry), 'Str')], ['Lead', 'Body', 'End'])
-        self.assertEqual([binding['renderer'] for binding in engine.bindings], ['prose'] * 3)
+        self.assertEqual(engine.trace.rules, [])
         self.assertNotIn('renderer', engine.parse(self.entry)['meta'])
         self.assertTrue(render_docx(self.entry, engine=engine).startswith(b'PK'))
 
-        engine = RenderPipeline(source, aside, prose, frame, template_alias('book'),
-                                default_parser='source', default_renderer='prose')
-        engine.render(self.entry, overrides={'renderer': 'book'})
-        self.assertEqual([binding['renderer'] for binding in engine.bindings], ['prose'] * 3)
-        self.assertEqual(engine.parse(self.entry, overrides={'renderer': 'aside'})['meta']['renderer']['c'], 'aside')
-        with self.assertRaises(DiagnosticError) as caught:
-            RenderPipeline(source, aside, prose).render(self.entry)
-        self.assertEqual(caught.exception.field, 'renderer')
+        engine = RenderPipeline(source, aside, prose, frame, default_parser='source')
+        engine.render(self.entry, overrides={'classes': ['aside', 'prose']})
+        self.assertEqual([r['name'] for r in engine.trace.rules], ['aside', 'prose'])
+        self.assertEqual(engine.parse(self.entry, overrides={'classes': ['aside']})['blocks'][0]['c'][0][1], ['aside'])
+        with self.assertRaises(TypeError):
+            RenderPipeline(source, default_renderer='prose')
 
-    def test_image_contract_does_not_depend_on_renderer_name(self):
+    def test_image_contract_does_not_depend_on_transform_name(self):
         @parser('text')
         def text(ctx):
             return parse_markdown(ctx.template.body, ctx.template.path.parent)
 
         for name in ('markdown', 'ordinary'):
-            with self.subTest(renderer=name):
-                @renderer(name)
+            with self.subTest(name=name):
+                @transform('Image', name=name)
                 def show(ctx):
-                    target, = nodes(ctx.blocks, 'Image')
+                    target, = nodes(ctx.node, 'Image')
                     self.assertEqual(target[2][0], image_target(self.root / 'my fig.png') + '?v=1#detail')
-                    return ctx.blocks
+                    return None
 
-                @renderer(name)
+                @transform('Image', name=name)
                 def broken(ctx):
-                    image, = nodes(ctx.blocks, 'Image')
+                    image, = nodes(ctx.node, 'Image')
                     image[2][0] = 'unresolved.png'
-                    return ctx.blocks
+                    return None
 
                 self.write('main.md', 'Text ![Alt](my%20fig.png?v=1#detail)')
                 engine = RenderPipeline(text, show)
@@ -568,14 +566,14 @@ class Plugin:
 
         @post_parse('attach')
         def attach(ctx):
-            ctx.ast['meta']['layout'] = 'frame'
+            ctx.ast['blocks'] = [dict(t='Div', c=[['', ['frame'], []], ctx.ast['blocks']])]
 
         for option in ('writes', 'validate', 'style_keys'):
-            @layout('frame', **{option: fail})
+            @layout('.frame', name='frame', **{option: fail})
             def frame(ctx):
                 pass
 
-            for params in ('layout: frame', 'build: {post-parse: [attach]}'):
+            for params in ('classes: [frame]', 'build: {post-parse: [attach]}'):
                 self.write('main.md', f'---\n{params}\n---\nBody')
                 with self.subTest(option=option, params=params):
                     with self.assertRaises(DiagnosticError) as caught:
@@ -610,57 +608,52 @@ class Plugin:
         self.write('pyproject.toml', '[tool.typeast]\nplugins = [{factory = "sample::plugin", path = "src"}]\n')
         self.write('src/sample/__init__.py', '''from typeast import layout
 
-@layout("frame", writes=lambda params: 1/0)
+@layout(".frame", name="frame", writes=lambda params: 1/0)
 def frame(ctx): pass
 
 class plugin:
     def __init__(self, root, options): pass
     def install(self, engine): engine.register(frame)
 ''')
-        self.write('main.md', '---\nlayout: frame\n---\nText')
+        self.write('main.md', '---\nclasses: [frame]\n---\nText')
         error = self.query_error('check', str(self.entry))
         self.assertEqual((error['stage'], error['extension'], error['code'], error['path']),
                          ('layout', 'frame', 'extension_failed', str(self.entry)))
 
-    def test_alias_defaults_do_not_depend_on_the_registration_batch(self):
+    def test_matches_do_not_depend_on_the_registration_batch(self):
         @parser('source')
         def source(ctx):
             return parse_markdown(ctx.template.body, ctx.template.path.parent)
 
-        @renderer('first')
+        @transform('.first', name='first', when='leave')
         def first(ctx):
-            return ctx.blocks
+            return None
 
-        @renderer('second')
+        @transform('.second', name='second', when='leave')
         def second(ctx):
-            return ctx.blocks
+            return None
 
-        alias = template_alias('book')
-        self.write('main.md', '---\nrenderer: book\n---\nText')
+        self.write('main.md', '---\nclasses: [second]\n---\nText')
         for a, b in ((first, second), (second, first)):
-            engine = RenderPipeline(source, a, alias)
+            engine = RenderPipeline(source, a)
             engine.render(self.entry)
-            engine.register(b)
-            with self.assertRaises(DiagnosticError) as caught:
-                engine.render(self.entry)
-            self.assertEqual(caught.exception.code, 'missing_renderer')
-            engine = RenderPipeline(source, a, alias, default_renderer='first')
+            self.assertEqual(len(engine.trace.rules), int(a is second))
             engine.register(b)
             engine.render(self.entry)
-            self.assertIn('first', engine.trace.renderers[0])
+            self.assertEqual([r['name'] for r in engine.trace.rules], ['second'])
 
-    def test_multiple_deferred_writers_do_not_blame_the_last_renderer_for_a_bad_shared_node(self):
-        @renderer('damage')
+    def test_multiple_deferred_writers_do_not_blame_the_last_transform_for_a_bad_shared_node(self):
+        @transform('.damage', name='damage', when='leave')
         def damage(ctx):
-            ctx.defer(lambda: ctx.blocks[0].clear())
-            return ctx.blocks
+            ctx.defer(lambda: ctx.node['c'][1][0].clear())
+            return None
 
-        @renderer('observer')
+        @transform('.observer', name='observer', when='leave')
         def observer(ctx):
             ctx.defer(lambda: None)
-            return ctx.blocks
+            return None
 
-        self.write('main.md', '---\nrenderer: observer\n---\n::: {renderer="damage"}\nBody\n:::')
+        self.write('main.md', '---\nclasses: [observer]\n---\n::: {.damage}\nBody\n:::')
         with self.assertRaises(DiagnosticError) as caught:
             RenderEngine(damage, observer).render(self.entry)
         error = caught.exception
@@ -675,35 +668,35 @@ class plugin:
         def replace_source(ctx):
             return Template(ctx.template.path, ctx.template.params, '[Part](part.md){.compose}')
 
-        @renderer('body')
+        @transform('.body', name='body', when='leave')
         def body(ctx):
-            return ctx.blocks
+            return None
 
-        @layout('frame')
+        @layout('.frame', name='frame')
         def frame(ctx):
             pass
 
         self.write('main.md', '---\nbuild: {pre-parse: [replace]}\n---\nPlaceholder')
-        self.write('part.md', 'Intro\n\n::: {layout="frame"}\nInside\n:::\n\n[End](chapter.md){.compose}')
+        self.write('part.md', 'Intro\n\n::: {.frame}\nInside\n:::\n\n[End](chapter.md){.compose}')
         self.write('chapter.md', 'End')
         engine = RenderPipeline(composable_markdown, body, frame, replace_source)
         tree = engine.render(self.entry)
         self.assertEqual(list(nodes(tree['blocks'], 'Str')), ['Intro', 'Inside', 'End'])
-        self.assertEqual([part['renderer'] for part in engine.parts], ['body'] * 3)
-        self.assertNotIn('markdown', engine.renderers)
+        self.assertEqual([part['classes'] for part in engine.parts], [[], [], []])
+        self.assertEqual(engine.trace.rules, [])
         ordinary = self.write('default.md', 'Text')
-        self.assertEqual(inspect_pipeline(ordinary)['requested_renderer'], 'markdown')
+        self.assertEqual(inspect_pipeline(ordinary)['classes'], [])
 
-    def test_deferred_image_target_uses_the_same_rule_as_renderer_output(self):
-        @renderer('delayed')
+    def test_deferred_image_target_uses_the_same_rule_as_transform_output(self):
+        @transform('.delayed', name='delayed', when='leave')
         def delayed(ctx):
-            image, = nodes(ctx.blocks, 'Image')
+            image, = nodes(ctx.node, 'Image')
             def edit():
                 image[2][0] = 'new.png'
             ctx.defer(edit)
-            return ctx.blocks
+            return None
 
-        self.write('main.md', '---\nrenderer: delayed\n---\nAn image ![Alt](original.png)')
+        self.write('main.md', '---\nclasses: [delayed]\n---\nAn image ![Alt](original.png)')
         with self.assertRaisesRegex(DiagnosticError, 'new.png') as caught:
             RenderEngine(delayed).render(self.entry)
         error = caught.exception

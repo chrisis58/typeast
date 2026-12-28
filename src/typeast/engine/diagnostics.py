@@ -50,7 +50,7 @@ def extension_boundary(stage, name, path):
         error.at(path)
         if error.stage is None:
             error.stage, error.extension = stage, name
-            if error.code == 'invalid_ast' and stage in ('parser', 'renderer'):
+            if error.code == 'invalid_ast' and stage in ('parser', 'transform'):
                 error.code = f'invalid_{stage}_result'
         raise
     except Exception as error:

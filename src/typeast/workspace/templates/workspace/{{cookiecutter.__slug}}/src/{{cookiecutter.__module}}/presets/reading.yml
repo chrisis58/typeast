@@ -1,4 +1,5 @@
+classes: [reading-page]
 params:
-  renderer:
+  transform:
     reading-note:
       label: "{% if cookiecutter.language == 'zh-CN' %}会前准备{% else %}Before the meeting{% endif %}"

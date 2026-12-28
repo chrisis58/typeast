@@ -1,109 +1,80 @@
 # 渲染管线与核心架构
 
-Typeast 先将 **Markdown** 解析为 **Pandoc 抽象语法树（AST）**，再把这棵树渲染为 **DOCX**。沿图中上方的主线从左向右看，蓝色标题、绿色段落和紫色列表分别对应树中的节点和文档中的排版结果。
+Typeast 将 **Markdown** 解析成 **Pandoc 抽象语法树（AST）**，再生成可编辑的 **DOCX**。作者可以直接写普通 Markdown，只给少数需要特殊处理的节点添加 ID 和类名。插件提供作用于这些节点的规则。
 
-## 五阶段构建管线
+## 五阶段构建管线 {#five-stage-pipeline}
 
-![解析器将 Markdown 解析为 Pandoc AST，渲染器、样式和布局将其转为 DOCX。Hook 可处理源稿、语法树、文档或发布后的文件。](/images/pipeline.zh-CN.svg)
+![解析器将 Markdown 转成 Pandoc AST。Transform、Write 和 Layout 规则生成 DOCX，解析和渲染前后均可接入 Hook。](/images/pipeline.zh-CN.svg)
 
-无框图元表示数据，**实线框**表示构建阶段，绿色文字标出扩展接口。四个**虚线框**按处理对象归纳了[六个 Hook 队列](./lifecycle-and-hooks#六阶段生命周期-hook)。每个队列只运行入口有效 `build` 配置中选定的步骤。
+无边框图元表示数据，实线框表示构建阶段，虚线框按输入类型归纳[生命周期 Hook](./lifecycle-and-hooks)。选择器决定规则作用于哪些节点，入口的 `build` 配置决定调用哪些 Hook。
 
-- **语法树处理**中的两个队列都能修改完整的 AST。`check` 和 `inspect pipeline` 在 `post-parse` 和绑定校验完成后结束，不进入 `pre-render`。
-- **文档处理**中的两个队列都能修改渲染出的 DOCX。`render` 在 `post-render` 后写出中间稿，只有 `publish` 会继续执行 `pre-publish`。
-
-| 阶段 | 处理内容 | 命令停止边界 |
+| 阶段 | 处理过程 | 命令边界 |
 | --- | --- | --- |
-| **INIT** | 读取 `[tool.typeast]`、定位入口并检查 Pandoc。先注册内置扩展，再调用各插件的 `install(engine)` 注册解析器、渲染器、别名、布局、样式集与 Hook。 | 注册后统一校验引用 |
-| **LOAD** | 合并工作区 `defaults`、YAML `include`、入口 frontmatter 和选中的 profile，最后应用命令行或 API 覆盖值。解析模板别名、输出路径与有效队列。 | 单文件与多文件组合均默认使用 `composable-markdown` 解析器和 `markdown` 渲染器 |
-| **PARSE** | 入口 `Template` 经过 `pre-parse`，由选中的 `@parser` 解析。解析器可调用 `ctx.parse(child)` 递归解析子模板。完整的 Pandoc AST 再经过 `post-parse`。 | `typeast check` 与 `typeast inspect pipeline` 在 `post-parse` 和绑定校验后结束 |
-| **RENDER** | 执行 `pre-render`（如 `svg-rasterize`）。解析激活的样式集。自底向上调用 `@renderer`（先子后父），再执行 `ctx.defer()`。记录分节边界、交由 Pandoc 处理 Citeproc/嵌入资源并打包 DOCX、应用样式与物理节、执行 `@layout`，最后进入 `post-render`。 | `typeast render` 写出中间稿 DOCX |
-| **PUBLISH** | 中间稿 DOCX 字节流经过 `pre-publish`（如 `git-review`、`word-update`、Word 分页回调）。在工作区输出锁保护下写出 DOCX 与 `.build.json`，随后将实际路径传给 `post-publish`。 | `typeast publish` 完成全流程；未指定 `--keep-intermediate` 时中间字节留在内存 |
+| **INIT** | 读取 `[tool.typeast]`、定位入口、检查 Pandoc，加载内置扩展，再按声明顺序加载插件。 | `typeast inspect rules` 可以直接查看规则清单，无需解析文稿。 |
+| **LOAD** | 依次合并工作区默认配置、YAML 引用、前置元数据、profile 和显式覆盖值，确定输出设置与执行队列。 | 单文件与组合文稿均默认用 `composable-markdown`。 |
+| **PARSE** | 先执行 `pre-parse`，再解析入口及其子文稿，对完整 AST 执行 `post-parse`。 | `check` 与 `inspect pipeline` 在这里预检规则。 |
+| **RENDER** | 执行 `pre-render`、Transform 和延迟回调。根据最终 AST 匹配 Write 与 Layout。Pandoc 处理引文并生成 DOCX。应用样式、执行 Write、建立物理节、执行 Layout，最后调用 `post-render`。 | `typeast render` 在这里写出草稿。 |
+| **PUBLISH** | 执行 `pre-publish`，在输出锁保护下发布 DOCX 和报告，再把实际路径传给 `post-publish`。 | `typeast publish` 完成发布。 |
 
 ## 选择合适的扩展点
 
-| 目标 | 接口 | 启用位置 |
-| --- | --- | --- |
-| 解析自定义输入或动态选择子文件 | `@parser` | 模板 `parser`（或 `template_alias`） |
-| 将正文或 Div 转换为 Pandoc 块列表 | `@renderer` | 模板或 Div 的 `renderer` |
-| 定义可复用 Word 段落、字符或表格样式 | `StyleSpec` 与 `StyleSet` | 渲染器/布局的 `styles` 或全局 `engine.register(...)` |
-| 定制 Word 页眉、页脚或分节属性 | `@layout` | 模板或外层 Div 的 `layout` |
-| 在各阶段检查或变换源码、AST、DOCX 字节或 Word 会话 | 六阶段 Hook 装饰器（`@pre_parse` … `@post_publish`） | 入口的 `build` 队列 |
-| 按项目规则检查已发布的 DOCX | [`@post_publish`](./word-and-postprocess#document-checks) | 入口 `build.post-publish` |
+| 任务 | 接口 |
+| --- | --- |
+| 读取其他格式的输入 | `@parser` 返回 Pandoc 文档。 |
+| 统计标题、插入正文、添加样式属性 | `@transform` 处理匹配的 AST 节点。 |
+| 设置原生 Word 表格或一组段落 | `@write` 在格式转换后接收对应的 DOCX 对象。 |
+| 设置页眉、页码或页边距 | `@layout` 接收物理节。 |
+| 全文扫描、差异审阅、导出 PDF | 在合适的边界接入[生命周期 Hook](./lifecycle-and-hooks)。 |
 
-## 搭配使用自定义渲染器与内置布局 {#reading-card}
+## 制作读书卡片 {#reading-card}
 
-![Markdown 经 Pandoc AST 转为 DOCX。渲染器添加提示语，布局设置页眉。解析前后和渲染前后都可以接入 Hook。](/images/markdown-to-docx.zh-CN.svg)
+在已安装 Typeast 的空目录运行下列示例，得到 `card.md` 和 `card.docx`。
 
-图中的四个橙色圆点分别对应解析前、解析后、渲染前和渲染后。本例未启用 [Hook](./lifecycle-and-hooks#六阶段生命周期-hook)。如果要检查书名是否加粗，可以在解析后接入一个检查步骤。
+```python
+from pathlib import Path
+from docx.shared import RGBColor
+from typeast import LayoutTarget, RenderEngine, layout, render_docx, transform, write
 
-用一份 Markdown 文件制作读书卡片。`combined` 工作区模板自带一个本地插件，用于在书名前添加提示语。插件提供的渲染器和内置的解析器、布局都通过 `engine.register(...)` 注册。
+@transform(":root")
+def add_label(ctx):
+    label = {"t": "Para", "c": [{"t": "Str", "c": "本周共读"}]}
+    ctx.node["blocks"].insert(0, {"t": "Div", "c": [["", ["label"], []], [label]]})
 
-在名为 `book-club` 的新目录中初始化，目录名决定下文使用的插件包名。
+@write("Div.label > Para")
+def color_label(ctx):
+    for run in ctx.native.runs:
+        run.bold = True
+        run.font.color.rgb = RGBColor.from_string("174B67")
 
-```sh
-mkdir book-club
-cd book-club
-uvx typeast init . --starter combined --lang zh-CN
+@layout(":root", writes=LayoutTarget.HEADER)
+def club(ctx):
+    ctx.section.header.paragraphs[0].text = "读书会"
+
+source = Path("card.md")
+source.write_text("**沙丘**", encoding="utf-8")
+engine = RenderEngine(add_label, color_label, club)
+Path("card.docx").write_bytes(render_docx(source, engine=engine))
 ```
 
-使用 Conda、venv 或 Poetry 时，按[快速开始](../guide/getting-started)选择环境，给 `init .` 加上 `--starter combined`。模板通过 `path = "src"` 直接加载本地插件。后续命令中的 `uv run` 在 Poetry 中换成 `poetry run`，在已激活的 Conda 或 venv 环境中省略。
+Pandoc 将书名读成包含粗体文字的段落。第一条规则插入提示语，第二条规则在最终 AST 上匹配这个**新增的段落**，修改 Word 中的文字样式。最后一条规则设置页眉。书名保留原来的粗体格式。
 
-新建 `manuscript/chapters/card.md`。图左侧只展示 Markdown 正文。解析器默认使用 `composable-markdown`，文件开头的 YAML 配置选用插件提供的渲染器 `reading-note` 和内置布局 `page-layout`。
-
-```md
----
-renderer: reading-note
-params:
-  renderer:
-    reading-note:
-      label: 本周共读
-layout: page-layout
-header:
-  text: 读书会
----
-
-**沙丘**
-```
-
-查看构建管线，然后发布读书卡片。
-
-```sh
-uv run typeast inspect pipeline manuscript/chapters/card.md
-uv run typeast publish manuscript/chapters/card.md
-```
-
-打开 `output/chapters/card.docx`。页眉是“读书会”，加粗的书名“**沙丘**”上方是“本周共读”。
-
-### 读书卡片的生成过程
-
-内置解析器通过 `@parser("composable-markdown", ...)` 声明。它调用 Pandoc 解析正文，得到一个 `Para` 段落，其中的 `Strong` 节点表示加粗的书名。展开后的 AST 在 `meta` 中保留了选用的 `renderer` 和 `layout`，以及 `params.renderer.reading-note.label` 和 `header` 参数。
-
-图中的渲染框按从上到下的顺序展示两个扩展点。
-
-1. 工作区插件用 `@renderer("reading-note", ...)` 声明 `render_note` 函数。它读取 `ctx.meta.param("label")`，在 `ctx.blocks` 的原始段落前插入使用 `Reading Note Label` 样式的提示语。
-2. 内置布局通过 `@layout("page-layout", ...)` 声明。Pandoc 生成 DOCX 后，布局函数将 `header.text` 写入 Word 文档中对应节的页眉。
-
-只把 `renderer: reading-note` 改成 `renderer: markdown`，再次发布。“本周共读”会消失，书名仍然加粗，页眉保留。恢复 `reading-note`，再移除 `layout` 和 `header` 两项配置，重新发布后就能保留提示语、去掉页眉。
-
-要临时修改提示语，可在发布命令末尾添加 `--note-label 今日共读`。要修改排版，可编辑 `src/typeast_book_club_plugin/renderers.py` 中的 `render_note` 函数。插件在同目录的 `__init__.py` 中通过 `engine.register(render_note)` 注册它。
+在工作区复用时，把这些函数放入[插件](./plugin-tutorial)，并在 `install(engine)` 中注册。作用域、优先级与去重规则见[选择器与规则](./rules)。
 
 ## Parser 输出 {#parser-output}
 
-`pre-parse` 之后，内置 `composable-markdown` 解析器将独立成段的 `.compose` 链接展开为无环文档树，交由 Pandoc 联合读取所有 Markdown 章节（支持跨文件脚注与链接定义），再把其他解析器的子树插入对应位置，最终返回一棵完整 AST 给 `post-parse`。原稿与 AST 的对照示例见 [Composable Markdown 解析器参考](/zh-CN/builtins/composable-markdown)。
-
-调用 `RenderEngine.parse()` 可以检查组合后的 Pandoc JSON。引擎会先加载入口，运行 `pre-parse` 和选中的 Parser，识别绑定并解析资源路径，再把元数据转换为 Pandoc 格式。此时尚未运行 `post-parse`、`pre-render` 或渲染器。
+[Composable Markdown 解析器](/zh-CN/builtins/composable-markdown)解析 `.compose` 链接并检查环路。Markdown 原稿交由 Pandoc 联合读取，支持跨文件脚注和链接定义。其他解析器返回的子树插入对应位置。
 
 ```python
 from typeast import RenderEngine
 
-tree = RenderEngine().parse("entry.md")
+tree = RenderEngine().parse("card.md")
 print(tree["blocks"])
 ```
 
-需要工作区默认配置或本地插件时，使用 [`WorkspaceEngine.parse()`](../reference/python-api#workspace-parse)。
+`parse()` 在 `post-parse` 之前停止。需要工作区默认配置和本地插件时，请使用 [WorkspaceEngine](../reference/python-api#workspace-parse)。
 
 ## 子包分层
 
-- **`typeast.engine`**：独立核心层（`RenderPipeline`、`RenderEngine`、`render_docx`、AST/DOCX 写出器、元数据工具），不依赖工作区模块。
-- **`typeast.workspace`**：工作区配置、插件工厂加载、输出锁、构建报告、Git 差异审阅、Windows Word COM 会话管理与 CLI。
-- **`typeast.builtins`**：内置解析器、渲染器、布局与 Hook，与第三方插件一样完全通过公开的 `engine.register(...)` 注册。
+- `typeast.engine` 提供解析契约、选择器调度、分节规划和 DOCX 写出，可独立于工作区运行。
+- `typeast.workspace` 加载工作区声明的插件，负责命令行、构建报告、输出锁与发布流程。
+- `typeast.builtins` 通过公开注册接口提供默认解析器、选择器规则和 Hook。

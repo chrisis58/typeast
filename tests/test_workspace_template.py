@@ -42,7 +42,7 @@ class WorkspaceTemplateTests(unittest.TestCase):
                     root = init_workspace(".", output_dir=self.temp_dir() / "sample", starter=starter, lang=lang)
                     project = root / "pyproject.toml"
                     data = parse_project_toml(project.read_bytes(), project)
-                    self.assertIn("typeast>=0.2.0a4.dev0,<0.3", data["project"]["dependencies"])
+                    self.assertIn("typeast>=0.2.0a6.dev0,<0.3", data["project"]["dependencies"])
                     self.assertFalse((root / "workspace.yml").exists())
                     settings = load_config(root)
                     self.assertNotIn("entry", settings)
@@ -82,7 +82,7 @@ class WorkspaceTemplateTests(unittest.TestCase):
                         self.assertEqual(reference in defaults, coding)
                         self.assertEqual(settings["defaults"], "manuscript/defaults.yml")
                         note = (root / "manuscript/chapters/next-steps.md").read_text("utf-8")
-                        self.assertEqual('renderer="reading-note"' in note, coding)
+                        self.assertEqual('.reading-note' in note, coding)
                         self.run_cli(root, "check", "manuscript/main.md")
                         self.run_cli(root, "publish", "manuscript/main.md", "--quiet")
                         self.assertTrue((root / "output/main.docx").is_file())
@@ -92,7 +92,7 @@ class WorkspaceTemplateTests(unittest.TestCase):
                                          {module: ["presets/**/*.yml", "presets/**/*.yaml"]})
                         find = data["tool"]["setuptools"]["packages"]["find"]
                         self.assertEqual(find, {"where": ["src"], "include": [module, module + ".*"]})
-                        self.run_cli(root, "inspect", "renderers", "reading-note")
+                        self.run_cli(root, "inspect", "rules", "reading-note")
                         self.run_python(root, "-m", "unittest", "discover", "-s", "tests")
                     if not writing:
                         self.assertFalse((root / "output").exists())
@@ -114,7 +114,7 @@ class WorkspaceTemplateTests(unittest.TestCase):
         root = parent / "my-plugin"
         self.assertEqual(result["starter"], "plugin")
         self.assertIsNone(result["entry"])
-        self.assertIn("src/my_plugin/renderers.py", result["files"])
+        self.assertIn("src/my_plugin/rules.py", result["files"])
         self.assertIn("tests/test_plugin.py", result["files"])
         self.assertEqual(result["files"], sorted(p.relative_to(root).as_posix()
                                                  for p in root.rglob("*") if p.is_file()))
@@ -138,7 +138,7 @@ class WorkspaceTemplateTests(unittest.TestCase):
                 self.assertEqual(parse_project_toml(project.read_bytes()[len(raw):], project),
                                  {"tool": {"typeast": load_config(root)}})
                 if starter == "plugin":
-                    self.run_cli(root, "inspect", "renderers", "reading-note")
+                    self.run_cli(root, "inspect", "rules", "reading-note")
 
     def test_plugin_uses_importable_names_for_unusual_directories(self):
         for slug in ("class", "123-items", "typeast"):
@@ -207,13 +207,13 @@ class WorkspaceTemplateTests(unittest.TestCase):
         root = Path(payload["path"])
         self.assertIn("工作区协作约定", (root / "AGENTS.md").read_text("utf-8"))
         self.assertIn("原稿写作约定", (root / "manuscript/AGENTS.md").read_text("utf-8"))
-        self.assertIn("src/typeast_book_club_plugin/renderers.py", (root / "src/AGENTS.md").read_text("utf-8"))
+        self.assertIn("src/typeast_book_club_plugin/rules.py", (root / "src/AGENTS.md").read_text("utf-8"))
 
         item = json.loads(
-            self.run_cli(root, "inspect", "renderers", "reading-note", "--json").stdout
+            self.run_cli(root, "inspect", "rules", "reading-note", "--json").stdout
         )
         self.assertEqual(item["detail"]["styles"], ["reading.notes"])
-        self.assertEqual(item["detail"]["cli"]["--note-label"]["path"], "params.renderer.reading-note.label")
+        self.assertEqual(item["detail"]["cli"]["--note-label"]["path"], "params.transform.reading-note.label")
         self.assertNotIn("_typeast_local_", json.dumps(item))
         self.run_cli(root, "check", "manuscript/main.md")
         self.run_cli(root, "publish", "manuscript/main.md")
@@ -224,6 +224,9 @@ class WorkspaceTemplateTests(unittest.TestCase):
         self.assertEqual([p.text for p in doc.paragraphs if p.style.name == "Reading Note Label"], ["讨论"])
         report = json.loads((root / "output/main.build.json").read_bytes())
         self.assertIn("reading.notes", report["style_sets"])
+        self.assertEqual(doc.sections[0].header.paragraphs[0].text, "读书会")
+        self.assertTrue(any(r["name"] == "note-body" for r in report["rules"]))
+        self.assertTrue(any("reading-header" in scope for scope in report["layouts"]))
         self.run_python(root, "-m", "unittest", "discover", "-s", "tests", "-v")
 
     def test_init_dot_preserves_environment_and_uses_the_current_directory(self):
@@ -240,7 +243,7 @@ class WorkspaceTemplateTests(unittest.TestCase):
         self.assertEqual(payload["entry"], str(root / "manuscript/main.md"))
         self.assertEqual(payload["lang"], "zh-CN")
         self.assertEqual(load_config(root)["plugins"], [{"factory": "typeast_book_club_plugin::Plugin", "path": "src"}])
-        self.assertTrue((root / "src/typeast_book_club_plugin/renderers.py").is_file())
+        self.assertTrue((root / "src/typeast_book_club_plugin/rules.py").is_file())
         self.assertFalse((root / "book-club").exists())
         self.assertFalse((root / "uv.lock").exists())
         for name in existing:
@@ -272,7 +275,7 @@ class WorkspaceTemplateTests(unittest.TestCase):
         self.assertEqual(workspace["plugins"], [{"factory": "typeast_my_report_plugin::Plugin", "path": "src"}])
         for name in keep:
             self.assertEqual((root / name).read_bytes(), b"# existing\n")
-        self.run_cli(root, "inspect", "renderers", "reading-note")
+        self.run_cli(root, "inspect", "rules", "reading-note")
         self.run_cli(root, "check", "manuscript/main.md")
         self.run_cli(root, "publish", "manuscript/main.md", "--quiet")
         self.assertTrue((root / "output/main.docx").is_file())
@@ -385,6 +388,6 @@ class WorkspaceTemplateTests(unittest.TestCase):
                 patch("cookiecutter.prompt.read_user_choice", side_effect=["zh-CN", "plugin"]):
             created = init_workspace(output_dir=parent)
         self.assertEqual(created, parent / "review-plugin")
-        self.assertTrue((created / "src/review_plugin/renderers.py").is_file())
+        self.assertTrue((created / "src/review_plugin/rules.py").is_file())
         self.assertFalse((created / "manuscript").exists())
         self.assertIn("工作区协作约定", (created / "AGENTS.md").read_text("utf-8"))

@@ -3,7 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from typeast import RenderEngine, edit_bindings, post_parse, renderer
+from typeast import RenderEngine, post_parse, transform
 from typeast.workspace import WorkspaceEngine, configure_pandoc
 
 
@@ -24,7 +24,7 @@ class ProviderTests(unittest.TestCase):
 
     def test_inject_requires_default_and_returns_immutable_values(self):
         entry = self.write('doc.md', '''---
-renderer: probe
+classes: [probe]
 local: here
 build: {}
 docx: {}
@@ -34,7 +34,7 @@ provide:
 Text
 ''')
 
-        @renderer('probe')
+        @transform('.probe', name='probe', when='leave')
         def probe(ctx):
             self.assertFalse(hasattr(ctx, 'document_meta'))
             self.assertEqual(ctx.meta, {'local': 'here'})
@@ -51,19 +51,19 @@ Text
             self.assertIsNone(ctx.meta.inject('local', default=None))
             with self.assertRaises(TypeError):
                 ctx.meta.inject('demo.nested', default=None)[0]['a'] = 2
-            return ctx.blocks
+            return None
 
         tree = RenderEngine(probe).render(entry)
         self.assertNotIn('provide', tree['meta'])
 
     def test_subtree_isolation_through_unbound_div_and_hook_edits(self):
         entry = self.write('doc.md', '''---
-renderer: probe
+classes: [probe]
 name: root
 provide: {theme: {ink: black, size: 10, labels: [old]}}
 build: {post-parse: [change]}
 ---
-::::: {renderer="probe" name="parent"}
+::::: {.probe name="parent"}
 
 ```{.yaml .typeast-params}
 provide: {theme: {ink: blue, labels: [new]}}
@@ -71,7 +71,7 @@ provide: {theme: {ink: blue, labels: [new]}}
 
 :::: {.ordinary}
 
-::: {renderer="probe" name="leaf"}
+::: {.probe name="leaf"}
 Inner
 :::
 
@@ -79,7 +79,7 @@ Inner
 
 :::::
 
-::: {renderer="probe" name="sibling"}
+::: {.probe name="sibling"}
 Outer
 :::
 ''')
@@ -87,16 +87,14 @@ Outer
 
         @post_parse('change')
         def change(ctx):
-            with edit_bindings(ctx) as bindings:
-                ctx.ast['meta']['provide']['theme']['size'] = 12
-                for _, params, _ in bindings:
-                    if params.get('name') == 'parent':
-                        params['provide']['theme']['ink'] = 'green'
+            ctx.ast['meta']['provide']['theme']['size'] = 12
+            parent, = ctx.select('Div[name=parent]')
+            parent.params['provide']['theme']['ink'] = 'green'
 
-        @renderer('probe')
+        @transform('.probe', name='probe', when='leave')
         def probe(ctx):
             seen.append((ctx.meta['name'], ctx.meta.inject('theme', default=None)))
-            return ctx.blocks
+            return None
 
         RenderEngine(probe, change).render(entry)
         parent = {'ink': 'green', 'size': 12, 'labels': ('new',)}
@@ -105,11 +103,11 @@ Outer
 
     def test_repeated_templates_inherit_profiles_in_nested_scopes(self):
         self.write('leaf.md', '''---
-renderer: probe
+classes: [probe]
 profiles:
   draft: {provide: {theme: {size: 11}}}
 ---
-::: {renderer="probe"}
+::: {.probe}
 
 ```{.yaml .typeast-params}
 profiles:
@@ -137,11 +135,11 @@ profiles:
 ''')
         seen = []
 
-        @renderer('probe')
+        @transform('.probe', name='probe', when='leave')
         def probe(ctx):
             theme = ctx.meta.inject('theme', default={})
             seen.append((theme['ink'], theme['size'], theme['font']))
-            return ctx.blocks
+            return None
 
         engine = RenderEngine(probe)
         engine.build_profile = 'draft'
@@ -155,12 +153,12 @@ profiles:
     def test_replacement_survives_embedding(self):
         seen = []
 
-        @renderer('probe')
+        @transform('.probe', name='probe', when='leave')
         def probe(ctx):
             seen.append(ctx.meta.inject('theme', default=None))
-            return ctx.blocks
+            return None
 
-        self.write('leaf.md', '---\nrenderer: probe\nprovide: {theme: {size: 10}}\n---\nText')
+        self.write('leaf.md', '---\nclasses: [probe]\nprovide: {theme: {size: 10}}\n---\nText')
         entry = self.write('doc.md', '---\nprovide: {theme: {ink: old}}\n---\n'
                            '[Middle](middle.md){.compose}\n')
         outer = self.write('outer.md', '---\nprovide: {theme: {family: serif}}\n---\n'
@@ -179,14 +177,14 @@ profiles:
         self.write('pyproject.toml', '[tool.typeast]\nsource-root = "."\ndefaults = "defaults.yml"\n')
         self.write('defaults.yml', 'provide: {theme: {ink: black, size: 12}}\n'
                    'profiles: {draft: {provide: {theme: {ink: gray}}}}\n')
-        entry = self.write('source.md', '---\nrenderer: probe\n'
+        entry = self.write('source.md', '---\nclasses: [probe]\n'
                            'profiles: {draft: {provide: {theme: {ink: red}}}}\n---\nText')
         seen = []
 
-        @renderer('probe')
+        @transform('.probe', name='probe', when='leave')
         def probe(ctx):
             seen.append(ctx.meta.inject('theme', default=None))
-            return ctx.blocks
+            return None
 
         def engine(path, profile):
             result = WorkspaceEngine(self.root, path)
@@ -201,6 +199,6 @@ profiles:
     def test_invalid_providers_fail_during_expansion(self):
         for value in ['null', '[oops]', '{a: {b.c: 1}}', '{"": 1}']:
             for source in ('---\nprovide: %s\n---\nText',
-                           '::: {renderer="markdown"}\n\n```{.yaml .typeast-params}\nprovide: %s\n```\n\n:::'):
+                           '::: {.markdown}\n\n```{.yaml .typeast-params}\nprovide: %s\n```\n\n:::'):
                 with self.subTest(source=source, value=value), self.assertRaisesRegex(ValueError, 'provide'):
                     RenderEngine().parse(self.write('doc.md', source % value))

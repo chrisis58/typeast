@@ -1,0 +1,268 @@
+"""Resolve selector conflicts before running a single document-order transformation."""
+from collections import defaultdict
+from dataclasses import dataclass, field
+from itertools import chain
+
+from .diagnostics import DiagnosticError, extension_boundary
+from .execution import Execution, emit_progress
+from .extensions import Rule
+from .sections import SectionWriter
+from .selectors import attributes, compile_selector
+from .sources import source_name
+from .validation import validate_document, validate_replacement
+
+
+@dataclass(frozen=True, eq=False)
+class Registration:
+    declaration: Rule
+    callback: object
+    source: str
+    order: int
+
+    @property
+    def key(self):
+        return self.declaration.key or f'{self.source}:{self.declaration.name}'
+
+    @property
+    def identifier(self):
+        return f'{self.source}:{self.declaration.stage}:{self.declaration.name}'
+
+    def describe(self):
+        d = self.declaration
+        return dict(stage=d.stage, when=d.when, selector=d.selector, key=self.key,
+                    name=d.name, plugin=self.source)
+
+
+class RuleIndex:
+    """Index each branch by its rightmost type, class or ID. Never traverse per rule."""
+
+    def __init__(self, registrations):
+        self.index = defaultdict(list)
+        for ordinal, rule in enumerate(registrations):
+            for branch in compile_selector(rule.declaration.selector).branches:
+                simple = branch.steps[-1][1]
+                token = next(((key, value) for key, value in simple.tests if key in ('#', '.')), None)
+                kind = 'Document' if (':root', None) in simple.tests else simple.kind
+                self.index[token or ('type', kind)].append((ordinal, rule, branch))
+        self.universal = self.index.get(('type', '*'), ())
+
+    def resolve(self, frame, stages, *, explain=False):
+        identifier, classes, _ = attributes(frame.node)
+        by_type = self.index.get(('type', frame.kind), ())
+        if not (by_type or self.universal or identifier or classes):
+            return [] if explain else ()
+        matches = [self.universal, by_type]
+        if identifier:
+            matches.append(self.index.get(('#', identifier), ()))
+        for name in classes:
+            matches.append(self.index.get(('.', name), ()))
+        groups = defaultdict(dict)
+        for ordinal, rule, branch in chain.from_iterable(matches):
+            d = rule.declaration
+            if d.stage not in stages or not branch.matches(frame):
+                continue
+            group = groups[d.stage, d.when, rule.key]
+            rank = (rule.order >= 0, branch.specificity, rule.order)
+            if rule not in group or group[rule][0] < rank:
+                group[rule] = rank, ordinal
+        winners, details = [], []
+        for (_, _, key), group in groups.items():
+            rank = max(score for score, _ in group.values())
+            selected = [r for r, (score, _) in group.items() if score == rank]
+            if len(selected) != 1:
+                names = ', '.join(r.declaration.name for r in selected)
+                raise DiagnosticError('rule_conflict', f'{key!r} on {frame.kind} matches {names} at equal priority',
+                                      path=frame.path, field='key', stage=selected[0].declaration.stage,
+                                      hint='Use a more specific selector or give independent operations different keys.')
+            winner = selected[0]
+            winners.append((group[winner][1], winner))
+            if explain:
+                for rule, (score, _) in group.items():
+                    if rule is winner:
+                        reason = 'only_match' if len(group) == 1 else 'highest_priority'
+                    elif score[0] != rank[0]:
+                        reason = 'builtin'
+                    elif score[1] != rank[1]:
+                        reason = 'lower_specificity'
+                    else:
+                        reason = 'earlier_plugin'
+                    details.append(dict(**rule.describe(), identifier=rule.identifier,
+                                        selected=rule is winner, specificity=list(score[1]), reason=reason))
+        if explain:
+            return details
+        for _, rule in sorted(winners):
+            d = rule.declaration
+            frame.add_rule(d.when or d.stage, rule)
+        return details
+
+
+@dataclass(kw_only=True)
+class RuleContext(Execution):
+    """A rule sees the current node, its ancestors, and document-local services."""
+    _frame: object = field(repr=False)
+    root: object
+    state: dict
+    styles: object
+
+    @property
+    def path(self):
+        return self._frame.path
+
+    @property
+    def node(self):
+        return self._frame.node
+
+    @property
+    def local(self):
+        return self._frame.state
+
+    def closest(self, selector):
+        return self._frame.closest(selector)
+
+    def select(self, selector):
+        return self._frame.select(selector)
+
+    def matches(self, selector):
+        return self._frame.matches(selector)
+
+
+@dataclass(kw_only=True)
+class TransformContext(RuleContext):
+    section: SectionWriter
+    _callbacks: list | None = field(default_factory=list, repr=False)
+
+    def defer(self, callback):
+        if self._callbacks is None:
+            raise RuntimeError('defer is only available during a transform')
+        if not callable(callback):
+            raise TypeError('deferred callback must be callable')
+        self._callbacks.append(callback)
+
+
+@dataclass(kw_only=True)
+class WriteContext(RuleContext):
+    elements: tuple
+
+    @property
+    def native(self):
+        from docx.table import Table
+        from docx.text.paragraph import Paragraph
+
+        objects = self.elements
+        if self.node['t'] in ('Table', 'Header', 'Para', 'Plain'):
+            kind = Table if self.node['t'] == 'Table' else Paragraph
+            objects = tuple(o for o in objects if isinstance(o, kind))
+        if len(objects) != 1:
+            raise DiagnosticError('docx_mapping_invalid', f'Expected a single {self.node["t"]} object, got {len(objects)}',
+                                  field='native', hint='Use ctx.elements to visit a block range.')
+        return objects[0]
+
+
+def context_fields(engine, rule, frame, run):
+    d = rule.declaration
+    return dict(_frame=frame, root=engine.scopes.root, state=engine.state, styles=engine.resolved_styles,
+                meta=frame.fields.metadata(d.stage, d.name), log=run.log, report=run.report)
+
+
+def trace_rule(engine, rule, frame):
+    return engine.trace.rule(rule, source=source_name(frame.path, engine._source.parent),
+                             node=frame.kind, index=frame.index, id=attributes(frame.node)[0])
+
+
+class TransformPass:
+    """Visit the precomputed matches once. Output wrappers are not fresh transform inputs."""
+
+    def __init__(self, engine):
+        self.engine = engine
+        self.scopes = engine.scopes
+        self.pending = []
+        self.seen = set()
+        self.count = 0
+        self.total = sum(len(rules) for f in self.scopes.frames.values() if f.rules
+                         for rules in f.rules.values())
+        self.visit_children = self.total > sum(map(len, self.scopes.root.rules.values()))
+
+    def run(self):
+        if not self.total:
+            return
+        root = self.scopes.root
+        emit_progress(self.engine._progress, 'work', 'Transforms', current=0, total=self.total)
+        self._visit(root)
+        for rule, path, record, callbacks in self.pending:
+            with self.engine.trace.deferred(record, len(callbacks)), extension_boundary('defer', rule.name, path):
+                for callback in callbacks:
+                    callback()
+        if self.pending:
+            owner = self.pending[0] if len(self.pending) == 1 else None
+            try:
+                with extension_boundary('defer', owner[0].name if owner else None,
+                                        owner[1] if owner else root.path):
+                    validate_document(root.node)
+                    self.engine.check_images(root.node['blocks'])
+            except DiagnosticError as error:
+                if owner:
+                    owner[2].update(status='failed', error=str(error))
+                    owner[2]['deferred'].update(status='failed', error=str(error))
+                raise
+
+    def _walk(self, items):
+        if isinstance(items, list):
+            result = []
+            for item in items:
+                frame = self.scopes.frames.get(id(item))
+                if frame is not None:
+                    result.extend(self._visit(frame))
+                else:
+                    if isinstance(item, (list, dict)):
+                        self._walk(item)
+                    result.append(item)
+            items[:] = result
+        elif isinstance(items, dict):
+            for child in items.values():
+                self._walk(child)
+
+    def _visit(self, frame):
+        if frame.index in self.seen:
+            raise DiagnosticError('ambiguous_node', 'Transform duplicated a node', path=frame.path)
+        self.seen.add(frame.index)
+        result = [frame.node]
+        for when in ('enter', 'leave'):
+            if when == 'leave':
+                if not any(node is frame.node for node in result):
+                    break
+                if self.visit_children:
+                    self._walk(frame.contents)
+            replaced = False
+            for rule in frame.rules.get(when, ()):
+                d = rule.declaration
+                with trace_rule(self.engine, rule, frame) as (run, record), extension_boundary('transform', d.name, frame.path):
+                    kind = frame.kind
+                    ctx = TransformContext(**context_fields(self.engine, rule, frame, run), section=SectionWriter())
+                    callbacks = ctx._callbacks
+                    if replaced:
+                        raise DiagnosticError('rule_conflict', 'An earlier rule already replaced this node',
+                                              field='key', hint='Move the replacement last or share a key.')
+                    try:
+                        value = rule.callback(ctx)
+                    finally:
+                        ctx._callbacks = None
+                        exports = ctx.section._close()
+                    if exports:
+                        record['exports'] = exports
+                        frame.add_exports(d.name, exports)
+                    if callbacks:
+                        self.pending.append((d, frame.path, record, callbacks))
+                    if not frame.parent:
+                        if value is not None:
+                            raise DiagnosticError('invalid_ast', ':root must edit the document in place', field='ast')
+                        validate_document(frame.node)
+                    else:
+                        values = [frame.node] if value is None else value if isinstance(value, list) else [value]
+                        validate_replacement(kind, values)
+                        if len(values) != 1 or values[0] is not frame.node:
+                            replaced = True
+                            result = values
+                        self.engine.check_images(values)
+                self.count += 1
+                emit_progress(self.engine._progress, 'work', 'Transforms', current=self.count, total=self.total)
+        return result

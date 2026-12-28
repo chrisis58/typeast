@@ -1,0 +1,136 @@
+# Selectors and rules
+
+A plugin registers a collection of rules. Each rule combines a selector, an execution stage and a Python function. The same document can use all the built-in rules and several workspace plugins. An ordinary paragraph does not need a matching rule for Pandoc to write it.
+
+## Select the content
+
+```markdown
+---
+classes: [chapter]
+---
+
+# Methods {#methods}
+
+::: {.note tone="quiet"}
+
+Measure the sample twice.
+
+:::
+```
+
+| Selector | Match |
+| --- | --- |
+| `:root` | The Pandoc document, once per build |
+| `*` | All content nodes, excluding the document |
+| `Header#methods` | A heading with this native ID |
+| `Div.note[tone="quiet"]` | A Div with this class and string attribute |
+| `.chapter Para` | Paragraphs anywhere under a chapter |
+| `.chapter > Para` | Direct child paragraphs only |
+| `Table[custom-style], Figure` | Either kind of node, once per rule |
+
+Use Pandoc type names with their original case. Selectors support type, ID, class, attribute presence or equality, `:root`, descendant, child and comma lists. Only native Pandoc attributes participate. Metadata, YAML parameters and table geometry are outside the selector language. Use `ctx.meta` for values and Python conditions for richer tests.
+
+`classes: [chapter]` wraps the entry blocks in a Div. When a file is composed, its instance Div carries the classes and optional link ID. An unmatched class is valid. A chapter keeps its own `.chapter` rules when built alone. A selector such as `.book .chapter` needs the surrounding book.
+
+## Order of execution
+
+1. The parser combines the document. The entry’s `post-parse` and `pre-render` hooks can edit the AST.
+2. Typeast matches Transform rules before traversal. At each node it runs `when="enter"` rules, visits children in document order, then runs `when="leave"` rules. Each matched rule runs once. Newly created nodes do not trigger another Transform pass.
+3. `ctx.defer(callback)` schedules a zero-argument callback after traversal. Deferred work runs in registration order. Typeast validates the final AST before conversion.
+4. Write and Layout selectors match that final tree. Pandoc converts it to DOCX. Typeast removes its temporary range markers and calls Write on the associated native objects. Descendant ranges run before containing ranges.
+5. Typeast resolves physical sections and calls the enclosing Layout rules from outside to inside on each section. `post-render` receives the completed DOCX.
+
+### Transform
+
+Edit `ctx.node` in place and return `None`, or replace a content node by returning a node or a list of nodes. Return `[]` to remove it. Blocks must stay blocks and inlines must stay inlines. Edit `:root` in place. Replacing a subtree on entry skips the removed descendants and their leave callbacks. Put a replacement last among the rules for that event. Returning or reusing one mutable object in two positions is an error.
+
+```python
+from typeast import transform
+
+@transform("Div.chapter")
+def start_chapter(ctx):
+    ctx.local["tables"] = 0
+
+@transform(".chapter Table")
+def count_table(ctx):
+    chapter = ctx.closest(".chapter")
+    chapter.state["tables"] += 1
+
+@transform("Div.chapter", when="leave")
+def finish_chapter(ctx):
+    ctx.report["tables"] = ctx.local["tables"]
+```
+
+For nested chapters each table increments the nearest chapter only. Add all three handlers to the [plugin](./plugin-tutorial). No parent rule needs to dispatch children.
+
+### Write
+
+```python
+from typeast import write
+
+@write(".chapter Table", key="table.alignment")
+def align(ctx):
+    from docx.enum.table import WD_TABLE_ALIGNMENT
+    ctx.native.alignment = WD_TABLE_ALIGNMENT.CENTER
+```
+
+Use `ctx.native` for one python-docx Paragraph (`Para`, `Plain`, `Header`) or the actual Table (`Table`, even with a caption). `ctx.elements` contains all paragraphs and tables in the matched range, in order. A `Figure` can include the image paragraph and its caption. Use the range for `Div`, `Figure`, `BlockQuote`, `BulletList`, `OrderedList`, `DefinitionList`, `LineBlock`, `CodeBlock` and `HorizontalRule`. A range can be empty.
+
+Only selected blocks are tracked. Match a whole `Figure` to work with its native content. Use Transform for inlines, raw blocks, footnote content and children inside a figure. If a marker cannot be recovered safely, publication stops with a diagnostic. The document’s own bookmarks are preserved.
+
+Edit the native objects in place and return `None`. Use Transform to change the AST. The [keep-together](/builtins/keep-together) and [table-header](/builtins/table-header) rules use this same interface.
+
+### Layout
+
+Match `:root` or a document-level Div. Every matched Div establishes one scope even when several rules match it. Use `section=True` for new-page sections. A rule can declare `writes` to detect overlapping operations on one section. See [page layout and section exports](/builtins/layout).
+
+## State and parameters
+
+| API | Lifetime and visibility |
+| --- | --- |
+| `ctx.node`, `ctx.path` | Current node and its source path |
+| `ctx.matches(selector)` | Test the current node in its original ancestry |
+| `ctx.select(selector)` | Snapshot of matching descendants in document order |
+| `ctx.closest(selector)` | Nearest matching scope, starting with the current node, or `None` |
+| `ctx.local` | Current node’s state, shared between rules on that node |
+| `ctx.closest(...).state` | State of that particular ancestor occurrence |
+| `ctx.state` | Shared across this build. Namespace keys to avoid collisions. |
+| `ctx.meta`, `ctx.meta.param(...)`, `ctx.meta.inject(...)` | Document fields, rule parameters and inherited values |
+| `ctx.styles`, `ctx.log`, `ctx.report` | Resolved styles, diagnostic logger and invocation report |
+
+The same file inserted twice creates two independent scopes. Local state lasts as long as its node survives. A fresh replacement has fresh state. `ctx.root` is the document scope and `ctx.root.node` is the document. The standalone `typeast.select(tree, selector)` also considers the supplied root. Results contain the original mutable nodes.
+
+For a private option, Typeast starts with the entry’s defaults, including runtime overrides. It merges outer `params` from the outside in, then the current source’s or Div’s shorthand fields, then its own `params.<stage>.<name>`. A nested `label="Local"` wins over a parent’s default label. Unchanged settings such as `size` still come from the parent.
+
+## Resolve competing rules
+
+A rule with no explicit `key` is independent by default. To replace a built-in operation, use its key on a more appropriate selector. Resolution is per **node, stage, enter or leave event, and key**.
+
+1. Workspace rules take precedence over built-ins for the same key.
+2. Compare the number of IDs, then classes, attributes and `:root`, then type names. Only matching branches of a comma list count. `*` adds no specificity.
+3. At equal specificity the later plugin in `[[tool.typeast.plugins]]` wins. If the same plugin still has a tie, Typeast reports `rule_conflict`.
+
+Distinct keys compose in registration order. Use a common key to express alternatives. Use separate keys for independent edits. Layout write targets add another check across nested scopes.
+
+```sh
+typeast inspect rules
+typeast inspect rules keep-together
+typeast inspect pipeline manuscript/main.md --explain "Div.keep-together" --json
+```
+
+The preview shows which rules match after `post-parse` without invoking them. Candidates include `specificity`, `selected` and `reason`. A rule can lose to a workspace rule (`builtin`), a more specific selector (`lower_specificity`) or a later plugin (`earlier_plugin`). The winner is the sole match for the key (`only_match`) or has `highest_priority`. Later hooks and transforms can change the tree. See the [build report](../reference/build-report) for actual calls.
+
+## Migrating a workspace {#migration}
+
+Old handler fields and aliases are unsupported. For example, replace `renderer: chapter` and `layout: page-layout` with `classes: [chapter, page-layout]`. The equivalent fenced Div starts with `::: {.chapter .page-layout}`. Ordinary Markdown needs no class.
+
+| Existing task | How to migrate |
+| --- | --- |
+| Load a collection of callbacks | List the package factory in [`[[tool.typeast.plugins]]`](../guide/workspace-and-config#local-plugins). Register the functions together in `install(engine)`. File and directory scanning has been removed. |
+| Select a parser and formatting together | Set `parser` when needed and put semantic names in `classes`. Remove template aliases. |
+| Change chapter blocks after processing children | Use `@transform("Div.chapter", when="leave")`. Edit `ctx.node["c"][1]` to keep the Div’s ID, classes and attributes. Remove pass-through callbacks. |
+| Set table borders for one chapter | Use `@write(".chapter Table")` and edit `ctx.native`. Matching automatically tracks the table. |
+| Start each chapter on a new page | Use `@layout("Div.chapter", section=True)`. Export values during Transform with `ctx.section.export(...)` and read `ctx.exports` during Layout. |
+| Configure a private option | Move it to `params.transform.NAME`, `params.write.NAME` or `params.layout.NAME`. Update CLI flags and Python overrides to use the new path. |
+
+Use `typeast inspect rules` to confirm registration. Run `inspect pipeline` and `publish` on a single chapter and on the assembled entry. Check that styles, per-chapter counts and section headers agree where the same selectors apply.

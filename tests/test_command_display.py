@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from typeast import StyleSet, StyleSpec, post_parse, pre_publish, pre_render, renderer, template_alias
+from typeast import StyleSet, StyleSpec, post_parse, pre_publish, pre_render, transform
 from typeast.workspace import inspect_pipeline
 from typeast.workspace.cli import main
 from typeast.workspace.locking import publish_lock
@@ -90,24 +90,24 @@ class CommandDisplayTests(unittest.TestCase):
         self.assertIn('\x1b[', colored)
         self.assertNotIn('\x1b', self.run_cli('inspect', *args, '--format', 'rich')[0])
 
-    def test_narrow_catalog_alias_styles_and_literal_plugin_text(self):
+    def test_narrow_catalog_rule_styles_and_literal_plugin_text(self):
         styles = StyleSet('sample.body', (StyleSpec('Body', options={'size-pt': 12}),))
 
-        @renderer('中文', styles=(styles,), summary='Keep [red]literal[/red] text.')
+        @transform('.note', name='中文', styles=(styles,), summary='Keep [red]literal[/red] text.')
         def example(ctx):
-            return ctx.blocks
+            return None
 
         os.environ['COLUMNS'] = '44'
-        with self.plugin(example, template_alias('note', renderer='中文')):
+        with self.plugin(example):
             flags = ('--format', 'rich', '--config', self.config)
             overview, _ = self.run_cli('inspect', *flags)
-            for part in ('PARSERS', 'HOOKS', 'RENDERERS', 'LAYOUTS', 'STYLE SETS',
-                         'note → 中文', '[red]literal[/red]', 'sample.body', 'svg-rasterize'):
+            for part in ('PARSERS', 'HOOKS', 'RULES', 'STYLE SETS',
+                         '中文', '.note', '[red]literal[/red]', 'sample.body', 'svg-rasterize'):
                 self.assertIn(part, overview)
             self.assertNotIn('…', overview)
-            alias, _ = self.run_cli('inspect', *flags, 'renderers', 'note')
-            self.assertIn('Target', alias)
-            self.assertIn('中文', alias)
+            detail, _ = self.run_cli('inspect', *flags, 'rules', '中文')
+            self.assertIn('Selector', detail)
+            self.assertIn('中文', detail)
             details, _ = self.run_cli('inspect', *flags, 'styles', 'sample.body')
             for part in ('Body', 'size-pt', '12', '中文'):
                 self.assertIn(part, details)
@@ -162,7 +162,7 @@ class CommandDisplayTests(unittest.TestCase):
         self.assertRegex(result, r'refresh\s+Word')
         self.assertRegex(result, r'export-pdf\s+Word')
         # The input graph loads intro.md once. Both insertion sites remain in the document.
-        for part in ('draft', '2 templates', '2 parts', 'custom.docx', 'sample::plugin'):
+        for part in ('draft', '2 templates', '3 parts', 'custom.docx', 'sample::plugin'):
             self.assertIn(part, result)
         labels = ['CHECKED', 'INIT', 'LOAD', 'PARSE', 'normalize', 'PLANNED', 'later',
                   'RENDER', 'refresh', 'PUBLISH', 'export-pdf', 'DOCUMENT ORDER', '#first', '#second']
@@ -171,10 +171,10 @@ class CommandDisplayTests(unittest.TestCase):
         self.assertEqual(result.count('intro.md'), 2)
 
     def test_pipeline_keeps_additional_divs(self):
-        self.source.write_text(':::: {#outer renderer="markdown"}\n::: {#extra renderer="markdown"}\n'
+        self.source.write_text(':::: {#outer .extra}\n::: {#extra .extra}\n'
                                'Body\n:::\n::::\n', encoding='utf-8')
-        result, _ = self.run_cli('inspect', 'pipeline', self.source, '--format', 'rich')
-        self.assertIn('DIV BINDINGS', result)
+        result, _ = self.run_cli('inspect', 'pipeline', self.source, '--format', 'rich', '--explain', 'Div.extra')
+        self.assertIn('Rule preview', result)
         self.assertIn('#extra', result)
         self.assertIn('1 template', result)
         self.assertIn('No Word steps', result)
@@ -199,10 +199,10 @@ class CommandDisplayTests(unittest.TestCase):
                         self.assertEqual(json.loads(actual), expected)
 
     def test_diagnostic_fields_cycles_and_plain_errors(self):
-        self.source.write_text('---\nrenderer: not-a-renderer\n---\nExample', encoding='utf-8')
+        self.source.write_text('---\nparser: not-a-parser\n---\nExample', encoding='utf-8')
         out, err = self.run_cli('check', self.source, err=Terminal, status=1)
         self.assertEqual(out, '')
-        for part in ('Check failed', 'unknown_renderer', 'Source', 'Field', 'Hint', 'not-a-renderer'):
+        for part in ('Check failed', 'unknown_parser', 'Source', 'Field', 'Hint', 'not-a-parser'):
             self.assertIn(part, err)
         self.source.write_text('[Again](report.md){.compose}', encoding='utf-8')
         _, err = self.run_cli('inspect', 'pipeline', self.source, '--format', 'rich', status=1)
@@ -260,7 +260,7 @@ class CommandDisplayTests(unittest.TestCase):
         out, err = self.run_cli(*args, '--format', 'rich')
         self.assertEqual(err, '')
         for part in ('Workspace created', 'book-club', 'pyproject.toml', '[tool.typeast]', 'manuscript/', 'defaults.yml',
-                     'src/', 'typeast_book_club_plugin/', 'renderers.py', 'AGENTS.md', 'tests/', 'test_plugin.py',
+                     'src/', 'typeast_book_club_plugin/', 'rules.py', 'AGENTS.md', 'tests/', 'test_plugin.py',
                      'typeast check manuscript/main.md', 'typeast publish manuscript/main.md'):
             self.assertIn(part, out)
         _, err = self.run_cli(*args, '--format', 'rich', status=1)
@@ -280,12 +280,12 @@ class CommandDisplayTests(unittest.TestCase):
                 out, _ = self.run_cli('init', '.', *args, '--format', 'rich')
                 for part in ('manuscript/', 'main.md', 'defaults.yml', 'typeast publish manuscript/main.md'):
                     self.assertEqual(part in out, starter != 'plugin')
-                for part in ('src/', 'renderers.py', 'tests/', 'test_plugin.py', 'python -m unittest'):
+                for part in ('src/', 'rules.py', 'tests/', 'test_plugin.py', 'python -m unittest'):
                     self.assertEqual(part in out, starter != 'manuscript')
                 for part in ('cd "', 'uv ', 'pip ', 'conda ', 'private.txt'):
                     self.assertNotIn(part, out)
         plain, _ = self.run_cli('init', 'my-plugin', '--starter', 'plugin', '--format', 'plain')
-        self.assertIn('src/my_plugin/renderers.py', plain)
+        self.assertIn('src/my_plugin/rules.py', plain)
         self.assertNotIn('manuscript/', plain)
 
     def test_clean_reports_skipped_publications_on_stderr(self):
@@ -315,6 +315,18 @@ class CommandDisplayTests(unittest.TestCase):
         self.assertIn('Clean failed', err)
         self.assertTrue(busy.exists())
 
+    def test_redirected_rule_help_is_utf8_under_legacy_stdio(self):
+        for mode, encoding in (('plain', 'cp1252'), ('auto', 'gbk'), ('rich', 'ascii')):
+            with self.subTest(mode=mode):
+                result = subprocess.run(
+                    [sys.executable, '-m', 'typeast', 'inspect', 'rules', 'running-title',
+                     '--builtins', '--lang', 'zh-CN', '--format', mode],
+                    cwd=self.root, capture_output=True, env=dict(os.environ, PYTHONIOENCODING=encoding),
+                    timeout=30)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn('页眉标题', result.stdout.decode('utf-8'))
+                self.assertNotIn(b'\x1b', result.stdout)
+
     def test_redirected_rich_help_is_utf8_under_legacy_stdio(self):
         env = dict(os.environ, PYTHONIOENCODING='ascii')
         env.pop('NO_COLOR', None)
@@ -325,12 +337,16 @@ class CommandDisplayTests(unittest.TestCase):
         self.assertIn('将 SVG 插图嵌入 DOCX', result.stdout.decode('utf-8'))
         self.assertNotIn(b'\x1b', result.stdout)
 
-    def test_plugin_pipeline_alias_and_layout(self):
-        self.source.write_text('---\nrenderer: book\nlayout: page-layout\n'
+    def test_plugin_pipeline_rule_and_layout(self):
+        self.source.write_text('---\nclasses: [book, page-layout]\n'
                                'header: {text: Running title}\n---\nBody', encoding='utf-8')
-        with self.plugin(template_alias('book')):
+        @transform('.book')
+        def book(ctx):
+            self.fail('Preview must not transform the document')
+
+        with self.plugin(book):
             output, _ = self.run_cli('inspect', 'pipeline', self.source, '--format', 'rich')
-        self.assertIn('book → markdown', output)
+        self.assertIn('transform  book  .book', output)
         self.assertIn('page-layout', output)
         self.assertIn('writes=', output)
 

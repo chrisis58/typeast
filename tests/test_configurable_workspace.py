@@ -10,8 +10,7 @@ from zipfile import ZipFile
 
 from docx import Document
 from docx.oxml.ns import qn
-from typeast import RenderEngine, StyleSpec, plain, render_docx, renderer
-from typeast.engine import nodes
+from typeast import StyleSet, StyleSpec, render_docx, transform
 from typeast.workspace import check, configure_pandoc, inspect_pipeline, publish, render, render_bytes, WorkspaceEngine
 from typeast.workspace.config import find_root
 
@@ -174,16 +173,16 @@ docx:
             'line-spacing-pt': 20, 'font-latin': 'Times New Roman', 'font-east-asian': '宋体',
         })
 
-        @renderer('style-reader')
+        @transform('.style-reader', name='style-reader', when='leave')
         def reader(ctx):
             definition = ctx.styles[style.key]
             self.assertEqual(ctx.styles.display_name(style), '测试正文')
             self.assertNotIn('line-spacing-pt', definition)
-            return ctx.blocks
+            return None
 
-        @renderer('style-writer')
+        @transform('.style-writer', name='style-writer', when='leave', styles=(StyleSet('plugin.body', (style,)),))
         def writer(ctx):
-            return [style.wrap(ctx.blocks)]
+            return [style.wrap(ctx.node['c'][1])]
 
         self.write('pyproject.toml', '[tool.typeast]\n'
                                      'source-root = "manuscripts"\n'
@@ -191,14 +190,13 @@ docx:
                                      'defaults = "defaults.yml"\n')
         self.write('defaults.yml', 'docx: {styles: {Plugin Body: {line-spacing-pt: 22}}}\n')
         self.write('manuscripts/override.yml', 'docx: {styles: {Plugin Body: {font: Arial}}}\n')
-        read = self.write('manuscripts/reader.md', '---\nrenderer: style-reader\n---\n\nEarlier.\n')
-        self.write('manuscripts/writer.md', '---\nrenderer: style-writer\n---\n\nWritten.\n')
+        read = self.write('manuscripts/reader.md', '---\nclasses: [style-reader]\n---\n\nEarlier.\n')
+        self.write('manuscripts/writer.md', '---\nclasses: [style-writer]\n---\n\nWritten.\n')
         source = self.write('manuscripts/entry.md', '---\ninclude: override.yml\n'
                             'docx: {styles: {Plugin Body: {line-spacing: 1.25, display-name: 测试正文}}}\n---\n\n'
                             '[Read](reader.md){.compose}\n\n[Write](writer.md){.compose}\n')
         engine = WorkspaceEngine(self.root, source)
         engine.register(reader, writer)
-        engine.register_styles(style, renderers={'style-writer'})
         self.assertNotIn('docx', engine.parse(read)['meta'])
         doc = Document(BytesIO(render_docx(source, engine=engine)))
         paragraph = next(p for p in doc.paragraphs if p.text == 'Written.')
@@ -219,7 +217,7 @@ docx:
         self.assertEqual(renamed.style_id, original.style_id)
         self.assertFalse(renamed.element.xpath('w:aliases'))
 
-    def test_docx_hook_needs_no_renderer_hooks(self):
+    def test_docx_hook_needs_no_transform_hooks(self):
         from io import BytesIO
         from types import SimpleNamespace
         from docx import Document
@@ -244,19 +242,25 @@ docx:
         report = json.loads(output.with_suffix('.build.json').read_text(encoding='utf-8'))
         self.assertEqual(report['hooks']['post-render'][0]['sample']['report']['custom_processor'], 'passed')
 
-    def test_renderer_only_plugin_needs_no_postprocessing_hooks(self):
-        from types import SimpleNamespace
+    def test_transform_only_plugin_needs_no_postprocessing_hooks(self):
         from docx import Document
-        extension = self.write('renderers.py',
-            'from typeast import renderer\n'
-            '@renderer("custom")\n'
-            'def render(ctx):\n'
-            '    return [{"t": "Para", "c": [{"t": "Str", "c": "Custom renderer output"}]}]\n')
-        entry = self.write('manuscripts/report.md', '---\nrenderer: custom\n---\nInput\n')
+        self.write('src/custom/__init__.py', """from typeast import transform
+
+@transform(".custom", name="custom", when="leave")
+def replace_text(ctx):
+    return [{"t": "Para", "c": [{"t": "Str", "c": "Custom transform output"}]}]
+
+class Plugin:
+    def __init__(self, root, options):
+        pass
+
+    def install(self, engine):
+        engine.register(replace_text)
+""")
+        entry = self.write('manuscripts/report.md', '---\nclasses: [custom]\n---\nInput\n')
         self.write('pyproject.toml', '[tool.typeast]\n'
                                      'source-root = "manuscripts"\n'
-                                     'plugins = [{ factory = "custom::renderer" }]\n')
-        factory = lambda root, options: SimpleNamespace(install=lambda engine: engine.load_extensions(extension))
-        with patch('typeast.workspace.pipeline.load_callable', return_value=factory):
-            output = publish(entry)
-        self.assertIn('Custom renderer output', [p.text for p in Document(output).paragraphs])
+                                     '[[tool.typeast.plugins]]\n'
+                                     'path = "src"\nfactory = "custom::Plugin"\n')
+        output = publish(entry)
+        self.assertIn('Custom transform output', [p.text for p in Document(output).paragraphs])

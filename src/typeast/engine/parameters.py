@@ -6,9 +6,9 @@ from .diagnostics import DiagnosticError
 from .providers import Scope, overlay
 
 
-KINDS = ('parser', 'renderer', 'layout', 'hook')
-CONTROL_FIELDS = {'build', 'docx', 'include', 'layout', 'params', 'parser', 'profiles', 'provide',
-                  'render-disable-section', 'renderer', 'typeast'}
+KINDS = ('parser', 'transform', 'write', 'layout', 'hook')
+CONTROL_FIELDS = {'build', 'docx', 'include', 'classes', 'params', 'parser', 'profiles', 'provide',
+                  'typeast'}
 
 
 def namespaces(fields, path):
@@ -70,7 +70,7 @@ class Metadata(Mapping):
 
 
 def view(fields, kind, name, scope, *, entry=None, local=None):
-    """Only the active extension sees its private defaults. A binding can override them."""
+    """Resolve inherited defaults, the local shorthand and the rule's own parameters."""
     options = (entry or {}).get(kind, {}).get(name, {})
     if local is not None:
         # Explicit attributes and typeast-params belong to this occurrence only.

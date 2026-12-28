@@ -11,8 +11,8 @@ from zipfile import ZIP_STORED, BadZipFile, ZipFile
 from .pipeline import nodes, pandoc, rebase_resources, relative_target
 from .diagnostics import DiagnosticError
 from .docx_validation import validate_docx
-from .layouts import LayoutPlan, dispatch_layouts
-from .keep_together import apply_groups, mark_groups
+from .layouts import dispatch_layouts
+from .tracking import Tracking
 from .metadata import metadata_mapping, metadata_text, plain
 
 
@@ -25,15 +25,12 @@ def text_value(node, where, *, nonempty=False):
     return metadata_text(value, where, nonempty=nonempty)
 
 
-def docx_options(meta, where, *, defaults=None):
+def docx_options(meta, where, *, extra_keys=()):
     """Validate document settings and the options owned by the installed defaults."""
     keys = {"styles", "margin-cm", "footer-distance-cm", "page-size", "header-distance-cm",
             "defaults", "grid", "compress-images", "reference-doc", "typography"}
-    if defaults:
-        keys.update(defaults.keys)
+    keys.update(extra_keys)
     options = mapping(meta["docx"], f"{where}: docx", keys) if "docx" in meta else {}
-    if defaults:
-        defaults.validate(meta, options, where)
     return options
 
 
@@ -76,7 +73,7 @@ def apply_style_display_names(doc, config, style_ids):
         try:
             style = doc.styles[name]
         except KeyError:
-            continue  # A display-only entry for an optional renderer style.
+            continue  # A display-only entry for an optional rule style.
         if style.builtin:
             raise ValueError(f'docx.styles.{name}.display-name: Word localizes built-in styles')
         if used.get(label.casefold(), set()) - {style.style_id}:
@@ -584,104 +581,6 @@ def table_row_min_heights(doc, config):
             props.insert(list(props).index(following), height) if following is not None else props.append(height)
 
 
-def add_inset_header_rule(cell, width):
-    """Use a short, bottom-aligned paragraph so the rule follows the cell width."""
-    from docx.oxml import OxmlElement
-    from docx.oxml.ns import qn
-
-    cell.get_or_add_tcPr().get_or_add_vAlign().set(qn('w:val'), 'bottom')
-    props = cell.add_p().get_or_add_pPr()
-    borders = OxmlElement('w:pBdr')
-    bottom = OxmlElement('w:bottom')
-    bottom.set(qn('w:val'), 'single')
-    bottom.set(qn('w:sz'), str(round(width * 8)))
-    bottom.set(qn('w:color'), '000000')
-    bottom.set(qn('w:space'), '0')
-    borders.append(bottom)
-    props.append(borders)
-
-    # Reserve a 1 pt line and inset each end by 3 pt without indenting the label.
-    spacing = props.get_or_add_spacing()
-    spacing.set(qn('w:before'), '0')
-    spacing.set(qn('w:after'), '0')
-    spacing.set(qn('w:lineRule'), 'exact')
-    spacing.set(qn('w:line'), '20')
-    indent = props.get_or_add_ind()
-    indent.set(qn('w:left'), '60')
-    indent.set(qn('w:right'), '60')
-
-
-def table_header_rules(doc, config):
-    """Draw header and subgroup rules without cutting vertically merged cells."""
-    from docx.oxml import OxmlElement
-    from docx.oxml.ns import qn
-
-    rules = {}
-    for name, options in config.get('styles', {}).get('c', {}).items():
-        table = options.get('c', {}).get('table', {}).get('c', {})
-        if 'header-border-bottom-pt' in table:
-            rules[doc.styles[name].style_id] = numeric(table['header-border-bottom-pt'],
-                                                       'docx.styles.' + name + '.table.header-border-bottom-pt', zero=True)
-    for table in doc._element.body.xpath('.//w:tbl'):
-        selected = table.xpath('./w:tblPr/w:tblStyle/@w:val')
-        if not selected or selected[0] not in rules:
-            continue
-        headers = []
-        for row in table.xpath('./w:tr'):
-            mark = row.xpath('./w:trPr/w:tblHeader')
-            if not mark or mark[0].get(qn('w:val')) in {'0', 'false', 'off'}:
-                break
-            headers.append(row)
-        def grid_cells(row):
-            before = row.xpath('./w:trPr/w:gridBefore/@w:val')
-            position = int(before[0]) if before else 0
-            result = []
-            for cell in row.xpath('./w:tc'):
-                span = cell.xpath('./w:tcPr/w:gridSpan/@w:val')
-                end = position + (int(span[0]) if span else 1)
-                result.append((position, end, cell))
-                position = end
-            return result
-
-        grid = [grid_cells(row) for row in headers]
-        origins = {}
-        rule_width = rules[selected[0]]
-        for index, cells in enumerate(grid):
-            last_header = index == len(grid) - 1
-            following = [] if last_header else grid[index + 1]
-            groups = set()
-            for start, end, _ in cells:
-                # A group ends where its interval is split into child columns.
-                children = [(a, b) for a, b, _ in following if start <= a < b <= end]
-                if (len(children) > 1 and children[0][0] == start and children[-1][1] == end
-                        and all(a[1] == b[0] for a, b in zip(children, children[1:]))):
-                    groups.add((start, end))
-            # Cell borders join at shared edges. Inset the rules when groups abut,
-            # and use the same vertical placement for all group rules on that row.
-            use_insets = rule_width and bool({start for start, _ in groups} & {end for _, end in groups})
-            row_origins = {}
-            for start, end, cell in cells:
-                interval = (start, end)
-                props = cell.get_or_add_tcPr()
-                origin = origins.get(interval, cell) if props.vMerge_val == 'continue' else cell
-                row_origins[interval] = origin
-                if use_insets and interval in groups:
-                    add_inset_header_rule(origin, rule_width)
-                width = rule_width if last_header or (interval in groups and not use_insets) else 0
-                borders = props.find(qn('w:tcBorders'))
-                if borders is None:
-                    borders = OxmlElement('w:tcBorders')
-                    props.insert_element_before(borders, 'w:shd', 'w:noWrap', 'w:tcMar',
-                                                 'w:textDirection', 'w:tcFitText', 'w:vAlign')
-                bottom = borders.find(qn('w:bottom'))
-                if bottom is None:
-                    bottom = OxmlElement('w:bottom'); borders.append(bottom)
-                bottom.set(qn('w:val'), 'single' if width else 'nil')
-                bottom.set(qn('w:sz'), str(round(width * 8)))
-                bottom.set(qn('w:color'), '000000')
-            origins = row_origins
-
-
 def prepare_document(data, config):
     try:
         from docx import Document
@@ -699,7 +598,6 @@ def prepare_document(data, config):
         value = node.get(qn('w:val'))
         if value not in style_ids and value in style_names:
             node.set(qn('w:val'), style_names[value])
-    table_header_rules(doc, config)
     table_row_min_heights(doc, config)
     return doc
 
@@ -738,19 +636,6 @@ def _split_before(element, section, new_page):
     section.start_type = WD_SECTION.NEW_PAGE if new_page else WD_SECTION.CONTINUOUS
 
 
-def _page_before(element):
-    from docx.oxml import OxmlElement
-    from docx.oxml.ns import qn
-
-    if element.tag == qn("w:p"):
-        element.get_or_add_pPr().get_or_add_pageBreakBefore().val = True
-    else:
-        # A table or a content control cannot carry paragraph pagination.
-        paragraph = OxmlElement("w:p")
-        paragraph.add_r().add_br().set(qn("w:type"), "page")
-        element.addprevious(paragraph)
-
-
 def build_sections(doc, plan):
     """Resolve adjacent requests at the next content block, never at document edges."""
     from docx.oxml.ns import qn
@@ -769,11 +654,10 @@ def build_sections(doc, plan):
             marker = "".join(element.xpath("./w:r/w:t/text()"))
             if marker in boundaries:
                 if marker in consumed:
-                    raise ValueError("Renderer duplicated a section or page boundary")
+                    raise ValueError("Duplicated a section or page boundary")
                 consumed.add(marker)
                 request = boundaries[marker]
-                if request.target is not None:
-                    target = request.target
+                target = request.target
                 new_page = new_page or request.new_page
                 body.remove(element)
                 continue
@@ -785,8 +669,6 @@ def build_sections(doc, plan):
                 _split_before(element, section, new_page)
                 created = True
             current = target
-        elif new_page and previous is not None:
-            _page_before(element)
         target, new_page = None, False
         if element.tag == qn("w:p") and element.xpath("./w:pPr/w:sectPr"):
             mapping.append((current, created))
@@ -802,8 +684,7 @@ def build_sections(doc, plan):
             for section, (boundary, created) in zip(doc.sections, mapping, strict=True)]
 
 
-def finish_document(doc, config, keep_groups, display_style_ids):
-    apply_groups(doc, keep_groups)
+def finish_document(doc, config, display_style_ids):
     if "typography" in config:
         apply_typography(doc, config["typography"])
     apply_style_display_names(doc, config, {} if display_style_ids is None else display_style_ids)
@@ -865,7 +746,7 @@ def pandoc_docx(tree, directory, *, reference_doc=None, conversion_warnings=None
 
 
 def render_docx(source, *, engine=None, output_dir=None, overrides=None, profile=None):
-    """Return DOCX bytes. A caller may pass an engine with registered renderers."""
+    """Return DOCX bytes. A caller may pass an engine with registered rules."""
     source = Path(source).resolve()
     from . import RenderEngine
 
@@ -875,12 +756,12 @@ def render_docx(source, *, engine=None, output_dir=None, overrides=None, profile
 
 
 def _render_docx_from_ast(parsed, *, engine, output_dir, link_base):
-    """Export an assembled Pandoc AST using the configured leaf renderers."""
+    """Export an assembled Pandoc AST using the configured leaf rules."""
     return _write_docx(parsed, engine, output_dir, link_base=link_base)
 
 
 def rebase_docx_links(data, directory, base):
-    """Relocate a retained copy without repeating renderers or post-render hooks."""
+    """Relocate a retained copy without repeating rules or post-render hooks."""
     from lxml import etree
 
     if directory == base:
@@ -944,16 +825,13 @@ def _normalize_pictures(data, tree, *, path=None, transient=False, trace=None, c
 def _write_docx(parsed, engine, output_dir, *, link_base=None):
     root = parsed[0]
     source = root.path
-    plan = LayoutPlan(parsed, engine)
     engine.display_style_ids = {}
-    tree = engine._render_ast(parsed, wrap_part=plan.mark)
-    keep_groups = mark_groups(tree)
+    tree = engine._render_ast(parsed)
+    plan = engine.layout_plan
+    tracking = Tracking(engine)
     meta = tree["meta"]
-    config = docx_options(meta, str(source), defaults=plan.defaults).copy()
+    config = docx_options(meta, str(source), extra_keys=plan.docx_keys).copy()
     meta.pop("docx", None)
-    meta.pop("layout", None)
-    if plan.defaults:
-        plan.defaults.configure(meta, config)
     reference_doc = None
     if "reference-doc" in config:
         reference_doc = (source.parent / text_value(config.pop("reference-doc"), "docx.reference-doc")).resolve()
@@ -963,6 +841,7 @@ def _write_docx(parsed, engine, output_dir, *, link_base=None):
         # Images are embedded from source.parent; hyperlinks live in the output package.
         rebase_resources(tree, link_base or source.parent, Path(output_dir).resolve(), kinds=("Link",))
 
+    tree = tracking.encode(tree)
     conversion_warnings = []
 
     def generate(reference):
@@ -982,16 +861,15 @@ def _write_docx(parsed, engine, output_dir, *, link_base=None):
             data = generate(paper)
     else:
         data = generate(reference_doc)
-    needs_layout = bool(config or plan.initial.scopes or plan.boundaries or keep_groups)
+    needs_layout = bool(config or plan.initial.scopes or plan.boundaries or tracking.selected)
     data = _normalize_pictures(data, tree, path=source, transient=needs_layout,
                                trace=engine.trace, conversion_warnings=conversion_warnings)
     if not needs_layout:
         return data
     engine.notify("Apply document styles and establish Word sections")
     doc = prepare_document(data, config)
-    if plan.defaults:
-        plan.defaults.prepare(doc, config)
+    tracking.apply(doc)
     sections = build_sections(doc, plan)
     engine.notify("Apply layouts")
-    dispatch_layouts(doc, sections, plan, config)
-    return finish_document(doc, config, keep_groups, engine.display_style_ids)
+    dispatch_layouts(doc, sections, plan)
+    return finish_document(doc, config, engine.display_style_ids)

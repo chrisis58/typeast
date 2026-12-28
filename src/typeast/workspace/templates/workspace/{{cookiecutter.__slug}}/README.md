@@ -3,9 +3,12 @@
 **English** · [简体中文](README.zh-CN.md)
 
 {% if cookiecutter.starter == 'plugin' -%}
-This reusable Typeast package provides the `reading-note` renderer. Edit [renderers.py](src/{{ cookiecutter.__module }}/renderers.py) to change the label style and register extensions in [__init__.py](src/{{ cookiecutter.__module }}/__init__.py). Tests create temporary documents.
+This package provides three reading rules. Edit [rules.py](src/{{ cookiecutter.__module }}/rules.py) to change the label style and register extensions in [__init__.py](src/{{ cookiecutter.__module }}/__init__.py). Tests create temporary documents.
 {% else -%}
 Write chapters in [manuscript/chapters](manuscript/chapters/), order them in [main.md](manuscript/main.md) and adjust shared styles in [defaults.yml](manuscript/defaults.yml). The sample runs without desktop Word.
+{% endif %}
+{% if cookiecutter.starter != 'manuscript' -%}
+`reading-note` inserts the label, `note-body` indents note paragraphs and `reading-header` sets the header for `.reading-page`. The reading preset adds this class to the entry. Use `typeast inspect rules` to list selectors.
 {% endif %}
 ## Get started
 
@@ -15,7 +18,7 @@ Choose one environment and run its commands from the project root with Python 3.
 
 ```sh
 {% if cookiecutter.starter != 'manuscript' -%}
-uv run typeast inspect renderers reading-note
+uv run typeast inspect rules reading-note
 uv run python -m unittest discover -s tests -v
 {% endif -%}
 {% if cookiecutter.starter != 'plugin' -%}
@@ -32,7 +35,7 @@ Reuse the active environment. In a fresh environment, {% if cookiecutter.starter
 
 ```sh
 {% if cookiecutter.starter != 'manuscript' -%}
-typeast inspect renderers reading-note
+typeast inspect rules reading-note
 python -m unittest discover -s tests -v
 {% endif -%}
 {% if cookiecutter.starter != 'plugin' -%}
@@ -46,7 +49,7 @@ typeast publish manuscript/main.md
 ```sh
 poetry install --no-root
 {% if cookiecutter.starter != 'manuscript' -%}
-poetry run typeast inspect renderers reading-note
+poetry run typeast inspect rules reading-note
 poetry run python -m unittest discover -s tests -v
 {% endif -%}
 {% if cookiecutter.starter != 'plugin' -%}
@@ -71,9 +74,9 @@ Add `include: typeast::presets/review.yml` to `manuscript/defaults.yml` for a `r
 {% if cookiecutter.starter == 'combined' %}
 ## Customize the local plugin
 
-[Next steps](manuscript/chapters/next-steps.md) uses `reading-note`. Edit [renderers.py](src/{{ cookiecutter.__module }}/renderers.py) to change the style and register extensions in [__init__.py](src/{{ cookiecutter.__module }}/__init__.py). Typeast loads the plugin directly via `path = "src"`. Use relative imports within the package.
+[Next steps](manuscript/chapters/next-steps.md) uses `reading-note`. Edit [rules.py](src/{{ cookiecutter.__module }}/rules.py) to change the style and register extensions in [__init__.py](src/{{ cookiecutter.__module }}/__init__.py). Typeast loads the plugin directly via `path = "src"`. Use relative imports within the package.
 
-`manuscript/defaults.yml` loads [the reading preset](src/{{ cookiecutter.__module }}/presets/reading.yml) with `include: {{ cookiecutter.__module }}::presets/reading.yml`. Set `params.renderer.reading-note.label` in the same defaults file for a local override. Run `uv run typeast publish manuscript/main.md --note-label "Discussion"` to change it for one build. An explicit `label` on a Div wins. When both are absent, the renderer reads `provide.reading.label` and finally uses its built-in label.
+`manuscript/defaults.yml` loads [the reading preset](src/{{ cookiecutter.__module }}/presets/reading.yml) with `include: {{ cookiecutter.__module }}::presets/reading.yml`. Set `params.transform.reading-note.label` in the same defaults file for a local override. Run `uv run typeast publish manuscript/main.md --note-label "Discussion"` to change it for one build. An explicit `label` on a Div wins. When both are absent, the transform rule reads `provide.reading.label` and finally uses its built-in label.
 {% elif cookiecutter.starter == 'plugin' %}
 ## Use the package in another workspace
 
@@ -84,14 +87,14 @@ Use `path = "src"` for local development. Build the plugin with `uv build --whee
 factory = "{{ cookiecutter.__module }}::Plugin"
 ```
 
-Use the Python package name in the entry front matter to load the preset. For one build, override `params.renderer.reading-note.label` with `--note-label "Discussion"`. A `label` on a Div still takes precedence.
+Use the Python package name in the entry front matter to load the preset. For one build, override `params.transform.reading-note.label` with `--note-label "Discussion"`. A `label` on a Div still takes precedence.
 
 ```markdown
 ---
 include: {{ cookiecutter.__module }}::presets/reading.yml
 ---
 
-::: {renderer="reading-note"}
+::: {.reading-note}
 Bring **one passage** to share.
 :::
 ```

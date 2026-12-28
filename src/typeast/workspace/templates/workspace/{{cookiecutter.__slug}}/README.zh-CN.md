@@ -3,9 +3,12 @@
 [English](README.md) · **简体中文**
 
 {% if cookiecutter.starter == 'plugin' -%}
-这是一个可复用的 Typeast 插件包。它提供 `reading-note` 渲染器。在 [renderers.py](src/{{ cookiecutter.__module }}/renderers.py) 中修改提示样式，在 [__init__.py](src/{{ cookiecutter.__module }}/__init__.py) 中注册扩展。测试使用临时原稿。
+这是一个可复用的 Typeast 插件包。它提供三条阅读规则。在 [rules.py](src/{{ cookiecutter.__module }}/rules.py) 中修改提示样式，在 [__init__.py](src/{{ cookiecutter.__module }}/__init__.py) 中注册扩展。测试使用临时原稿。
 {% else -%}
 在 [manuscript/chapters](manuscript/chapters/) 编写章节，在 [main.md](manuscript/main.md) 中安排顺序，在 [defaults.yml](manuscript/defaults.yml) 中调整共享样式。示例无需桌面 Word。
+{% endif %}
+{% if cookiecutter.starter != 'manuscript' -%}
+`reading-note` 在每条笔记前插入标签，`note-body` 缩进正文段落，`reading-header` 设置 `.reading-page` 的页眉。阅读预设为入口添加此类名。用 `typeast inspect rules` 查看选择器。
 {% endif %}
 ## 开始使用
 
@@ -15,7 +18,7 @@
 
 ```sh
 {% if cookiecutter.starter != 'manuscript' -%}
-uv run typeast inspect renderers reading-note
+uv run typeast inspect rules reading-note
 uv run python -m unittest discover -s tests -v
 {% endif -%}
 {% if cookiecutter.starter != 'plugin' -%}
@@ -32,7 +35,7 @@ uv run typeast publish manuscript/main.md
 
 ```sh
 {% if cookiecutter.starter != 'manuscript' -%}
-typeast inspect renderers reading-note
+typeast inspect rules reading-note
 python -m unittest discover -s tests -v
 {% endif -%}
 {% if cookiecutter.starter != 'plugin' -%}
@@ -46,7 +49,7 @@ typeast publish manuscript/main.md
 ```sh
 poetry install --no-root
 {% if cookiecutter.starter != 'manuscript' -%}
-poetry run typeast inspect renderers reading-note
+poetry run typeast inspect rules reading-note
 poetry run python -m unittest discover -s tests -v
 {% endif -%}
 {% if cookiecutter.starter != 'plugin' -%}
@@ -71,9 +74,9 @@ poetry run typeast publish manuscript/main.md
 {% if cookiecutter.starter == 'combined' %}
 ## 修改本地插件
 
-[后续计划](manuscript/chapters/next-steps.md) 使用了 `reading-note`。在 [renderers.py](src/{{ cookiecutter.__module }}/renderers.py) 中修改样式，在 [__init__.py](src/{{ cookiecutter.__module }}/__init__.py) 注册扩展。`path = "src"` 让 Typeast 直接加载本地插件。包内请使用相对导入。
+[后续计划](manuscript/chapters/next-steps.md) 使用了 `reading-note`。在 [rules.py](src/{{ cookiecutter.__module }}/rules.py) 中修改样式，在 [__init__.py](src/{{ cookiecutter.__module }}/__init__.py) 注册扩展。`path = "src"` 让 Typeast 直接加载本地插件。包内请使用相对导入。
 
-`manuscript/defaults.yml` 通过 `include: {{ cookiecutter.__module }}::presets/reading.yml` 加载[阅读预设](src/{{ cookiecutter.__module }}/presets/reading.yml)。在同一份默认配置中设置 `params.renderer.reading-note.label` 即可覆盖预设。运行 `uv run typeast publish manuscript/main.md --note-label "本次讨论"` 可临时更改。单个 Div 的 `label` 优先级更高。两者都未设置时，渲染器读取 `provide.reading.label`，最后使用内置标签。
+`manuscript/defaults.yml` 通过 `include: {{ cookiecutter.__module }}::presets/reading.yml` 加载[阅读预设](src/{{ cookiecutter.__module }}/presets/reading.yml)。在同一份默认配置中设置 `params.transform.reading-note.label` 即可覆盖预设。运行 `uv run typeast publish manuscript/main.md --note-label "本次讨论"` 可临时更改。单个 Div 的 `label` 优先级更高。两者都未设置时，转换规则读取 `provide.reading.label`，最后使用内置标签。
 {% elif cookiecutter.starter == 'plugin' %}
 ## 在其他工作区中使用
 
@@ -84,14 +87,14 @@ poetry run typeast publish manuscript/main.md
 factory = "{{ cookiecutter.__module }}::Plugin"
 ```
 
-在入口 frontmatter 中用 Python 包名引用预设。可以用 `--note-label "本次讨论"` 临时覆盖 `params.renderer.reading-note.label`。若 Div 显式声明了 `label`，则优先使用局部值。
+在入口 frontmatter 中用 Python 包名引用预设。可以用 `--note-label "本次讨论"` 临时覆盖 `params.transform.reading-note.label`。若 Div 显式声明了 `label`，则优先使用局部值。
 
 ```markdown
 ---
 include: {{ cookiecutter.__module }}::presets/reading.yml
 ---
 
-::: {renderer="reading-note"}
+::: {.reading-note}
 请选出**一段引文**与大家分享。
 :::
 ```

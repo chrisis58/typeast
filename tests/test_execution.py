@@ -7,8 +7,8 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from typeast import (RenderEngine, edit_bindings, plain, post_parse, post_publish,
-                     post_render, pre_parse, pre_publish, pre_render, renderer)
+from typeast import (RenderEngine, plain, post_parse, post_publish,
+                     post_render, pre_parse, pre_publish, pre_render, transform)
 from typeast.workspace.inspection import inspect_pipeline
 from typeast.workspace import check, configure_pandoc, publish
 from typeast.engine import RenderPipeline, image_target, nodes
@@ -40,33 +40,33 @@ class ExecutionTests(unittest.TestCase):
             yield
 
     def test_build_report_records_exports_per_invocation_separately_from_report(self):
-        @renderer('frame', section=True)
+        @transform('.frame', name='frame', when='leave')
         def frame(ctx):
             ctx.report['count'] = 1
             ctx.section.export({'title': '反馈', 'flags': [False, None, 3]})
-            return ctx.blocks
+            return None
 
-        @renderer('empty')
+        @transform('.empty', name='empty', when='leave')
         def empty(ctx):
-            return ctx.blocks
+            return None
 
-        source = self.write('doc.md', '---\nrenderer: frame\n---\n::: {renderer="empty"}\nBody\n:::')
+        source = self.write('doc.md', '---\nclasses: [frame]\n---\n::: {.empty}\nBody\n:::')
         with self.install(frame, empty):
             output = publish(source, skip_hooks={'git-review'})
         data = json.loads(output.with_suffix('.build.json').read_text('utf8'))
-        record = data['renderers'][0]['frame']
+        record = next(r for r in data['rules'] if r['name'] == 'frame')
         self.assertEqual(record['exports'], {'title': '反馈', 'flags': [False, None, 3]})
         self.assertEqual(record['report'], {'count': 1})
-        self.assertEqual(record['children'][0]['empty']['exports'], {})
+        self.assertNotIn('exports', data['rules'][0])
 
-    def test_div_bindings_are_explicit_recursive(self):
+    def test_nested_div_rules_match_recursively(self):
         source = self.write('doc.md', '''Intro
 
-::::: {#box .style renderer="frame" kind="note"}
+::::: {#box .style .frame kind="note"}
 
 :::: {.ordinary}
 
-::: {renderer="mark"}
+::: {.mark}
 Hello
 :::
 
@@ -74,121 +74,110 @@ Hello
 
 :::::
 
-::: {.mark}
+::: {.other}
 Untouched
 :::
 ''')
         seen = []
 
-        @renderer('mark')
+        @transform('.mark', name='mark', when='leave')
         def mark(ctx):
-            seen.append(('mark', plain(ctx.blocks)))
-            ctx.blocks[0]['c'][0]['c'] = 'New'
-            return ctx.blocks
+            seen.append(('mark', plain(ctx.node['c'][1])))
+            ctx.node['c'][1][0]['c'][0]['c'] = 'New'
+            return None
 
-        @renderer('frame')
+        @transform('.frame', name='frame', when='leave')
         def frame(ctx):
-            seen.append((plain(ctx.meta['kind']), plain(ctx.blocks)))
-            return ctx.blocks
+            seen.append((plain(ctx.meta['kind']), plain(ctx.node['c'][1])))
+            return None
 
         with self.install(frame, mark):
             plan = inspect_pipeline(source)
-            self.assertEqual([b['renderer'] for b in plan['bindings']], ['frame', 'mark'])
+            self.assertEqual({r['name'] for r in plan['rules']}, {'running-title', 'page-defaults', 'frame', 'mark'})
             self.assertEqual(seen, [])
         engine = RenderEngine(frame, mark)
         doc = engine.render(source)
         self.assertEqual(seen, [('mark', 'Hello'), ('note', 'New')])
         attrs = [attr for attr, _ in nodes(doc['blocks'], 'Div')]
-        self.assertEqual(attrs, [['box', ['style'], [['kind', 'note']]],
-                                 ['', ['ordinary'], []], ['', ['mark'], []]])
-        root, = engine.trace.renderers
-        frame_node, = root['markdown']['children']
-        mark_node, = frame_node['frame']['children']
-        self.assertEqual(frame_node['frame']['div_id'], 'box')
-        self.assertEqual(mark_node['mark']['div_id'], '')
-        self.assertNotIn('children', mark_node['mark'])
+        self.assertEqual(attrs, [['box', ['style', 'frame'], [['kind', 'note']]],
+                                 ['', ['ordinary'], []], ['', ['mark'], []], ['', ['other'], []]])
+        self.assertEqual([(r['name'], r['id']) for r in engine.trace.rules],
+                         [('mark', ''), ('frame', 'box'), ('running-title', '')])
 
-    def test_report_forest_follows_parts_and_nearest_bound_ancestor(self):
-        self.write('leaf.md', '---\nrenderer: chapter\n---\n'
-                   ':::: {renderer="frame"}\n\n> ::: {renderer="note"}\n> Nested\n> :::\n\n::::\n\n'
-                   '::: {renderer="note"}\nSibling\n:::\n')
+    def test_report_lists_every_occurrence_in_execution_order(self):
+        self.write('leaf.md', '---\nclasses: [chapter]\n---\n'
+                   ':::: {.frame}\n\n> ::: {.note}\n> Nested\n> :::\n\n::::\n\n'
+                   '::: {.note}\nSibling\n:::\n')
         self.write('plain.md', 'Plain\n')
         entry = self.write('book.md', '[A](leaf.md){.compose}\n\n[B](plain.md){.compose}\n\n[C](leaf.md){.compose}\n')
         calls = []
 
-        @renderer('chapter')
+        @transform('.chapter', name='chapter', when='leave')
         def chapter(ctx):
             calls.append('chapter')
             ctx.report['chapter'] = True
-            return ctx.blocks
+            return None
 
-        @renderer('frame')
+        @transform('.frame', name='frame', when='leave')
         def frame(ctx):
             calls.append('frame')
-            return ctx.blocks
+            return None
 
-        @renderer('note')
+        @transform('.note', name='note', when='leave')
         def note(ctx):
-            calls.append(plain(ctx.blocks))
-            ctx.report['text'] = plain(ctx.blocks)
-            return ctx.blocks
+            calls.append(plain(ctx.node['c'][1]))
+            ctx.report['text'] = plain(ctx.node['c'][1])
+            return None
 
         with self.install(chapter, frame, note):
             output = publish(entry)
         data = json.loads(output.with_suffix('.build.json').read_text(encoding='utf8'))
         self.assertEqual(calls, ['Nested', 'frame', 'Sibling', 'chapter'] * 2)
-        root, = data['renderers']
-        children = root['markdown']['children']
-        self.assertEqual([list(item) for item in children], [['chapter'], ['markdown'], ['chapter']])
-        self.assertNotIn('children', children[1]['markdown'])
-        self.assertNotIn('renderer', data['hooks'])
-        for index in (0, 2):
-            record = children[index]['chapter']
-            self.assertEqual(record['report'], {'chapter': True})
-            frame_node, sibling = record['children']
-            nested, = frame_node['frame']['children']
-            self.assertEqual(nested['note']['report']['text'], 'Nested')
-            self.assertEqual(sibling['note']['report']['text'], 'Sibling')
-            for node in (record, frame_node['frame'], nested['note'], sibling['note']):
-                self.assertEqual(node['source'], 'leaf.md')
-                self.assertNotIn('part_index', node)
-                self.assertEqual(node['status'], 'completed')
+        records = data['rules']
+        self.assertEqual([row['name'] for row in records], ['note', 'frame', 'note', 'chapter'] * 2 + ['running-title'])
+        self.assertEqual([row['report']['text'] for row in records if row['name'] == 'note'], ['Nested', 'Sibling'] * 2)
+        self.assertEqual(len({row['index'] for row in records}), len(records))
+        self.assertNotIn('transform', data['hooks'])
+        for row in records[:-1]:
+            self.assertEqual(row['source'], 'leaf.md')
+            self.assertEqual(row['status'], 'completed')
+            if row['name'] == 'chapter':
+                self.assertEqual(row['report'], {'chapter': True})
 
-    def test_renderer_elapsed_excludes_children_and_deferred_work(self):
-        source = self.write('doc.md', '---\nrenderer: outer\n---\n::: {renderer="inner"}\nText\n:::\n')
+    def test_transform_elapsed_excludes_children_and_deferred_work(self):
+        source = self.write('doc.md', '---\nclasses: [outer]\n---\n::: {.inner}\nText\n:::\n')
         now = 0
 
         def advance(seconds):
             nonlocal now
             now += seconds
 
-        @renderer('outer')
+        @transform('.outer', name='outer', when='leave')
         def outer(ctx):
             advance(2)
             ctx.defer(lambda: advance(11))
-            return ctx.blocks
+            return None
 
-        @renderer('inner')
+        @transform('.inner', name='inner', when='leave')
         def inner(ctx):
             advance(5)
-            return ctx.blocks
+            return None
 
         engine = RenderEngine(outer, inner)
         with patch('typeast.engine.execution.perf_counter', new=lambda: now):
             engine.render(source)
-        root, = engine.trace.renderers
-        child, = root['outer']['children']
-        self.assertEqual((child['inner']['elapsed_seconds'], root['outer']['elapsed_seconds'], now), (5, 2, 18))
-        self.assertEqual(root['outer']['deferred']['elapsed_seconds'], 11)
+        inner, outer, _ = engine.trace.rules
+        self.assertEqual((inner['elapsed_seconds'], outer['elapsed_seconds'], now), (5, 2, 18))
+        self.assertEqual(outer['deferred']['elapsed_seconds'], 11)
 
     def test_failed_child_preserves_tree_without_running_parent(self):
-        source = self.write('doc.md', '---\nrenderer: outer\n---\n::: {renderer="broken"}\nText\n:::\n')
+        source = self.write('doc.md', '---\nclasses: [outer]\n---\n::: {.broken}\nText\n:::\n')
 
-        @renderer('outer')
+        @transform('.outer', name='outer', when='leave')
         def outer(ctx):
             self.fail('unreachable')
 
-        @renderer('broken')
+        @transform('.broken', name='broken', when='leave')
         def broken(ctx):
             ctx.report['count'] = 1
             raise ValueError('invalid content')
@@ -196,20 +185,16 @@ Untouched
         engine = RenderEngine(outer, broken)
         with self.assertRaisesRegex(ValueError, 'invalid content'):
             engine.render(source)
-        root, = engine.trace.renderers
-        child, = root['outer']['children']
-        self.assertEqual(root['outer']['status'], 'failed')
-        self.assertEqual(root['outer']['elapsed_seconds'], 0)
-        self.assertEqual(root['outer']['report'], {})
-        self.assertEqual(child['broken']['status'], 'failed')
-        self.assertEqual(child['broken']['error'], 'invalid content')
-        self.assertEqual(child['broken']['report'], {'count': 1})
+        child, = engine.trace.rules
+        self.assertEqual(child['status'], 'failed')
+        self.assertIn('invalid content', child['error'])
+        self.assertEqual(child['report'], {'count': 1})
         engine.render(self.write('next.md', 'OK'))
-        next_root, = engine.trace.renderers
-        self.assertNotIn('children', next_root['markdown'])
+        next_root, = engine.trace.rules
+        self.assertEqual(next_root['name'], 'running-title')
 
     def test_nested_yaml_parameters_are_local(self):
-        source = self.write('nested.md', ''':::: {renderer="card" kind="warning"}
+        source = self.write('nested.md', ''':::: {.card kind="warning"}
 
 ```{.yaml .typeast-params}
 tags: [important, urgent]
@@ -217,7 +202,7 @@ icon: {name: alert, size: 16}
 collapsible: true
 ```
 
-::: {renderer="card"}
+::: {.card}
 
 ```typeast-params
 tags: [inner]
@@ -232,16 +217,17 @@ Text
 ''')
         seen = []
 
-        @renderer('card')
+        @transform('.card', name='card', when='leave')
         def card(ctx):
-            seen.append((dict(ctx.meta), plain(ctx.blocks)))
+            seen.append((dict(ctx.meta), plain(ctx.node['c'][1])))
             self.assertIsNone(ctx.meta.inject('tags', default=None))
-            return ctx.blocks
+            return None
 
         engine = RenderEngine(card)
         with self.install(card):
             check(source)
-            self.assertEqual(len(inspect_pipeline(source)['bindings']), 2)
+            rules = inspect_pipeline(source)['rules']
+            self.assertEqual(next(r['matches'] for r in rules if r['name'] == 'card'), 2)
         self.assertEqual(seen, [])
         result = engine.render(source)
         self.assertEqual(list(nodes(result['blocks'], 'CodeBlock')), [])
@@ -252,7 +238,7 @@ Text
         ])
 
     def test_yaml_examples_and_unbound_or_late_parameter_blocks_remain_content(self):
-        source = self.write('examples.md', '''::: {renderer="markdown"}
+        source = self.write('examples.md', '''::: {.markdown}
 
 ```yaml
 ordinary: example
@@ -274,10 +260,10 @@ unbound: example
 ''')
         result = RenderEngine().render(source)
         self.assertEqual([text for _, text in nodes(result['blocks'], 'CodeBlock')],
-                         ['ordinary: example', 'later: example', 'unbound: example'])
+                         ['ordinary: example', 'later: example'])
 
     def test_yaml_parameters_on_assembly_parts_preserve_typed_overrides(self):
-        source = self.write('source.md', '''::: {#note renderer="card" kind="tip"}
+        source = self.write('source.md', '''::: {#note .card kind="tip"}
 
 ```{.yaml .typeast-params}
 enabled: false
@@ -290,11 +276,11 @@ Body
 ''')
         seen = []
 
-        @renderer('card')
+        @transform('.card', name='card', when='leave')
         def card(ctx):
             seen.append((plain(ctx.meta['kind']), ctx.meta['tags'],
-                         ctx.meta['enabled'], plain(ctx.blocks)))
-            return ctx.blocks
+                         ctx.meta['enabled'], plain(ctx.node['c'][1])))
+            return None
 
         engine = RenderEngine(card)
         parent = self.write('parent.md', '[Child](source.md){.compose}\n')
@@ -304,7 +290,7 @@ Body
 
     def test_selected_profile_applies_to_each_instance_without_sharing_local_edits(self):
         self.write('leaf.md', '''---
-renderer: card
+classes: [card]
 look: {color: red, border: true}
 items: [one]
 build: {post-parse: [bad]}
@@ -314,7 +300,7 @@ profiles:
     items: []
     build: {pre-render: [bad]}
 ---
-::: {renderer="card" tag="simple"}
+::: {.card tag="simple"}
 
 ```{.yaml .typeast-params}
 text: "**literal** [text](a)"
@@ -344,26 +330,27 @@ profiles:
 
         @post_parse('observe')
         def observe(ctx):
-            with edit_bindings(ctx) as bindings:
-                self.assertEqual(ctx.ast['meta']['title'], 'Draft')
-                self.assertEqual(bindings[0][1]['look'], {'color': 'blue', 'border': True})
-                bindings[0][1]['look']['color'] = 'green'
-                bindings[0][1]['items'].append('only first')
+            self.assertEqual(ctx.ast['meta']['title'], 'Draft')
+            first, second = ctx.sources
+            self.assertIsNot(first.params, second.params)
+            self.assertEqual(first.params['look'], {'color': 'blue', 'border': True})
+            first.params['look']['color'] = 'green'
+            first.params['items'].append('only first')
 
-        @renderer('card')
+        @transform('.card', name='card', when='leave')
         def card(ctx):
             self.assertEqual(ctx.path, self.root / 'leaf.md')
             self.assertEqual(ctx.meta.inject('edition', default=None), 'Draft')
             self.assertIsNone(ctx.meta.inject('look', default=None))
             seen.append(ctx.meta)
-            return ctx.blocks
+            return None
 
         engine = RenderEngine(card, observe)
         engine.build_profile = 'draft'
         with self.install(card, observe):
             plan = inspect_pipeline(entry, profile='draft')
             self.assertEqual(plan['queues']['post-parse'], ['observe'])
-            self.assertEqual([b['renderer'] for b in plan['bindings']], ['card'] * 4)
+            self.assertEqual(next(r['matches'] for r in plan['rules'] if r['name'] == 'card'), 4)
         engine.render(entry)
         with self.assertRaisesRegex(ValueError, "Unknown preprocessor: 'observe'"):
             RenderEngine(card).render(entry, profile='draft')
@@ -375,13 +362,13 @@ profiles:
         ] * 2)
 
     def test_manual_nested_sources_and_relative_resources_resolve_in_their_own_scope(self):
-        source = self.write('root.md', ''':::: {renderer="panel"}
+        source = self.write('root.md', ''':::: {.panel}
 
 ```{.yaml .typeast-params}
 typeast: {context: {source: "sub/leaf.md"}}
 ```
 
-::: {renderer="panel"}
+::: {.panel}
 
 ```{.yaml .typeast-params}
 typeast: {context: {source: "more/file.md"}}
@@ -395,13 +382,13 @@ typeast: {context: {source: "more/file.md"}}
 ''')
         paths = []
 
-        @renderer('panel')
+        @transform('.panel', name='panel', when='leave')
         def panel(ctx):
             paths.append(ctx.path.relative_to(self.root).as_posix())
             self.assertEqual(ctx.meta, {})
-            image, = nodes(ctx.blocks, 'Image')
+            image, = nodes(ctx.node['c'][1], 'Image')
             self.assertTrue(image[2][0].endswith('/sub/more/photo.png'))
-            return ctx.blocks
+            return None
 
         engine = RenderEngine(panel)
         tree = engine.render(source)
@@ -413,7 +400,7 @@ typeast: {context: {source: "more/file.md"}}
         for values in ('typeast: {context: {source: false}}', 'typeast: {context: []}',
                        'profiles: {draft: {renderer: other}}', 'profiles: [draft]'):
             with self.subTest(values=values):
-                source = self.write('bad.md', '::: {renderer="markdown"}\n\n'
+                source = self.write('bad.md', '::: {.markdown}\n\n'
                                     f'```typeast-params\n{values}\n```\n\n:::\n')
                 with self.assertRaisesRegex(ValueError, 'typeast'):
                     RenderEngine().parse(source)
@@ -422,7 +409,7 @@ typeast: {context: {source: "more/file.md"}}
         source = self.write('typed.md', """---
 build: {post-parse: [edit]}
 ---
-::: {renderer="card"}
+::: {.card}
 
 ```typeast-params
 number: 1
@@ -433,7 +420,7 @@ text: 'TrUe'
 
 :::
 
-::: {renderer="card"}
+::: {.card}
 
 ```typeast-params
 build: {}
@@ -447,11 +434,11 @@ example: x
 """)
         @post_parse('edit')
         def edit(ctx):
-            with edit_bindings(ctx) as bindings:
-                bindings[0][1].update(number=True, flags=[False], size=2.0)
-                bindings[0][1]['copied'] = bindings[0][1]['flags']
+            first, second = ctx.select('.card')
+            first.params.update(number=True, flags=[False], size=2.0)
+            first.params['copied'] = first.params['flags']
 
-        @renderer('card')
+        @transform('.card', name='card', when='leave')
         def card(ctx):
             if 'number' in ctx.meta:
                 self.assertIs(ctx.meta['number'], True)
@@ -461,8 +448,8 @@ example: x
                 self.assertEqual(ctx.meta['text'], 'TrUe')
             else:
                 self.assertEqual(ctx.meta, {})
-                self.assertEqual(ctx.blocks[0]['c'][1], 'example: x')
-            return ctx.blocks
+                self.assertEqual(ctx.node['c'][1][0]['c'][1], 'example: x')
+            return None
 
         engine = RenderEngine(card, edit)
         engine.render(source)
@@ -470,7 +457,7 @@ example: x
     def test_reference_definitions_keep_their_file_inside_local_source_override(self):
         for name in ('sub', 'defs'):
             (self.root / name).mkdir()
-        self.write('sub/a.md', """::: {renderer="markdown"}
+        self.write('sub/a.md', """::: {.markdown}
 
 ```typeast-params
 typeast: {context: {source: more/file.md}}
@@ -489,37 +476,37 @@ typeast: {context: {source: more/file.md}}
                          [image_target(self.root.resolve() / 'defs/pic.png')])
 
     def test_invalid_yaml_parameters_fail_before_dispatch(self):
-        @renderer('card')
+        @transform('.card', name='card', when='leave')
         def card(ctx):
             self.fail('invalid parameters should fail before dispatch')
 
         with self.install(card):
-            for yaml in ('kind: warning', 'renderer: markdown', 'nested: {a: 1, a: 2}',
+            for yaml in ('kind: warning', 'classes: [markdown]', 'nested: {a: 1, a: 2}',
                          'bad: [', '- list', 'null', 'bad: !!bool wrong', 'x: !!set {a: null}', 'nested: {1: value}', 'loop: &self [*self]'):
                 with self.subTest(yaml=yaml):
-                    source = self.write('broken.md', '::: {renderer="card" kind="tip"}\n\n'
+                    source = self.write('broken.md', '::: {.card kind="tip"}\n\n'
                                         f'```{{.yaml .typeast-params}}\n{yaml}\n```\n\n:::\n')
                     for run in (check, inspect_pipeline, RenderEngine(card).render):
                         with self.assertRaises(DiagnosticError) as error:
                             run(source)
-                        self.assertEqual(error.exception.code, 'invalid_renderer_params')
+                        self.assertEqual(error.exception.code, 'invalid_params')
                         self.assertEqual(error.exception.field, 'typeast-params')
                         self.assertEqual(error.exception.path, str(source))
 
-    def test_explicit_binding_on_div_preserves_attributes_and_typed_params(self):
-        source = self.write('source.md', '::: {#note renderer="card" kind="tip"}\n\n```{.yaml .typeast-params}\nimportant: true\n```\n\nBody\n:::\n')
+    def test_div_rule_preserves_attributes_and_typed_params(self):
+        source = self.write('source.md', '::: {#note .card kind="tip"}\n\n```{.yaml .typeast-params}\nimportant: true\n```\n\nBody\n:::\n')
         seen = []
 
-        @renderer('card')
+        @transform('.card', name='card', when='leave')
         def card(ctx):
             seen.append((plain(ctx.meta['kind']), ctx.meta['important']))
-            return ctx.blocks
+            return None
 
         engine = RenderEngine(card)
         engine.render(source)
         self.assertEqual(seen, [('tip', True)])
 
-    def test_part_binding_reads_final_div_attributes_without_stale_metadata(self):
+    def test_source_rule_reads_final_div_attributes_without_stale_metadata(self):
         self.write('leaf.md', 'Example\n')
         source = self.write('book.md', '---\nbuild: {post-parse: [first], pre-render: [second]}\n'
                             '---\n[Leaf](leaf.md){.compose}\n')
@@ -527,22 +514,24 @@ typeast: {context: {source: more/file.md}}
 
         @post_parse('first')
         def first(ctx):
-            ctx.ast['blocks'][0]['c'][0][2][:] = [['renderer', 'card'], ['kind', 'before']]
+            attrs = ctx.sources[0]['c'][0]
+            attrs[1].append('card')
+            attrs[2].append(['kind', 'before'])
 
         @pre_render('second')
         def second(ctx):
-            ctx.ast['blocks'][0]['c'][0][2][1][1] = 'after'
+            ctx.sources[0]['c'][0][2][0][1] = 'after'
 
-        @renderer('card')
+        @transform('.card', name='card', when='leave')
         def card(ctx):
             seen.append(plain(ctx.meta['kind']))
-            return ctx.blocks
+            return None
 
         engine = RenderEngine(first, second, card)
         with patch.object(engine, '_scan', wraps=engine._scan) as scan:
             engine.render(source)
-        # The initial binding plan plus one refresh after each mutating hook.
-        self.assertEqual(scan.call_count, 3)
+        # Parse, two AST hooks and the final tree for Write and Layout.
+        self.assertEqual(scan.call_count, 4)
         tree = engine.parse(source)
         self.assertNotIn('before', str(tree['blocks']))
         self.assertNotIn('after', str(tree['blocks']))
@@ -551,29 +540,29 @@ typeast: {context: {source: more/file.md}}
         # A composed child cannot schedule its own AST hooks.
         self.assertEqual(seen, ['after'])
 
-    def test_ast_metadata_replacement_reaches_next_step_and_renderer(self):
-        self.write('leaf.md', '---\nrenderer: leaf\nvalue: original\n---\nBody\n')
+    def test_ast_metadata_replacement_reaches_next_step_and_transform(self):
+        self.write('leaf.md', '---\nclasses: [leaf]\nvalue: original\n---\nBody\n')
         seen = []
 
         @post_parse('change')
         def change(ctx):
-            with edit_bindings(ctx) as bindings:
-                ctx.ast['meta'] = {'value': 'updated', 'provide': {'value': 'updated'}}
-                if len(ctx.ast['blocks']) and ctx.ast['blocks'][0]['t'] == 'Div':
-                    bindings[0][1]['value'] = 'updated'
+            ctx.ast['meta'] = {**ctx.ast['meta'], 'value': 'updated', 'provide': {'value': 'updated'}}
+            for source in ctx.sources:
+                source.params['value'] = 'updated'
 
         @pre_render('observe')
         def observe(ctx):
-            with edit_bindings(ctx) as bindings:
-                self.assertEqual(plain(bindings[0][1]['value']), 'updated')
+            self.assertEqual(ctx.meta['value'], 'updated')
+            for source in ctx.sources:
+                self.assertEqual(source.params['value'], 'updated')
 
-        @renderer('leaf')
+        @transform('.leaf', name='leaf', when='leave')
         def leaf(ctx):
             seen.append((plain(ctx.meta['value']), ctx.meta.inject('value', default=None)))
-            return ctx.blocks
+            return None
 
         engine = RenderEngine(change, observe, leaf)
-        for binding, body in [('parser: composable-markdown', '[child](leaf.md){.compose}'), ('renderer: leaf', 'Body')]:
+        for binding, body in [('parser: composable-markdown', '[child](leaf.md){.compose}'), ('classes: [leaf]', 'Body')]:
             source = self.write('root.md', f'---\n{binding}\nvalue: original\n'
                                 'build: {post-parse: [change], pre-render: [observe]}\n---\n' + body)
             engine.render(source)
@@ -585,39 +574,37 @@ typeast: {context: {source: more/file.md}}
 
         @post_parse('invalid')
         def invalid(ctx):
-            ctx.ast['blocks'][0]['c'][1][0]['c'][1] = '[]'
+            ctx.sources[0].params = []
 
         engine = RenderEngine(invalid)
-        with self.assertRaisesRegex(ValueError, 'typeast-params.*mapping'):
+        with self.assertRaisesRegex(ValueError, 'parameters.*mapping'):
             engine.render(source)
         self.assertEqual(engine.trace.hooks['post-parse'][0]['invalid']['status'], 'failed')
 
     def test_custom_markdown_bound_method_and_reset_before_failed_load(self):
         class Plugin:
-            @renderer('markdown')
+            @transform('.markdown', name='markdown', when='leave')
             def markdown(self, ctx):
                 ctx.report['bound'] = True
-                return ctx.blocks
+                return None
 
         from typeast.builtins import composable_markdown
         engine = RenderPipeline(composable_markdown, Plugin().markdown)
-        source = self.write('doc.md', '::: {renderer="markdown"}\nHello\n:::\n')
+        source = self.write('doc.md', '::: {.markdown}\nHello\n:::\n')
         engine.render(source)
-        self.assertTrue(engine.bindings)
-        root, = engine.trace.renderers
-        child, = root['markdown']['children']
-        self.assertTrue(root['markdown']['report']['bound'])
-        self.assertTrue(child['markdown']['report']['bound'])
+        row, = engine.trace.rules
+        self.assertTrue(row['report']['bound'])
         with self.assertRaises(ValueError):
             engine.render(self.root / 'missing.md')
-        self.assertFalse(engine.bindings)
-        self.assertFalse(engine.trace.renderers)
+        self.assertIsNone(engine.scopes)
+        self.assertFalse(engine.trace.rules)
         self.assertFalse(engine.trace.hooks)
 
-    def test_check_rejects_unknown_nested_renderer_without_invoking_it(self):
-        source = self.write('doc.md', ':::: outer\n\n::: {renderer="missing"}\nHello\n:::\n\n::::\n')
-        with self.install(), self.assertRaisesRegex(ValueError, 'missing'):
+    def test_unmatched_nested_class_needs_no_registration(self):
+        source = self.write('doc.md', ':::: outer\n\n::: {.missing}\nHello\n:::\n\n::::\n')
+        with self.install():
             check(source)
+        self.assertEqual(plain(RenderEngine().render(source)['blocks']), 'Hello')
 
     def test_entry_ast_steps_see_all_parts_and_share_one_svg_cache(self):
         self.write('image.svg', '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"/>')
@@ -661,11 +648,11 @@ build:
   post-publish: [inspect, inspect]
 ---
 
-::: {renderer="box"}
+::: {.box}
 One
 :::
 
-::: {renderer="box"}
+::: {.box}
 Two
 :::
 ''')
@@ -677,11 +664,11 @@ Two
             ctx.log.info('ready')
             return ctx.template
 
-        @renderer('box')
+        @transform('.box', name='box', when='leave')
         def box(ctx):
-            ctx.report['text'] = plain(ctx.blocks)
+            ctx.report['text'] = plain(ctx.node['c'][1])
             ctx.log.warning('example')
-            return ctx.blocks
+            return None
 
         @post_render('formatting')
         def formatting(ctx):
@@ -708,11 +695,9 @@ Two
             output = publish(source, progress=logs.append)
         data = json.loads(output.with_suffix('.build.json').read_text(encoding='utf-8'))
         self.assertNotIn('legacy', data)
-        root, = data['renderers']
-        children = root['markdown']['children']
-        self.assertEqual([s['box']['report']['text'] for s in children], ['One', 'Two'])
-        self.assertTrue(all('children' not in s['box'] for s in children))
-        self.assertEqual(root['markdown']['report'], {})
+        boxes = [row for row in data['rules'] if row['name'] == 'box']
+        self.assertEqual([row['report']['text'] for row in boxes], ['One', 'Two'])
+        self.assertEqual(data['rules'][-1]['report'], {})
         self.assertEqual(len(data['hooks']['post-render']), 2)
         self.assertEqual(len(data['hooks']['post-publish']), 2)
         self.assertTrue(data['hooks']['pre-publish'][0]['review']['report']['ready'])
@@ -722,6 +707,6 @@ Two
                 self.assertEqual(entry['status'], 'completed')
                 self.assertGreaterEqual(entry['elapsed_seconds'], 0)
                 self.assertTrue(entry['report'])
-        self.assertIn('[renderer box] WARNING: example', logs)
+        self.assertIn('[transform box] WARNING: example', logs)
         self.assertIn('[post-render formatting] DEBUG: formatted', logs)
         self.assertIn('[post-publish inspect] INFO: saved', logs)

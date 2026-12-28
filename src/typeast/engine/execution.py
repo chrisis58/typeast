@@ -71,9 +71,8 @@ class ExecutionTrace:
         self.warnings = []
         self.hooks = {}
         self.parsers = []
-        self.renderers = []
+        self.rules = []
         self._layout_records = {}
-        self._renderer_parent = None
 
     def warn(self, code, message, *, path, field, hint):
         detail = dict(code=code, message=message, path=str(path), field=field, hint=hint)
@@ -103,12 +102,12 @@ class ExecutionTrace:
     @property
     def layouts(self):
         # Word section order can differ from declaration order. An unused
-        # binding has no execution record, even when later bindings ran.
+        # scope has no execution record, even when later scopes ran.
         return [self._layout_records[i] for i in sorted(self._layout_records)]
 
     @contextmanager
     def layout(self, name, *, scope_index, source, section_index, section_id):
-        """Time a single callback and collect only its binding's section-specific data."""
+        """Time a single callback and collect only its scope's section-specific data."""
         if scope_index not in self._layout_records:
             self._layout_records[scope_index] = {
                 name: dict(source=source, sections=[], elapsed_seconds=0.0, report={})}
@@ -130,32 +129,26 @@ class ExecutionTrace:
                 record.update(status='failed', failed_section=section_index, error=call['error'])
 
     @contextmanager
-    def renderer(self, name, details):
-        """Open a node before descent and time only its own renderer callback."""
-        parent = self._renderer_parent
-        siblings = self.renderers if parent is None else parent.setdefault('children', [])
-        siblings.append({name: details})
-        self._renderer_parent = details
-        try:
-            yield self._measure('renderer', name, details)
-        except Exception as error:
-            # A failed descendant prevents this callback from starting.
-            if 'status' not in details:
-                details.update(status='failed', error=str(error), report={}, elapsed_seconds=0.0)
-            raise
-        finally:
-            self._renderer_parent = parent
+    def rule(self, rule, **details):
+        declaration = rule.declaration
+        details.update(stage=declaration.stage, name=declaration.name, selector=declaration.selector,
+                       key=rule.key, plugin=rule.source)
+        if declaration.when:
+            details['when'] = declaration.when
+        self.rules.append(details)
+        with self._measure(declaration.stage, declaration.name, details) as run:
+            yield run, details
 
     @contextmanager
-    def deferred(self, renderer, count):
-        """Record late work separately from the renderer's own callback time."""
-        record = renderer['deferred'] = dict(count=count)
+    def deferred(self, rule, count):
+        """Record late work separately from the rule's own callback time."""
+        record = rule['deferred'] = dict(count=count)
         start = perf_counter()
         try:
             yield
         except Exception as error:
             record.update(status='failed', error=str(error))
-            renderer.update(status='failed', error=str(error))
+            rule.update(status='failed', error=str(error))
             raise
         else:
             record['status'] = 'completed'

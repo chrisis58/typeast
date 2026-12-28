@@ -1,4 +1,4 @@
-"""Materialize independent occurrences and bind the jointly parsed Pandoc blocks."""
+"""Materialize independent occurrences and scope the jointly parsed Pandoc blocks."""
 from copy import deepcopy
 from dataclasses import dataclass, field
 import json
@@ -9,8 +9,7 @@ from tempfile import TemporaryDirectory
 from urllib.parse import unquote
 
 from typeast.engine import PANDOC_FORMAT, Template, nodes, pandoc_executable, parse_markdown
-from typeast.engine.bindings import (arguments, binding_name, has_parameters, owns_section,
-                                     parameter_block, renderer_params, source_name, take_source, with_source)
+from typeast.engine.sources import source_div
 from typeast.engine.diagnostics import DiagnosticError
 from typeast.engine.html_blocks import normalize_col_tags
 from typeast.engine.metadata import merge_parser_meta
@@ -18,7 +17,7 @@ from typeast.engine.pipeline import decode_markdown, read_markdown, relative_tar
 from typeast.engine.providers import provided
 from typeast.engine.validation import validate_native_meta
 
-from .composition import COMPOSABLE_MARKDOWN, directives, is_layout
+from .composition import COMPOSABLE_MARKDOWN, directives
 
 
 # A generated Div would turn a leading Pandoc title block into body text.
@@ -43,7 +42,7 @@ class Assembly:
         self.slots = {}
 
     def _instantiate(self, node, *, include=True):
-        # The graph shares source nodes. Parser callbacks and bindings can mutate
+        # The graph shares source nodes. Parser callbacks and scopeings can mutate
         # their own instance without changing another occurrence of the same file.
         part = _Part(deepcopy(node.template))
         if include:
@@ -67,7 +66,6 @@ class Assembly:
                 identifier = f"{stem}-{suffix}"
             suffixes[stem] = suffix
             sources[identifier] = origin
-            renderer = f' renderer="{leaf.renderer}"'
             # A longer outer fence also encloses tables, figures and nested Divs.
             text = leaf.body if leaf.parser == COMPOSABLE_MARKDOWN else ''
             title = _TITLE.match(text)
@@ -79,7 +77,7 @@ class Assembly:
                 text = text[title.end():]
             inner = re.findall(r"^[ \t]*(:{3,})", text, re.M)
             fence = ":" * max(3, 1 + max(map(len, inner), default=0))
-            sections.append(f"{prefix}{fence} {{#{identifier}{renderer}}}\n\n{text}\n\n{fence}")
+            sections.append(f"{prefix}{fence} {{#{identifier}}}\n\n{text}\n\n{fence}")
         tree = (read_parts(sections, sources, self.base, self.ctx._reference_dirs)
                 if sections else parse_markdown("", self.base))
         self._local_metadata(tree, entry, sections, sources)
@@ -90,7 +88,7 @@ class Assembly:
             leaf = part.template
             if leaf.parser != COMPOSABLE_MARKDOWN:
                 block['c'][1] = self.ctx.parse(leaf, providers=part.providers)['blocks']
-                nested_origins(block['c'][1], leaf.path, self.ctx.profile, origins)
+                nested_origins(block['c'][1], leaf.path, origins)
             else:
                 # The joint read resolves references and notes across files. Match
                 # original slots. The ID belongs to the declaring source until
@@ -109,12 +107,10 @@ class Assembly:
                     child.link_attr = link[0]
                     link[1] = []
         resolve_instance_ids(self.parts, origins)
-        in_layout = 'layout' in root.params
         if include_entry:
-            tree['blocks'] = self._insert(entry.block['c'][1], in_layout, self.base)
+            tree['blocks'] = self._insert(entry.block['c'][1])
         else:
-            tree['blocks'] = [block for child in entry.children
-                              for block in self._bind(child, in_layout, self.base, ())]
+            tree['blocks'] = [self._bind(child) for child in entry.children]
         return tree
 
     def _local_metadata(self, tree, entry, sections, sources):
@@ -161,121 +157,23 @@ class Assembly:
             else:
                 del tree['meta'][key]
 
-    def _insert(self, blocks, in_layout, base):
+    def _insert(self, blocks):
         result = []
         for block in blocks:
             child = self.slots.get(id(block))
             if child:
-                result.extend(self._bind(child, in_layout, base, ()))
+                result.append(self._bind(child))
             else:
-                if is_layout(block):
-                    block['c'][1] = self._insert(block['c'][1], True, base)
+                if block['t'] == 'Div':
+                    block['c'][1] = self._insert(block['c'][1])
                 result.append(block)
         return result
 
-    def _bind(self, part, in_layout, base, providers):
-        leaf = part.template
-        block = part.block
-        attr, body = block['c']
-        values = dict(leaf.params)
-        origin = take_source(values, leaf.path)
-        in_layout = in_layout or 'layout' in values
-        if leaf.renderer == self.ctx._default_renderer:
-            flow = self._has_document_flow(body, origin, in_layout)
-            if part.children:
-                self.ctx._check(leaf.renderer, leaf.params, leaf.path)
-            # Keep layout scopes and child sections at document level.
-            if flow or part.children:
-                self._relocate_flow(body, leaf, origin, providers, base, in_layout)
-                if 'layout' in values:
-                    wrapper = self._layout_wrapper(values, origin, providers, base)
-                    wrapper['c'][0][0] = attr[0]
-                    wrapper['c'][1].extend(body)
-                    return [wrapper]
-                if attr[0]:
-                    # Put the instance anchor at the start of a lifted flow.
-                    if body and body[0]['t'] == 'Div' and not body[0]['c'][0][0]:
-                        body[0]['c'][0][0] = attr[0]
-                    else:
-                        body.insert(0, {'t': 'Div', 'c': [[attr[0], [], []], []]})
-                return body
+    def _bind(self, part):
+        attr, body = part.block['c']
         if part.children:
-            body[:] = self._insert(body, in_layout, origin.parent)
-        values = with_source(values, source_name(origin, base), providers)
-        body.insert(0, parameter_block(values))
-        return [block]
-
-    def _has_document_flow(self, blocks, source, in_layout):
-        """Keep layouts and standalone sections at document level through compose."""
-
-        for block in blocks:
-            if block['t'] != 'Div':
-                continue
-            attr, body = block['c']
-            if any(k == 'layout' for k, _ in attr[2]):
-                return True
-            name = binding_name(self.ctx._renderers, attr, source)
-            if name and in_layout:
-                # Preserve plain Markdown around leaves as independent runs,
-                # just as when the template is the entry.
-                return True
-            if name and (has_parameters(body) or self.ctx._renderers[name].section):
-                child, params, _, _ = arguments(block, source, self.ctx.profile)
-                if 'layout' in params or owns_section(self.ctx._renderers[name], params, child):
-                    return True
-        return False
-
-    def _layout_wrapper(self, values, source, providers, base):
-        params = renderer_params(values)
-        if 'provide' in values:
-            params['provide'] = values['provide']
-        params = with_source(params, source_name(source, base), providers)
-        return {'t': 'Div', 'c': [['', [], [['layout', values['layout']]]], [parameter_block(params)]]}
-
-    def _relocate_flow(self, blocks, template, source, providers, base, in_layout):
-        """Lift document-level layouts out of transparent Markdown templates."""
-        local = provided(template.params, template.path)
-        layers = providers + ((local,) if local else ())
-
-        def relocate(items, inherited, scoped):
-            result, pending = [], []
-
-            def flush():
-                if pending:
-                    values = {k: v for k, v in template.params.items() if k not in ('layout', 'provide', 'typeast')}
-                    values = with_source(values, source_name(source, base), inherited)
-                    result.append({'t': 'Div', 'c': [['', [], [['renderer', template.renderer]]],
-                                                      [parameter_block(values), *pending]]})
-                    pending.clear()
-
-            for block in items:
-                child = self.slots.get(id(block))
-                if child:
-                    flush()
-                    result.extend(self._bind(child, scoped, base, inherited))
-                    continue
-                if block['t'] != 'Div':
-                    pending.append(block)
-                    continue
-                attr, body = block['c']
-                if binding_name(self.ctx._renderers, attr, source):
-                    kind = 'renderer'
-                elif any(k == 'layout' for k, _ in attr[2]):
-                    kind = 'layout'
-                else:
-                    pending.append(block)
-                    continue
-                flush()
-                arguments(block, source, self.ctx.profile, kind=kind, inherited=inherited,
-                          relocate_to=base)
-                if kind == 'layout':
-                    offset = int(has_parameters(body))
-                    body[offset:] = relocate(body[offset:], (), True)
-                result.append(block)
-            flush()
-            return result
-
-        blocks[:] = relocate(blocks, () if 'layout' in template.params else layers, in_layout)
+            body = self._insert(body)
+        return source_div(part.template, body, identifier=attr[0])
 
 
 def attributes(value):
@@ -291,27 +189,14 @@ def attributes(value):
         yield from attributes(value.get("c"))
 
 
-def nested_origins(blocks, source, profile, origins):
-    # Independently parsed manifests can contain the very same leaf. Its source,
-    # not the enclosing manifest, determines whether an anchor may be repeated.
+def nested_origins(blocks, source, origins):
     for block in blocks:
         if block['t'] != 'Div':
             continue
-        attr, body = block['c']
-        keys = dict(attr[2])
-        child = source
-        if has_parameters(body) and ('renderer' in keys or 'layout' in keys):
-            kind = 'renderer' if 'renderer' in keys else 'layout'
-            child, _, body, _ = arguments(block, source, profile, kind=kind)
-            if kind == 'layout':
-                # A layout's source only identifies the container. Its content
-                # remains relative to the enclosing renderer, as in _scan.
-                if attr[0]:
-                    origins[id(attr)] = child
-                child = source
-            elif child != source:
-                origins.update((id(a), child) for a in attributes(block) if a[0])
-        nested_origins(body, child, profile, origins)
+        child = getattr(block, 'source_path', source)
+        if child != source:
+            origins.update((id(a), child) for a in attributes(block) if a[0])
+        nested_origins(block['c'][1], child, origins)
 
 
 def resolve_instance_ids(parts, origins):
@@ -393,7 +278,7 @@ def read_parts(sections, sources, base, reference_dirs, *, title_only=False):
             raise ValueError(message)
 
     tree = json.loads(result.stdout) if title_only else decode_markdown(result.stdout, base)
-    # Metadata is emitted at entry scope and does not pass through the binding scan.
+    # Metadata is emitted at entry scope and is outside the content tree.
     for kind in ('Image', 'Link'):
         for _, _, target in nodes(tree['meta'], kind):
             alias, slash, remainder = target[0].partition('/')

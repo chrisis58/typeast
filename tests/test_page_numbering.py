@@ -10,19 +10,22 @@ from docx import Document
 from docx.oxml.ns import qn
 import yaml
 
-from typeast.engine import nodes
-from typeast import RenderEngine, render_docx, renderer
+from typeast import RenderEngine, select, render_docx, layout, transform
 from typeast.workspace import publish, configure_pandoc
 
 
-@renderer('chapter', section=True)
+@layout('.chapter', name='chapter-section', section=True)
+def chapter_section(ctx):
+    pass
+
+@transform('.chapter', name='chapter', when='leave')
 def chapter(ctx):
     ctx.section.export('header-title', ctx.meta['header-title'])
-    return ctx.blocks
+    return None
 
 
 def page_layout(params, body, fence=':::'):
-    return (f'{fence} {{layout="page-layout"}}\n\n```{{.yaml .typeast-params}}\n'
+    return (f'{fence} {{.page-layout}}\n\n```{{.yaml .typeast-params}}\n'
             f'{params}\n```\n\n{body}\n{fence}')
 
 
@@ -89,7 +92,7 @@ class PageNumberingTests(unittest.TestCase):
 
     def grouped_entry(self):
         for name in ('before', 'b', 'c', 'd', 'e', 'f', 'after'):
-            params = {'renderer': 'chapter', 'header-title': name.upper()}
+            params = {'classes': ['chapter'], 'header-title': name.upper()}
             if name == 'b':
                 params['docx'] = {'page-numbering': {'start': 4}}
             elif name == 'd':
@@ -113,7 +116,7 @@ class PageNumberingTests(unittest.TestCase):
             'reference-doc': 'reference.docx'}}, body)
 
     def test_nested_groups_local_priority_dynamic_headers_and_reentry(self):
-        data = render_docx(self.grouped_entry(), engine=RenderEngine(chapter))
+        data = render_docx(self.grouped_entry(), engine=RenderEngine(chapter, chapter_section))
         self.assertEqual(self.sections(data), [
             ('lowerRoman', '7'), ('upperRoman', '4'), ('upperRoman', None),
             ('lowerRoman', '1'), ('decimal', None), ('upperRoman', None),
@@ -123,12 +126,12 @@ class PageNumberingTests(unittest.TestCase):
                                    'DocumentE', 'DocumentF', '', 'DocumentC'])
 
     def test_adjacent_repeated_group_restarts_but_dynamic_header_does_not(self):
-        self.write('part.md', {'renderer': 'chapter', 'header-title': 'Same title'})
+        self.write('part.md', {'classes': ['chapter'], 'header-title': 'Same title'})
         segment = 'page-numbering: {format: decimal, start: 1}\nheader: {right: {title: true}}'
         first = page_layout(segment, '[A](part.md){.compose}\n\n[B](part.md){.compose}')
         second = page_layout(segment, '[C](part.md){.compose}')
         entry = self.write('assembly.md', {'docx': {'reference-doc': 'reference.docx'}}, first + '\n\n' + second)
-        self.assertEqual(self.sections(render_docx(entry, engine=RenderEngine(chapter))), [('decimal', '1'), ('decimal', None), ('decimal', '1')])
+        self.assertEqual(self.sections(render_docx(entry, engine=RenderEngine(chapter, chapter_section))), [('decimal', '1'), ('decimal', None), ('decimal', '1')])
 
     def test_leaving_numbered_group_restores_unnumbered_default(self):
         self.write('part.md')
@@ -142,11 +145,10 @@ class PageNumberingTests(unittest.TestCase):
 
     def test_parse_preserves_nested_page_numbering(self):
         entry = self.grouped_entry()
-        tree = RenderEngine(chapter).parse(entry)
+        tree = RenderEngine(chapter, chapter_section).parse(entry)
         self.assertNotIn('page-numbering', tree['meta'])
         self.assertIn('page-numbering', tree['meta']['docx']['c'])
-        locals_ = [yaml.safe_load(text) for attr, text in nodes(tree['blocks'], 'CodeBlock')
-                   if 'typeast-params' in attr[1]]
+        locals_ = [div.params for div in select(tree, 'Div') if hasattr(div, 'params')]
         self.assertTrue(any('page-numbering' in value.get('docx', {}) for value in locals_))
         self.assertTrue(all('page-numbering' not in value for value in locals_ if 'typeast' in value))
         self.assertTrue(any('page-numbering' in value for value in locals_ if 'typeast' not in value))
@@ -159,11 +161,11 @@ class PageNumberingTests(unittest.TestCase):
         book = self.write('book.md', body=page_layout('{}', '[Group](group.md){.compose}'))
         calls = []
 
-        def observe(ctx, blocks):
+        @transform('Para')
+        def observe(ctx):
             calls.append((ctx.path, hasattr(ctx, 'layout_groups')))
-            return blocks
 
-        RenderEngine().render(book, wrap_part=observe)
+        RenderEngine(observe).render(book)
         self.assertEqual(calls, [(self.root / name, False)
                                  for name in ('a.md', 'b.md')])
         self.assertEqual(self.sections(render_docx(book)), [('upperRoman', '9'), ('upperRoman', None)])
@@ -186,18 +188,11 @@ class PageNumberingTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, r'docx.page-numbering'):
                         render_docx(entry)
 
-    def test_root_legacy_key_is_rejected_even_when_nested_value_exists(self):
-        for nested in (False, True):
-            for assembled in (False, True):
-                with self.subTest(nested=nested, assembled=assembled):
-                    params = {'page-numbering': {'format': 'decimal', 'start': 1}}
-                    if nested:
-                        params['docx'] = {'page-numbering': {'format': 'upperRoman', 'start': 2}}
-                    entry = self.write('part.md', params)
-                    if assembled:
-                        entry = self.write('assembly.md', {}, '[Part](part.md){.compose}')
-                    with self.assertRaisesRegex(ValueError, r'move root page-numbering to docx.page-numbering'):
-                        render_docx(entry)
+    def test_root_page_numbering_is_plain_metadata_without_a_matching_rule(self):
+        path = self.write('entry.md', {'page-numbering': {'start': 4}})
+        result = RenderEngine().render(path)
+        self.assertIn('page-numbering', result['meta'])
+        self.assertFalse(Document(BytesIO(render_docx(path))).sections[0]._sectPr.xpath('w:pgNumType'))
 
 
 if __name__ == '__main__':

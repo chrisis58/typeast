@@ -186,3 +186,20 @@ def validate_native_meta(meta):
             raise DiagnosticError('frozen_entry_config', f'Parser metadata cannot set {key!r}',
                                   field=f'meta.{key}', hint='Set Typeast options on the source template.')
         _meta(value, f'meta.{key}')
+
+
+_INLINES = _INLINE_GROUPS | frozenset('Str Space SoftBreak LineBreak Link Image Span Cite Quoted Note Code RawInline Math'.split())
+
+
+CONTENT_TYPES = _BLOCKS | _INLINES
+
+
+def is_content(node):
+    return node.get('t') in CONTENT_TYPES
+
+
+def validate_replacement(kind, values):
+    if kind in _BLOCKS:
+        validate_blocks(values)
+    else:
+        _inlines(values, 'inlines')

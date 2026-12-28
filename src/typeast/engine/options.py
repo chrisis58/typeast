@@ -11,7 +11,7 @@ from .metadata import merge_metadata, parse_overrides
 
 # Workspace command options cannot be claimed by extensions.
 RESERVED = frozenset('--help --config --output --profile --set --input --skip-hook --progress --quiet '
-                     '--format --json --keep-intermediate --lang --builtins'.split())
+                     '--explain --format --json --keep-intermediate --lang --builtins'.split())
 
 
 @dataclass(frozen=True)
@@ -78,11 +78,15 @@ class BoundOption:
         return f'params.{self.kind}.{self.name}.{self.option.key}'
 
 
-def bind_options(parsers, renderers, layouts, hooks):
+def bind_options(parsers, rules, hooks):
     result = {}
-    for kind, group in (('parser', parsers), ('renderer', renderers), ('layout', layouts), ('hook', hooks)):
-        for name, handler in group.items():
-            declaration = handler if kind == 'hook' else getattr(handler, f'__typeast_{kind}__')
+    groups = (('parser', (handler.__typeast_parser__ for handler in parsers.values())),
+              ('hook', hooks.values()),
+              (None, (rule.declaration for rule in rules)))
+    for owner, group in groups:
+        for declaration in group:
+            name = declaration.name
+            kind = owner or declaration.stage
             for flag, option in declaration.cli.items():
                 bound = BoundOption(kind, name, option)
                 if flag in result:

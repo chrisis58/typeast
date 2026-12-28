@@ -232,8 +232,7 @@ profiles:
         render = RenderEngine()
         workspace = WorkspaceEngine(self.root, entry, config={})
         for engine in (render, workspace):
-            self.assertEqual(set(engine.renderers), {'markdown'})
-            self.assertEqual(set(engine._aliases), set())
+            self.assertIn('running-title', [r.declaration.name for r in engine.rules])
         self.assertEqual(set(render._hooks), {'blank-compact', 'numbered-references', 'svg-rasterize'})
         self.assertEqual(workspace._hooks.keys() - render._hooks.keys(),
                          {'git-review', 'word-update', 'close-output', 'export-pdf', 'open-output'})

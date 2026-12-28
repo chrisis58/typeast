@@ -35,7 +35,7 @@ Never assume file layouts, profile names, or installed extensions. Inspect the w
 
 ```sh
 typeast inspect --json
-typeast inspect <category> <name> --json      # e.g. renderers reading-note, hooks git-review
+typeast inspect <category> <name> --json      # rules reading-note, hooks git-review
 typeast inspect pipeline manuscript/main.md --json
 typeast inspect pipeline manuscript/main.md --profile <name> --json
 ```
@@ -48,10 +48,10 @@ Every document command (`inspect pipeline`, `check`, `render`, `publish`) requir
 
 | Task | Recommended command | Notes |
 | --- | --- | --- |
-| Discover extensions & CLI flags | `typeast inspect --json` | Lists `inputs`, `parsers`, `renderers`, `aliases`, `layouts`, `styles`, `hooks` |
+| Discover extensions & CLI flags | `typeast inspect --json` | Lists `inputs`, `parsers`, `rules`, `styles`, `hooks` |
 | Read exact extension help | `typeast inspect <kind> <name> --json` | Returns `detail.documentation`, `detail.cli`, `detail.styles` |
-| Inspect effective queues & parts | `typeast inspect pipeline <entry.md> --json` | Stops after `post-parse` + binding validation; shows `queues`, `parts`, `bindings`, `requires_word` |
-| Fast preflight validation | `typeast check <entry.md> --json` | Runs through `post-parse` + binding validation; fastest loop after edits |
+| Inspect effective queues & rules | `typeast inspect pipeline <entry.md> --explain "Table" --json` | Shows `queues`, `parts`, `rules`, `explain`, `requires_word` after `post-parse` |
+| Fast preflight validation | `typeast check <entry.md> --json` | Checks the AST and rule plan without running rule callbacks |
 | Fast DOCX render (no publish hooks) | `typeast render <entry.md> -o <new.docx> --progress plain` | Runs through `post-render`; target path must not exist yet |
 | Draft publication (skip Word/diff) | `typeast publish <entry.md> --profile draft --progress plain` | Use when workspace defines a `draft` profile |
 | Full publication | `typeast publish <entry.md> --progress plain` | Writes DOCX + `.build.json`; use `--skip-hook git-review` for a clean copy |
@@ -70,14 +70,14 @@ Every document command (`inspect pipeline`, `check`, `render`, `publish`) requir
 When `check --json` or `inspect pipeline --json` returns `"ok": false`, read `diagnostics[]`:
 
 - **`code`**: stable machine-readable error class (see [Diagnostic codes](../reference/build-report#diagnostic-codes)).
-- **`stage`** and **`extension`**: present when a parser, renderer, layout, input provider, parameter check, `defer` callback, or hook failed—always fix the innermost reported extension/stage first.
-- **`path`** and **`field`**: exact source file (or DOCX package part) and YAML/AST field path (e.g. `blocks[0]`, `build.post-parse`, `params.renderer.markdwon`).
+- Use `stage` and `extension` to locate failures in a parser, rule, hook, input provider, parameter check or deferred callback.
+- Check `path` and `field` for the file and precise location, such as `blocks[0]`, `build.post-parse` or `params.transform.missing`.
 - **`hint`**: actionable remediation guidance.
 
 Key error categories to distinguish:
 
 - **Config & queue errors** (`invalid_workspace`, `invalid_toml`, `invalid_template`, `unknown_profile`, `wrong_hook_stage`, `inactive_hook`, `frozen_entry_config`): Check `pyproject.toml`, YAML includes, entry front matter, and ensure extensions never mutate reserved entry controls (`build`, `profiles`, `include`) after load.
-- **Structure & boundary errors** (`template_cycle`, `layout_conflict`, `missing_section`, `invalid_ast`, `invalid_parser_result`, `invalid_renderer_result`, `invalid_docx`): Follow `field` and `stage`; note that `check` stops after `post-parse`, so `pre-render` hooks, renderers, deferred callbacks (`stage: "defer"`), and DOCX package checks (`invalid_docx`, including broken footnote image relationships) are exercised only by `render` or `publish`.
+- For `rule_conflict`, compare keys and selectors with `inspect pipeline --explain`. Check `layout_conflict` against the declared write targets. Run `render` or `publish` to exercise `pre-render`, rules, deferred callbacks and DOCX checks.
 
 #### Non-blocking warnings vs. build failures
 
@@ -109,9 +109,9 @@ Typeast enforces the principle that **authors are responsible for their content*
 
 When building or modifying plugins under `src/`:
 
-- **Local loading**: Use relative imports (`from .renderers import ...`) when loaded via `path = "src"`. Register all extensions atomically via `engine.register(...)` inside `Plugin.install(engine)`.
+- **Local loading**. Declare plugins under `[[tool.typeast.plugins]]`. Use relative imports such as `from .rules import add_label` and register callbacks in `Plugin.install(engine)`.
 - **Metadata API**: Read ordinary fields via `ctx.meta.get(...)`, private options via `ctx.meta.param(...)`, and inherited values via `ctx.meta.inject(..., default=...)`. Declare typed CLI flags via `CliOption` on decorators and validate domain constraints for YAML/Python inputs too.
-- **AST & resource hygiene**: Edit `ctx.ast` in place in `@post_parse`/`@pre_render` hooks and return `None` (use `edit_bindings(ctx)` for top-level bindings). Resolve plugin assets via `resource_path(__file__, ...)` and author assets via `resource_path(ctx.path, ...)`; encode generated `Image` targets with `image_target(path)`. Keep `read_only=True` hooks returning `ctx.data` unchanged.
+- In `post-parse` and `pre-render`, use `ctx.select(...)`, edit `ctx.ast` in place and return `None`. Resolve assets with `resource_path(__file__, ...)` or `resource_path(ctx.path, ...)`. Encode generated `Image` targets with `image_target(path)`. A read-only hook must preserve `ctx.data`.
 - **Packaging**: Include `presets/**/*.yml`, `docs/*.md`, and `assets/*` in `[tool.setuptools.package-data]`. Provide bilingual help (`topic.md` + `topic.zh-CN.md`) with `docs="pkg::docs/topic.md"`.
 - **Isolated testing**: Write `unittest` tests using `TemporaryDirectory()` and synthetic fixtures (never real author manuscripts). Before distributing a plugin, build a wheel (`uv build --wheel`), install it in a clean environment, and verify both `typeast inspect <kind> <name> --json` and `include: <pkg>::presets/...`.
 

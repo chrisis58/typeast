@@ -38,7 +38,7 @@ def image_dimensions(attributes):
 
 
 def normalize_html_images(tree, resource_target=None):
-    """Convert img tags before renderer dispatch without changing other HTML."""
+    """Convert img tags before rule dispatch without changing other HTML."""
     def walk(value):
         if isinstance(value, list):
             return [walk(item) for item in value]

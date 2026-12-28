@@ -237,7 +237,7 @@ class _ParamsLoader(yaml.SafeLoader):
 
     def compose_node(self, parent, index):
         if self.check_event(yaml.AliasEvent):
-            raise ValueError('YAML aliases are not supported in renderer parameters')
+            raise ValueError('YAML aliases are not supported in local parameters')
         return super().compose_node(parent, index)
 
     def construct_mapping(self, node, deep=False):
@@ -358,7 +358,7 @@ def resolve_metadata_includes(meta, owner, *, packages=None, chain=()):
     return merge_metadata(merged, local)
 
 
-def local_parameters(values, profile, path):
+def local_parameters(values, profile, path, *, div=False):
     """Apply only the selected local overlay. A child never schedules a build."""
     params = dict(values)
     params.pop('build', None)
@@ -366,8 +366,8 @@ def local_parameters(values, profile, path):
     for key, overlay in profiles.items():
         where = f'{path}: profiles.{key}'
         _check_profile(overlay, path, key)
-        if overlay.keys() & {'renderer', 'parser'}:
-            raise ValueError(f'{where}: local profiles cannot change profiles, include, renderer or parser')
+        if overlay.keys() & {'parser', 'renderer', 'layout'} or (div and 'classes' in overlay):
+            raise ValueError(f'{where}: local profiles cannot change the parser or native Div attributes')
         if key == profile:
             params = merge_metadata(params, {k: v for k, v in overlay.items() if k != 'build'})
     return params

@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from typeast.builtins import assemble
 from typeast import parser
-from typeast import edit_bindings, post_parse, pre_parse, pre_publish, pre_render, renderer
+from typeast import post_parse, pre_publish, pre_render, transform
 from typeast.workspace.cli import main
 from typeast.workspace import check
 
@@ -31,7 +31,7 @@ class CheckCommandTests(unittest.TestCase):
                                            'source-root = "."\n'
                                            'plugins = [{ factory = "sample::plugin" }]\n')
         self.write('profiles.yml', 'profiles: {preview: {parser: children, build: {post-parse: [ast-step], pre-render: [render-step]}}}\n')
-        self.write('child.md', '---\nrenderer: custom\n---\nText')
+        self.write('child.md', '---\nclasses: [custom]\n---\nText')
         root = self.write('entry.md', '---\ninclude: profiles.yml\nbuild: {pre-publish: [word-step, git-review]}\n---\nText')
         expanded = []
         parsed = []
@@ -43,16 +43,14 @@ class CheckCommandTests(unittest.TestCase):
 
         @post_parse('ast-step')
         def ast_step(ctx):
-            with edit_bindings(ctx) as bindings:
-                renderer_name, _, blocks = bindings[0]
-                self.assertEqual(renderer_name, 'custom')
-                parsed.append(blocks[0]['t'])
+            node, = ctx.select('Div.custom')
+            parsed.append(node['c'][1][0]['t'])
 
         @pre_render('render-step')
         def render_step(ctx):
             self.fail('Check must not run render preparation')
 
-        @renderer('custom')
+        @transform('.custom', name='custom', when='leave')
         def custom(ctx):
             self.fail('Check must not render leaf parts')
 
@@ -83,9 +81,9 @@ class CheckCommandTests(unittest.TestCase):
         child = self.root / 'child.md'
         compose = '[Child](child.md){.compose}'
         cases = [
-            ('---\nrenderer: typo\n---\nText', None, r'entry\.md: Unknown renderer'),
+            ('---\nclasses: typo\n---\nText', None, r'entry\.md: classes must be'),
             (compose, None, r'child\.md'),
-            (compose, '---\nrenderer: typo\n---\nText', r'child\.md: Unknown renderer'),
+            (compose, '---\nclasses: typo\n---\nText', r'child\.md: classes must be'),
             (compose, '[Entry](entry.md){.compose}', 'Circular template reference'),
             ('---\nbuild: {pre-parse: [typo]}\n---\nText', None, 'Unknown preprocessor'),
             ('---\nbuild: {post-render: typo}\n---\nText', None, 'post-render must be a list'),

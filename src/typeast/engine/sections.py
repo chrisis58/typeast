@@ -1,8 +1,5 @@
 """Invocation-local writes and the read-only snapshot shared by layouts on a section."""
 from collections.abc import Mapping
-from dataclasses import dataclass, field
-from itertools import count
-from pathlib import Path
 import json
 
 from .diagnostics import DiagnosticError
@@ -26,14 +23,14 @@ _MISSING = object()
 
 
 class SectionWriter:
-    """A renderer can submit data during its own call, but cannot read the section."""
+    """A rule can submit data during its own call, but cannot read the section."""
 
     def __init__(self):
         self._pending = {}
 
     def export(self, key, value=_MISSING):
         if self._pending is None:
-            raise ValueError('section.export is only available during renderer execution')
+            raise ValueError('section.export is only available during rule execution')
         if value is _MISSING:
             if not isinstance(key, Mapping):
                 raise TypeError('section.export expects a mapping or a key and value')
@@ -77,42 +74,3 @@ class SectionData:
 
     def snapshot(self):
         return freeze(self._values)
-
-
-@dataclass
-class SectionNode:
-    """An invocation's place in the logical tree, independent of callback execution order."""
-
-    name: str
-    path: Path
-    explicit: bool
-    splittable: bool = True
-    ordinal: int = 0
-    children: list = field(default_factory=list, repr=False)
-    role: str = 'container'
-    section_id: int | None = None
-    data: SectionData | None = field(default=None, repr=False)
-
-    @property
-    def starts_section(self):
-        return self.role in ('explicit', 'leaf')
-
-    def assign(self, ids=None, owner=None):
-        """Stop allocating sections below the first owner on each branch."""
-        if ids is None:
-            ids = count()
-        if self.explicit and (owner is not None or not self.splittable):
-            raise DiagnosticError('invalid_section_boundary',
-                                  f'Renderer {self.name!r} requires an independent document section',
-                                  field='renderer', path=self.path,
-                                  hint='Use render-disable-section=true to embed this instance.')
-        if owner is not None:
-            self.role = 'inherited'
-            self.section_id, self.data = owner.section_id, owner.data
-        elif self.splittable and (self.explicit or not any(c.splittable for c in self.children)):
-            self.role = 'explicit' if self.explicit else 'leaf'
-            self.section_id = next(ids)
-            self.data = SectionData(self.section_id)
-            owner = self
-        for child in self.children:
-            child.assign(ids, owner)

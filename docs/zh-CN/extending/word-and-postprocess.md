@@ -1,6 +1,6 @@
 # 后处理与 Word 自动化
 
-Typeast 将跨平台的 DOCX 字节后处理（`post-render`、`pre-publish`）与可选的 Windows 桌面 Microsoft Word 自动化（`requires_word=True`、`layout=True`）及发布后动作（`post-publish`）清晰解耦。
+对选中原生对象和节属性的修改使用 [Write 与 Layout 规则](./rules)。整份文档可以使用跨平台的 DOCX 字节处理 Hook（`post-render`、`pre-publish`）、可选的 Windows 桌面 Word 自动化，以及 `post-publish` 动作。
 
 ## 字节后处理器（`post-render` 与 `pre-publish`）
 
@@ -54,7 +54,7 @@ def adjust_fields(ctx):
 
 ### 迭代式 Word 排版与域更新（`layout=True`）
 
-依赖真实分页结果的排版任务（如跨页续表补题注并同步保证目录页码准确）可声明 `requires_word=True, layout=True`：
+`@layout` 规则在渲染阶段设置节属性。需要 Word 实际分页结果时，例如跨页续表补题注并同步目录页码，使用 `@pre_publish(..., requires_word=True, layout=True)`。
 
 ```python
 from typeast import pre_publish

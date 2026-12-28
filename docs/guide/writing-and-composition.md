@@ -37,7 +37,7 @@ The following chapter describes our method.
 - **Cross-file footnotes & link definitions**: Pandoc reads all composed Markdown chapters together, so footnotes and reference definitions work seamlessly across files.
 - **Safe repeated includes & standalone previews**: Reusing the same chapter automatically deduplicates conflicting anchors, and any chapter can still be published on its own for a quick preview (`typeast publish manuscript/chapters/methods.md --profile draft`).
 
-Place `.compose` links at document level or inside a layout Div (never inline or inside list items). See [Composition links](/builtins/compose) for full rules.
+Place each `.compose` link in its own paragraph at document level or within a document-level Div. See [Composition links](/builtins/compose).
 
 ## Auto-numbered figures, tables & equations {#numbered-references}
 
@@ -82,7 +82,7 @@ link-citations: true
 ```
 
 - **LaTeX-grade sorting & numbering in Word**: Switch between author-year and numeric citation-order styles (`[1], [2]`) by swapping `csl`—or per `--profile`.
-- **Extensible beyond CSL**: Need bilingual grouping or strict citation checks? Inspect `Cite` nodes in a `@post_parse` hook and customize output with a `@renderer`.
+- For custom citation policies, analyze references in a `post-parse` hook or handle individual nodes with `@transform("Cite")`.
 
 ## Complex HTML tables (`<table>`)
 
@@ -125,12 +125,12 @@ Keep this heading and explanation together on the same page.
 
 - **Chinese/English spacing (`blank-compact`)**: Enable `post-parse: [blank-compact]` to remove stray spaces next to Han characters and Chinese punctuation while preserving English spacing, math, code, and your source files. See [`blank-compact`](/builtins/blank-compact).
 
-## Custom renderer blocks (`::: {renderer="..."}`)
+## Select content with classes
 
-Invoke any plugin renderer anywhere in Markdown using a Pandoc fenced Div:
+Add a class to a fenced Div. A workspace plugin can match the block with `Div.callout` or its paragraphs with `.callout Para`.
 
 ````markdown
-::: {#tip .note renderer="callout" level="warning"}
+::: {#tip .note .callout level="warning"}
 
 ```{.yaml .typeast-params}
 tags: [important, review]
@@ -142,4 +142,4 @@ Check cross-references before publishing.
 :::
 ````
 
-Simple text options go on the Div attributes; typed values (booleans, numbers, lists, mappings) go in a leading `{.yaml .typeast-params}` block. Inner bindings render before outer bindings. See [Composable Markdown parser](/builtins/composable-markdown) and [Markdown renderer](/builtins/markdown) for AST examples and advanced binding options.
+Write string values as Div attributes. Put booleans, numbers, lists and mappings in a leading `{.yaml .typeast-params}` block. Markdown still renders when no rule matches a class. See [Composable Markdown](/builtins/composable-markdown) for syntax and [Selectors and rules](../extending/rules) for precedence and execution order.

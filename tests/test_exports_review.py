@@ -1,9 +1,9 @@
-"""Synthetic regressions for renderer ownership and layout consumers."""
+"""Synthetic regressions for transform ownership and layout consumers."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from typeast import RenderEngine, layout, render_docx, renderer
+from typeast import RenderEngine, layout, render_docx, transform
 from typeast.workspace import configure_pandoc
 
 
@@ -17,46 +17,48 @@ class ExportsReviewTests(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.entry = Path(folder.name) / 'example.md'
 
-    def test_unowned_entry_cannot_export_to_its_children(self):
+    def test_entry_exports_do_not_leak_to_child_sections(self):
         seen = []
 
-        @renderer('entry')
+        @transform('.entry', name='entry', when='leave')
         def entry(ctx):
-            self.assertIsNone(ctx.section)
-            return ctx.blocks
+            ctx.section.export('label', 'entry')
+            return None
 
-        @renderer('child', section=True)
+        @layout('.child', name='child-section', section=True)
+        def child_section(ctx):
+            pass
+
+        @transform('.child', name='child', when='leave')
         def child(ctx):
             ctx.section.export({'label': 'child'})
-            return ctx.blocks
+            return None
 
-        @layout('probe')
+        @layout('.probe', name='probe')
         def probe(ctx):
             seen.append(ctx.exports.get('label'))
 
-        engine = RenderEngine(entry, child, probe)
-        for prefix, expected in (('', ['child']), ('Introduction\n\n', [None, 'child'])):
+        engine = RenderEngine(entry, child, child_section, probe)
+        for prefix, expected in (('', ['child']), ('Introduction\n\n', ['entry', 'child'])):
             with self.subTest(prefix=prefix):
                 seen.clear()
-                self.entry.write_text('---\nrenderer: entry\nlayout: probe\n---\n' + prefix +
-                                      '::: {renderer="child"}\nBody\n:::', encoding='utf8')
+                self.entry.write_text('---\nclasses: [entry, probe]\n---\n' + prefix +
+                                      '::: {.child}\nBody\n:::', encoding='utf8')
                 render_docx(self.entry, engine=engine)
                 self.assertEqual(seen, expected)
-                root = engine.trace.renderers[0]['entry']
-                self.assertEqual(root['exports'], {})
-                self.assertEqual(root['children'][0]['child']['exports'], {'label': 'child'})
+                self.assertEqual([r['name'] for r in engine.trace.rules][:2], ['child', 'entry'])
 
-    def test_layout_in_renderer_parameter_block_survives_compose(self):
+    def test_layout_params_survive_compose(self):
         seen = []
 
-        @layout('probe')
+        @layout('.probe', name='probe')
         def probe(ctx):
-            seen.append(ctx.exports['header-title'])
+            seen.append(ctx.meta.param('label'))
 
         engine = RenderEngine(probe)
         child = self.entry.with_name('child.md')
-        child.write_text('::: {renderer="markdown"}\n\n```{.yaml .typeast-params}\n'
-                         'layout: probe\n```\n\n# Title\n:::', encoding='utf8')
+        child.write_text('::: {.probe}\n\n```{.yaml .typeast-params}\n'
+                         'label: Title\n```\n\n# Title\n:::', encoding='utf8')
         self.entry.write_text('[Part](child.md){.compose}', encoding='utf8')
         for path in (child, self.entry):
             with self.subTest(source=path.name):

@@ -21,11 +21,11 @@ Build reports may contain local filesystem paths. Review or exclude `.build.json
 - `elapsed_seconds` measures the build from input selection through the last attempted action, including PDF export. The CLI uses this value for the final publish duration. `generated_utc` dates the report snapshot.
 - `stage_timings_seconds` records the five consecutive workspace stages. Rich uses the same durations for completed stages. Their sum equals `elapsed_seconds` up to rounding.
 - `timings_seconds` groups operations by name. Repeated calls contribute to one total such as `Post-publish: export-pdf`. Use `hooks` for individual calls. Nested measurements overlap, so adding them can double-count time.
-- `style_sets` — sorted, unique names of actually active style sets (more authoritative than preflight because `pre-render` hooks can alter bindings).
+- `style_sets` lists active sets. A `pre-render` hook or Transform can change which rules match.
 - `parsers` — parser calls in start order (`source`, `status`, `elapsed_seconds`, `report`). Joint reads record one `composable-markdown` call with the number of leaf occurrences in `report.sources`.
 - `hooks` — executed hooks grouped by stage in execution order (repeated steps are timed separately).
-- `renderers` — invocation tree in document order rooted at the entry renderer.
-- `layouts` — executed layout bindings in declaration order, aggregating calls per binding across covered physical Word sections.
+- `rules` lists Transform and Write calls in execution order.
+- `layouts` groups Layout calls by scope across physical Word sections.
 - `post_publish` records post-publication actions and their derived `outputs`. Failed actions include an `error` message and a structured `diagnostic`.
 - `intermediate_output` — retained intermediate path when `--keep-intermediate` is passed.
 
@@ -40,7 +40,7 @@ In the `hooks.pre-publish` array, [Git review](../builtins/git-review) records `
 | `INIT` | Select the input, initialize the workspace and check Pandoc |
 | `LOAD` | Load the entry template and resolve its profile |
 | `PARSE` | Run `pre-parse`, parse the document, scan the AST and finish `post-parse` |
-| `RENDER` | Run `pre-render`, validate bindings, render the AST, run deferred callbacks, write and lay out the DOCX, then run `post-render` |
+| `RENDER` | Run `pre-render`, Transform and deferred callbacks, convert with Pandoc, apply Write and Layout, then run `post-render` |
 | `PUBLISH` | Retain any requested intermediate file, run `pre-publish`, write the output and run `post-publish` |
 
 For example, SVG rasterization in `pre-render` contributes to `Render document` and its parent stage `RENDER`. Each `Post-render: <name>` operation is also part of `RENDER`. To measure parser callbacks alone, read `parsers`. To measure parsing through the last `post-parse` hook, read `Parse document`.
@@ -85,43 +85,36 @@ For [SVG rasterization](../builtins/svg-rasterize), inspect `svg-rasterize.repor
       {"expand-macros": {"elapsed_seconds": 0.35, "status": "completed", "report": {"expanded": 3}}}
     ]
   },
-  "renderers": [
+  "rules": [
     {
-      "markdown": {
-        "source": "intro.md",
-        "elapsed_seconds": 0.03,
-        "status": "completed",
-        "section_role": "container",
-        "section_id": null,
-        "exports": {},
-        "report": {},
-        "children": [
-          {"callout": {"source": "intro.md", "div_id": "tip", "section_role": "leaf", "section_id": 0, "elapsed_seconds": 0.01, "status": "completed", "exports": {}, "report": {"kind": "tip"}}},
-          {"callout": {"source": "intro.md", "div_id": "", "section_role": "leaf", "section_id": 1, "elapsed_seconds": 0.02, "status": "completed", "exports": {}, "report": {"kind": "note"}}}
-        ]
-      }
+      "source": "intro.md",
+      "node": "Document",
+      "index": 0,
+      "id": "",
+      "stage": "transform",
+      "name": "running-title",
+      "selector": ":root",
+      "key": "page.title",
+      "plugin": "typeast.builtins",
+      "when": "leave",
+      "report": {},
+      "status": "completed",
+      "elapsed_seconds": 0.000221
     }
   ],
   "layouts": [
-    {"label": {"source": "parts/notes.md", "sections": [2, 3], "section_ids": {"3": 2}, "elapsed_seconds": 0.002, "report": {"2": {"labels": 3}}}}
+    {"reading-header": {"source": "intro.md", "sections": [0], "elapsed_seconds": 0.000523, "report": {}, "section_ids": {"0": 1}}}
   ]
 }
 ```
 
-### Traversing the `renderers` tree in execution order
+### Inspect individual rule calls
 
-Children run before parents. A renderer's `elapsed_seconds` measures its own callback. Invocations that use [`ctx.defer()`](../extending/lifecycle-and-hooks#deferred-rendering) also record `deferred.count`, `deferred.elapsed_seconds` and `deferred.status`. If a callback fails, inspect `engine.trace.renderers` for the invocation and its `deferred.error`.
+The `rules` list follows the actual invocation order. A Transform records `when` as `enter` or `leave`. The node’s `index` refers to the AST for that pass and may change after replacements. Use the source, native ID and selector to identify content. The callback’s own duration is `elapsed_seconds`. A [deferred callback](../extending/lifecycle-and-hooks#deferred-rendering) adds a `deferred` record with a separate count, status and duration.
 
 ```python
-def renderer_calls(nodes):
-    for node in nodes:
-        name, record = next(iter(node.items()))
-        yield from renderer_calls(record.get("children", ()))
-        yield name, record
-
-
-for name, record in renderer_calls(data["renderers"]):
-    print(name, record["source"], record["report"])
+for call in data["rules"]:
+    print(call["stage"], call["name"], call["source"], call["node"], call["elapsed_seconds"])
 ```
 
 ### Reading `layouts` records
@@ -129,7 +122,7 @@ for name, record in renderer_calls(data["renderers"]):
 - `sections` lists zero-based physical Word section indices in call order (the first element corresponds to `ctx.is_first`).
 - `section_ids` maps decimal physical section strings to differing logical `section_id`s (or `null` if unowned). Map any physical index with `record.get("section_ids", {}).get(str(index), index)`.
 - `report` stores non-empty per-section `ctx.report` mappings keyed by physical index string.
-- Unused layout bindings are omitted. On failure, `engine.trace.layouts` retains `status: "failed"`, `failed_section`, `error`, and reports collected up to failure.
+- Unused layouts are omitted. On failure, `engine.trace.layouts` retains `status: "failed"`, `failed_section`, `error` and the reports collected so far.
 
 ---
 
@@ -163,20 +156,23 @@ for name, record in renderer_calls(data["renderers"]):
 | `output_exists`, `scaffold_error` | Existing `[tool.typeast]`, directory or starter path conflict, or workspace generation failure |
 | `workspace_not_found`, `invalid_workspace`, `invalid_toml` | `pyproject.toml` path, TOML syntax, `[tool.typeast]` structure, and field types |
 | `invalid_template` | Template error, including YAML syntax in `defaults.yml`, included files, or Markdown front matter |
-| `invalid_params`, `invalid_renderer_params` | `params.<kind>.<name>` structure, `.typeast-params` mapping, key types, Div attribute conflicts, or extension value rules |
+| `invalid_params`, `invalid_classes` | Check the `params.<kind>.<name>` mappings, typed fence, Div attributes and `classes` list |
 | `unknown_option`, `invalid_option` | `init` option or declared extension CLI flag, type, and allowed choices |
 | `unknown_input`, `invalid_input`, `missing_source` | Input provider name, selector, and entry file path |
-| `unknown_parser`, `unknown_renderer`, `unknown_layout`, `unknown_hook`, `wrong_hook_stage`, `inactive_hook`, `unknown_style_set` | Extension catalog under the same `--config`, hook stage, profile queues, and `--skip-hook` |
-| `missing_parser`, `missing_renderer` | Specify a registered handler when a standalone `RenderPipeline` cannot infer a default |
+| `unknown_parser`, `unknown_transform`, `unknown_write`, `unknown_layout`, `unknown_rule`, `unknown_hook` | Verify the extension catalog and parameter namespace for this workspace |
+| `wrong_hook_stage`, `inactive_hook` | Check the hook queue, profile and `--skip-hook` |
+| `missing_parser` | Select a parser or set `default_parser` on the pipeline |
+| `invalid_selector`, `ambiguous_rule`, `rule_conflict` | Check selector syntax, rule identifiers, keys and priorities |
 | `unknown_profile`, `invalid_profile`, `unknown_build_option`, `invalid_queue`, `invalid_override` | Profile name (no nested `build.profile`), `build` keys/list types, `--set` path/YAML value, or API `overrides` |
 | `frozen_entry_config` | A callback mutated a reserved entry setting (`build`, `profiles`, `include`) after load—check callback and `field` |
 | `template_cycle` | Circular `.compose` or YAML `include` reference |
 | `plugin_load_error`, `plugin_init_error` | Local plugin `path` and relative imports, external package install, `module::callable` factory, and `options` |
 | `documentation_error` | Package name, `docs` resource path, and UTF-8 encoding |
 | `extension_failed`, `io_error` | Follow `stage`, `extension`, and `path` to locate the failing callback or I/O error |
-| `invalid_ast`, `invalid_parser_result`, `invalid_renderer_result` | Follow `field` to the malformed Pandoc node in the parser, hook, renderer, or deferred edit |
+| `invalid_ast`, `invalid_parser_result`, `invalid_transform_result`, `ambiguous_node` | Locate the malformed or reused node with `field` and `stage` |
+| `unsupported_write_target`, `docx_mapping_invalid`, `invalid_write_result` | Check the target type, mapped Word range and Write callback return value |
 | `invalid_docx`, `read_only_violation` | [DOCX package check](../extending/word-and-postprocess#docx-integrity) (including footnote picture relationships) or modified bytes from a `read_only=True` hook |
-| `layout_conflict`, `invalid_page_boundary`, `missing_section` | Overlapping layout `writes`, page breaks inside cells/footnotes, or `ctx.section.export` in an unowned container |
+| `layout_conflict`, `invalid_layout_params`, `invalid_section_boundary`, `invalid_section_export` | Check overlapping write targets, options, document-level Divs and section exports |
 
 #### Non-blocking warning codes (`warnings[]` in `.build.json`)
 

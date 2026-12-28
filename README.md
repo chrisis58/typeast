@@ -5,7 +5,7 @@
 <h1 align="center">Type·ast</h1>
 
 <p align="center">
-  Write in Markdown. Generate editable Word documents with reusable Python renderers.
+  Write in Markdown. Generate editable Word documents with reusable Python rules.
 </p>
 
 <p align="center">
@@ -23,11 +23,11 @@
 
 ---
 
-![Markdown to Pandoc AST to DOCX. The renderer adds a label and the layout adds a header. Hooks can run before and after parsing and rendering.](https://raw.githubusercontent.com/chrisis58/typeast/main/docs/public/images/markdown-to-docx.svg)
+![Markdown to Pandoc AST to DOCX. Transform adds a label, Write styles it and Layout adds a header. Hooks can run before and after parsing and rendering.](https://raw.githubusercontent.com/chrisis58/typeast/main/docs/public/images/markdown-to-docx.svg)
 
-The body of this reading card is just `**Dune**`. A renderer adds “This week” and a layout puts “Book club” in the header.
+The body of this reading card is just `**Dune**`. A Transform rule adds “This week”, a Write rule styles it and a Layout rule puts “Book club” in the header.
 
-[Run this example](https://chrisis58.github.io/typeast/extending/architecture#reading-card) · [Explore the pipeline and extension points](https://chrisis58.github.io/typeast/extending/architecture#five-stage-pipeline)
+[Run this example](https://chrisis58.github.io/typeast/extending/architecture#reading-card) · [Explore the pipeline and extension points](https://chrisis58.github.io/typeast/extending/architecture#five-stage-pipeline) · [Selectors and rules](https://chrisis58.github.io/typeast/extending/rules)
 
 ## Quick start
 

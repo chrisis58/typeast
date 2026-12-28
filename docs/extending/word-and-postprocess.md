@@ -1,6 +1,6 @@
 # Postprocessing & Word Automation
 
-Typeast keeps cross-platform DOCX byte processing (`post-render`, `pre-publish`) cleanly separated from optional Windows desktop Microsoft Word automation (`requires_word=True`, `layout=True`) and post-publication actions (`post-publish`).
+Use [Write and Layout rules](./rules) for selected native objects and section settings. For whole-document processing, Typeast provides cross-platform DOCX byte hooks (`post-render`, `pre-publish`), optional Windows desktop Word automation and `post-publish` actions.
 
 ## Byte postprocessors (`post-render` & `pre-publish`)
 
@@ -54,7 +54,7 @@ Consecutive ordinary Word hooks share one Word session and save between steps.
 
 ### Iterative Word layout & field updates (`layout=True`)
 
-For pagination-sensitive tasks—such as splitting long tables across pages with continuation captions while keeping TOC page numbers accurate—declare `requires_word=True, layout=True`:
+A `@layout` rule sets section properties during rendering. Use `@pre_publish(..., requires_word=True, layout=True)` when a task depends on Word’s actual pagination, such as splitting tables and updating the table of contents.
 
 ```python
 from typeast import pre_publish

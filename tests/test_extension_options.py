@@ -11,7 +11,7 @@ from unittest.mock import patch
 from docx import Document
 from typeast import (
     BuildInput, CliOption, DiagnosticError, Metadata, RenderEngine, input_provider, layout,
-    parser, post_parse, post_publish, post_render, pre_parse, pre_publish, pre_render, render_docx, renderer,
+    parser, post_parse, post_publish, post_render, pre_parse, pre_publish, pre_render, render_docx, transform,
 )
 from typeast.engine import parse_markdown
 from typeast.workspace import check, inspect_extensions, inspect_pipeline, publish, render, render_bytes
@@ -95,12 +95,12 @@ class ExtensionOptionsTests(unittest.TestCase):
         def prepare(ctx):
             observe(ctx, 'prepare')
 
-        @renderer('sample', cli=flag('content'))
+        @transform('.sample', name='sample', when='leave', cli=flag('content'))
         def content(ctx):
             observe(ctx, 'content')
-            return ctx.blocks
+            return None
 
-        @layout('sample', cli=flag('page'), validate=lambda values: self.assertEqual(values['value'], 'page'))
+        @layout('.sample', name='sample', cli=flag('page'), validate=lambda values: self.assertEqual(values['value'], 'page'))
         def page(ctx):
             observe(ctx, 'page')
 
@@ -124,8 +124,7 @@ title: draft
 nested: {values: [0, false]}
 provide: {palette: {ink: blue}}
 parser: sample
-renderer: sample
-layout: sample
+classes: [sample]
 build:
   pre-parse: [sample]
   post-parse: [ast]
@@ -141,34 +140,34 @@ Hello
         self.assertEqual(self.installs, [self.root])
         self.assertEqual(seen, list(zip(order, ['draft', 'parsed', 'parsed'] + ['ready'] * 6)))
         self.assertNotIn('params', RenderEngine().render(self.write('plain.md',
-                         '---\nparams: {renderer: {markdown: {sample: yes}}}\n---\nText'))['meta'])
+                         '---\nparams: {transform: {markdown: {sample: yes}}}\n---\nText'))['meta'])
 
     def test_local_values_are_typed_isolated_and_more_specific_than_the_run(self):
         results = []
 
-        @renderer('note', cli={'--label': CliOption('label')})
+        @transform('.note', name='note', when='leave', cli={'--label': CliOption('label')})
         def note(ctx):
             results.append((ctx.meta.param('label'), ctx.meta.param('edge.enabled', 'missing'),
                             ctx.meta.param('edge.size'), ctx.meta.inject('ink', default='black')))
             ctx.meta.param('edge').clear()
-            return ctx.blocks
+            return None
 
         self.handlers.append(note)
-        self.write('defaults.yml', 'params: {renderer: {note: {edge: {enabled: true, size: 2}}}}\n')
-        self.write('child.md', '---\nrenderer: note\nprovide: {ink: null}\n'
-                   'params: {renderer: {note: {edge: {enabled: false}}}}\n'
-                   'profiles: {draft: {params: {renderer: {note: {label: local}}}}}\n---\nChild.\n')
+        self.write('defaults.yml', 'params: {transform: {note: {edge: {enabled: true, size: 2}}}}\n')
+        self.write('child.md', '---\nclasses: [note]\nprovide: {ink: null}\n'
+                   'params: {transform: {note: {edge: {enabled: false}}}}\n'
+                   'profiles: {draft: {params: {transform: {note: {label: local}}}}}\n---\nChild.\n')
         self.write('entry.md', """---
 provide: {ink: blue}
 build: {profile: draft}
-params: {renderer: {note: {label: original}}}
-profiles: {draft: {params: {renderer: {note: {label: draft}}}}}
+params: {transform: {note: {label: original}}}
+profiles: {draft: {params: {transform: {note: {label: draft}}}}}
 ---
-::: {renderer="note" label="attribute"}
+::: {.note label="attribute"}
 One
 :::
 
-::: {renderer="note"}
+::: {.note}
 ```{.yaml .typeast-params}
 label: null
 edge: {size: 0}
@@ -179,7 +178,7 @@ Two
 
 [Child](child.md){.compose}
 
-::: {renderer="note"}
+::: {.note}
 Three
 :::
 """)
@@ -190,7 +189,7 @@ Three
         render_bytes(self.entry)
         self.assertEqual(results[-1][0], 'draft')
 
-    def test_repeated_parser_and_renderer_see_their_lexical_providers(self):
+    def test_repeated_parser_and_transform_see_their_lexical_providers(self):
         visits = []
 
         @parser('leaf')
@@ -198,19 +197,19 @@ Three
             visits.append(('parser', ctx.meta.inject('ink', default=None), ctx.meta.param('size')))
             return parse_markdown(ctx.template.body, ctx.template.path.parent)
 
-        @renderer('leaf')
+        @transform('.leaf', name='leaf', when='leave')
         def draw(ctx):
-            visits.append(('renderer', ctx.meta.inject('ink', default=None), ctx.meta.param('size')))
-            return ctx.blocks
+            visits.append(('transform', ctx.meta.inject('ink', default=None), ctx.meta.param('size')))
+            return None
 
-        self.write('entry.md', '---\nparams: {parser: {leaf: {size: 1}}, renderer: {leaf: {size: 2}}}\n'
+        self.write('entry.md', '---\nparams: {parser: {leaf: {size: 1}}, transform: {leaf: {size: 2}}}\n'
                    'provide: {ink: gray}\n---\n[A](a.md){.compose}\n\n[B](b.md){.compose}\n')
         self.write('a.md', '---\nprovide: {ink: red}\n---\n[Leaf](leaf.md){.compose}\n')
         self.write('b.md', '---\nprovide: {ink: blue}\n---\n[Leaf](leaf.md){.compose}\n')
-        self.write('leaf.md', '---\nparser: leaf\nrenderer: leaf\n---\nBody.\n')
+        self.write('leaf.md', '---\nparser: leaf\nclasses: [leaf]\n---\nBody.\n')
         RenderEngine(read, draw).render(self.entry)
         self.assertEqual(visits, [('parser', 'red', 1), ('parser', 'blue', 1),
-                                  ('renderer', 'red', 2), ('renderer', 'blue', 2)])
+                                  ('transform', 'red', 2), ('transform', 'blue', 2)])
 
     def test_composed_parser_inherits_enclosing_layout_providers(self):
         visits = []
@@ -220,17 +219,17 @@ Three
             visits.append(('source', ctx.meta.inject('theme.ink', default=None)))
             return parse_markdown(ctx.template.body, ctx.template.path.parent)
 
-        @renderer('body')
+        @transform('.body', name='body', when='leave')
         def body(ctx):
             visits.append(('content', ctx.meta.inject('theme.ink', default=None)))
-            return ctx.blocks
+            return None
 
         self.write('entry.md', """---
 provide: {theme: {ink: black}}
 build: {profile: proof}
 profiles: {proof: {}}
 ---
-::: {layout="page-layout"}
+::: {.page-layout}
 ```{.yaml .typeast-params}
 provide: {theme: {ink: red}}
 profiles: {proof: {provide: {theme: {ink: purple}}}}
@@ -242,7 +241,7 @@ profiles: {proof: {provide: {theme: {ink: purple}}}}
 [Outside](group.md){.compose}
 """)
         self.write('group.md', '[Leaf](leaf.md){.compose}\n')
-        self.write('leaf.md', '---\nparser: part\nrenderer: body\n---\nSample.')
+        self.write('leaf.md', '---\nparser: part\nclasses: [body]\n---\nSample.')
         RenderEngine(part, body).render(self.entry)
         self.assertEqual(visits, [('source', 'purple'), ('source', 'black'),
                                   ('content', 'purple'), ('content', 'black')])
@@ -290,9 +289,9 @@ profiles: {proof: {provide: {theme: {ink: purple}}}}
         self.assertEqual(len(values), 3)
 
     def test_registration_is_atomic_and_invalid_namespaces_fail_before_dispatch(self):
-        @renderer('one', cli={'--value': CliOption('a')})
+        @transform('.one', name='one', when='leave', cli={'--value': CliOption('a')})
         def one(ctx):
-            return ctx.blocks
+            return None
 
         @parser('two', cli={'--value': CliOption('b')})
         def two(ctx):
@@ -302,18 +301,18 @@ profiles: {proof: {provide: {theme: {ink: purple}}}}
         with self.assertRaisesRegex(ValueError, 'Duplicate CLI option --value'):
             engine.register(two)
         self.assertNotIn('two', engine.parsers)
-        self.assertEqual(engine.cli_options['--value'].path, 'params.renderer.one.a')
-        for flag in ('--set', '--input', '--profile', '--skip-hook', '--output', '-v', 'value', '--bad.value'):
+        self.assertEqual(engine.cli_options['--value'].path, 'params.transform.one.a')
+        for flag in ('--explain', '--set', '--input', '--profile', '--skip-hook', '--output', '-v', 'value', '--bad.value'):
             with self.subTest(flag=flag), self.assertRaises(ValueError):
-                renderer('invalid', cli={flag: CliOption('value')})
+                transform('Div', name='invalid', cli={flag: CliOption('value')})(lambda ctx: None)
         for key in ('.base', 'x..y', 'x y', '', 'x.'):
             with self.assertRaises(ValueError):
                 CliOption(key)
         with self.assertRaises(TypeError):
             CliOption('value', type=list)
         with self.assertRaises(TypeError):
-            renderer('invalid', cli={'--wrong': 'value'})
-        for params in ('[]', '{other: {}}', '{hook: []}', '{renderer: {one: null}}'):
+            transform('Div', name='invalid', cli={'--wrong': 'value'})(lambda ctx: None)
+        for params in ('[]', '{other: {}}', '{hook: []}', '{transform: {one: null}}'):
             self.write('entry.md', f'---\nparams: {params}\n---\nText')
             with self.assertRaises(DiagnosticError) as caught:
                 engine.render(self.entry)
@@ -346,27 +345,25 @@ profiles: {proof: {provide: {theme: {ink: purple}}}}
         with self.assertRaisesRegex(DiagnosticError, 'not scheduled'):
             RenderEngine(echo).render(self.entry, overrides={'params': {'hook': {'echo': {'label': 'x'}}}})
 
-    def test_engine_loads_a_renderer_file_and_accepts_python_overrides(self):
-        extension = self.write('custom.py', """from typeast import CliOption, renderer
-@renderer('custom', cli={'--line': CliOption('line')})
-def draw(ctx):
-    return [{'t': 'Para', 'c': [{'t': 'Str', 'c': ctx.meta.param('line')}]}]
-""")
-        self.write('entry.md', '---\nrenderer: custom\n---\nText.\n')
-        engine = RenderEngine()
-        engine.load_extensions(extension)
-        self.assertEqual(engine.cli_options['--line'].path, 'params.renderer.custom.line')
-        options = {'params': {'renderer': {'custom': {'line': '0123456'}}}}
+    def test_registered_transform_accepts_python_overrides(self):
+        @transform('.custom', name='custom', when='leave', cli={'--line': CliOption('line')})
+        def draw(ctx):
+            return [{'t': 'Para', 'c': [{'t': 'Str', 'c': ctx.meta.param('line')}]}]
+
+        self.write('entry.md', '---\nclasses: [custom]\n---\nText.\n')
+        engine = RenderEngine(draw)
+        self.assertEqual(engine.cli_options['--line'].path, 'params.transform.custom.line')
+        options = {'params': {'transform': {'custom': {'line': '0123456'}}}}
         data = render_docx(self.entry, engine=engine, overrides=options)
         self.assertEqual(Document(BytesIO(data)).paragraphs[0].text, '0123456')
 
     def test_extension_flag_is_available_to_workspace_plugins(self):
-        @renderer('label', cli={'--extension': CliOption('suffix')})
+        @transform('.label', name='label', when='leave', cli={'--extension': CliOption('suffix')})
         def label(ctx):
             return [{'t': 'Para', 'c': [{'t': 'Str', 'c': ctx.meta.param('suffix')}]}]
 
         self.handlers.append(label)
-        self.write('entry.md', '---\nrenderer: label\n---\nText.\n')
+        self.write('entry.md', '---\nclasses: [label]\n---\nText.\n')
         target = self.root / 'result.docx'
         self.cli('render', self.entry, '--extension', '.txt', '-o', target, '--quiet')
         self.assertEqual(Document(target).paragraphs[0].text, '.txt')
@@ -384,17 +381,17 @@ def draw(ctx):
                 opened.append(selector)
                 (folder / 'pyproject.toml').write_bytes(self.config.read_bytes())
                 (folder / 'defaults.yml').write_text('{}\n')
-                (folder / original.source.name).write_text('---\nrenderer: label\nbuild: {pre-publish: [compare]}\n'
+                (folder / original.source.name).write_text('---\nclasses: [label]\nbuild: {pre-publish: [compare]}\n'
                                                 '---\n' + selector + '\n', encoding='utf-8')
                 try:
                     yield original.relocate(folder, provider='draft', identity=selector)
                 finally:
                     closed.append(folder)
 
-        @renderer('label', cli={'--prefix': CliOption('prefix')})
+        @transform('.label', name='label', when='leave', cli={'--prefix': CliOption('prefix')})
         def label(ctx):
-            ctx.blocks[0]['c'].insert(0, {'t': 'Str', 'c': ctx.meta.param('prefix', '')})
-            return ctx.blocks
+            ctx.node['c'][1][0]['c'].insert(0, {'t': 'Str', 'c': ctx.meta.param('prefix', '')})
+            return None
 
         @pre_publish('compare')
         def compare(ctx):
@@ -488,7 +485,7 @@ def draw(ctx):
             if selector == 'close':
                 raise KeyError('close')
 
-        @renderer('bad')
+        @transform('.bad', name='bad', when='leave')
         def bad(ctx):
             raise KeyError('render')
 
@@ -501,8 +498,8 @@ def draw(ctx):
                 self.assertEqual((error.stage, error.extension, error.path), ('input', 'temp', str(self.entry)))
                 self.assertIsInstance(error.__cause__, KeyError)
         with self.assertRaises(DiagnosticError) as caught:
-            render_bytes(self.entry, input='temp:valid', overrides={'renderer': 'bad'})
-        self.assertEqual((caught.exception.stage, caught.exception.extension), ('renderer', 'bad'))
+            render_bytes(self.entry, input='temp:valid', overrides={'classes': ['bad']})
+        self.assertEqual((caught.exception.stage, caught.exception.extension), ('transform', 'bad'))
 
     def test_plugin_initialization_and_parameter_checks_identify_the_callback(self):
         with patch('typeast.workspace.pipeline.load_callable', return_value=lambda root, options: 1/0):
@@ -512,7 +509,7 @@ def draw(ctx):
         self.assertEqual((error.stage, error.extension, error.path), ('plugin', 'sample::Plugin', str(self.config)))
         self.assertIsInstance(error.__cause__, ZeroDivisionError)
 
-        def validate(name, params, path, *, renderers):
+        def validate(classes, params, path):
             raise KeyError('option')
 
         engine = RenderEngine()

@@ -1,0 +1,19 @@
+# 同页组
+
+[English](keep-together.md) · **简体中文**
+
+`keep-together` 是匹配 `Div.keep-together` 的 Write 规则。把相关段落放在一个围栏 Div 中即可，无需注册插件或添加构建队列项。
+
+```markdown
+::: keep-together
+
+一段简短的观测结果。
+
+与这次观测对应的说明。
+
+:::
+```
+
+Pandoc 生成 Div。转换后，规则为组内段落开启 Word 的“段中不分页”，除末段外再设置“与下段同页”，并禁止表格的行跨页拆分。内容超过一页时，实际分页由 Word 决定。
+
+单独构建子章节和组合全文都会应用这条规则。插件可以用 `@write(".appendix Div.keep-together", key="pagination.keep-together")` 局部覆盖它，通过 `ctx.elements` 遍历范围内的原生段落和表格。

@@ -37,7 +37,7 @@ title: 系统架构说明
 - **跨文件脚注与链接定义**：Pandoc 联合读取组合后的 Markdown，跨文件引用脚注或参考链接定义无缝生效。
 - **重复引用去重与单章预览**：同一模板多次引用时自动为冲突锚点去重；每个子章节本身仍是合法入口，可随时 `typeast publish manuscript/chapters/design.md --profile draft` 快速预览。
 
-`.compose` 链接应位于文档顶层或布局 Div 内，不能写在行内或列表项中。完整规则见[组合链接](/zh-CN/builtins/compose)。
+将每个 `.compose` 链接单独成段，放在文档顶层或文档级 Div 内。列表项和行内不支持引入。完整规则见[组合链接](/zh-CN/builtins/compose)。
 
 ## 图、表与公式自动编号引用 {#numbered-references}
 
@@ -83,7 +83,7 @@ link-citations: true
 ```
 
 - **在 Word 中获得类 LaTeX 的参考文献体验**：更换 `csl` 即可在著者-年制与顺序编码制（`[1], [2]`，如 IEEE、GB/T 7714）之间切换，也支持按 `--profile` 切换。
-- **超越 CSL 的扩展能力**：如需中英文文献分组排序或严格缺漏校验，可在 `@post_parse` 中处理 `Cite` 节点并配合 `@renderer` 定制输出。
+- **自定义引用规则**。可在 `post-parse` 中分析全文引用，或用 `@transform("Cite")` 处理各个引用节点。
 
 ## 复杂 HTML 表格（`<table>`）
 
@@ -126,12 +126,12 @@ Typeast 会在渲染前将 HTML `<table>` 转为原生 Pandoc `Table` 块，保�
 
 - **中英文空格整理（`blank-compact`）**：启用 `post-parse: [blank-compact]` 自动移除紧邻汉字与中文标点的多余空格，保留英文词间空格、公式、代码与源文件原貌。详见 [`blank-compact`](/zh-CN/builtins/blank-compact)。
 
-## 正文绑定自定义渲染器（`::: {renderer="..."}`）
+## 用类名选择内容
 
-在正文任意位置用 Pandoc 围栏 Div 调用插件渲染器：
+在 Pandoc 围栏 Div 上标注类名。工作区插件可以用 `Div.callout` 选择以下内容，或用 `.callout Para` 选择其中的段落。
 
 ````markdown
-::: {#tip .note renderer="callout" level="warning"}
+::: {#tip .note .callout level="warning"}
 
 ```{.yaml .typeast-params}
 tags: [important, review]
@@ -143,4 +143,4 @@ collapsible: true
 :::
 ````
 
-简单文本参数直接写在 Div 属性中；布尔值、数字、列表和嵌套映射写在首个 `{.yaml .typeast-params}` 代码块内。嵌套绑定由内向外执行。AST 示例与进阶用法见 [Composable Markdown 解析器](/zh-CN/builtins/composable-markdown)与 [Markdown 渲染器](/zh-CN/builtins/markdown)。
+简单字符串可以直接写在 Div 上。布尔值、数字、列表和映射可以写入开头的 `{.yaml .typeast-params}` 代码块。类名没有匹配的规则时，仍按普通 Markdown 转换。语法见 [Composable Markdown](/zh-CN/builtins/composable-markdown)，优先级和调用顺序见[选择器与规则](../extending/rules)。

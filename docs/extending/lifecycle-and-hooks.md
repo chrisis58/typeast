@@ -1,32 +1,26 @@
 # Lifecycle Hooks, Styles & Packaging
 
-This guide covers extension registration, parsers and section ownership, all six hook stages, boundary validation, `StyleSet` dependency management, and packaging bilingual help inside your plugin wheel.
+This guide covers registration, parsers, lifecycle hooks, styles and help resources. See [Selectors and rules](./rules) for Transform, Write and Layout.
 
-Every callback context exposes `ctx.meta` (`get`, `param`, `inject`). See [Metadata & CLI Options](./metadata-and-cli) for `CliOption` flags, input providers, and nested rendering.
+Every callback context exposes `ctx.meta` (`get`, `param`, `inject`). See [Metadata & CLI Options](./metadata-and-cli) for CLI flags, providers and nested scopes.
 
 ## Registration basics
 
-Import decorators and context types from top-level `typeast`, and register everything in one atomic batch inside `Plugin.install(engine)`:
+Load the plugin through `[[tool.typeast.plugins]]`. Use top-level imports from `typeast` and register its callbacks together in `Plugin.install(engine)`.
 
 ```python
-engine.register(
-    my_parser,
-    my_alias,
-    my_renderer,
-    my_layout,
-    my_hook,
-)
+engine.register(my_parser, my_transform, my_write, my_layout, my_hook)
 ```
 
-- Handlers may be functions, bound plugin methods (sharing constructor options), or no-argument renderer classes implementing `render(ctx)`.
-- Registration is transactional: any duplicate name or colliding style key rolls back the entire batch.
+- Decorate a function or a bound method. Use the plugin constructor for shared settings.
+- A registration error rolls back the batch. Avoid duplicate names within a plugin and conflicting style keys.
 - Prefix extension names, `ctx.state` keys, and `StyleSet` names with your plugin namespace (e.g. `acme.body`, `acme-check`).
 - Keep imports, plugin constructors, and `pre-parse` / `post-parse` hooks fast and side-effect free—`typeast inspect` and `typeast check` invoke them.
 
-## Parsers, template aliases & renderer sections
+## Parsers and document sections
 
 ```python
-from typeast import parser, template_alias
+from typeast import parser
 from typeast.builtins import assemble
 
 
@@ -34,14 +28,10 @@ from typeast.builtins import assemble
 def chapter_list(ctx):
     paths = [line.strip() for line in ctx.template.body.splitlines() if line.strip()]
     return assemble(ctx, paths)
-
-
-chapters = template_alias("chapters", parser="chapter-list", renderer="markdown")
 ```
 
-- **`ParserContext`** exposes `ctx.template`, `ctx.profile`, `ctx.log`, `ctx.report`, `ctx.load_template(source, relative_to=...)`, and `ctx.parse(child, providers=...)`. Return a valid Pandoc JSON dictionary (use `typeast.engine.parse_markdown(text, base_dir)` for Markdown).
-- **`template_alias(name, parser=..., renderer=...)`** lets templates pick a parser and renderer together with `renderer: chapters` (conflicting explicit `parser:` fails preflight).
-- **Renderer section ownership**: `@renderer("chapter", section=True, page_break="all")` owns a logical Word section covering all descendants (`page_break` accepts `"before"`, `"after"`, `"all"`, or `"none"`). Uncovered leaves receive continuous sections; ordinary containers have `ctx.section is None`. Embedded instances can pass `render-disable-section=true` to opt out of explicit section isolation and implicit breaks; consecutive breaks merge automatically.
+- Set `parser: chapter-list` in the entry. `ParserContext` provides `template`, `profile`, `log`, `report`, `load_template(source, relative_to=...)` and `parse(child, providers=...)`. Return a Pandoc JSON document.
+- To start a section, give a document-level Div a class and register `@layout("Div.chapter", section=True)`. See [Page layout](/builtins/layout).
 
 ### Parser metadata {#parser-metadata}
 
@@ -77,47 +67,47 @@ Decorators use underscores (`@pre_parse`), while YAML `build` queues use hyphens
 
 ### Frozen entry configuration
 
-Typeast resolves profiles, output paths, and hook queues at load time. `@pre_parse` may return a new `Template` (using `Template.parser` / `Template.renderer` for handler switches), and parsers/AST hooks may edit content metadata including `provide` and `docx`. Mutating reserved `build` settings, adding consumed queues, or restoring `profiles`/`include` raises `frozen_entry_config` pointing to the offending callback and field.
+Typeast resolves the profile, output paths and hook queues at load time. A `pre-parse` hook can return a new `Template` and set `Template.parser`. Later edits to the build schedule, profiles or includes fail with `frozen_entry_config`.
 
-### Editing top-level bindings in AST hooks
+### Source metadata in AST hooks
 
-Use `edit_bindings(ctx)` inside `@post_parse` or `@pre_render` to inspect or normalize top-level Div bindings cleanly:
+Use `ctx.select("Div.note")` to select nodes in the whole tree. Use `ctx.sources` for per-occurrence source data in `post-parse` or `pre-render`.
 
 ```python
-from typeast import edit_bindings, post_parse
+from typeast import post_parse
 
 
 @post_parse("trim-labels")
 def trim_labels(ctx):
-    with edit_bindings(ctx) as bindings:
-        for renderer_name, params, blocks in bindings:
-            if renderer_name == "reading-note" and isinstance(params.get("label"), str):
-                params["label"] = params["label"].strip()
+    for source in ctx.sources:
+        label = source.params.get("label")
+        if isinstance(label, str):
+            source.params["label"] = label.strip()
 ```
 
-Changes write back on normal context exit. For deeply nested Div bindings, edit `ctx.ast["blocks"]` directly (avoid mutating the same field through both views in one step).
+Each source is a Div with `source_path` and `params`. Preserve the original node to keep the association. Edit entry metadata through `ctx.ast["meta"]`.
 
 ### Validation at extension boundaries {#ast-validation}
 
-Typeast validates every parser document, post-hook AST (`post-parse` and `pre-render`), and renderer block list before handing data to the next consumer:
+Typeast checks the parser result, the AST after each AST hook, Transform replacements and the final document after deferred work.
 
 - AST hooks must mutate `ctx.ast` in place and return `None`.
 - Keep the Pandoc API version array, metadata mapping, tagged block lists, attribute triples, and link targets structurally valid.
-- Any boundary violation stops the build with a [structured diagnostic](../reference/cli#extension-diagnostics) naming the innermost `stage`, `extension`, `path`, and `field` (including `layout` declaration callbacks `writes`/`validate`/`style_keys`, `parameter-check`, and `input` providers). In Python, catch `typeast.DiagnosticError` and call `error.as_dict()`.
+- [Structured diagnostics](../reference/cli#extension-diagnostics) identify the failing stage and extension. When available, they also include the source path and field.
 
 ### Deferred edits and checks {#deferred-rendering}
 
-For cross-chapter work that needs the full rendered tree, register a zero-argument callback with `ctx.defer(callback)` during a renderer call. After all renderers return (bottom-up), Typeast executes deferred callbacks in registration order to finish nodes in place, then validates the final AST and image targets once.
+In a Transform rule, schedule a zero-argument callback with `ctx.defer(callback)` for cross-chapter references. Callbacks run in registration order after traversal and before final AST validation and Write matching.
 
 - Registering a new callback inside a deferred callback is an error.
-- Exceptions report `stage="defer"` with the registering renderer and source; execution counts and errors are recorded in the [build report](../reference/build-report) and `engine.trace.renderers`.
+- Failures identify `stage="defer"`, the rule and its source. See `engine.trace.rules` and the [build report](../reference/build-report).
 
 ## Style sets & automatic registration
 
 Define Word styles with `StyleSpec` and group them into a named `StyleSet`:
 
 ```python
-from typeast import StyleSet, StyleSpec, renderer
+from typeast import StyleSet, StyleSpec, transform
 
 BODY = StyleSpec(
     "Example Body",
@@ -128,12 +118,13 @@ BODY = StyleSpec(
 BODY_STYLES = StyleSet("example.body", styles=(BODY,))
 
 
-@renderer("example", styles=(BODY_STYLES,))
-def render_example(ctx):
-    return [BODY.wrap(ctx.blocks)]
+@transform("Div.example", when="leave", styles=(BODY_STYLES,))
+def apply_body_style(ctx):
+    blocks = ctx.node["c"][1]
+    blocks[:] = [BODY.wrap(blocks[:])]
 ```
 
-- **Automatic activation**: Registering `render_example` registers `BODY_STYLES` and activates it whenever `example` (or an alias) is used; pass `engine.register(BODY_STYLES)` directly for global scope.
+- Matching this rule activates `BODY_STYLES`. Register `engine.register(BODY_STYLES)` directly to make it global.
 - **Explicit YAML activation**: Overriding `docx.styles.<key>` or choosing a header style in YAML activates all registered style sets containing that key automatically.
 - **Shared instances & lookup**: Reuse the same `StyleSet`/`StyleSpec` objects across modules (duplicate names/keys fail registration). Read resolved styles via `ctx.styles[key]` and display names via `ctx.styles.display_name(key)`.
 - **Precedence**: Python `StyleSpec` defaults < workspace `defaults` < entry `include`s < entry `docx.styles`.
@@ -143,15 +134,15 @@ def render_example(ctx):
 ### Custom parameter validators
 
 ```python
-def validate_params(name, params, path, *, renderers):
-    if params.get("strict") and "my-bibliography" not in renderers:
-        raise ValueError(f"{path}: strict mode requires my-bibliography")
+def validate_params(classes, params, path):
+    if "review" in classes and not params.get("reviewer"):
+        raise ValueError(f"{path} requires a reviewer")
 
 
 engine.register_parameter_check(validate_params)
 ```
 
-`renderers` lists all renderer names retained in the entry (empty when checking isolated bindings). Raise `ValueError` for conflicts.
+The check receives the source’s classes as a tuple, its metadata and its path. Raise `ValueError` for invalid combinations.
 
 ### Assets & Pandoc image targets
 
@@ -164,20 +155,20 @@ pandoc_image = {"t": "Image", "c": [["", [], []], [], [image_target(LOGO), ""]]}
 ```
 
 - Resolve packaged plugin assets against `__file__` and author files against `ctx.path`.
-- Before renderer dispatch, Typeast automatically resolves local body image paths to encoded absolute paths (preserving queries, fragments, remote URLs, and data URIs).
-- Encode any local path in a renderer-constructed Pandoc `Image` node with `image_target(path)`.
+- Before Transform, Typeast resolves local body images to encoded absolute paths. Queries, fragments, remote URLs and data URIs are preserved.
+- Use `image_target(path)` for local images created by a rule.
 
 ## Extension metadata & packaged bilingual help
 
 All decorators accept optional `summary` (shown in `typeast inspect` tables) and `docs` (`importable_package::relative/path.md`, loaded lazily on named lookup):
 
 ```python
-@renderer(
-    "callout",
+@transform(
+    "Div.callout", name="callout",
     summary="Format a note as a styled callout.",
     docs="my_plugin::docs/callout.md",
 )
-def render_callout(ctx):
+def format_callout(ctx):
     ...
 ```
 
@@ -189,4 +180,4 @@ def render_callout(ctx):
 my_plugin = ["docs/*.md", "presets/**/*.yml", "assets/*"]
 ```
 
-Always build a wheel (`uv build --wheel`), install it in a clean environment, and check `typeast inspect renderers <name> --json` (`detail.documentation`)—editable installs can mask missing package data.
+Build and install the wheel in an isolated environment. Check `detail.documentation` in `typeast inspect rules callout --json` to catch missing package data.

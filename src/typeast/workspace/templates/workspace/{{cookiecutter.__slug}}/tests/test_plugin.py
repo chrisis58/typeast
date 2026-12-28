@@ -26,8 +26,8 @@ class LocalPluginTests(unittest.TestCase):
             entry = root / "main.md"
             entry.write_text(
                 '---\ninclude: {{ cookiecutter.__module }}::presets/reading.yml\n---\n'
-                '::: {renderer="reading-note"}\nFirst note.\n:::\n\n'
-                '::: {renderer="reading-note" label="Check"}\n'
+                '::: {.reading-note}\nFirst note.\n:::\n\n'
+                '::: {.reading-note label="Check"}\n'
                 "Keep **formatted** body text.\n"
                 ":::\n",
                 encoding="utf-8",
@@ -35,12 +35,18 @@ class LocalPluginTests(unittest.TestCase):
             doc = Document(publish(entry))
             labels = [p.text for p in doc.paragraphs if p.style.name == "Reading Note Label"]
             self.assertEqual(labels, ["{% if cookiecutter.language == 'zh-CN' %}会前准备{% else %}Before the meeting{% endif %}", "Check"])
-            output = publish(entry, overrides={"params": {"renderer": {"reading-note": {"label": "Default"}}}})
+            self.assertEqual(doc.sections[0].header.paragraphs[0].text,
+                             "{% if cookiecutter.language == 'zh-CN' %}读书会{% else %}Book club{% endif %}")
+            self.assertEqual(doc.paragraphs[1].paragraph_format.left_indent.pt, 12)
+            output = publish(entry, overrides={"params": {"transform": {"reading-note": {"label": "Default"}}}})
             doc = Document(output)
             labels = [p.text for p in doc.paragraphs if p.style.name == "Reading Note Label"]
             self.assertEqual(labels, ["Default", "Check"])
             report = json.loads(output.with_suffix(".build.json").read_bytes())
             self.assertIn("reading.notes", report["style_sets"])
+            self.assertEqual([r["name"] for r in report["rules"] if r["stage"] == "write"],
+                             ["note-body", "note-body"])
+            self.assertTrue(any("reading-header" in scope for scope in report["layouts"]))
 
 
 if __name__ == "__main__":

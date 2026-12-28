@@ -31,7 +31,7 @@ features:
   - title: 跨平台构建，按需接入桌面 Word
     details: 内置 Pandoc，无 Word 环境即可跨平台生成 DOCX；仅在需要自动刷新目录域、精细分页或导出 PDF 时接入 Windows 桌面 Word。
   - title: 可扩展的 Python 插件体系
-    details: 通过统一公开的 Python 接口接入自定义解析器、AST 渲染器、分节布局和生命周期 Hook，自带离线双语帮助。
+    details: 用类 CSS 选择器匹配 Pandoc 节点，通过 Python 规则转换 AST、调整原生 Word 对象和设置分节版式。
 ---
 
 ## 六页期刊论文示例

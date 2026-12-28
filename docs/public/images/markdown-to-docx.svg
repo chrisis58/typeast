@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:ta="urn:typeast:svg" width="1200" height="299" viewBox="0 0 1200 299" font-family="Arial" role="img" aria-labelledby="title description">
   <title id="title">A reading card from Markdown to DOCX</title>
-  <desc id="description">The parser reads **Dune** as bold text in a paragraph. The renderer adds “This week” above the title. The layout then adds the “Book club” header. The orange dots mark four optional hook points before and after parsing and rendering.</desc>
+  <desc id="description">The parser reads **Dune** as bold text in a paragraph. Transform adds “This week” above the title. Write styles the label. Layout adds the “Book club” header. The orange dots mark four optional hook points before and after parsing and rendering.</desc>
   <metadata><ta:raster width="1800" docx-width="14.8cm"/></metadata>
   <defs>
     <marker id="flow" markerUnits="userSpaceOnUse" viewBox="0 0 17 12" markerWidth="17" markerHeight="12" refX="14" refY="6" orient="auto">
@@ -34,10 +34,9 @@
   </g>
   <g id="render">
     <rect x="737" y="79" width="200" height="122" rx="12" fill="#EEF4FF" stroke="#8399C9" stroke-width="2"/>
-    <path d="M754 140H816M858 140H920" stroke="#B6C8E3" fill="none" stroke-width="1.7"/>
-    <path d="M829 137L837 144L845 137" stroke="#7087AD" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
-    <text x="837" y="120" font-size="30" font-weight="700" fill="#25744E" text-anchor="middle">@renderer</text>
-    <text x="837" y="181" font-size="30" font-weight="700" fill="#25744E" text-anchor="middle">@layout</text>
+    <text x="837" y="113" font-size="26" font-weight="700" fill="#25744E" text-anchor="middle">@transform</text>
+    <text x="837" y="149" font-size="26" font-weight="700" fill="#25744E" text-anchor="middle">@write</text>
+    <text x="837" y="185" font-size="26" font-weight="700" fill="#25744E" text-anchor="middle">@layout</text>
   </g>
   <g id="docx">
     <text x="1086" y="44" font-size="34" font-weight="700" fill="#1B1F24" text-anchor="middle">DOCX</text>

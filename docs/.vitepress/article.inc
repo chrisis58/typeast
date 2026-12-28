@@ -34,28 +34,6 @@ Side length,Steps,Shortest routes
 ~~~
 <!-- #endregion counts -->
 
-<!-- #region table -->
-~~~md
----
-parser: csv-table
-renderer: data-table
-source: counts.csv
-anchor: tab_paths
----
-
-Shortest routes from one corner to the opposite corner.
-~~~
-<!-- #endregion table -->
-
-<!-- #region register -->
-~~~python
-def install(self, engine):
-    engine.register(author_index, csv_table, cross_references, local_images,
-                    section, data_table, article, self.page.apply,
-                    print_styles, self.embed_fonts, check_links, build_notes)
-~~~
-<!-- #endregion register -->
-
 <!-- #region preview -->
 <ArticlePreview base="https://raw.githubusercontent.com/chrisis58/typeast-examples/article-v0.1.0/article/preview/pages" />
 <!-- #endregion preview -->
@@ -79,7 +57,7 @@ cd typeast-examples/article
 [issue]: https://github.com/chrisis58/typeast-examples/blob/article-v0.1.0/article/manuscript/paper/issue.yml
 [defaults]: https://github.com/chrisis58/typeast-examples/blob/article-v0.1.0/article/manuscript/defaults.yml
 [parser]: https://github.com/chrisis58/typeast-examples/blob/article-v0.1.0/article/src/articlekit/inputs.py
-[renderer]: https://github.com/chrisis58/typeast-examples/blob/article-v0.1.0/article/src/articlekit/content.py
+[content]: https://github.com/chrisis58/typeast-examples/blob/article-v0.1.0/article/src/articlekit/content.py
 [layout]: https://github.com/chrisis58/typeast-examples/blob/article-v0.1.0/article/src/articlekit/layout.py
 [notice]: https://github.com/chrisis58/typeast-examples/blob/article-v0.1.0/article/NOTICE.md
 [pipeline]: https://github.com/chrisis58/typeast-examples/blob/article-v0.1.0/article/preview/MocoExtendProblem.pipeline.md

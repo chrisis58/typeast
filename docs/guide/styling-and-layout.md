@@ -67,10 +67,10 @@ docx:
 
 ## Section headers & page numbering (`page-layout`)
 
-Wrap groups of chapters in `::: {layout="page-layout"}` (or set `layout: page-layout` in front matter) to switch running headers and page numbering per section—such as Roman numerals for front matter and Arabic numerals starting at 1 for main chapters:
+Use `::: page-layout` to group chapters. For an entire file, set `classes: [page-layout]` in front matter. Set the page size and margins shown above when using left and right header fields.
 
 ````markdown
-::: {layout="page-layout"}
+::: page-layout
 
 ```{.yaml .typeast-params}
 header:
@@ -89,7 +89,7 @@ page-numbering:
 :::
 ````
 
-- **`header`** supports fixed `text`, Word `STYLEREF` `heading` (levels 1–9), or tab-aligned `left` / `right` fields where `{title: true}` reads the current chapter's title automatically.
+- **`header`** supports fixed `text`, Word STYLEREF `heading` at levels 1–9, or tab-aligned `left` and `right` fields. A `{title: true}` field uses the section’s `header-title` export or the document title. See [Running title](/builtins/running-title) for per-chapter titles.
 - **`page-numbering`** supports `format` (`decimal`, `upperRoman`, `lowerRoman`) and optional `start`.
 - Place distinct header/numbering zones in **sibling** layout Divs; overlapping write targets in nested layouts are caught at preflight (`layout_conflict`).
 
@@ -106,4 +106,4 @@ Precedence from lowest to highest: document-level `docx.header-style` < enclosin
 
 ## Custom section layouts & plugin styles
 
-Need custom Word headers, sidebars, or reusable Python style bundles? Plugins can define `StyleSet` packages, declare section-owning `@renderer(..., section=True)` handlers, and register custom `@layout` callbacks. See [Lifecycle Hooks, Styles & Packaging](/extending/lifecycle-and-hooks) and [`page-layout`](/builtins/layout).
+Plugins can define `StyleSet` bundles and open a new section for every chapter with `@layout("Div.chapter", section=True)`. See [Selectors and rules](/extending/rules), [Style sets](/extending/lifecycle-and-hooks) and [Layout scopes](/builtins/layout).

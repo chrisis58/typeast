@@ -67,10 +67,10 @@ docx:
 
 ## 分节页眉与页码（`page-layout`）
 
-在组合入口中用 `::: {layout="page-layout"}` 包裹不同章节区域（或在单文件 frontmatter 中写 `layout: page-layout`），轻松实现摘要罗马页码、正文阿拉伯数字从 1 开始及动态章节页眉：
+用 `::: page-layout` 包裹一组章节。整篇文稿使用同一布局时，在文件头写 `classes: [page-layout]`。使用左右对齐页眉时，先按上面的示例设置页面尺寸和页边距。
 
 ````markdown
-::: {layout="page-layout"}
+::: page-layout
 
 ```{.yaml .typeast-params}
 header:
@@ -89,7 +89,7 @@ page-numbering:
 :::
 ````
 
-- **`header`** 支持固定文本 `text`、Word `STYLEREF` 标题域 `heading`（1–9 级），以及左右制表对齐的 `left` / `right`（其中 `{title: true}` 自动读取当前章标题）。
+- **`header`** 支持固定的 `text`、Word STYLEREF 标题级别 `heading`（1–9）或左右对齐的 `left`、`right`。`{title: true}` 优先读取当前节导出的 `header-title`，缺省时使用文档标题。按章切换标题见[页眉标题](/zh-CN/builtins/running-title)。
 - **`page-numbering`** 支持 `format`（`decimal`、`upperRoman`、`lowerRoman`）与可选起始页码 `start`。
 - 切换页眉内容或重启页码请使用**同级**布局 Div；嵌套布局若写入同一目标，预检会立即报 `layout_conflict`。
 
@@ -106,4 +106,4 @@ docx:
 
 ## 进阶：自定义分节布局与插件样式集
 
-需要自定义 Word 侧栏、复杂页眉或可分发样式包时，可在插件中定义 `StyleSet`、声明独立逻辑节的 `@renderer(..., section=True)` 与自定义 `@layout`。详见[生命周期 Hook、样式集与打包](/zh-CN/extending/lifecycle-and-hooks)及 [`page-layout` 布局约定](/zh-CN/builtins/layout)。
+插件可通过 `StyleSet` 定义样式集，用 `@layout("Div.chapter", section=True)` 为每章分节。详见[选择器与规则](/zh-CN/extending/rules)、[样式集](/zh-CN/extending/lifecycle-and-hooks)和[布局作用域](/zh-CN/builtins/layout)。

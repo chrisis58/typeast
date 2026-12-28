@@ -35,7 +35,7 @@ Typeast 从设计之初就面向人与 AI 协同写作（**Agent Native**）：�
 
 ```sh
 typeast inspect --json
-typeast inspect <category> <name> --json      # 如 renderers reading-note、hooks git-review
+typeast inspect <category> <name> --json      # rules reading-note, hooks git-review
 typeast inspect pipeline manuscript/main.md --json
 typeast inspect pipeline manuscript/main.md --profile <name> --json
 ```
@@ -48,10 +48,10 @@ typeast inspect pipeline manuscript/main.md --profile <name> --json
 
 | 任务 | 推荐命令 | 说明 |
 | --- | --- | --- |
-| 查询全部已注册扩展 | `typeast inspect --json` | 返回 `inputs`、`parsers`、`renderers`、`aliases`、`layouts`、`styles`、`hooks` |
+| 发现扩展和 CLI 参数 | `typeast inspect --json` | 列出 `inputs`、`parsers`、`rules`、`styles`、`hooks` |
 | 查询单个扩展详情与参数 | `typeast inspect <kind> <name> --json` | 返回 `detail.documentation`、`detail.cli`、`detail.styles` |
-| 查看实际管线与队列计划 | `typeast inspect pipeline <entry.md> --json` | 执行到 `post-parse` 和绑定校验，返回 `queues`、`parts`、`bindings`、`requires_word` |
-| 快速预检 | `typeast check <entry.md> --json` | 执行到 `post-parse` 和绑定校验，改动后最快的验证闭环 |
+| 查询队列和规则 | `typeast inspect pipeline <entry.md> --explain "Table" --json` | 查看 `post-parse` 后的 `queues`、`parts`、`rules`、`explain` 和 `requires_word` |
+| 快速预检 | `typeast check <entry.md> --json` | 校验 AST 和规则计划，不执行规则回调 |
 | 快速生成中间 DOCX | `typeast render <entry.md> -o <new.docx> --progress plain` | 执行到 `post-render`；目标路径必须尚不存在 |
 | 草稿发布（跳过 Word/比对） | `typeast publish <entry.md> --profile draft --progress plain` | 适用于工作区已定义 `draft` profile 的情况 |
 | 完整发布 | `typeast publish <entry.md> --progress plain` | 写出 DOCX 与 `.build.json`；需要干净终稿时加 `--skip-hook git-review` |
@@ -70,14 +70,14 @@ typeast inspect pipeline manuscript/main.md --profile <name> --json
 当 `check --json` 或 `inspect pipeline --json` 返回 `"ok": false` 时，逐条读取 `diagnostics[]`：
 
 - **`code`**：稳定的错误码（完整清单见[诊断码速查](../reference/build-report#diagnostic-codes)）。
-- **`stage` 与 `extension`**：当解析器、渲染器、布局、输入提供器、参数校验器、`defer` 回调或 Hook 出错时出现——优先修复最内层报错的扩展与阶段。
-- **`path` 与 `field`**：精确定位出错的源文件（或 DOCX 内部部件）与 YAML/AST 字段路径（如 `blocks[0]`、`build.post-parse`、`params.renderer.markdwon`）。
+- 通过 `stage` 和 `extension` 找到失败的解析器、规则、Hook、输入提供器、参数检查或延迟回调。
+- 通过 `path` 和 `field` 定位文件和字段，例如 `blocks[0]`、`build.post-parse`、`params.transform.missing`。
 - **`hint`**：可直接参考的修复建议。
 
 需要区分两类常见失败边界：
 
 - **配置与队列错误**（`invalid_workspace`、`invalid_toml`、`invalid_template`、`unknown_profile`、`wrong_hook_stage`、`inactive_hook`、`frozen_entry_config`）：核对 `pyproject.toml`、YAML `include`、入口 frontmatter，并确认扩展未在加载后修改保留的入口控制字段（`build`、`profiles`、`include`）。
-- **结构与边界错误**（`template_cycle`、`layout_conflict`、`missing_section`、`invalid_ast`、`invalid_parser_result`、`invalid_renderer_result`、`invalid_docx`）：沿 `field` 与 `stage` 定位；注意 `check` 停在 `post-parse`，因此 `pre-render` Hook、渲染器、延迟回调（`stage: "defer"`）以及 DOCX 包校验（`invalid_docx`，含损坏的脚注图片关系）必须通过 `render` 或 `publish` 触发。
+- 遇到 `rule_conflict` 时，用 `inspect pipeline --explain` 核对键与选择器。遇到 `layout_conflict` 时，核对布局声明的写入目标。运行 `render` 或 `publish` 才能验证 `pre-render`、规则回调、延迟操作和 DOCX 完整性。
 
 #### 非阻断式警告与构建报告核查
 
@@ -109,9 +109,9 @@ Typeast 坚持**作者对内容负责**的设计原则。每次 `publish` 完成
 
 修改或新建 `src/` 下的插件时，逐项核对：
 
-- **本地加载规范**：通过 `path = "src"` 加载时，包内使用相对导入（`from .renderers import ...`）；在 `Plugin.install(engine)` 中通过 `engine.register(...)` 一次性批量注册。
+- **加载本地插件**。在 `[[tool.typeast.plugins]]` 中声明插件，包内使用相对导入，例如 `from .rules import add_label`，通过 `Plugin.install(engine)` 注册回调。
 - **统一元数据接口**：普通字段用 `ctx.meta.get(...)`，扩展专用参数用 `ctx.meta.param(...)`，共享继承值用 `ctx.meta.inject(..., default=...)`。命令行选项通过装饰器 `cli={"--flag": CliOption(...)}` 声明，同时对来自 YAML/Python 的参数执行同样的业务校验。
-- **AST 与资源路径卫生**：`@post_parse` / `@pre_render` 应就地修改 `ctx.ast` 并返回 `None`（顶层绑定可用 `edit_bindings(ctx)`）。插件自带素材用 `resource_path(__file__, ...)`，作者传入文件用 `resource_path(ctx.path, ...)`；渲染器自行构造 Pandoc `Image` 节点时必须用 `image_target(path)` 编码绝对路径。`read_only=True` 的 Hook 务必原样返回 `ctx.data`。
+- 在 `post-parse` 与 `pre-render` 中使用 `ctx.select(...)` 查询节点，原地修改 `ctx.ast` 并返回 `None`。通过 `resource_path(__file__, ...)` 或 `resource_path(ctx.path, ...)` 定位资源，用 `image_target(path)` 编码生成的 `Image` 目标。只读 Hook 应原样保留 `ctx.data`。
 - **打包与双语帮助**：在 `[tool.setuptools.package-data]` 中包含 `presets/**/*.yml`、`docs/*.md` 与 `assets/*`；使用 `docs="pkg::docs/topic.md"` 并同目录提供 `topic.zh-CN.md`。
 - **隔离测试与 wheel 验收**：在 `tests/` 中使用 `TemporaryDirectory()` 与虚构语料编写 `unittest`（禁止引用真实作者原稿）。分发前执行 `uv build --wheel`，在独立环境中安装 wheel 并验证 `typeast inspect <kind> <name> --json` 与 `include: <pkg>::presets/...`。
 

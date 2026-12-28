@@ -13,9 +13,13 @@ Open page 4 to see three numbered equations, then page 5 to see the plot and res
 
 This is a new typesetting of a [JOSS paper](https://doi.org/10.21105/joss.07110) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The [credits and changes][notice] describe the adaptation and third-party assets. The preview pages come from a PDF exported by desktop Word.
 
+::: info Reproducing the published article
+The preview uses the example repository’s `article-v0.1.0` tag with Typeast `0.2.0a2`. Keep its lockfile to reproduce the output. The notes below explain how to implement the same tasks with [current selector rules](../extending/rules).
+:::
+
 ## Compose the manuscript
 
-The [entry file][sections] sets `renderer: article` and `layout: article-page`. Each link below occupies a paragraph. The built-in `composable-markdown` parser expands the links in place, so you can reorder whole sections in one file.
+The [entry file][sections] lists one link per paragraph. The current `composable-markdown` parser inserts each chapter at the link position. Reorder the links to reorder whole sections.
 
 <!-- @include: @/.vitepress/article.inc#sections -->
 
@@ -29,20 +33,29 @@ After parsing, the article's `cross-references` hook walks the combined Pandoc A
 This example uses its own prefix-based `cross-references` hook. For new manuscripts, enable the built-in [`numbered-references`](/builtins/numbered-references) hook instead—it detects figures, tables, and equations from AST structure and works with plain IDs like `#files` or `#energy`.
 :::
 
-Citations follow the same LaTeX-like workflow: declaring `bibliography: paper.bib`, `csl: ../apa.csl`, and `link-citations: true` lets Typeast's built-in Pandoc `--citeproc` format `[@key]` citations and sort all 11 references automatically. Swap `csl` for citation-order numbering (`[1], [2]`), or plug in `@post_parse` / `@renderer` extensions when institutional rules go beyond CSL.
+The entry sets `bibliography: paper.bib`, `csl: ../apa.csl` and `link-citations: true`. Pandoc citeproc formats the `[@key]` citations and all 11 references. A `post-parse` hook or a Transform rule on `Cite` can implement additional policies.
 
 ## Turn CSV into a Word table
 
-The [short math note][brief] uses a small dataset that is easy to change. Its body contains `[Small grid counts](counts.md){.compose}`. The [table template][table] chooses a parser and renderer for just that block.
+The [short math note][brief] includes [a table template][table] with `[Small grid counts](counts.md){.compose}`. A current plugin could keep the CSV parser and select tables with `.data-table Table`. Its input would look like this.
 
-<!-- @include: @/.vitepress/article.inc#table -->
+```md
+---
+parser: csv-table
+classes: [data-table]
+source: counts.csv
+anchor: tab_paths
+---
+
+Shortest routes from one corner to the opposite corner.
+```
 
 The first line of [counts.csv][counts] supplies the column names. The remaining lines are data.
 
 <!-- @include: @/.vitepress/article.inc#counts -->
 
 1. The [`csv-table` parser][parser] reads the CSV beside the template and parses the caption as Markdown. It produces a Pandoc `Table`.
-2. The [`data-table` renderer][renderer] assigns column widths to that table. The note uses equal widths. The [paper's table template][costs] supplies five weights and treats the first column as math.
+2. The [table code][content] assigns equal widths in the note. The [paper’s table template][costs] supplies five weights and treats the first column as math. In a new plugin, a Transform rule can set the width specifications on the `Table`.
 3. The DOCX writer creates a Word table. The `print-styles` hook formats it alongside tables written in Markdown.
 
 ## Reuse the layout
@@ -54,23 +67,23 @@ The first line of [counts.csv][counts] supplies the column names. The remaining 
 | Page setup | [`issue.yml`][issue] supplies publication details for the sidebar | The entry inherits the ordinary page margins |
 | Output | [DOCX][paper-docx] · [PDF, 6 pages][paper-pdf] | [DOCX][brief-docx] · [PDF, 1 page][brief-pdf] |
 
-Both entries select `article` and [`article-page`][layout]. The renderer exports the byline and affiliations for the current Word section. The layout reads these exports and the injected page settings. Adding `include: issue.yml` to the paper supplies the journal information without changing the note.
+Both entries share the [page layout][layout]. Adding `include: issue.yml` supplies the paper’s journal details. With current rules a Transform can export the byline and affiliations via `ctx.section.export(...)` and a Layout can read `ctx.exports` for that section.
 
 ## Follow the build
 
-[`Plugin.install`][register] registers the available extensions. The manuscript selects parsers, renderers and layouts. [`defaults.yml`][defaults] schedules the hooks.
+The [original plugin][register] registers the extensions. [`defaults.yml`][defaults] schedules lifecycle hooks. Current workspaces load plugins in `[[tool.typeast.plugins]]` and use selectors to match nodes.
 
-<!-- @include: @/.vitepress/article.inc#register -->
+For a new plugin, use `@transform("Div.section", when="leave")` to add headings after the contents are ready. Use `@write(".data-table Table")` for native Word borders and `@layout("Div.article")` for running page elements.
 
-The [published build log][pipeline] records what actually ran. Nested blocks render before their parent.
+The [published build log][pipeline] records what ran for this specific article.
 
 | Stage | Work done for the paper |
 | --- | --- |
 | Pre-parse hook | `author-index` assigns four authors to two affiliations. |
 | Parsers | `composable-markdown` composes the sections. `csv-table` reads three rows and five columns. |
-| Post-parse hook | `cross-references` resolves seven links to figures, equations and the table. |
+| Parsers | Compose the sections and read three rows and five columns through `csv-table`. |
 | Pre-render hook | `local-images` checks two figures and scales the one with no explicit size. |
-| Renderers | `section` adds headings, `markdown` renders the implementation fragment, `data-table` sets widths and `article` exports the metadata. |
+| Content | Add headings, set table widths and export article metadata. |
 | Layout | `article-page` places the byline, sidebar and running page elements. |
 | Post-render hooks | `print-styles` formats the text, math, tables and references. `embed-fonts` embeds six font faces. |
 | Pre-publish hook | `check-links` validates 20 internal links in the DOCX. |
@@ -116,6 +129,6 @@ uv run --locked --extra word typeast publish manuscript/paper/index.md --profile
 
 ## Extend the example
 
-Run `uv run --locked typeast inspect parsers csv-table` to read the plugin's help. For a new input format, keep the `Table` output and reuse `data-table`. Follow [Build a Plugin](../extending/plugin-tutorial) and the [Python API](../reference/python-api) for the parser contract. The [examples repository][examples] tracks the latest workspaces on `main`.
+Run `uv run --locked typeast inspect parsers csv-table` to read the plugin's help. For a new input format, keep the `Table` output and reuse the rules that match `Table`. Follow [Build a Plugin](../extending/plugin-tutorial) and the [Python API](../reference/python-api) for the parser contract. The [examples repository][examples] tracks the latest workspaces on `main`.
 
 <!-- @include: @/.vitepress/article.inc#links -->

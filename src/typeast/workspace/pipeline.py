@@ -63,7 +63,6 @@ class WorkspaceEngine(RenderEngine):
         self.render_bytes = None
         self._nested = False
         self.register(*WORKSPACE_EXTENSIONS)
-        self.alias_sources = {name: 'typeast.builtins' for name in self._aliases}
         for index, declaration in enumerate(self.config.get('plugins', [])):
             spec = declaration['factory']
             namespace = None
@@ -94,9 +93,8 @@ class WorkspaceEngine(RenderEngine):
                     plugin = factory(self.root, declaration.get('options', {}))
                     install = getattr(plugin, 'install', None)
                     if install is not None:
-                        install(self)
-                        for name in self._aliases.keys() - self.alias_sources.keys():
-                            self.alias_sources[name] = spec
+                        with self.plugin(spec, index + 1):
+                            install(self)
                 except (KeyError, TypeError, AttributeError) as error:
                     raise DiagnosticError('plugin_init_error', f'Cannot initialize {spec}: {error}',
                                           path=self.config_path, field=f'plugins[{index}]',
@@ -126,9 +124,8 @@ class WorkspaceEngine(RenderEngine):
     def _resolve_template(self, template, *, child=False, overrides=None, profile=None):
         if not child and template.path.resolve() == self.entry:
             params = merge_entry_defaults(template.params, self.root, self.config, packages=self._include_packages)
-            # Only an entry or its selected profile chooses the parser and renderer.
+            # Only an entry or its selected profile chooses the parser.
             params.pop('parser', None)
-            params.pop('renderer', None)
             template.params = params
         return super()._resolve_template(template, child=child, overrides=overrides, profile=profile)
 
@@ -179,7 +176,7 @@ class WorkspaceEngine(RenderEngine):
 
     def _render_metadata(self, tree):
         # Freeze the effective content after AST hooks and style resolution, before
-        # renderer dispatch consumes providers or converts values to Pandoc metadata.
+        # rule dispatch consumes providers or converts values to Pandoc metadata.
         meta = super()._render_metadata(tree)
         self._published_meta = deepcopy(meta)
         return meta
@@ -682,7 +679,7 @@ def _build_document(selected, project, *, stages, output, profile, overrides, sk
     # Snapshot extension data before replacing the final publication. This
     # also prevents later mutation of a plugin-owned nested value.
     try:
-        payload = dict(hooks=engine.trace.hooks, parsers=engine.trace.parsers, renderers=engine.trace.renderers,
+        payload = dict(hooks=engine.trace.hooks, parsers=engine.trace.parsers, rules=engine.trace.rules,
                        layouts=engine.trace.layouts, style_sets=engine.active_style_sets)
         if engine.trace.warnings:
             payload['warnings'] = engine.trace.warnings

@@ -6,7 +6,7 @@ import sys
 
 from typeast.engine.diagnostics import DiagnosticError
 from typeast.engine.arguments import add_assignments
-from ._terminal import console_for, interactive, use_rich
+from ._terminal import console_for, interactive, output_stream, use_rich
 from .scaffold import STARTERS, _create_workspace
 
 
@@ -116,7 +116,7 @@ def _query(args):
     from .inspection import _pipeline_plan, inspect_extensions
     if args.kind == 'pipeline':
         plan, word_steps = _pipeline_plan(args.source, config=args.config, profile=args.profile,
-                                          output=args.output, **_runtime_options(args))
+                                          output=args.output, explain=args.explain, **_runtime_options(args))
         if not args.json:
             plan['word_steps'] = word_steps
         return plan
@@ -182,7 +182,8 @@ def _run_query(args):
         print('Template check passed: ' + result['source'])
     else:
         from .inspection import format_inspection
-        format_inspection(args.kind, result)
+        with redirect_stdout(output_stream(sys.stdout)):
+            format_inspection(args.kind, result)
 
 
 def main(argv=None):
@@ -228,7 +229,7 @@ def main(argv=None):
     language_help = 'Documentation language for extension details (default: en)'
     inspect.add_argument('--lang', choices=languages, default='en', help=language_help)
     kinds = inspect.add_subparsers(dest='kind')
-    for kind in ('inputs', 'parsers', 'renderers', 'layouts', 'hooks', 'styles'):
+    for kind in ('inputs', 'parsers', 'rules', 'hooks', 'styles'):
         catalog = kinds.add_parser(kind, help=f'List registered {kind} or show one by name')
         _format_argument(catalog, inherit=True)
         catalog.add_argument('name', nargs='?', help='Show one extension or style set')
@@ -239,6 +240,7 @@ def main(argv=None):
     plan = kinds.add_parser('pipeline', help='Resolve queues and outputs through post-parse')
     _format_argument(plan, inherit=True)
     _document_arguments(plan, config_default=argparse.SUPPRESS)
+    plan.add_argument('--explain', metavar='SELECTOR', help='Explain matching and overridden rules after post-parse')
     plan.add_argument('--json', action='store_true', default=argparse.SUPPRESS)
     cleanup = 'Empty output-dir, including manual edits, hidden files and subdirectories. Keep the directory itself.'
     c = commands.add_parser('clean', help=cleanup, description=cleanup)

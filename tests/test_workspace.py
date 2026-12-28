@@ -122,18 +122,20 @@ class WorkspaceTests(unittest.TestCase):
         self.assertTrue(result['docx']['b']['y'])
         self.assertEqual(defaults['docx']['b']['x'], 'old')
 
-    def test_renderer_and_scoped_style_registration_is_atomic(self):
-        from typeast import RenderEngine, StyleSpec, renderer
-
-        @renderer('synthetic-note')
-        def note(ctx):
-            return ctx.blocks
+    def test_rule_and_scoped_style_registration_is_atomic(self):
+        from typeast import RenderEngine, StyleSet, StyleSpec, transform
 
         engine = RenderEngine()
+        initial = engine.rules
         style = StyleSpec('Synthetic Note', 'paragraph')
-        with self.assertRaisesRegex(ValueError, 'Unknown style renderer'):
-            engine.register(note, styles=(style,), scoped_styles={'missing': (style,)})
-        self.assertNotIn('synthetic-note', engine.renderers)
+
+        @transform('.synthetic-note', styles=(StyleSet('notes', (style,)),))
+        def note(ctx):
+            pass
+
+        with self.assertRaisesRegex(ValueError, 'expected a parser'):
+            engine.register(note, object())
+        self.assertEqual(engine.rules, initial)
 
         def interrupted_styles():
             yield style
@@ -141,9 +143,9 @@ class WorkspaceTests(unittest.TestCase):
 
         with self.assertRaises(KeyboardInterrupt):
             engine.register(note, styles=interrupted_styles())
-        self.assertNotIn('synthetic-note', engine.renderers)
-        engine.register(note, scoped_styles={'synthetic-note': (style,)})
-        self.assertIs(engine.renderers['synthetic-note'], note)
+        self.assertEqual(engine.rules, initial)
+        engine.register(note)
+        self.assertIs(engine.rules[-1].callback, note)
 
     def test_atomic_output_replacement(self):
         with tempfile.TemporaryDirectory() as directory:

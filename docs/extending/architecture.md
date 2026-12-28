@@ -1,109 +1,80 @@
-# Rendering Pipeline & Architecture
+# Rendering pipeline and architecture
 
-Typeast parses **Markdown** into a **Pandoc abstract syntax tree (AST)**, then renders the tree as a **DOCX**. Follow the blue heading, green paragraph, and purple list across the top row to see how each changes.
+Typeast takes **Markdown** through a **Pandoc abstract syntax tree (AST)** to an editable **DOCX**. Authors can use ordinary Markdown and annotate a few nodes with IDs and classes. Plugins provide the rules that act on those nodes.
 
 ## Five-stage pipeline
 
-![A parser converts Markdown into a Pandoc AST. Renderers, styles, and layouts turn the AST into a DOCX. Hooks can process the source, AST, DOCX, or published files.](/images/pipeline.svg)
+![A parser converts Markdown to a Pandoc AST. Transform, Write and Layout rules produce a DOCX. Optional hooks surround parsing and rendering.](/images/pipeline.svg)
 
-Unboxed symbols represent data. **Solid borders** mark the pipeline stages, and green text names the extension APIs. The four **dashed boxes** group [six hook queues](./lifecycle-and-hooks#lifecycle-hook-stages) by the data they process. Each queue runs only the steps selected in the entry's effective `build` settings.
+The unboxed symbols represent data. Solid borders mark the pipeline stages. The dashed boxes group [lifecycle hooks](./lifecycle-and-hooks) by input. Rule selectors determine where each callback runs. The entry’s `build` settings schedule hooks.
 
-- **AST hooks** share the assembled tree. `check` and `inspect pipeline` stop after `post-parse` and binding validation, before `pre-render`.
-- **DOCX hooks** work on the rendered document. `render` writes the draft after `post-render`. Only `publish` continues to `pre-publish`.
-
-| Stage | Processing | Command boundary |
+| Stage | Work | Stopping point |
 | --- | --- | --- |
-| **INIT** | Read `[tool.typeast]`, locate the entry, and check Pandoc. Register built-ins, then invoke each plugin's `install(engine)` to register parsers, renderers, aliases, layouts, styles, and hooks. | Validates references after registration |
-| **LOAD** | Merge workspace `defaults`, YAML `include`s, entry front matter, the selected profile, then CLI or API overrides. Resolve template aliases, output settings, and effective queues. | Both single files and compositions default to the `composable-markdown` parser and `markdown` renderer |
-| **PARSE** | Pass the entry `Template` through `pre-parse`, invoke the selected `@parser` (which can parse child templates with `ctx.parse(child)`), and run `post-parse` hooks on the assembled Pandoc AST. | `typeast check` and `typeast inspect pipeline` stop after `post-parse` and binding validation |
-| **RENDER** | Run `pre-render` hooks (e.g. `svg-rasterize`). Resolve active style sets. Dispatch `@renderer` callbacks bottom-up (children before parents), then run `ctx.defer()` callbacks. Track section boundaries, invoke Pandoc (Citeproc, resource embedding, DOCX packaging), apply styles & physical sections, run `@layout` callbacks, and finish with `post-render`. | `typeast render` writes the intermediate DOCX |
-| **PUBLISH** | Pass intermediate DOCX bytes through `pre-publish` (e.g. `git-review`, `word-update`, custom Word pagination). Write the DOCX and `.build.json` under the workspace output lock, then execute `post-publish` hooks with actual output paths. | `typeast publish` completes full publication; intermediate bytes stay in memory unless `--keep-intermediate` is set |
+| **INIT** | Read `[tool.typeast]`, locate the entry, check Pandoc and load built-ins followed by the declared plugins in order. | `typeast inspect rules` can show the catalog without parsing a document. |
+| **LOAD** | Merge workspace defaults, YAML includes, front matter, profile and explicit overrides. Resolve output settings and queues. | A file and a composition both default to `composable-markdown`. |
+| **PARSE** | Run `pre-parse`, parse the entry and its children, then run `post-parse` on the combined tree. | `check` and `inspect pipeline` preview the rules here. |
+| **RENDER** | Run `pre-render`, Transform and deferred work. Match Write and Layout against the final tree. Pandoc processes citations and generates the DOCX. Apply styles, run Write, establish sections, run Layout, then `post-render`. | `typeast render` writes the draft. |
+| **PUBLISH** | Run `pre-publish`, publish the DOCX and report under the output lock, then run `post-publish` with real paths. | `typeast publish` completes publication. |
 
 ## Choose an extension point
 
-| Goal | Interface | Where to enable it |
-| --- | --- | --- |
-| Parse custom input or select child files dynamically | `@parser` | Template `parser` (or `template_alias`) |
-| Convert a template body or Div into Pandoc blocks | `@renderer` | Template or Div `renderer` |
-| Define reusable Word paragraph, character, or table styles | `StyleSpec` & `StyleSet` | Renderer/layout `styles` or global `engine.register(...)` |
-| Customize Word headers, footers, or section properties | `@layout` | Template or enclosing Div `layout` |
-| Inspect or transform source, AST, DOCX bytes, or Word sessions | Stage hook decorators (`@pre_parse` … `@post_publish`) | Entry `build` queues |
-| Check a published DOCX against project rules | [`@post_publish`](./word-and-postprocess#document-checks) | Entry `build.post-publish` |
+| Task | API |
+| --- | --- |
+| Read another source format | `@parser` returns a Pandoc document. |
+| Count headings, insert blocks or attach a style | `@transform` works on a matched AST node. |
+| Format a native Word table or paragraph range | `@write` receives selected DOCX objects after conversion. |
+| Set running headers, page numbers or margins | `@layout` receives a physical Word section. |
+| Run a document-wide pass, review changes or export a PDF | Choose a [hook](./lifecycle-and-hooks) at the appropriate boundary. |
 
-## A custom renderer with a built-in layout {#reading-card}
+## Make a reading card {#reading-card}
 
-![Markdown to Pandoc AST to DOCX. The renderer adds a label and the layout adds a header. Hooks can run before and after parsing and rendering.](/images/markdown-to-docx.svg)
+Run this example in an empty directory with Typeast installed. It writes `card.md` and `card.docx`.
 
-The orange dots mark four optional [hook points](./lifecycle-and-hooks#lifecycle-hook-stages) before and after parsing and rendering. This example runs without hooks. To check that the book title is bold, you could add a hook after parsing.
+```python
+from pathlib import Path
+from docx.shared import RGBColor
+from typeast import LayoutTarget, RenderEngine, layout, render_docx, transform, write
 
-Build a reading card from one Markdown file. The `combined` starter provides a local plugin that adds a label above the book title. Typeast registers this renderer, the built-in parser, and the built-in layout through the same `engine.register(...)` method.
+@transform(":root")
+def add_label(ctx):
+    label = {"t": "Para", "c": [{"t": "Str", "c": "This week"}]}
+    ctx.node["blocks"].insert(0, {"t": "Div", "c": [["", ["label"], []], [label]]})
 
-Start in a new directory called `book-club`. Its name determines the plugin package name used below.
+@write("Div.label > Para")
+def color_label(ctx):
+    for run in ctx.native.runs:
+        run.bold = True
+        run.font.color.rgb = RGBColor.from_string("174B67")
 
-```sh
-mkdir book-club
-cd book-club
-uvx typeast init . --starter combined
+@layout(":root", writes=LayoutTarget.HEADER)
+def club(ctx):
+    ctx.section.header.paragraphs[0].text = "Book club"
+
+source = Path("card.md")
+source.write_text("**Dune**", encoding="utf-8")
+engine = RenderEngine(add_label, color_label, club)
+Path("card.docx").write_bytes(render_docx(source, engine=engine))
 ```
 
-With Conda, venv or Poetry, choose your environment in [Quick Start](../guide/getting-started) and add `--starter combined` to `init .`. The starter loads the plugin directly via `path = "src"`. Replace `uv run` below with `poetry run` for Poetry or omit it in an active Conda or venv environment.
+Pandoc reads the book title as a paragraph containing strong text. The first rule inserts a label. The second rule sees that **new** paragraph in the final AST and styles its native Word runs. The last rule writes the header. The title keeps its original bold formatting.
 
-Create `manuscript/chapters/card.md`. The diagram shows only the Markdown body. The parser defaults to `composable-markdown`. In the YAML front matter, select the plugin’s `reading-note` renderer and `page-layout` for the running header.
-
-```md
----
-renderer: reading-note
-params:
-  renderer:
-    reading-note:
-      label: This week
-layout: page-layout
-header:
-  text: Book club
----
-
-**Dune**
-```
-
-Inspect the pipeline, then publish the card.
-
-```sh
-uv run typeast inspect pipeline manuscript/chapters/card.md
-uv run typeast publish manuscript/chapters/card.md
-```
-
-Open `output/chapters/card.docx`. The header reads “Book club” and the label “This week” appears above **Dune**.
-
-### How the card takes shape
-
-The built-in parser declared with `@parser("composable-markdown", ...)` uses Pandoc to parse the body. The `Para` block contains a `Strong` node for the book title. In the expanded AST, `meta` carries the selected `renderer` and `layout` along with `params.renderer.reading-note.label` and `header`.
-
-Read the two rows in the rendering box from top to bottom.
-
-1. The workspace plugin declares `render_note` with `@renderer("reading-note", ...)`. It reads `ctx.meta.param("label")` and inserts a paragraph styled as `Reading Note Label` before the original blocks in `ctx.blocks`.
-2. Once Pandoc creates the DOCX, the built-in function decorated with `@layout("page-layout", ...)` writes `header.text` to the Word section’s header.
-
-To see what each extension controls, change only `renderer: reading-note` to `renderer: markdown` and publish again. The label disappears, while the title stays bold and the header remains. Restore `reading-note` and remove `layout` and `header` to keep the label without the header.
-
-To change the label for a single build, append `--note-label Today` to the publication command. To change the formatting, edit `render_note` in `src/typeast_book_club_plugin/renderers.py`. The plugin registers it with `engine.register(render_note)` in the adjacent `__init__.py`.
+For a shared workspace, move the functions into a [plugin](./plugin-tutorial) and register them in `install(engine)`. See [selectors and rules](./rules) for scope, precedence and duplicate matches.
 
 ## Parser output {#parser-output}
 
-After `pre-parse`, the `composable-markdown` parser resolves standalone `.compose` links into an acyclic document tree, reads all Markdown chapters together through Pandoc (so cross-file footnotes and reference definitions work), inserts the subtrees returned by other parsers, and returns one combined AST to `post-parse`. See [Composable Markdown parser](/builtins/composable-markdown) for paired source/AST examples.
-
-Use `RenderEngine.parse()` to inspect the assembled Pandoc JSON. The engine loads the entry, runs `pre-parse` and the selected parser, discovers bindings, resolves resource paths and converts metadata to Pandoc format. It stops before `post-parse`, `pre-render` and renderer dispatch.
+The [Composable Markdown parser](/builtins/composable-markdown) resolves `.compose` links, rejects cycles and reads Markdown sources together. Cross-file notes and link definitions work in that joint read. Children using other parsers contribute their own subtrees.
 
 ```python
 from typeast import RenderEngine
 
-tree = RenderEngine().parse("entry.md")
+tree = RenderEngine().parse("card.md")
 print(tree["blocks"])
 ```
 
-For workspace defaults and local plugins, use [`WorkspaceEngine.parse()`](../reference/python-api#workspace-parse).
+`parse()` stops before `post-parse`. For workspace defaults and local plugins use [WorkspaceEngine](../reference/python-api#workspace-parse).
 
 ## Package architecture
 
-- **`typeast.engine`**: Standalone core (`RenderPipeline`, `RenderEngine`, `render_docx`, AST/DOCX writers, metadata helpers). Has zero workspace dependencies.
-- **`typeast.workspace`**: Configuration loading, plugin factory execution, output locking, build reporting, Git diff support, Windows Word COM session management, and CLI.
-- **`typeast.builtins`**: Built-in parsers, renderers, layouts, and hooks, registered via the exact same public `engine.register(...)` API available to third-party plugins.
+- `typeast.engine` provides parsing contracts, selector dispatch, section planning and DOCX conversion. It can run independently of workspace configuration.
+- `typeast.workspace` loads configured plugins and coordinates the CLI, build reports, output locking and publication.
+- `typeast.builtins` supplies the default parser, selector rules and hooks through the public registration API.

@@ -1,6 +1,6 @@
 # Built-in Extensions
 
-Typeast ships a complete set of built-in parsers, renderers, layouts, and lifecycle hooks inside the wheel. Every built-in extension also includes packaged bilingual help that you can inspect offline from the CLI.
+The Typeast wheel includes a parser, selector rules, lifecycle hooks and bilingual help. Run any of these commands offline.
 
 ::: tip Single Source of Truth
 Every individual built-in page in this section is synced directly from `src/typeast/docs/` inside the Python package—the exact same Markdown served by `typeast inspect`.
@@ -12,17 +12,21 @@ Every individual built-in page in this section is synced directly from `src/type
 typeast inspect                                           # Overview of all extensions
 typeast inspect --builtins                                # Built-ins only (ignore workspace plugins)
 typeast inspect parsers composable-markdown               # Source syntax, composition and AST examples
-typeast inspect renderers markdown                        # Body rendering, running titles and parameters
+typeast inspect rules running-title                       # Title selection and chapter exports
+typeast inspect rules keep-together                       # Native Word paragraph grouping
 typeast inspect parsers composable-markdown --lang zh-CN  # Simplified Chinese parser reference
 typeast inspect hooks word-update --json                  # Machine-readable detail
 ```
 
-## Parsers, Renderers & Layouts
+## Parser and rules
 
 | Extension | Category | Loaded by | Summary |
 | --- | --- | --- | --- |
 | [Composable Markdown parser](./composable-markdown) | Parser | `RenderEngine` | Reads Pandoc Markdown, resolves [composition links](./compose) and resource paths, and returns one AST |
-| [Markdown renderer](./markdown) | Renderer | `RenderEngine` | Passes blocks through and exports `header-title` to the section |
+| [running-title](./running-title) | Transform | `RenderEngine` | Chooses a fallback running title when leaving `:root` |
+| [keep-together](./keep-together) | Write | `RenderEngine` | Groups the paragraphs and tables in `Div.keep-together` |
+| [table-header](./table-header) | Write | `RenderEngine` | Draws header rules on styled tables |
+| [page-defaults](./layout) | Layout | `RenderEngine` | Uses document header and page numbering defaults |
 | [`page-layout`](./layout) | Layout | `RenderEngine` | Section-scoped running headers (`text`, `heading`, `left`/`right`) and page numbering |
 
 ## Lifecycle Hooks

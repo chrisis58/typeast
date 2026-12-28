@@ -2,7 +2,7 @@
 
 **English** · [简体中文](composable-markdown.zh-CN.md)
 
-The built-in `composable-markdown` parser reads an entry and its linked templates into one Pandoc abstract syntax tree (AST). Single files and multi-file manuscripts use this parser by default. To select it explicitly, set `parser: composable-markdown`. The default renderer is `renderer: markdown`. Selecting another [renderer](markdown.md) changes how the blocks are presented while keeping the same input syntax.
+The built-in `composable-markdown` parser reads the entry and its linked templates into a single Pandoc abstract syntax tree (AST). It is the default for both single files and composed documents. To select it explicitly, set `parser: composable-markdown`. Rules can use the resulting structure to format the document. The [running title rule](running-title.md) is one example.
 
 ## Which layer handles a construct?
 
@@ -11,7 +11,7 @@ The built-in `composable-markdown` parser reads an entry and its linked template
 | Headings, links, math, citations, tables, Divs and Spans | Pandoc reads native nodes and attributes. |
 | `[Method](method.md){.compose}` | The Typeast parser discovers a dependency and inserts the child at the link's position. |
 | HTML `<img>`, `<figure>` and `<table>` | Typeast normalizes supported elements into native Pandoc nodes before AST hooks. |
-| `renderer="markdown"` or `layout="page-layout"` | The engine binds the Div to the named extension. The parser retains its attributes. |
+| `::: {.example level="high"}` | Pandoc preserves the class and attribute on a Div. A plugin can match `Div.example[level=high]`. |
 | `[](#energy)` | The parser produces a link with an empty label. The optional [numbered-references](numbered-references.md) hook fills it. |
 | A local SVG | The parser preserves the resource reference. [svg-rasterize](svg-rasterize.md) can convert it before rendering. |
 
@@ -43,11 +43,11 @@ tree = WorkspaceEngine(Path.cwd(), source).parse(source)
 
 | Operation | Where it stops |
 | --- | --- |
-| `engine.parse(source)` | After source preprocessing, parsing, composition and binding discovery. IDs and resource paths are resolved. AST hooks have yet to run. |
-| `typeast check manuscript/main.md` | Also runs the entry’s `post-parse` queue and validates bindings. It writes no DOCX. |
-| `engine.render(source)` | Continues through `pre-render`, renderer callbacks and deferred edits. Returns the rendered Pandoc tree. |
+| `engine.parse(source)` | Returns the parsed and assembled Pandoc tree with resolved IDs and resource paths, before AST hooks or rules. |
+| `typeast check manuscript/main.md` | Runs the entry’s `post-parse` queue and previews rule selection. Writes no DOCX. |
+| `engine.render(source)` | Runs `pre-render`, Transform rules and deferred edits. Returns the final Pandoc tree without invoking Write or Layout. |
 
-Use `typeast inspect pipeline manuscript/main.md --json` to see template paths, selected extensions and queues. Use `parse()` for the actual blocks.
+Use `typeast inspect pipeline manuscript/main.md --explain "Div.example"` to check which rules would match after `post-parse`. Later transforms can create new matches for Write or Layout.
 
 ## Front matter and document fields
 
@@ -65,7 +65,7 @@ Observations.
 
 The title stays `Field notes`. Pandoc supplies the missing author `A. Writer`. A blank line before `% Draft` turns those lines into ordinary prose. Parser metadata fills missing fields in the resolved template, including gaps in nested mappings. Existing values from defaults, front matter, the selected profile or explicit overrides win. A child’s metadata stays local to that instance.
 
-Use `include` to load configuration. For example, `include: typeast::presets/review.yml` adds a profile. A path such as `package::presets/book.yml::params.renderer` selects one subtree. Use `.compose` to insert manuscript content.
+Use `include` to load configuration. For example, `include: typeast::presets/review.yml` adds a profile. A path such as `package::presets/book.yml::params.transform` selects one subtree. Use `.compose` to insert manuscript content.
 
 ## Markdown to AST
 
@@ -101,7 +101,7 @@ Figure #setup
     └── src "assets/setup.png"
 ```
 
-Pandoc's `implicit_figures` gives a standalone, captioned image a `Figure`. The figure owns the ID and the image retains the dimensions and alt text. With `![](assets/setup.png){#setup}` the paragraph contains an `Image` with its own ID. Renderers decide how to display captions.
+Pandoc's `implicit_figures` gives a standalone, captioned image a `Figure`. The figure owns the ID and the image retains the dimensions and alt text. With `![](assets/setup.png){#setup}` the paragraph contains an `Image` with its own ID. Transform rules decide how to display captions.
 
 ### Tables
 
@@ -196,12 +196,10 @@ The parser builds a directed graph in source order. Each link creates an inserti
 
 ```text
 blocks
-├── Div #main       renderer="markdown"
-│   ├── CodeBlock .yaml .typeast-params
+├── Div #main
 │   ├── Para → Link #energy
 │   └── Div #energy → Para → Math
-└── Div #appendix   renderer="markdown"
-    ├── CodeBlock .yaml .typeast-params
+└── Div #appendix
     ├── Para → Link #appendix--energy
     └── Div #appendix--energy → Para → Math
 ```
@@ -213,21 +211,22 @@ blocks
 
 The link labels are still empty after parsing. The parser rewrites local targets along with repeated IDs. It reserves existing IDs before generating new ones. A duplicate ID from different files is an error. The hook numbers the combined tree in document order. See [composition links](compose.md) for layouts, inherited values and custom manifests.
 
-## Bindings and scope
+## Classes and scope
 
 ```markdown
-::: {#note .example renderer="markdown" level="high"}
+::: {#note .example level="high"}
 
 Text.
 
 :::
 ```
 
-After parsing, the Div has the ID `note`, class `example` and both string attributes. At dispatch the engine consumes `renderer`. The renderer can read `ctx.meta.param("level")`. The returned Div retains `note`, `example` and `level`. A class alone never selects a renderer.
+The node keeps its ID, class and string attribute. A rule such as `@transform("Div.example")` can read `ctx.meta.param("level")`. An unmatched Div keeps its contents and attributes.
 
-- For typed parameters, start a bound Div with a `{.yaml .typeast-params}` code block. The engine consumes this block before the callback. Ordinary code examples stay in the body.
-- A composed leaf uses the same mechanism to carry local parameters and `typeast.context.source`. The selected profile can override matching child defaults. Use `provide` and `ctx.meta.inject()` for values shared by descendants. See [renderer bindings](markdown.md).
-- Use a [layout Div](layout.md) such as `::: {layout="page-layout"}` to group document-level content. Composition links may appear directly in that flow.
+- To apply classes to a file, write `classes: [chapter]` in its front matter. Both an entry and a composed chapter expose a `Div.chapter`.
+- Start an authored Div with a `{.yaml .typeast-params}` code block for typed parameters. Only the first block is consumed. The next code sample remains visible.
+- Each inserted source carries its own path and options in memory. Source paths and option dictionaries stay outside Pandoc’s block JSON. Use `provide` and `ctx.meta.inject()` for shared values.
+- Use `::: page-layout` to group sections under a [page layout](layout.md). Composition links work inside other semantic Divs too.
 
 ## HTML and resource paths
 
@@ -239,7 +238,7 @@ A standalone HTML image becomes a paragraph with an `Image`. Here the width in t
 
 `data-docx-width` and `data-docx-height` accept positive lengths in `cm`, `mm`, `in`, `pt` or `px`. Complete HTML figure and table blocks become `Figure` and `Table` nodes. Typeast preserves supported Markdown content such as math, citations and links in cells. Literal HTML in code blocks stays code.
 
-Relative paths start from the file that declares them. In `parts/method.md`, `assets/plot.png` expands to `parts/assets/plot.png` relative to `main.md`. Local image targets become encoded absolute paths before renderer callbacks. The DOCX writer adjusts local attachment links for the output directory.
+Relative paths start from the file that declares them. In `parts/method.md`, `assets/plot.png` expands to `parts/assets/plot.png` relative to `main.md`. Local image targets become encoded absolute paths before Transform rules. The DOCX writer adjusts local attachment links for the output directory.
 
 ## Reuse Markdown in a plugin
 
@@ -250,17 +249,17 @@ Choose the entry point by how much of the document you have.
 | Read a Markdown string | `typeast.engine.parse_markdown(text, directory)` returns a Pandoc document. It processes supported HTML. A `.compose` link stays a `Link` because the fragment reader does not load templates. |
 | Parse a complete manuscript | Use `engine.parse(source)` to load the entry, apply the selected parser and inspect the assembled blocks. |
 | Parse one child in a custom parser | Call `child = ctx.load_template("parts/method.md")` and `ctx.parse(child)`. The child runs its selected parser. Its own build queues stay inactive. |
-| Assemble a list of chapters | Return `assemble(ctx, children)` from your parser. Import `assemble` from `typeast.builtins`. It retains the children’s bindings, resources and layout. See [custom lists](compose.md#custom-lists). |
+| Assemble a list of chapters | Return `assemble(ctx, children)` from your parser. Import `assemble` from `typeast.builtins`. It retains the children’s scopes, resources and layout. See [custom lists](compose.md#custom-lists). |
 | Inspect or edit all assembled blocks | Register a `@post_parse` hook and use `ctx.ast["blocks"]`. This also works for input from other parsers. |
 
-A custom `@parser` returns a complete Pandoc document with tagged metadata. Keep `build`, `parser`, `renderer` and other Typeast controls in template configuration. For the next stage, run `typeast inspect renderers markdown`.
+A custom `@parser` returns a complete Pandoc document with tagged metadata. Keep `build`, `parser`, `classes` and other control fields on the template. Use `typeast inspect rules --builtins` to see which rules can consume the result.
 
 ## Troubleshooting
 
 | Symptom | What to check |
 | --- | --- |
 | A chapter stays a link | Use `[Title](chapter.md){.compose}`. The label helps readers of the source. Put the heading in the child. |
-| A composition is rejected | Put the link alone in a paragraph at document level or inside a layout. Separate it with blank lines. Lists, quotes, table cells and renderer-bound Divs cannot host a composition. |
+| A composition is rejected | Put the link alone in a paragraph at document level or inside a Div. Leave blank lines around the link. Lists, quotes and table cells cannot host a composition. |
 | An invalid path or attribute is reported | Use a relative `.md` path without a scheme, query or fragment. Put the optional instance ID inside the braces. Only `.compose` and an optional `#id` belong there. |
 | An anchor is ambiguous | Give distinct objects unique IDs. Check both instance IDs and IDs inside the files. |
 | A reference has no number | Inspect the target node with `parse()`. Check the entry's `post-parse` queue and the target shape in [numbered references](numbered-references.md). |
