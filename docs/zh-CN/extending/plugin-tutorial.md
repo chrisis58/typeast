@@ -1,6 +1,6 @@
 # 从零开发插件（实战）
 
-本教程带你从零编写一个适用于 Typeast 0.2 的插件：将 Markdown 中的提示块渲染为带加粗蓝色标题的 Word 段落，在发布前检查正文至少包含两条提示，随后进一步扩展自定义多文件组合与动态页眉。
+本教程带你从零编写一个完整的 Typeast 插件：将 Markdown 中的提示块渲染为带加粗蓝色标题的 Word 段落，在发布前检查正文至少包含两条提示，随后进一步扩展自定义多文件组合与动态页眉。
 
 全程只需 Python 3.10+ 和已安装的 Typeast，无需 Microsoft Word。
 
@@ -41,7 +41,7 @@ name = "typeast-demo-notes"
 version = "0.1.0"
 readme = {text = "用于排版阅读提示并检查发布条件的 Typeast 插件。", content-type = "text/markdown"}
 requires-python = ">=3.10"
-dependencies = ["typeast>=0.2.0a4.dev0,<0.3", "python-docx>=1.1,<2"]
+dependencies = ["typeast>=0.2.0a5,<0.3", "python-docx>=1.1,<2"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

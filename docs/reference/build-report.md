@@ -154,28 +154,32 @@ for name, record in renderer_calls(data["renderers"]):
 }
 ```
 
-### Diagnostic codes
+### Diagnostic codes {#diagnostic-codes}
+
+#### Fatal error codes (`diagnostics[]` / `DiagnosticError`)
 
 | Code | What to check |
 | --- | --- |
-| `output_exists`, `invalid_option`, `scaffold_error` | Existing `[tool.typeast]`, directory or starter path conflict, invalid `init` option or workspace generation failure |
-| `workspace_not_found`, `invalid_workspace`, `invalid_toml` | Check the `pyproject.toml` path, TOML syntax, `[tool.typeast]` and field types |
-| `invalid_template` | Check the reported template error, including YAML syntax in `defaults.yml`, included files or Markdown front matter |
-| `invalid_params` | Check `params.<kind>.<name>` and the extension’s expected values |
-| `unknown_option`, `invalid_option` | Inspect the declared CLI option, its type and choices |
-| `unknown_hook`, `inactive_hook` | Verify registration, profile queues and `--skip-hook` selections |
-| `unknown_input`, `invalid_input`, `missing_source` | Check the input provider, selector and entry path |
-| `missing_renderer`, `missing_parser` | Specify a registered handler when a standalone pipeline cannot infer the default |
-| `extension_failed`, `io_error` | Use `stage`, `extension` and `path` to locate the callback and its input |
-| `invalid_ast`, `invalid_renderer_result`, `invalid_parser_result` | Follow `field` to the malformed node and check the extension or deferred edits |
-| `invalid_docx`, `read_only_violation` | Check the [DOCX package](../extending/word-and-postprocess#docx-integrity) or the value returned by a read-only hook |
-| `invalid_renderer_params` | `.typeast-params` mapping structure, key types, and Div attribute conflicts |
-| `plugin_load_error`, `plugin_init_error` | Local plugin `path` and relative imports, installed packages for external plugins, `module::callable` factory syntax and `options` |
+| `output_exists`, `scaffold_error` | Existing `[tool.typeast]`, directory or starter path conflict, or workspace generation failure |
+| `workspace_not_found`, `invalid_workspace`, `invalid_toml` | `pyproject.toml` path, TOML syntax, `[tool.typeast]` structure, and field types |
+| `invalid_template` | Template error, including YAML syntax in `defaults.yml`, included files, or Markdown front matter |
+| `invalid_params`, `invalid_renderer_params` | `params.<kind>.<name>` structure, `.typeast-params` mapping, key types, Div attribute conflicts, or extension value rules |
+| `unknown_option`, `invalid_option` | `init` option or declared extension CLI flag, type, and allowed choices |
+| `unknown_input`, `invalid_input`, `missing_source` | Input provider name, selector, and entry file path |
+| `unknown_parser`, `unknown_renderer`, `unknown_layout`, `unknown_hook`, `wrong_hook_stage`, `inactive_hook`, `unknown_style_set` | Extension catalog under the same `--config`, hook stage, profile queues, and `--skip-hook` |
+| `missing_parser`, `missing_renderer` | Specify a registered handler when a standalone `RenderPipeline` cannot infer a default |
+| `unknown_profile`, `invalid_profile`, `unknown_build_option`, `invalid_queue`, `invalid_override` | Profile name (no nested `build.profile`), `build` keys/list types, `--set` path/YAML value, or API `overrides` |
+| `frozen_entry_config` | A callback mutated a reserved entry setting (`build`, `profiles`, `include`) after load—check callback and `field` |
+| `template_cycle` | Circular `.compose` or YAML `include` reference |
+| `plugin_load_error`, `plugin_init_error` | Local plugin `path` and relative imports, external package install, `module::callable` factory, and `options` |
 | `documentation_error` | Package name, `docs` resource path, and UTF-8 encoding |
-| `unknown_parser`, `unknown_renderer`, `unknown_layout`, `unknown_hook`, `wrong_hook_stage`, `unknown_style_set` | Extension catalog under the same `--config` and correct hook stage |
-| `unknown_profile`, `unknown_build_option`, `invalid_queue` | Profile name, `build` keys, and list types |
-| `template_cycle` | Recursive include or composition |
-| `invalid_profile` | Invalid profile name or nested `build.profile` selection |
-| `invalid_override` | Invalid `--set` path, YAML value or API override mapping |
-| `frozen_entry_config` | A callback changed a reserved entry setting after load. Check the reported callback and field |
-| `layout_conflict`, `invalid_page_boundary`, `missing_section` | Overlapping layout `writes`, page breaks inside cells/footnotes, or `ctx.section.export` inside an unowned container |
+| `extension_failed`, `io_error` | Follow `stage`, `extension`, and `path` to locate the failing callback or I/O error |
+| `invalid_ast`, `invalid_parser_result`, `invalid_renderer_result` | Follow `field` to the malformed Pandoc node in the parser, hook, renderer, or deferred edit |
+| `invalid_docx`, `read_only_violation` | [DOCX package check](../extending/word-and-postprocess#docx-integrity) (including footnote picture relationships) or modified bytes from a `read_only=True` hook |
+| `layout_conflict`, `invalid_page_boundary`, `missing_section` | Overlapping layout `writes`, page breaks inside cells/footnotes, or `ctx.section.export` in an unowned container |
+
+#### Non-blocking warning codes (`warnings[]` in `.build.json`)
+
+| Code | What to check |
+| --- | --- |
+| `invalid_image` | Embedded picture in the DOCX is empty, unreadable, or malformed SVG—bytes are preserved; check `field` (media part) and `message` (source path) and review in Word or PDF. See [Picture display warnings](./docx-options#picture-warnings). |

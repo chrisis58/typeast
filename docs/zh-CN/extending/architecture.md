@@ -89,15 +89,12 @@ uv run typeast publish manuscript/chapters/card.md
 
 ## Parser 输出与 Markdown 导出 {#parser-output}
 
-[Markdown 解析器参考](/zh-CN/builtins/markdown-parser)用原稿和 AST 对照展示标题属性、图表、公式容器及重复组合后的链接。
+`pre-parse` 之后，内置 `markdown` 解析器将独立成段的 `.compose` 链接展开为无环文档树，交由 Pandoc 联合读取所有 Markdown 章节（支持跨文件脚注与链接定义），再把其他解析器的子树插入对应位置，最终返回一棵完整 AST 给 `post-parse`。原稿与 AST 的对照示例见 [Markdown 解析器参考](/zh-CN/builtins/markdown-parser)。
 
-展开由 Parser 负责。`pre-parse` 执行后，Markdown 解析器从 Pandoc 块中识别独立成段的 `.compose` 链接，建立有向图。沿当前路径检测环路，按原文顺序保留每次引用。同一章节可以插入多次，各自拥有独立的锚点和配置作用域。
+调试或对接下游工具时，可以在解析边界提前导出：
 
-Pandoc 联合读取这些 Markdown 实例，支持跨文件使用脚注和链接定义。其他解析器独立生成子树。Markdown 解析器把子树插入各自的链接位置，返回一棵完整 AST。入口的 `post-parse` Hook 可以处理整篇文档。
-
-`RenderEngine.expand()` 返回 Parser 输出的 Pandoc JSON，`expanded_markdown()` 把同一阶段的内容转换为 Markdown 字节。两者都停在 **`post-parse` 和 `pre-render` 之前**。正常的 DOCX 构建在内存中继续。
-
-假设 `entry.md` 定义了 `draft`，可以用 [Python API](../reference/python-api#standalone-engine) 将组装后的原稿写入新文件。
+- `RenderEngine.expand()` 在 `post-parse` 和 `pre-render` 之前返回 Pandoc JSON。
+- `expanded_markdown()` 将同一阶段的结果导出为独立 Markdown 字节：
 
 ```python
 from pathlib import Path
@@ -109,9 +106,7 @@ with target.open("xb") as stream:
     stream.write(data)
 ```
 
-导出文件包含已解析的入口参数、渲染器和布局绑定、来源路径、继承的配置及待执行队列。导出时省去源解析器和已执行的 `pre-parse` 队列，不记录 profile 选择或构建阶段。再次构建仍需提供外部资源和所需扩展。
-
-将导出文件当作入口时，工作区默认配置和其中的 `pre-parse` Hook 会照常生效。可以选择新工作区中定义的 profile。导出时需要本地插件和默认配置，请参阅[工作区导出示例](../reference/python-api#workspace-expansion)。
+导出文件保留已解析的入口字段、绑定、共享值与待执行队列（省去源解析器、已消费的 `pre-parse` 队列与 profile 选择）。再次构建它时按普通单文件入口处理，保持关联资源和扩展可用即可；需要加载本地插件与工作区默认配置时见[工作区导出示例](../reference/python-api#workspace-expansion)。
 
 ## 子包分层
 

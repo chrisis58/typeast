@@ -89,15 +89,12 @@ To change the label for a single build, append `--note-label Today` to the publi
 
 ## Parser output and Markdown export {#parser-output}
 
-The [Markdown parser reference](/builtins/markdown-parser) pairs source with ASTs for heading attributes, figures, tables, equations and repeated templates.
+After `pre-parse`, the `markdown` parser resolves standalone `.compose` links into an acyclic document tree, reads all Markdown chapters together through Pandoc (so cross-file footnotes and reference definitions work), splices in any non-Markdown parser subtrees, and returns one combined AST to `post-parse`. See [Markdown parser](/builtins/markdown-parser) for paired source/AST examples.
 
-The parser owns composition. After `pre-parse`, the Markdown parser builds a directed graph from standalone `.compose` links in Pandoc blocks. It checks the active path for cycles and materializes each occurrence in document order. A shared chapter can appear twice with separate anchors and provider scopes.
+For debugging or downstream tooling, you can stop right after parsing:
 
-Pandoc reads all Markdown instances together so footnotes and reference definitions can cross file boundaries. Other parsers build their subtrees separately. The Markdown parser inserts each subtree at its link and returns one AST. The entry's `post-parse` hooks see the whole document.
-
-`RenderEngine.expand()` returns Pandoc JSON at the parser boundary. `expanded_markdown()` writes the same content as Markdown bytes. Both stop **before** `post-parse` and `pre-render`. A normal DOCX build continues in memory.
-
-If `entry.md` defines a `draft` profile, use the [Python API](../reference/python-api#standalone-engine) to write the assembled manuscript to a new file.
+- `RenderEngine.expand()` returns Pandoc JSON before `post-parse` and `pre-render`.
+- `expanded_markdown()` writes the same assembled content as standalone Markdown bytes:
 
 ```python
 from pathlib import Path
@@ -109,9 +106,7 @@ with target.open("xb") as stream:
     stream.write(data)
 ```
 
-The file contains resolved entry values, renderer and layout bindings, source paths, inherited providers and pending queues. The source parser and consumed `pre-parse` queue are omitted. No profile selection or build checkpoint is saved. Keep referenced assets and required extensions available.
-
-Opening the export starts an ordinary build. Workspace defaults, including any default `pre-parse` hooks, apply again. You can choose a profile defined in the new workspace. See [workspace export](../reference/python-api#workspace-expansion) to load local plugins and defaults.
+The exported Markdown preserves resolved entry fields, bindings, providers, and pending queues (omitting the source parser, consumed `pre-parse` queue, and profile selection). Rebuilding it runs like a normal single-file entry—keep referenced assets and extensions available, or see [Workspace expansion](../reference/python-api#workspace-expansion) to include workspace defaults and local plugins.
 
 ## Package architecture
 

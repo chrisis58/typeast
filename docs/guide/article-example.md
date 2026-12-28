@@ -19,15 +19,17 @@ The [entry file][sections] sets `renderer: article` and `layout: article-page`. 
 
 <!-- @include: @/.vitepress/article.inc#sections -->
 
-The [implementation section][image] gives its figure the anchor `#fig_files`. The [showcases section][equation] refers to that figure with `[](#fig_files)` and defines the first equation as follows.
+The [implementation section][image] gives its figure the anchor `#fig_files`. The [showcases section][equation] refers to it with `[](#fig_files)` and defines the first equation below.
 
 <!-- @include: @/.vitepress/article.inc#equation -->
 
-The article plugin defines its own `cross-references` hook and uses ID prefixes. For new manuscripts, the built-in [`numbered-references`](/builtins/numbered-references) hook recognizes targets from their structure and accepts IDs such as `files` and `energy`.
+After parsing, the article's `cross-references` hook walks the combined Pandoc AST—resolving forward references like `[](#eq_bos)` and renumbering automatically whenever you reorder sections, while keeping every equation editable in Word.
 
-After parsing, the article's `cross-references` hook walks the combined Pandoc AST. It resolves `[](#eq_bos)` even when the reference comes before the formula, and renumbering happens automatically whenever you reorder sections—Word displays a numbered link to the editable equation.
+::: tip Built-in numbering for new projects
+This example uses its own prefix-based `cross-references` hook. For new manuscripts, enable the built-in [`numbered-references`](/builtins/numbered-references) hook instead—it detects figures, tables, and equations from AST structure and works with plain IDs like `#files` or `#energy`.
+:::
 
-Citations work the same way as in LaTeX: the entry declares `bibliography: paper.bib`, `csl: ../apa.csl`, and `link-citations: true`, so Typeast's built-in Pandoc `--citeproc` formats `[@key]` citations and sorts the 11 references automatically. Swapping `csl` switches to citation-order numbering (`[1], [2]`), while custom `@post_parse` hooks and `@renderer` extensions can take over whenever you need rules beyond CSL (such as bilingual reference grouping, strict key checks, or custom citation styles).
+Citations follow the same LaTeX-like workflow: declaring `bibliography: paper.bib`, `csl: ../apa.csl`, and `link-citations: true` lets Typeast's built-in Pandoc `--citeproc` format `[@key]` citations and sort all 11 references automatically. Swap `csl` for citation-order numbering (`[1], [2]`), or plug in `@post_parse` / `@renderer` extensions when institutional rules go beyond CSL.
 
 ## Turn CSV into a Word table
 
@@ -76,9 +78,7 @@ The [published build log][pipeline] records what actually ran. Nested blocks ren
 
 ## Build locally
 
-Use [uv](https://docs.astral.sh/uv/) with Python 3.10 or later. The commands below check out the same example tag as the previews. The workspace locks Typeast to `0.2.0a2`. Building DOCX files does not require Word.
-
-These commands reproduce the clean, pinned checkout. Its plugin code and lockfile belong together. For new workspaces on the current development version, see [metadata and CLI options](../extending/metadata-and-cli) and use `--skip-hook git-review` to omit review for one run.
+Use [uv](https://docs.astral.sh/uv/) with Python 3.10+. The commands below check out the pinned example tag (`typeast` locked to `0.2.0a2`) that produced the previews above. Building DOCX files does not require Word.
 
 ```sh
 <!-- @include: @/.vitepress/article.inc#clone -->
@@ -90,7 +90,11 @@ uv run --locked typeast publish manuscript/brief/index.md
 uv run --locked python tools/verify.py
 ```
 
-Open `output/paper/MocoExtendProblem.docx` and `output/brief/GridPaths.docx`. Compare the plan from `inspect pipeline` with the `.pipeline.md` summary beside each published file.
+Open `output/paper/MocoExtendProblem.docx` and `output/brief/GridPaths.docx`. Compare `inspect pipeline` against the `.pipeline.md` summary beside each published file.
+
+::: info Pinned snapshot vs. latest Typeast
+This checkout pairs its plugin code with its lockfile for reproducibility. For new workspaces on the latest Typeast, see [Metadata & CLI Options](../extending/metadata-and-cli) and use `--skip-hook git-review` to skip Git review for a single run.
+:::
 
 ### Change one row
 

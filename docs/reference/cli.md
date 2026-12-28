@@ -166,6 +166,7 @@ The category selects the help topic. `typeast inspect parsers markdown` returns 
 
 | Category | Plain text columns | Meaning |
 | --- | --- | --- |
+| `inputs` | `INPUT`, `SUMMARY` | Built-in `git` input provider and custom `@input_provider` extensions |
 | `parsers` | `PARSER`, `SUMMARY` | Built-in `markdown` (including `.compose` links) and plugin parsers |
 | `layouts` | `LAYOUT`, `SUMMARY` | Named queries include `writes`, style dependencies, and help |
 | `renderers` | `RENDERER`, `SUMMARY` | Aliases show their target, e.g. `note -> markdown` |
@@ -173,8 +174,8 @@ The category selects the help topic. `typeast inspect parsers markdown` returns 
 | `styles` | `STYLE SET`, `STYLES`, `RENDERERS` | Style count and associated renderers or `global` (adds `LAYOUTS` when referenced) |
 
 In `--json` mode:
-- `inspect --json` returns compact `parsers`, `renderers`, `aliases`, `layouts`, `styles`, and `hooks` arrays.
-- Named queries return `detail` with `kind`, `docs` (resolved package reference or `null`), and `documentation` (Markdown help, docstring, or `""`).
+- `inspect --json` returns compact `inputs`, `parsers`, `renderers`, `aliases`, `layouts`, `hooks`, and `styles` arrays.
+- Named queries return `detail` with `kind`, `docs` (resolved package reference or `null`), `cli` (declared flags, if any), and `documentation` (Markdown help, docstring, or `""`).
 - `inspect styles NAME --json` returns the Word style type, display name, and Python default options by style key in `detail.styles`.
 
 ### Reading the Rich views

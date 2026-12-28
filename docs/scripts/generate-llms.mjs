@@ -21,6 +21,7 @@ const SECTIONS = [
       'guide/workspace-and-config',
       'guide/writing-and-composition',
       'guide/styling-and-layout',
+      'guide/working-with-agents',
     ],
   },
   {
@@ -291,10 +292,12 @@ function buildLocale({ localePrefix, localeDir, isZh }) {
       '',
       '> 可扩展的 Markdown 文档渲染与可配置 Word（`.docx`）构建引擎，基于 Pandoc AST、YAML/`StyleSet` 样式体系与 Python 插件扩展。',
       '',
-      '给 AI Agent 的使用建议：',
-      '- 如当前处于已配置的 Typeast 工作区中，优先使用离线 CLI 获取与已装版本和插件完全一致的精确信息：`uv run typeast inspect --json`、`uv run typeast inspect pipeline <entry.md> --json`、`uv run typeast check <entry.md> --json`。',
-      `- 下方所有章节链接均直接指向清洗后的纯 Markdown（\`.md\`）文件；如需一次性读取全部中文文档，请直接获取 [llms-full.txt](${siteUrl}zh-CN/llms-full.txt)。`,
-      '- 工作区配置位于根目录 `pyproject.toml` 的 `[tool.typeast]`，共享样式与构建配置位于 `manuscript/defaults.yml`，章节通过独立成段的 `[标题](路径.md){.compose}` 组合。',
+      '给 AI Agent 的快速指引：',
+      `- 先阅读 [AI Agent 协作指南](${siteUrl}zh-CN/guide/working-with-agents.md) 了解完整的发现流程、非交互参数、诊断排查与安全编辑红线。`,
+      '- 处于已有 Typeast 工作区时，优先使用离线 CLI 获取与已装版本和本地插件完全一致的精确信息：`typeast inspect --json`、`typeast inspect <category> <name> --json`、`typeast inspect pipeline <entry.md> --json`、`typeast check <entry.md> --json`（按项目环境冠以 `uv run` / `poetry run`）。',
+      '- 所有文档命令都必须显式传入 Markdown 入口路径；工作区配置在根目录 `pyproject.toml` 的 `[tool.typeast]`，共享样式在 `manuscript/defaults.yml`，章节以独立成段的 `[标题](路径.md){.compose}` 组合。',
+      '- 发布后务必核查配套 `.build.json` 中的 `status`、`warnings`（如非阻断的 `invalid_image`）、`word_toc_update`、`word_navigation` 与 `post_publish`；清理 `output-dir` 前务必先执行 `typeast clean --dry-run`。',
+      `- 下方所有链接均直接指向清洗后的纯 Markdown（\`.md\`）文件；需一次读取全部中文文档请获取 [llms-full.txt](${siteUrl}zh-CN/llms-full.txt)。`,
       '',
     )
     fullChunks.push(
@@ -308,10 +311,12 @@ function buildLocale({ localePrefix, localeDir, isZh }) {
       '',
       '> Extensible Markdown rendering and configurable Word (`.docx`) document build engine powered by Pandoc AST, declarative YAML/`StyleSet` styling, and Python plugins.',
       '',
-      'Guidance for AI agents:',
-      '- Inside an existing Typeast workspace, prefer the offline CLI for exact version- and plugin-aware schemas: `uv run typeast inspect --json`, `uv run typeast inspect pipeline <entry.md> --json`, and `uv run typeast check <entry.md> --json`.',
-      `- Every page link below resolves directly to clean plain Markdown (\`.md\`); for the complete documentation bundle in one fetch, read [llms-full.txt](${siteUrl}llms-full.txt).`,
-      '- Workspaces are configured under `[tool.typeast]` in root `pyproject.toml`, shared styles/profiles live in `manuscript/defaults.yml`, and chapters are composed via standalone `[Title](path.md){.compose}` paragraphs.',
+      'Quick guidance for AI agents:',
+      `- Start with [Working with AI Agents](${siteUrl}guide/working-with-agents.md) for the complete discovery protocol, CLI decision matrix, diagnostic triage, and editing guardrails.`,
+      '- Inside an existing Typeast workspace, prefer the offline CLI for exact version- and plugin-aware schemas: `typeast inspect --json`, `typeast inspect <category> <name> --json`, `typeast inspect pipeline <entry.md> --json`, and `typeast check <entry.md> --json` (prefix with `uv run` or `poetry run` as configured).',
+      '- Always pass an explicit Markdown template path to document commands; workspace settings live under `[tool.typeast]` in root `pyproject.toml`, shared styles/profiles live in `manuscript/defaults.yml`, and chapters compose via standalone `[Title](path.md){.compose}` paragraphs.',
+      '- After publishing, always inspect the matching `.build.json` (`status`, non-blocking `warnings` such as `invalid_image`, `word_toc_update`, `word_navigation`, `post_publish`); always run `typeast clean --dry-run` before cleaning `output-dir`.',
+      `- Every link below resolves directly to clean plain Markdown (\`.md\`); for the complete documentation bundle in one fetch, read [llms-full.txt](${siteUrl}llms-full.txt).`,
       '',
     )
     fullChunks.push(

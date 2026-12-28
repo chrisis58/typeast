@@ -3,8 +3,8 @@ layout: home
 
 hero:
   name: Typeast
-  text: Markdown to Editable Word, Built for Real Documents
-  tagline: Compose multi-chapter Markdown manuscripts into publication-ready DOCX files with reusable styles, section-scoped headers, Git diff review, and Python plugins.
+  text: Write in Markdown, Deliver Editable Word
+  tagline: Turn multi-chapter Markdown manuscripts into publication-ready DOCX files with reusable styles, automated numbering, Git diff review in Word, and Python plugins.
   image:
     src: /logo.svg
     alt: Typeast logo
@@ -13,30 +13,30 @@ hero:
       text: Quick Start
       link: /guide/getting-started
     - theme: alt
-      text: See Examples
+      text: See Journal Example
       link: /guide/article-example
     - theme: alt
       text: Build a Plugin
       link: /extending/plugin-tutorial
 
 features:
-  - title: Separation of Content & Layout
-    details: Author chapters in plain Markdown while centralizing page geometry, fonts, tables, running headers, and page numbering in YAML and reusable style sets.
+  - title: Pure Markdown, Editable Word
+    details: Keep chapters clean and readable in plain text while delivering native DOCX files where collaborators can edit prose, equations, and tables directly in Word.
+  - title: Reusable Styles & Section Layouts
+    details: Centralize paper size, fonts, three-line tables, running headers, and Roman/Arabic page numbering in YAML presets—update one style to restyle every chapter.
   - title: Multi-File Composition & Profiles
-    details: Insert chapters anywhere in Markdown with .compose links, share configuration via YAML includes and scoped provide/inject, and switch between draft, preview, interactive, and release builds with --profile.
-  - title: Built for Collaboration & Git Review
-    details: Plain-text manuscripts work seamlessly with Git and AI coding agents. Compare working-tree changes against any Git commit directly inside Word as comments or strikethroughs.
-  - title: Extensible 5-Stage Pipeline
-    details: Plug in custom parsers, Pandoc AST renderers, native python-docx section layouts, six lifecycle hook stages, and Windows desktop Word automation for fields, TOCs, and PDF export.
-  - title: Machine-Readable Diagnostics
-    details: Preflight checks, pipeline inspection, and built-in help all support --json output with stable error codes, file paths, and field hints for CI and agent workflows.
-  - title: Single Wheel, Packaged Help
-    details: One Python package bundles the engine, workspace CLI, built-in extensions, and bilingual offline documentation accessible via typeast inspect.
+    details: Combine chapters anywhere with .compose links and switch between fast drafts, review copies, and final releases with --profile.
+  - title: Built for Git & AI Agents
+    details: Plain-text manuscripts, deterministic builds, structured --json diagnostics, and Word-native Git diff comments let humans and AI agents collaborate safely.
+  - title: Cross-Platform Core, Optional Word Automation
+    details: Build DOCX files anywhere with bundled Pandoc; opt into Windows desktop Word automation only when you need TOC field updates, pagination passes, or PDF export.
+  - title: Extensible Python Pipeline
+    details: Plug in custom parsers, Pandoc AST renderers, section layouts, and lifecycle hooks through one clean Python API—packaged with offline bilingual help.
 ---
 
 ## A six-page journal article
 
-This article was built from Markdown and CSV. Explore the equations on page 4 and the results table on page 5, then download the DOCX to edit them in Word.
+This article was built from Markdown, BibTeX, and CSV. Explore the numbered equations on page 4 and the results table on page 5, then download the DOCX to edit them directly in Word.
 
 <!-- @include: @/.vitepress/article.inc#preview -->
 

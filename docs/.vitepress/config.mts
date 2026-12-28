@@ -79,10 +79,11 @@ export default defineConfig({
               ],
             },
             {
-              text: 'Authoring & Formatting',
+              text: 'Authoring & Collaboration',
               items: [
                 { text: 'Writing & Composition', link: '/guide/writing-and-composition' },
                 { text: 'Styling & Page Layout', link: '/guide/styling-and-layout' },
+                { text: 'Working with AI Agents', link: '/guide/working-with-agents' },
               ],
             },
           ],
@@ -179,10 +180,11 @@ export default defineConfig({
               ],
             },
             {
-              text: '写作与排版',
+              text: '写作、排版与协作',
               items: [
                 { text: '正文写作与多文件组合', link: '/zh-CN/guide/writing-and-composition' },
                 { text: '样式定义与页面布局', link: '/zh-CN/guide/styling-and-layout' },
+                { text: 'AI Agent 协作指南', link: '/zh-CN/guide/working-with-agents' },
               ],
             },
           ],

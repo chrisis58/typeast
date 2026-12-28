@@ -154,10 +154,10 @@ With a single registered parser or renderer, you may omit its default. When seve
 
 Import extension building blocks directly from top-level `typeast`:
 
-- **Decorators**: `parser`, `renderer`, `layout`, `pre_parse`, `post_parse`, `pre_render`, `post_render`, `pre_publish`, `post_publish`
-- **Aliases & styles**: `template_alias`, `StyleSpec`, `StyleSet`, `LayoutTarget`
-- **Contexts, results & events**: `Template`, `ParserContext`, `RendererContext`, `RendererResult`, `LayoutContext`, `PreParseContext`, `PostParseContext`, `PreRenderContext`, `PostRenderContext`, `PrePublishContext`, `PostPublishContext`, `PostPublishResult`, `ProgressEvent`
-- **Helpers**: `edit_bindings`, `expanded_markdown`, `plain`, `resource_path`, `image_target`
+- **Decorators**: `input_provider`, `parser`, `renderer`, `layout`, `pre_parse`, `post_parse`, `pre_render`, `post_render`, `pre_publish`, `post_publish`
+- **Aliases, options & styles**: `template_alias`, `CliOption`, `Metadata`, `BuildInput`, `StyleSpec`, `StyleSet`, `LayoutTarget`
+- **Contexts, results, diagnostics & events**: `Template`, `ParserContext`, `RendererContext`, `RendererResult`, `LayoutContext`, `PreParseContext`, `PostParseContext`, `PreRenderContext`, `PostRenderContext`, `PrePublishContext`, `PostPublishContext`, `PostPublishResult`, `DiagnosticError`, `ProgressEvent`
+- **Engine & helpers**: `RenderEngine`, `render_docx`, `edit_bindings`, `expanded_markdown`, `plain`, `resource_path`, `image_target`
 - **Composition helper** (`typeast.builtins`): `assemble(ctx, children)`
 - **Word layout helper** (`typeast.workspace.word`): `AppliedWordLayout(data)`
 - **DOCX XML diff helper** (`typeast.builtins.hooks.docx_diff`): `compare_docx(baseline_bytes, target_bytes, base_label="baseline", deletions="comments")`

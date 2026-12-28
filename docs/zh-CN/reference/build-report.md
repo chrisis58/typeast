@@ -154,28 +154,32 @@ for name, record in renderer_calls(data["renderers"]):
 }
 ```
 
-### 常见诊断码速查
+### 常见诊断码速查 {#diagnostic-codes}
+
+#### 阻断错误码（`diagnostics[]` / `DiagnosticError`）
 
 | 错误码 | 排查方向 |
 | --- | --- |
-| `output_exists`、`invalid_option`、`scaffold_error` | 已有 `[tool.typeast]`、目标目录或模板路径冲突、`init` 参数无效或工作区生成失败 |
-| `workspace_not_found`、`invalid_workspace`、`invalid_toml` | 检查 `pyproject.toml` 路径、TOML 语法、`[tool.typeast]` 和字段类型 |
-| `invalid_template` | 按提示检查模板错误，包括 `defaults.yml`、引用文件或 Markdown frontmatter 中的 YAML 语法 |
-| `invalid_params` | 核对 `params.<类别>.<名称>` 结构和扩展要求的值 |
-| `unknown_option`、`invalid_option` | 核对 CLI 选项的声明、类型和可选值 |
-| `unknown_hook`、`inactive_hook` | 核对注册项、profile 队列和 `--skip-hook` 参数 |
-| `unknown_input`、`invalid_input`、`missing_source` | 核对输入提供器、选择值和入口路径 |
-| `missing_renderer`、`missing_parser` | 独立管线无法确定默认处理器，请指定注册名 |
-| `extension_failed`、`io_error` | 根据 `stage`、`extension` 和 `path` 定位失败回调和输入文件 |
-| `invalid_ast`、`invalid_renderer_result`、`invalid_parser_result` | 沿 `field` 定位结构错误，检查对应扩展或延迟回调 |
-| `invalid_docx`、`read_only_violation` | 检查 [DOCX 包](../extending/word-and-postprocess#docx-integrity)或只读 Hook 的返回值 |
-| `invalid_renderer_params` | `.typeast-params` 顶层映射结构、键名类型或与 Div 属性重名 |
-| `plugin_load_error`、`plugin_init_error` | 本地插件的 `path` 和包内相对导入，或外部插件的安装状态。核对 `module::callable` 工厂写法和 `options` |
+| `output_exists`、`scaffold_error` | 已有 `[tool.typeast]`、目标目录或模板路径冲突，或工作区生成失败 |
+| `workspace_not_found`、`invalid_workspace`、`invalid_toml` | `pyproject.toml` 路径、TOML 语法、`[tool.typeast]` 结构与字段类型 |
+| `invalid_template` | 模板错误，含 `defaults.yml`、引入文件或 Markdown frontmatter 中的 YAML 语法 |
+| `invalid_params`、`invalid_renderer_params` | `params.<类别>.<名称>` 结构、`.typeast-params` 映射、键类型、Div 属性冲突或扩展参数值 |
+| `unknown_option`、`invalid_option` | `init` 选项或扩展声明的 CLI 选项、类型与可选值 |
+| `unknown_input`、`invalid_input`、`missing_source` | 输入提供器名称、选择值与入口文件路径 |
+| `unknown_parser`、`unknown_renderer`、`unknown_layout`、`unknown_hook`、`wrong_hook_stage`、`inactive_hook`、`unknown_style_set` | 同 `--config` 下的扩展目录、Hook 所属阶段、profile 队列与 `--skip-hook` |
+| `missing_parser`、`missing_renderer` | 独立 `RenderPipeline` 无法推断默认处理器，请显式指定注册名 |
+| `unknown_profile`、`invalid_profile`、`unknown_build_option`、`invalid_queue`、`invalid_override` | Profile 名称（禁止嵌套 `build.profile`）、`build` 键名与列表类型、`--set` 路径/YAML 值或 API `overrides` |
+| `frozen_entry_config` | 回调在加载后改写了入口保留字段（`build`、`profiles`、`include`），检查报错回调与 `field` |
+| `template_cycle` | `.compose` 组合或 YAML `include` 出现循环引用 |
+| `plugin_load_error`、`plugin_init_error` | 本地插件 `path` 与相对导入、外部包安装状态、`module::callable` 工厂写法与 `options` |
 | `documentation_error` | 包名、`docs` 资源路径及 UTF-8 编码 |
-| `unknown_parser`、`unknown_renderer`、`unknown_layout`、`unknown_hook`、`wrong_hook_stage`、`unknown_style_set` | 同配置下的扩展目录及 Hook 所属阶段 |
-| `unknown_profile`、`unknown_build_option`、`invalid_queue` | Profile 名称、`build` 键名与队列列表类型 |
-| `template_cycle` | 模板组合或 YAML 引入出现循环 |
-| `invalid_profile` | profile 名称无效，或在 profile 内再次指定 `build.profile` |
-| `invalid_override` | `--set` 键路径、YAML 值或 API 覆盖映射无效 |
-| `frozen_entry_config` | 回调在加载后改写入口保留字段，请检查诊断中指出的回调和字段 |
-| `layout_conflict`、`invalid_page_boundary`、`missing_section` | 布局写入目标冲突、单元格/脚注内分页，或在无节容器中调用 `ctx.section.export` |
+| `extension_failed`、`io_error` | 按 `stage`、`extension` 与 `path` 定位失败回调或文件 I/O 错误 |
+| `invalid_ast`、`invalid_parser_result`、`invalid_renderer_result` | 沿 `field` 定位解析器、Hook、渲染器或延迟回调中结构有误的 Pandoc 节点 |
+| `invalid_docx`、`read_only_violation` | [DOCX 包校验](../extending/word-and-postprocess#docx-integrity)（含脚注图片关系）或 `read_only=True` Hook 返回了改动后的字节 |
+| `layout_conflict`、`invalid_page_boundary`、`missing_section` | 布局写入目标重叠、单元格/脚注内分页，或在无节容器中调用 `ctx.section.export` |
+
+#### 非阻断警告码（`.build.json` 中的 `warnings[]`）
+
+| 警告码 | 排查方向 |
+| --- | --- |
+| `invalid_image` | DOCX 内嵌图片为空、无法解码或 SVG 有误——原始字节已保留；根据 `field`（媒体部件）与 `message`（源文件）定位，并在 Word 或 PDF 中复核。详见[图片显示警告](./docx-options#picture-warnings)。 |

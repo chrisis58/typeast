@@ -60,7 +60,7 @@ Adapted from a [JOSS paper](https://doi.org/10.21105/joss.07110) under [CC BY 4.
 
 [Vision and design principles](https://chrisis58.github.io/typeast/guide/what-is-typeast#design-principles) · [Compose chapters](https://chrisis58.github.io/typeast/guide/writing-and-composition) · [Reuse YAML presets](https://chrisis58.github.io/typeast/guide/workspace-and-config#package-presets) · [Build a plugin](https://chrisis58.github.io/typeast/extending/plugin-tutorial) · [Contribute](https://github.com/chrisis58/typeast/blob/main/CONTRIBUTING.md)
 
-**Agent Native** — Agents can read the [docs index](https://chrisis58.github.io/typeast/llms.txt) or [full guide](https://chrisis58.github.io/typeast/llms-full.txt) and run `typeast check manuscript/main.md --json`. Authors can [review the changes in Word](https://chrisis58.github.io/typeast/builtins/git-review).
+**Agent Native** — Read the [AI agent workflow](https://chrisis58.github.io/typeast/guide/working-with-agents), fetch the [docs index](https://chrisis58.github.io/typeast/llms.txt) or [full guide](https://chrisis58.github.io/typeast/llms-full.txt), and run `typeast check manuscript/main.md --json`. Authors can [review the changes in Word](https://chrisis58.github.io/typeast/builtins/git-review).
 
 ## License
 

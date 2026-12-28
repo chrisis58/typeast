@@ -165,6 +165,7 @@ typeast inspect pipeline manuscript/main.md --profile draft --json
 
 | 分类 | 纯文本列头 | 含义 |
 | --- | --- | --- |
+| `inputs` | `INPUT`、`SUMMARY` | 内置 `git` 输入提供器及自定义 `@input_provider` 扩展 |
 | `parsers` | `PARSER`、`SUMMARY` | 内置 `markdown`（支持 `.compose` 链接）及插件解析器 |
 | `layouts` | `LAYOUT`、`SUMMARY` | 按名查询包含 `writes`、样式集依赖与完整帮助 |
 | `renderers` | `RENDERER`、`SUMMARY` | 别名显示目标映射，如 `note -> markdown` |
@@ -172,8 +173,8 @@ typeast inspect pipeline manuscript/main.md --profile draft --json
 | `styles` | `STYLE SET`、`STYLES`、`RENDERERS` | 样式数量及关联渲染器或 `global`（被布局引用时附加 `LAYOUTS` 列） |
 
 在 `--json` 模式下：
-- `inspect --json` 返回紧凑的 `parsers`、`renderers`、`aliases`、`layouts`、`styles` 与 `hooks` 数组。
-- 按名查询返回 `detail`，含 `kind`、`docs`（解析后的包内引用或 `null`）和 `documentation`（Markdown 正文、文档字符串或空串）。
+- `inspect --json` 返回紧凑的 `inputs`、`parsers`、`renderers`、`aliases`、`layouts`、`hooks` 与 `styles` 数组。
+- 按名查询返回 `detail`，含 `kind`、`docs`（解析后的包内引用或 `null`）、`cli`（声明的选项，如有）和 `documentation`（Markdown 正文、文档字符串或空串）。
 - `inspect styles NAME --json` 在 `detail.styles` 中按样式键给出类型、显示名与 Python 默认属性。
 
 ### 如何阅读 Rich 视图

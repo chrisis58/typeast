@@ -1,25 +1,25 @@
-# Metadata and CLI options
+# Metadata & CLI Options
 
-These APIs were introduced during development of `0.2.0a4`. Run the examples with a Typeast build that includes them.
+Every parser, renderer, layout, and lifecycle hook receives a read-only `Metadata` view at `ctx.meta`. Choose the right bucket based on who owns the value:
 
-Every parser, renderer, layout and lifecycle hook receives a `Metadata` view at `ctx.meta`. Choose a field by who owns its meaning.
-
-| What the extension needs | Where the author writes it | How to read it |
+| What the extension needs | Where the author writes it | How the extension reads it |
 | --- | --- | --- |
-| A title shared by several extensions | `title` | `ctx.meta.get("title")` |
-| A label specific to one renderer | `params.renderer.reading-note.label` | `ctx.meta.param("label", "Note")` |
-| A theme inherited from an enclosing template | `provide.theme.ink` | `ctx.meta.inject("theme.ink", default="black")` |
+| Document content shared by extensions | `title` | `ctx.meta.get("title")` |
+| Private setting for one extension | `params.renderer.reading-note.label` | `ctx.meta.param("label", "Note")` |
+| Setting inherited from an enclosing scope | `provide.theme.ink` | `ctx.meta.inject("theme.ink", default="black")` |
 
-## Declare a flag
+## Declare a typed CLI flag (`CliOption`)
 
-In a `combined` starter, open `src/` and find the renderer in `renderers.py`. This simplified version inserts an ordinary paragraph. The starter also applies a Word style.
+Attach `cli={...}` to any `@parser`, `@renderer`, `@layout`, or hook decorator to expose ergonomic long flags that write straight into that extension's `params` namespace:
 
 ```python
 from typeast import CliOption, renderer
 
-@renderer("reading-note", cli={
-    "--note-label": CliOption("label", metavar="TEXT", help="Default note label"),
-})
+
+@renderer(
+    "reading-note",
+    cli={"--note-label": CliOption("label", metavar="TEXT", help="Default note label")},
+)
 def render_note(ctx):
     fallback = ctx.meta.inject("reading.label", default="Note")
     label = ctx.meta.param("label", fallback)
@@ -29,7 +29,7 @@ def render_note(ctx):
     return [heading, *ctx.blocks]
 ```
 
-Register the function with `engine.register(render_note)` inside `Plugin.install(engine)`. The engine derives the destination from the decorator kind and name. The option key is relative to that destination. Each declaration maps one long option to a single value.
+Register `render_note` via `engine.register(render_note)` inside `Plugin.install(engine)`. Each `CliOption` maps one long flag to a relative key under `params.<kind>.<name>`:
 
 ```markdown
 ---
@@ -52,7 +52,7 @@ Which assumptions changed?
 :::
 ```
 
-With this entry, the first note displays **Review** by default and **Discussion** with either command below. The second always displays **Question**. Removing the private option lets the renderer use the inherited **Notes**.
+With this entry, the first note displays **Review** by default—or **Discussion** with either command below—while the second always displays **Question**. Removing the private `params` entry falls back to the inherited **Notes**:
 
 ```sh
 typeast publish manuscript/main.md --note-label Discussion
@@ -60,36 +60,45 @@ typeast publish manuscript/main.md --set params.renderer.reading-note.label=Disc
 typeast inspect renderers reading-note --json
 ```
 
-The same build from Python uses a regular mapping.
+From Python, pass the same structure in `overrides`:
 
 ```python
 from typeast.workspace import publish
 
-publish("manuscript/main.md", overrides={
-    "params": {"renderer": {"reading-note": {"label": "Discussion"}}},
-})
+publish(
+    "manuscript/main.md",
+    overrides={"params": {"renderer": {"reading-note": {"label": "Discussion"}}}},
+)
 ```
 
 ## Resolution rules
 
-- The four namespaces are `params.parser.NAME`, `params.renderer.NAME`, `params.layout.NAME` and `params.hook.NAME`. A parser and renderer named `markdown` have independent options. All hook stages share one registry. A template alias uses its resolved parser and renderer names.
-- Entry values follow the [workspace merge order](../guide/workspace-and-config). A selected profile overlays the entry, then run overrides apply. Repeated `--set` and declared flags are merged in command-line order. The last assignment to a leaf wins. An omitted flag contributes nothing.
-- At a child template or Div, direct local fields override entry defaults for that occurrence. An explicit local `params.<kind>.<name>` overrides the local shorthand. Put typed values in a leading [`.typeast-params` block](../builtins/markdown). Use `provide` when the intention is to pass values down the tree.
-- `ctx.meta` is a read-only snapshot of ordinary fields at the current node. Read a nested field with `ctx.meta["author"]["name"]`. Control fields such as `build`, `docx`, `profiles`, `params` and `provide` are excluded. Whole-document hooks see the entry. Edit `ctx.template` in a source hook and `ctx.ast` in an AST hook to affect later stages.
-- `param(key, default=None)` and `inject(key, *, default)` accept dotted paths. Missing keys use the fallback. Explicit `null`, `false`, zero and empty values survive. Field and parameter reads return independent values. Injected mappings are read-only and lists become tuples. The same source can inherit different values through different composition paths.
-- Explicit `--set` and Python `overrides` values must name a registered extension in the specified category. Typeast checks this before the first source hook. For example, `--set params.renderer.markdwon.label=Note` reports `unknown_renderer` at `params.renderer.markdwon`. A registered renderer or layout can receive defaults before its binding exists. If an explicit override still has no binding after `pre-render`, the build logs a warning and continues. Shared YAML presets and front matter may also hold defaults for extensions absent from the current workspace. All sources must follow the namespace structure.
+### Namespaces & precedence
 
-- A hook option never schedules its owner. An explicit override for an unscheduled hook fails before parsing. Inactive defaults may remain in a shared YAML file. Use `--skip-hook NAME` to remove a hook for one run, including appended publication steps.
+- **Four namespaces**: `params.parser.NAME`, `params.renderer.NAME`, `params.layout.NAME`, and `params.hook.NAME`. A parser and renderer sharing a name (like `markdown`) stay independent; all six hook stages share one namespace; template aliases use their resolved target names.
+- **Merge order**: Entry config follows [workspace precedence](../guide/workspace-and-config#configuration-precedence). Repeated `--set` and extension flags apply in command-line order (last leaf wins; omitted flags write nothing).
+- **Local bindings**: On a child template or Div, direct local attributes override entry defaults for that instance; an explicit local `params.<kind>.<name>` overrides the local shorthand. Put non-string types in a leading [`.typeast-params` block](../builtins/markdown).
 
-### Types and conflicts
+### Reading `ctx.meta`
 
-The `cli=` argument works on `@parser`, `@renderer`, `@layout` and all six hook decorators. Use `CliOption("style.weight", type=int, choices=(400, 700))` for a nested integer. Supported types are `str` (default), `int`, `float` and `bool`. Booleans take an explicit `true` or `false`. Strings such as `0123456` stay strings. `--set` parses YAML, so quote strings that resemble numbers or booleans inside its value.
+- `ctx.meta` is a read-only snapshot of ordinary fields (`ctx.meta["author"]["name"]`), excluding control keys (`build`, `docx`, `profiles`, `params`, `provide`). Whole-document hooks see the entry; edit `ctx.template` in `@pre_parse` or `ctx.ast` in AST hooks to propagate changes downstream.
+- `param(key, default=None)` and `inject(key, *, default)` accept dotted paths, fall back only on missing keys, and preserve explicit `null`, `false`, `0`, and `""`. Injected mappings are read-only and lists become tuples.
 
-A CLI declaration only converts its own flag. Validate domain constraints in the extension for values supplied through YAML or Python as well. Flags are unique across the registry. A duplicate flag or a conflict with a core option prevents registration. Use `typeast publish --help --config pyproject.toml` and `typeast inspect hooks git-review --json` to discover the mappings.
+### Validation & hook scheduling
 
-## Select content independently of publication
+- **Strict override checks**: Explicit `--set` or Python `overrides` must target a registered extension (e.g. a typo like `params.renderer.markdwon` fails early with `unknown_renderer`). If an overridden renderer/layout is still unbound after `pre-render`, Typeast logs a warning and continues. Shared YAML presets may safely retain defaults for extensions absent from the current workspace.
+- **Flags never schedule hooks**: Passing an option for an unscheduled hook fails before parsing; use `--skip-hook NAME` to remove a hook for one run.
 
-The built-in `git` input provider opens a revision. The [Git review hook](../builtins/git-review) declares `--diff-base` and `--diff-deletions`. A revision can also be checked or rendered without scheduling review.
+### Types & flag conflicts
+
+`CliOption` supports `str` (default, preserving leading zeros like `"0123456"`), `int`, `float`, and `bool` (explicit `true`/`false`), plus `choices=(...)` and dotted keys like `CliOption("style.weight", type=int, choices=(400, 700))`.
+
+- Always validate domain constraints inside the extension as well, since YAML and Python callers bypass CLI conversion.
+- Flag names must be globally unique across all extensions and core options. Discover active flags via `typeast publish --help --config pyproject.toml` or `typeast inspect <category> <name> --json`.
+
+## Document input providers (`@input_provider`)
+
+Input selection (`--input PROVIDER:SELECTOR`) is decoupled from publication hooks. For example, the built-in `git` input provider lets you inspect, check, render, or compare any commit—independently of [`git-review`](../builtins/git-review):
 
 ```sh
 typeast inspect inputs
@@ -98,11 +107,12 @@ typeast publish manuscript/main.md --input git:HEAD --diff-base HEAD~1
 typeast publish manuscript/main.md --skip-hook git-review
 ```
 
-For another input source, register a context manager. This example expects a second content tree under `editions/approved/` with the same relative paths for the entry and TOML file.
+Register a custom context manager with `@input_provider` to support additional content sources (e.g. archived editions):
 
 ```python
 from contextlib import contextmanager
 from typeast import BuildInput, input_provider, pre_publish
+
 
 @input_provider("edition")
 @contextmanager
@@ -112,16 +122,18 @@ def edition(original: BuildInput, selector: str):
     root = original.root / "editions" / selector
     yield original.relocate(root, provider="edition", identity=selector)
 
+
 @pre_publish("measure-edition", read_only=True)
 def measure_edition(ctx):
     previous = ctx.render_bytes(input="edition:approved", profile=ctx.profile)
     ctx.report["previous_bytes"] = len(previous)
     return ctx.data
 
-# In Plugin.install(engine)
+# In Plugin.install(engine):
 # engine.register(edition, measure_edition)
 ```
 
-The selected tree supplies content, its configuration and plugin options. Every factory and local import path must already be enabled on the host. Typeast resolves plugin code and publication paths against the original workspace. Temporary inputs stay open for the duration of the operation.
+Key guarantees:
 
-During `pre-publish`, `ctx.input` describes the active input and `ctx.input.original` describes the host. `ctx.render_bytes` starts an isolated render through `post-render` with the same run overrides and skipped hooks. It writes no files or report and never re-enters publication. Pass a [profile selector](../reference/python-api) to choose a profile using the other entry’s names. `ctx.state` is shared only by repeated invocations of the same pre-publish hook in this build.
+- The relocated tree supplies content, config, and plugin options, while plugin code and publication paths always resolve against the trusted host workspace (`ctx.input.original`).
+- During `pre-publish`, `ctx.render_bytes(...)` runs an isolated render through `post-render` (inheriting overrides and skipped hooks, writing no files or reports, never re-entering publication). Pass a [profile selector](../reference/python-api#workspace-expansion) if the other revision may define different profile names.

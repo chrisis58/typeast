@@ -19,15 +19,17 @@ description: 预览六页可编辑的 Word 论文，跟踪 CSV 数据如何生�
 
 <!-- @include: @/.vitepress/article.inc#sections -->
 
-[实现部分][image]给插图设置了 `#fig_files` 锚点。[应用示例章节][equation]用 `[](#fig_files)` 跨文件引用这幅图，并用下面的写法定义第一个公式。
+[实现部分][image]给插图设置了 `#fig_files` 锚点。[应用示例章节][equation]用 `[](#fig_files)` 跨文件引用该图，并在下方定义第一个公式。
 
 <!-- @include: @/.vitepress/article.inc#equation -->
 
-文章示例使用自身的 `cross-references` Hook 和 ID 前缀约定。新稿可以选用内置的 [`numbered-references`](/zh-CN/builtins/numbered-references)，由它根据结构识别目标，ID 可以直接取名为 `files` 或 `energy`。
+解析完成后，论文插件的 `cross-references` 遍历组合后的 Pandoc AST——即使先引用 `[](#eq_bos)` 后定义公式，也能生成带编号的跳转链接；重排章节时编号自动重算，公式在 Word 中仍可直接编辑。
 
-解析完成后，文章插件的 `cross-references` 遍历组合后的 Pandoc AST。即使正文先写 `[](#eq_bos)`，后面才定义公式，也能生成带编号的跳转链接；调整章节顺序时，图、表与公式编号全部自动重算，公式在 Word 中仍可编辑。
+::: tip 新稿可直接使用内置编号引用
+本示例沿用了自带前缀约定的 `cross-references` Hook。新建文稿可直接启用内置 [`numbered-references`](/zh-CN/builtins/numbered-references)，它会按 AST 结构自动识别图、表和公式，ID 直接写 `#files` 或 `#energy` 即可。
+:::
 
-参考文献与引用同样具备类 LaTeX 的自动排序与编号能力：入口文件声明了 `bibliography: paper.bib`、`csl: ../apa.csl` 和 `link-citations: true`，引擎内置的 Pandoc `--citeproc` 会自动格式化正文中的 `[@key]` 并按 CSL 规则排序生成文末 11 条文献。更换顺序编码 CSL 即可按首次引用顺序自动编号（`[1], [2]`）；如需超出 CSL 的定制规则（如中英文文献分组排序、严格缺漏校验或自定义引用样式），也可通过 `@post_parse` Hook 与自定义 `@renderer` 接管。
+参考文献同样沿用类 LaTeX 的体验：入口声明 `bibliography: paper.bib`、`csl: ../apa.csl` 与 `link-citations: true` 后，内置 Pandoc `--citeproc` 会自动格式化 `[@key]` 并排序生成文末 11 条文献。更换顺序编码 CSL 即可按首次引用顺序自动编号（`[1], [2]`）；遇到超出 CSL 的机构规则，也可通过 `@post_parse` 与 `@renderer` 接管。
 
 ## 从 CSV 生成 Word 表格
 
@@ -76,9 +78,7 @@ description: 预览六页可编辑的 Word 论文，跟踪 CSV 数据如何生�
 
 ## 在本地构建
 
-准备 [uv](https://docs.astral.sh/uv/) 和 Python 3.10 或更高版本。下面的命令按标签检出与预览对应的示例。工作区将 Typeast 锁定在 `0.2.0a2`，构建 DOCX 无需安装 Word。
-
-下列命令用于复现刚检出的固定版本，插件代码与锁文件需要配套使用。基于当前开发版创建工作区时，参见[元数据与命令行参数](../extending/metadata-and-cli)。要临时跳过审阅，可传入 `--skip-hook git-review`。
+准备 [uv](https://docs.astral.sh/uv/) 和 Python 3.10+。以下命令检出生成上方预览的固定示例标签（`typeast` 锁定在 `0.2.0a2`），构建 DOCX 无需安装 Word。
 
 ```sh
 <!-- @include: @/.vitepress/article.inc#clone -->
@@ -90,7 +90,11 @@ uv run --locked typeast publish manuscript/brief/index.md
 uv run --locked python tools/verify.py
 ```
 
-打开 `output/paper/MocoExtendProblem.docx` 和 `output/brief/GridPaths.docx` 查看成品。可以把 `inspect pipeline` 显示的计划与成品旁的 `.pipeline.md` 实际执行记录对照阅读。
+打开 `output/paper/MocoExtendProblem.docx` 和 `output/brief/GridPaths.docx` 查看成品，可把 `inspect pipeline` 的计划与成品旁的 `.pipeline.md` 实际执行记录对照阅读。
+
+::: info 固定示例版本与最新开发版
+上述检出将插件代码与锁文件配套固定，以确保预览可复现。基于最新版 Typeast 创建新工作区时，请参考[元数据与命令行参数](../extending/metadata-and-cli)，临时跳过审阅使用 `--skip-hook git-review`。
+:::
 
 ### 改一行数据
 
