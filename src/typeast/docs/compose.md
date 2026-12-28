@@ -17,7 +17,6 @@ The next chapter presents the results.
 - Give each link its own paragraph. Leave blank lines between links and surrounding text. Inline links, list items, quotes and table cells cannot host a composition.
 - Use a relative `.md` path from the containing file, without a URL scheme, query or fragment. An optional `#id` inside the braces names the instance. Keep IDs unique.
 - An ordinary `[Introduction](chapters/intro.md)` link stays clickable. A list of ordinary links stays a list. Code examples never load templates.
-- To migrate a chapter list, remove the parser declaration and list markers, add `{.compose}` after each link and separate paragraphs with blank lines.
 
 Children can compose more files. The entry's effective `build` queues apply to the whole document. A child uses its own queues when built independently.
 

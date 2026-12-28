@@ -129,10 +129,6 @@ typeast publish manuscript/chapters/next-steps.md
 
 Typeast searches upward from the template for the nearest `pyproject.toml` containing `[tool.typeast]` (or use `--config`).
 
-::: details Migrating from earlier 0.1 / pre-0.2 workspaces
-Move keys from `workspace.yml` into `[tool.typeast]`, remove `entry` (pass the template path on the CLI), and remove `validator` (move automatic checks into a [`@post_publish` hook](../extending/word-and-postprocess#document-checks)). If `HEAD` still uses the old format, pass `--skip-hook git-review` on the first build.
-:::
-
 ## Configuration precedence
 
 Settings merge deterministically from lowest to highest priority:

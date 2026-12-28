@@ -162,12 +162,12 @@ for call in data["rules"]:
 | `input.selector` | 无法打开输入且尚未取得版本标识时，记录请求值，例如 `HEAD~1` |
 | `input.role` | 调用嵌套渲染的 Hook 可选填的输入用途 |
 
-例如，旧章节仍声明了已移除的 `renderer` 字段。下面摘录的 `publish` 失败诊断指出了出错的[审阅基线](../builtins/git-review)和拒绝该字段的解析器。即使目标也是历史提交，这里的哈希仍指向出错的版本。
+假设[审阅基线](../builtins/git-review)中的某一章写了 `classes: chapter`。解析器要求该字段使用列表形式，例如 `classes: [chapter]`。这条 `publish` 诊断中的 `input.identity` 指向包含该错误的提交。
 
 ```json
 {
-  "code": "invalid_template",
-  "field": "renderer",
+  "code": "invalid_classes",
+  "field": "classes",
   "path": "manuscript/body.md",
   "stage": "parser",
   "extension": "composable-markdown",

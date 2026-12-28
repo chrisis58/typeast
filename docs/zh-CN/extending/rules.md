@@ -88,6 +88,24 @@ def align(ctx):
 
 节导出归入最近的有效分节标记，找不到标记时归入文档。`typeast inspect pipeline manuscript/main.md --final --json` 的 `sections` 列出延迟回调执行后保留的标记。静态检查 `check` 不执行 Transform。
 
+#### 在同一份文档中复用章节 {#chapter-reuse}
+
+在 `manuscript/chapter.md` 的文件头写入 `classes: [chapter]`。单独发布该章和在 `manuscript/main.md` 中[组合章节](/zh-CN/builtins/compose)时，`Div.chapter` 都能匹配。只给需要独立分节的那次引用加上外层 Div。
+
+```markdown
+引言。
+
+[随文引用](chapter.md){.compose}
+
+::: {.section page-break="before"}
+
+[独立章节](chapter.md){.compose}
+
+:::
+```
+
+第一次引用与引言共用一节，第二次引用另起一页。如果把外层 Div 的属性改为 `page-break="none"`，仍会产生连续分节。
+
 ### Layout
 
 用 `:root` 或文档级 Div 选择一个或多个完整的节。Layout 匹配和局部 `docx` 配置都不会创建分节。范围只覆盖节的一部分时，`partial_section` 会指出需要移动或补充分节标记的作用域。声明 `writes` 可以发现同一节内的写入冲突。详见[页面布局与节数据导出](/zh-CN/builtins/layout)。
@@ -180,38 +198,3 @@ typeast inspect pipeline manuscript/main.md --final --explain "Div.note" --json
 默认查询预览 `post-parse` 后的匹配。加上 [`--final`](../reference/cli#inspect-final) 后，Typeast 还会执行 `pre-render`、Transform 和延迟回调，再规划 Write 与 Layout。插件可能产生副作用。上例中可对照 `explain_post_parse` 和 `explain`，同一个 `Div.note` 在最终树上多了 `counted` 类，`post_parse_index` 指向原节点。两棵树的序号各自独立。
 
 查看候选的 `specificity`、`selected` 和 `reason`。落选原因包括被工作区规则覆盖（`builtin`）、选择器优先级较低（`lower_specificity`）、插件加载较早（`earlier_plugin`）。胜出的规则是该键唯一的匹配项（`only_match`）或优先级最高的匹配项（`highest_priority`）。`equal_priority` 表示并列且没有胜者。若实际规划时仍然并列，会报 `rule_conflict`。Write 和 Layout 的实际调用见[构建报告](../reference/build-report)。
-
-## 工作区迁移 {#migration}
-
-需要独立分节的章节，把 `renderer: chapter` 和 `layout: page-layout` 改成 `classes: [chapter, section, page-layout]`。对应的围栏 Div 写成 `::: {.chapter .section .page-layout}`。随文引用片段时，只保留 `chapter`。普通 Markdown 无需指定类名。
-
-`@layout` 已移除 `section` 和 `page_break` 参数。把分节请求移到 Transform。需要节前节后都换页时，用 `ctx.section.mark(page_break="all")`。页眉、页脚和页边距继续由 Layout 设置。
-
-| 现有需求 | 迁移方式 |
-| --- | --- |
-| 加载一组回调 | 在 [`[[tool.typeast.plugins]]`](../guide/workspace-and-config#local-plugins) 中声明插件工厂，在 `install(engine)` 中集中注册函数。文件和目录扫描入口已移除。 |
-| 同时选择解析器和格式 | 按需设置 `parser`，用 `classes` 描述内容，删除模板别名。 |
-| 等子节点就绪后修改章节正文 | 使用 `@transform("Div.chapter", when="leave")`。原地编辑 `ctx.node["c"][1]`，保留 Div 的 ID、类名和属性。仅原样返回正文的回调可以删除。 |
-| 为章节内的表格设置边框 | 使用 `@write(".chapter Table")` 修改 `ctx.native`，匹配时自动追踪表格。 |
-| 让每章另起一页 | 用 `.section` 搭配 `page-break="before"`，或在 `@transform("Div.chapter")` 中调用 `ctx.section.mark(page_break="before")`。用 `ctx.section.export(...)` 导出标题，在 Layout 中读取 `ctx.exports`。 |
-| 配置扩展专用参数 | 迁至 `params.transform.名称`、`params.write.名称` 或 `params.layout.名称`。同步修改 CLI 参数和 Python 覆盖值的路径。 |
-
-### 同一章既可内嵌，也可独立分节
-
-在 `manuscript/chapter.md` 只保留 `classes: [chapter]`，移除旧 Layout 的分节参数。在 `manuscript/main.md` 中只包裹需要独立分节的那次引用。第一次引用与引言共用一节，第二次引用另起一页。
-
-```markdown
-引言。
-
-[随文引用](chapter.md){.compose}
-
-::: {.section page-break="before"}
-
-[独立章节](chapter.md){.compose}
-
-:::
-```
-
-运行 `typeast inspect pipeline manuscript/main.md --final --json`。两次引用都应用章节规则，只有外层 Div 产生分节标记。通过 [Git 审阅](/zh-CN/builtins/git-review) 比较版本时，选择已经采用同一规则的基线，便于区分正文修改和分节结构变化。
-
-先用 `typeast inspect rules` 核对注册结果，再分别对单章和全文入口运行 `inspect pipeline` 和 `publish`。对照相同选择器下的样式、章内计数和分节页眉。

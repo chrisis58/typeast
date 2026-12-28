@@ -66,8 +66,8 @@ By default, review compares HEAD with the working tree. With a clean tree, the b
 
 If both SHAs match and no earlier writer could have changed the document, the hook skips baseline rendering and records `skipped: identical-commits`. Automatic review skips a missing repository, Git executable or initial commit. Use `--diff-deletions strike` to display deletions in red strikethrough instead of comments. Repeated queue entries share the first comparison and record `skipped: already-reviewed`.
 
-Both revisions must contain the entry and a TOML file with `[tool.typeast]` at the same repository-relative paths. Each revision uses its own settings from `pyproject.toml` or the file selected with `--config`. A missing file, missing table or invalid configuration stops review. To compare an older project, use a revision that has been migrated. While migrating the working tree, use `--skip-hook git-review` until HEAD contains the new configuration.
+Both revisions must contain the entry and a TOML file with `[tool.typeast]` at the same repository-relative paths. Each revision uses its own settings from `pyproject.toml` or the file selected with `--config`. A missing file, missing table or invalid configuration stops review.
 
 Both revisions use the current engine and plugin code with their own plugin `options`. Every historical `factory` and optional `path` must match a plugin enabled in the current workspace. Typeast never imports Python code from the snapshot.
 
-Working trees and Git snapshots follow the same template and hook rules. Only the entry's effective queue can schedule steps such as `svg-rasterize`. Review never splits old queues, converts named layout groups or promotes hooks from child templates. Invalid rendering settings fail both automatic and explicit reviews.
+Working trees and Git snapshots follow the same template and hook rules. Only the entry's effective queue can schedule steps such as `svg-rasterize`. Invalid rendering settings fail both automatic and explicit reviews.

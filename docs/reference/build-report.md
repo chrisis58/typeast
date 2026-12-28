@@ -162,12 +162,12 @@ When you use `--input`, look at the diagnostic's `input` alongside `path`. A pat
 | `input.selector` | Requested value, such as `HEAD~1`, when the input could not be opened and no identity is available |
 | `input.role` | Optional purpose of a nested input, supplied by the calling hook |
 
-For example, an old chapter may still declare a removed `renderer` field. This excerpt from a failed `publish` diagnostic identifies the [review baseline](../builtins/git-review) and the parser that rejected the field. Even when the target is another commit, the ID belongs to the failing input.
+Suppose a chapter in the [review baseline](../builtins/git-review) declares `classes: chapter`. The parser expects a list such as `classes: [chapter]`. In this `publish` diagnostic, `input.identity` identifies the commit containing the invalid value.
 
 ```json
 {
-  "code": "invalid_template",
-  "field": "renderer",
+  "code": "invalid_classes",
+  "field": "classes",
   "path": "manuscript/body.md",
   "stage": "parser",
   "extension": "composable-markdown",

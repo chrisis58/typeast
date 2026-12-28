@@ -1,4 +1,5 @@
 """Exercise the bilingual site examples against the installed distribution."""
+from importlib.resources import files
 import json
 from pathlib import Path
 import re
@@ -6,11 +7,15 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from zipfile import ZipFile
 
 from docx import Document
 from docx.enum.section import WD_SECTION
+from lxml import etree as ET
 
-from typeast.workspace import inspect_pipeline, publish
+from typeast import DiagnosticError
+from typeast.builtins.git_input import git
+from typeast.workspace import init_workspace, inspect_pipeline, publish
 
 
 DOCS = Path(__file__).resolve().parents[1] / 'docs'
@@ -43,15 +48,14 @@ class DocumentationTests(unittest.TestCase):
     def test_reuse_a_chapter_inline_and_in_its_own_section(self):
         for lang in ('', 'zh-CN'):
             with self.subTest(lang=lang), TemporaryDirectory() as temp:
-                root = Path(temp)
-                (root / 'pyproject.toml').write_text('[tool.typeast]\nsource-root = "manuscript"\n')
+                root = init_workspace('.', output_dir=temp, lang=lang or 'en')
                 source = root / 'manuscript/main.md'
-                source.parent.mkdir()
                 chapter = source.with_name('chapter.md')
                 chapter.write_text('---\nclasses: [chapter]\n---\nContent', encoding='utf8')
                 page = (DOCS / lang / 'extending/rules.md').read_text(encoding='utf8')
-                example, = snippets(page.split('{#migration}')[1], 'markdown')
+                example = snippets(page.split('{#chapter-reuse}')[1], 'markdown')[0]
                 source.write_text(example, encoding='utf8')
+
                 self.assertEqual(len(Document(publish(chapter)).sections), 1)
                 plan = inspect_pipeline(source, final=True, explain='Div.chapter')
                 self.assertEqual(len(plan['explain']), 2)
@@ -59,6 +63,57 @@ class DocumentationTests(unittest.TestCase):
                 doc = Document(publish(source))
                 self.assertEqual([s.start_type for s in doc.sections[1:]], [WD_SECTION.NEW_PAGE])
                 self.assertEqual([p.text for p in doc.paragraphs].count('Content'), 2)
+
+                source.write_text(example.split(':::')[0] + 'Closing paragraph.', encoding='utf8')
+                inline = Document(publish(source))
+                self.assertEqual(len(inline.sections), 1)
+                self.assertEqual(len(inline.paragraphs), 3)
+                self.assertEqual(inline.paragraphs[1].text, 'Content')
+
+    def test_git_review_examples_and_baseline_diagnostic(self):
+        for lang, help_file in [('', 'git-review.md'), ('zh-CN', 'git-review.zh-CN.md')]:
+            with self.subTest(lang=lang), TemporaryDirectory() as temp:
+                root = init_workspace('.', output_dir=temp, lang=lang or 'en')
+                guide = files('typeast').joinpath('docs', help_file).read_text(encoding='utf8')
+                entry = root / 'manuscript/layout.md'
+                config = snippets(guide, 'yaml')[0]
+                entry.write_text(f'---\n{config}---\n\n[Chapter](body.md){{.compose}}\n', encoding='utf8')
+                body = entry.with_name('body.md')
+                git(root, 'init', '-q')
+
+                def commit(classes, count):
+                    body.write_text(f'---\nclasses: {classes}\n---\n\nSamples: {count}\n', encoding='utf8')
+                    git(root, 'add', 'pyproject.toml', 'manuscript')
+                    git(root, '-c', 'user.name=Guide Test', '-c', 'user.email=guide@example.invalid',
+                        '-c', 'commit.gpgSign=false', 'commit', '-qm', 'Sample chapter')
+                    return git(root, 'rev-parse', 'HEAD').decode().strip()
+
+                invalid = commit('chapter', 3)
+                base = commit('[chapter]', 3)
+                target = commit('[chapter]', 5)
+                body.write_text('Uncommitted edit', encoding='utf8')
+                demo = root / 'review.py'
+                demo.write_text(snippets(guide, 'python')[0], encoding='utf8')
+                run_demo(entry.parent, demo)
+                output = root / 'output/layout.docx'
+                marked = Document(output)._element.xpath('.//w:r[w:rPr/w:highlight]/w:t/text()')
+                self.assertEqual(''.join(marked), '5')
+                with ZipFile(output) as package:
+                    comment, = ET.fromstring(package.read('word/comments.xml'))
+                    self.assertEqual(list(comment.itertext())[-1], '3')
+                report = json.loads(output.with_suffix('.build.json').read_bytes())
+                hook, = report['hooks']['pre-publish']
+                review = hook['git-review']['report']
+                self.assertEqual((review['base_commit'], review['target_commit']), (base, target))
+                self.assertEqual(review['changed_paragraphs'], 1)
+
+                page = (DOCS / lang / 'reference/build-report.md').read_text(encoding='utf8')
+                expected = json.loads(snippets(page.split('{#input-diagnostics}')[1], 'json')[0])
+                expected['input']['identity'] = invalid
+                with self.assertRaises(DiagnosticError) as caught:
+                    publish(entry, input='git:HEAD', overrides={'params': {'hook': {'git-review': {'base': 'HEAD~2'}}}})
+                actual = caught.exception.as_dict()
+                self.assertEqual({key: actual[key] for key in expected}, expected)
 
     def test_note_state_and_final_selection(self):
         for lang in ('', 'zh-CN'):

@@ -88,6 +88,24 @@ The [`section` Transform](/builtins/section) matches only `Div.section` and sets
 
 Exports belong to the nearest surviving mark, or the document if there is none. `typeast inspect pipeline manuscript/main.md --final --json` lists these marks under `sections` after deferred edits. Static `check` does not execute Transform.
 
+#### Reuse a chapter in one document {#chapter-reuse}
+
+Set `classes: [chapter]` in `manuscript/chapter.md`. The same `Div.chapter` selector matches when you publish the chapter on its own or [compose it](/builtins/compose) in `manuscript/main.md`. Wrap only the occurrence that needs its own section.
+
+```markdown
+Introduction.
+
+[Excerpt](chapter.md){.compose}
+
+::: {.section page-break="before"}
+
+[Full chapter](chapter.md){.compose}
+
+:::
+```
+
+The excerpt shares the introduction’s section. The full chapter starts on a new page. Setting `page-break="none"` on the wrapper would still create a continuous section.
+
 ### Layout
 
 Use `:root` or a document-level Div to format one or more complete sections. Neither a Layout match nor local `docx` options create breaks. If the range cuts through a section, `partial_section` identifies the scope to move or mark. Declare `writes` to detect conflicting changes on a section. See [page layout and section exports](/builtins/layout).
@@ -180,38 +198,3 @@ typeast inspect pipeline manuscript/main.md --final --explain "Div.note" --json
 The default query previews matches after `post-parse`. [`--final`](../reference/cli#inspect-final) also runs `pre-render`, Transform and deferred callbacks before planning Write and Layout. Plugins can have side effects. With the example above, compare `explain_post_parse` and `explain`. The same `Div.note` gains the `counted` class and its `post_parse_index` points back to the original node. Each tree numbers its nodes independently.
 
 Read `specificity`, `selected` and `reason` on each candidate. A rule can lose to a workspace rule (`builtin`), a more specific selector (`lower_specificity`) or a later plugin (`earlier_plugin`). The winner is the sole match for the key (`only_match`) or has `highest_priority`. A tie (`equal_priority`) has no winner. A tie during actual planning raises `rule_conflict`. See the [build report](../reference/build-report) for actual Write and Layout calls.
-
-## Migrating a workspace {#migration}
-
-Replace `renderer: chapter` and `layout: page-layout` with `classes: [chapter, section, page-layout]` for a chapter with its own section. The equivalent fenced Div starts with `::: {.chapter .section .page-layout}`. For an inline excerpt, keep just `chapter`. Ordinary Markdown needs no class.
-
-`@layout` no longer accepts `section` or `page_break`. Move the break request to Transform. To start a new page on both sides, use `ctx.section.mark(page_break="all")`. Keep header, footer and margin changes in Layout.
-
-| Existing task | How to migrate |
-| --- | --- |
-| Load a collection of callbacks | List the package factory in [`[[tool.typeast.plugins]]`](../guide/workspace-and-config#local-plugins). Register the functions together in `install(engine)`. File and directory scanning has been removed. |
-| Select a parser and formatting together | Set `parser` when needed and put semantic names in `classes`. Remove template aliases. |
-| Change chapter blocks after processing children | Use `@transform("Div.chapter", when="leave")`. Edit `ctx.node["c"][1]` to keep the Div’s ID, classes and attributes. Remove pass-through callbacks. |
-| Set table borders for one chapter | Use `@write(".chapter Table")` and edit `ctx.native`. Matching automatically tracks the table. |
-| Start each chapter on a new page | Add `.section` with `page-break="before"`, or call `ctx.section.mark(page_break="before")` from `@transform("Div.chapter")`. Export titles with `ctx.section.export(...)` and read `ctx.exports` in Layout. |
-| Configure a private option | Move it to `params.transform.NAME`, `params.write.NAME` or `params.layout.NAME`. Update CLI flags and Python overrides to use the new path. |
-
-### Reuse one chapter in two ways
-
-Keep `classes: [chapter]` on `manuscript/chapter.md`. Remove the old Layout break options. In `manuscript/main.md`, wrap only the occurrence that needs a separate section. The first copy shares a section with the introduction. The second starts a new page.
-
-```markdown
-Introduction.
-
-[Excerpt](chapter.md){.compose}
-
-::: {.section page-break="before"}
-
-[Full chapter](chapter.md){.compose}
-
-:::
-```
-
-Run `typeast inspect pipeline manuscript/main.md --final --json`. Both occurrences keep the chapter rules. Only the wrapper contributes a mark. When comparing versions with [Git review](/builtins/git-review), use a baseline that already follows these rules so that a change of section structure does not obscure text edits.
-
-Use `typeast inspect rules` to confirm registration. Run `inspect pipeline` and `publish` on a single chapter and on the assembled entry. Check that styles, per-chapter counts and section headers agree where the same selectors apply.

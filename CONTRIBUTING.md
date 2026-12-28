@@ -12,6 +12,9 @@ Use the [project’s vision and design principles](docs/guide/what-is-typeast.md
 2. Can a Pandoc node, an existing extension point or shared configuration express the idea? What recurring need would justify a new concept?
 3. How can an agent discover the project’s conventions, run the task and explain a failure? How can a person inspect the result and decide which changes to accept?
 4. Does the author retain control over the content? When the document can still be built faithfully, can a warning give the author enough information to review the result?
+5. Can a manuscript keep classes and attributes that no current rule uses?
+6. Which execution contract protects the AST, the mapping to Word objects or the DOCX package if this step fails?
+7. Can the plugin that owns an option choose its fallback, warning or error policy?
 
 ## Local development with uv
 

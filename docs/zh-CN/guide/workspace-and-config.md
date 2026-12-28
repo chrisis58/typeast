@@ -129,10 +129,6 @@ typeast publish manuscript/chapters/next-steps.md
 
 Typeast 从模板目录向上查找最近的含 `[tool.typeast]` 的 `pyproject.toml`（也可用 `--config` 显式指定）。
 
-::: details 从早期 0.1 / 0.2 早期工作区迁移
-将 `workspace.yml` 迁入 `[tool.typeast]`；删除 `entry`（在命令中直接传入模板路径）；删除 `validator`（将自动检查迁入 [`@post_publish` Hook](../extending/word-and-postprocess#document-checks)）。若 Git `HEAD` 仍使用旧格式，首次构建可加 `--skip-hook git-review`。
-:::
-
 ## 配置合并优先级
 
 配置按从低到高的确定顺序合并：

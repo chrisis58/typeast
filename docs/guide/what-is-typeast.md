@@ -31,6 +31,18 @@ For example, an embedded picture that Word can store may still render as an empt
 
 Domain-specific rules belong in plugins built on tools the community already knows. Plugins work directly on Pandoc's abstract syntax tree (AST) and distribute hook bundles as standard [YAML presets](./workspace-and-config#package-presets). New abstractions are introduced only when recurring needs cannot be expressed cleanly through existing interfaces.
 
+### Accept unfamiliar markup
+
+A manuscript can carry classes and attributes for several tools. If no rule matches `.editor-note`, Typeast leaves that class on the Pandoc node. A plugin can use it later. Reserved build fields and the shape of the AST still follow their documented contracts.
+
+### Enforce execution contracts
+
+The engine owns rule order, node mapping and DOCX integrity. It stops the build if a callback raises an exception, a Transform returns an invalid tree, or two exclusive [sections](/builtins/section) overlap. A callback may already have changed the document, so silently skipping a failed step could publish a partial edit.
+
+### Let plugins decide how to handle their own options
+
+A plugin defines its own parameters and content policies. For an invalid caption spacing value, the plugin can apply a default, issue a warning or raise an error. The same choice belongs to the citation plugin when a reference is missing. Keep these decisions close to the rule that uses the value.
+
 ### Design for people and agents together (Agent Native)
 
 Authors and AI agents should reproduce the same build from the same manuscript and configuration, trace every change to its source, and discuss the outcome—with the author deciding what to keep.

@@ -66,8 +66,8 @@ typeast inspect pipeline layout.md --input git:HEAD~1 --final --json
 
 当两个 SHA 一致且此前没有可能修改文档的写入步骤时，Hook 跳过基准渲染，报告记录 `skipped: identical-commits`。没有仓库、Git 命令或首个提交时，自动审阅会跳过。删除内容默认以批注展示，使用 `--diff-deletions strike` 可改成红色删除线。同一队列重复安排审阅时，后续调用记录 `skipped: already-reviewed`。
 
-基准和目标版本都必须在仓库内相同的相对路径下包含入口和带有 `[tool.typeast]` 的 TOML 文件。各版本分别读取自己的 `pyproject.toml` 或 `--config` 指定的文件。缺少文件、缺少配置表或配置无效都会中止审阅。比较旧项目时，请选择已迁移的提交作为基准或目标。工作树迁移后，在新配置提交到 HEAD 前，可用 `--skip-hook git-review` 跳过审阅。
+基准和目标版本都必须在仓库内相同的相对路径下包含入口和带有 `[tool.typeast]` 的 TOML 文件。各版本分别读取自己的 `pyproject.toml` 或 `--config` 指定的文件。缺少文件、缺少配置表或配置无效都会中止审阅。
 
 两个版本均使用当前引擎与插件代码，按各版本自己的 `options` 初始化。历史配置里的每个 `factory` 及可选的 `path` 都必须与当前工作区已启用的插件一致。Typeast 不会从快照导入 Python 代码。
 
-工作树与提交快照使用相同的模板语法和 Hook 队列规则。只有入口的有效队列能安排 `svg-rasterize` 等步骤。审阅不会拆分旧队列、转换命名布局或提升子模板中的 Hook。自动审阅和显式审阅遇到无效的渲染配置都会报错。
+工作树与提交快照使用相同的模板语法和 Hook 队列规则。只有入口的有效队列能安排 `svg-rasterize` 等步骤。自动审阅和显式审阅遇到无效的渲染配置都会报错。
