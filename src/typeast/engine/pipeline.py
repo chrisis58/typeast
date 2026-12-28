@@ -4,136 +4,26 @@ from collections.abc import Callable
 from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
-import json
 import os
 from pathlib import Path
-import re
-import shutil
-import subprocess
 from urllib.parse import quote, unquote, urlsplit
 
 from .diagnostics import DiagnosticError, extension_boundary
 from .execution import Execution, ExecutionTrace, emit_progress, extension_logger
 from .extensions import HOOK_KINDS, hook_registration
-from .html_blocks import normalize_col_tags, normalize_html_blocks
-from .html_images import normalize_html_images
+from .markdown_reader import Template, nodes
+from .source_parameters import ParameterLoader
 from .sources import SourceDiv, classes, source_name, take_source, with_source
 from .scopes import Scopes
 from .rules import Registration, RuleIndex, TransformPass
 from .selectors import select
-from .metadata import (build_metadata, local_parameters,
-                       merge_metadata, merge_parser_meta, metadata_mapping, resolve_metadata_includes, resolve_profile,
-                       same_value, to_meta, yaml_mapping)
+from .metadata import build_metadata, merge_metadata, merge_parser_meta, metadata_mapping, same_value, to_meta
 from .options import bind_options
 from .parameters import namespaces, view
 from .providers import Scope, provided
 from .styles import ResolvedStyles, StyleRegistry, StyleSet, explicit_style_keys
 from .resources import image_target, relative_image
 from .validation import validate_document
-
-PANDOC_FORMAT = "markdown+fenced_divs"
-FRONT_MATTER = re.compile(r"\A(?:[ \t]*\n)*---[ \t]*\n(?P<yaml>.*?)^(?:---|\.\.\.)[ \t]*(?:\n|\Z)", re.M | re.S)
-
-
-def pandoc_executable():
-    """Resolve the same executable for every frontend without mutating PATH."""
-    import pypandoc
-
-    try:
-        candidate = pypandoc.get_pandoc_path()
-    except OSError as error:
-        raise DiagnosticError("pandoc_unavailable", str(error),
-                              hint="Install pypandoc-binary or configure PYPANDOC_PANDOC.") from error
-    return str(Path(shutil.which(candidate) or candidate).resolve())
-
-
-def _run_pandoc(args, source_dir, data=None, *, fail_on_warnings=True):
-    flags = ["--fail-if-warnings"] if fail_on_warnings else []
-    process = subprocess.run(
-        [pandoc_executable(), *flags, *args], input=data, cwd=source_dir,
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False,
-    )
-    if process.returncode:
-        raise ValueError(process.stderr.decode("utf-8", errors="replace").strip())
-    return process
-
-
-def pandoc(args, source_dir, data=None, *, fail_on_warnings=True):
-    return _run_pandoc(args, source_dir, data, fail_on_warnings=fail_on_warnings).stdout
-
-
-def decode_markdown(data, directory):
-    """Decode a Pandoc document, skipping whole-tree rewrites it cannot need."""
-    kinds = set()
-
-    def record(node):
-        kind = node.get('t')
-        if isinstance(kind, str):
-            kinds.add(kind)
-        return node
-
-    tree = json.loads(data, object_hook=record)
-    if 'RawBlock' in kinds:
-        tree = normalize_html_blocks(tree, directory, pandoc)
-    # Raw HTML can produce images. Native images can also set data-docx-width.
-    if kinds.intersection(('RawBlock', 'RawInline', 'Image')):
-        tree = normalize_html_images(tree)
-    return tree
-
-
-def read_markdown(text, directory, *, fail_on_warnings=True):
-    """Keep reader diagnostics so a speculative read can be reused when clean."""
-    process = _run_pandoc(["-f", PANDOC_FORMAT, "-t", "json"], directory, normalize_col_tags(text).encode(),
-                          fail_on_warnings=fail_on_warnings)
-    return decode_markdown(process.stdout, directory), process.stderr
-
-
-def parse_markdown(text, directory, *, fail_on_warnings=True):
-    tree, _ = read_markdown(text, directory, fail_on_warnings=fail_on_warnings)
-    return tree
-
-
-def nodes(value, kind):
-    """Yield each matching Pandoc payload in document order, or None for a tag without c."""
-    if isinstance(value, dict):
-        if value.get("t") == kind:
-            yield value.get("c")
-        # Metadata maps have arbitrary keys. Only containers can hold more nodes.
-        children = value.values()
-    elif isinstance(value, list):
-        children = value
-    else:
-        return
-    for child in children:
-        if isinstance(child, (dict, list)):
-            yield from nodes(child, kind)
-
-
-@dataclass
-class Template:
-    path: Path
-    params: dict  # YAML values, excluding the parser field
-    body: str
-    parser: str | None = None
-    identifier: str | None = None
-
-    @classmethod
-    def load(cls, path, *, packages=None):
-        text = path.read_text(encoding="utf-8-sig")
-        header = FRONT_MATTER.match(text)
-        meta = {}
-        if header:
-            raw = header.group('yaml')
-            # A thematic break followed by ordinary prose is still Markdown.
-            if ':' not in raw and parse_markdown(header[0], path.parent)['blocks']:
-                header = None
-            else:
-                meta = resolve_metadata_includes(yaml_mapping(raw, path), path, packages=packages)
-        classes(meta, path)
-        if 'parser' in meta and (not isinstance(meta['parser'], str) or not meta['parser'].strip()):
-            raise DiagnosticError('invalid_parser', 'parser must be a nonempty name', field='parser', path=path)
-        parser = meta.pop('parser', None)
-        return cls(path, meta, text[header.end():] if header else text, parser=parser)
 
 
 @dataclass
@@ -150,6 +40,7 @@ class ParserContext(Execution):
     _load: Callable = field(repr=False)
     _parse: Callable = field(repr=False)
     _reference_dirs: dict = field(repr=False)
+    _source_path: Path | None = field(default=None, kw_only=True, repr=False, compare=False)
 
     def load_template(self, source, *, relative_to=None):
         """Load a relative path or copy a generated Template without running its build."""
@@ -376,34 +267,26 @@ class RenderPipeline:
         raise DiagnosticError("unknown_hook", f"build.{stage}: {message}", field=f"build.{stage}",
                               hint="Check the hook name and registered plugins with typeast inspect hooks.")
 
+    def _parameter_loader(self):
+        return ParameterLoader(packages=self._include_packages, profile=self.build_profile)
+
     def _load(self, path, *, child=False, overrides=None, profile=None):
-        """Load the a template and select its parser."""
+        """Load shared parameters, then select the extensions for this run."""
         self.notify(f"Read template: {path}")
+        template, selected = self._parameter_loader().load(
+            path, child=child, profile=self.effective_profile if child else profile, overrides=overrides)
         try:
-            template = Template.load(path, packages=self._include_packages)
-            if child:
-                template.params = self._child_parameters(template.params, path)
-            return self.resolve_template(self._resolve_template(template, child=child, overrides=overrides,
-                                                                profile=profile))
+            if not child:
+                self.effective_profile = selected
+                self._entry_params = namespaces(template.params, template.path)
+                self._select_runtime(template, overrides)
+            return self.resolve_template(template)
         except DiagnosticError as error:
             error.at(path)
             raise
-        except (ValueError, OSError) as exc:
-            raise DiagnosticError("template_io" if isinstance(exc, OSError) else "invalid_template",
-                                  str(exc), path=path, hint="Check the template path, frontmatter and includes.") from exc
-
-    def _child_parameters(self, params, path):
-        # A child may also be a standalone entry. Only the selected business
-        # parameters survive inclusion.
-        return local_parameters(params, self.effective_profile, path)
 
     def resolve_template(self, template):
         """Resolve structural fields after profile selection."""
-        if 'parser' in template.params:
-            template.parser = template.params.pop('parser')
-            if template.parser is None:
-                raise DiagnosticError('invalid_parser', 'parser must be a nonempty name',
-                                      field='parser', path=template.path)
         resolved = self._resolve_names(template)
         emit_progress(self._progress, 'template', template.path.name, path=template.path)
         return resolved
@@ -466,15 +349,6 @@ class RenderPipeline:
                                       path=template.path, field=f'params.hook.{name}',
                                       hint=f'Schedule {name!r} in build.{step.stage} or remove the override.')
 
-    def _resolve_template(self, template, *, child=False, overrides=None, profile=None):
-        if not child:
-            template.params, self.effective_profile = resolve_profile(
-                template.params, template.path, self.build_profile if profile is None else profile,
-                overrides=overrides, packages=self._include_packages)
-            self._entry_params = namespaces(template.params, template.path)
-            self._select_runtime(template, overrides)
-        return template
-
     def _hook_meta(self, name, fields, path):
         return view(fields, 'hook', name, Scope(provided(fields, path)), entry=namespaces(fields, path))
 
@@ -530,8 +404,9 @@ class RenderPipeline:
 
     def _load_input(self, path, source):
         if isinstance(source, Template):
-            params = self._child_parameters(deepcopy(source.params), path)
-            template = self.resolve_template(replace(source, params=params, path=path))
+            source = replace(source, params=deepcopy(source.params), path=path)
+            template, _ = self._parameter_loader().load(source, child=True, profile=self.effective_profile)
+            template = self.resolve_template(template)
         else:
             template = self._load(path, child=True)
         return template
@@ -603,7 +478,7 @@ class RenderPipeline:
                 return self._parse_input(child, (*parents, path), scope.child(*providers))
 
             ctx = ParserContext(template, self.effective_profile, self._load_input, parse_child,
-                                self._reference_dirs,
+                                self._reference_dirs, _source_path=None if parents else self._source,
                                 meta=meta, log=run.log, report=run.report)
             structural = {'parser': name, 'path': template.path}
             tree = self.parsers[name](ctx)

@@ -50,11 +50,11 @@ class ParserTests(unittest.TestCase):
                 self.assertEqual(plain(blocks[-1]), 'Included')
 
     def test_plain_docs_skip_html_rewrites_but_native_image_options_still_apply(self):
-        from typeast.engine import pipeline
+        from typeast.engine import markdown_reader as reader
         self.write('leaf.md', 'Text without HTML')
         entry = self.write('entry.md', '[Leaf](leaf.md){.compose}')
-        with patch.object(pipeline, 'normalize_html_blocks', wraps=pipeline.normalize_html_blocks) as blocks, \
-             patch.object(pipeline, 'normalize_html_images', wraps=pipeline.normalize_html_images) as images:
+        with patch.object(reader, 'normalize_html_blocks', wraps=reader.normalize_html_blocks) as blocks, \
+             patch.object(reader, 'normalize_html_images', wraps=reader.normalize_html_images) as images:
             RenderEngine().parse(entry)
             blocks.assert_not_called()
             images.assert_not_called()
@@ -82,12 +82,12 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(plain(blocks[1:]), 'Body\nBody')
 
     def test_literal_compose_uses_one_reader_and_never_loads_code_samples(self):
-        from typeast.engine import pipeline
+        from typeast.engine import markdown_reader as reader
         sample = '[Example](missing.md){.compose}'
         for body in ('    ' + sample, '```md\n' + sample + '\n```', '`' + sample + '`'):
             with self.subTest(body=body):
                 entry = self.write('example.md', body)
-                with patch.object(pipeline, '_run_pandoc', wraps=pipeline._run_pandoc) as read:
+                with patch.object(reader, '_run_pandoc', wraps=reader._run_pandoc) as read:
                     tree = RenderEngine().parse(entry)
                 read.assert_called_once()
                 self.assertIn(sample, plain(tree['blocks']))

@@ -228,6 +228,8 @@ The node keeps its ID, class and string attribute. A rule such as `@transform("D
 - Each inserted source carries its own path and options in memory. Source paths and option dictionaries stay outside Pandoc’s block JSON. Use `provide` and `ctx.meta.inject()` for shared values.
 - Use `::: page-layout` to group sections under a [page layout](layout.md). Composition links work inside other semantic Divs too.
 
+Static checks with `typeast.read_source_parameters(source)` and builds use the same parameter loader. Both visit a Div before its children and resolve a nested `typeast.context.source` relative to the enclosing source. A duplicate parameter in a nested Div reports `invalid_params` at that source. The next sibling uses its own enclosing source. A `.compose` link still resolves relative to the Markdown file containing it.
+
 ## HTML and resource paths
 
 A standalone HTML image becomes a paragraph with an `Image`. Here the width in the AST is `6cm`. The HTML preview can still use `320` pixels.
@@ -247,6 +249,7 @@ Choose the entry point by how much of the document you have.
 | Task | API |
 | --- | --- |
 | Read a Markdown string | `typeast.engine.parse_markdown(text, directory)` returns a Pandoc document. It processes supported HTML. A `.compose` link stays a `Link` because the fragment reader does not load templates. |
+| Read parameters for a single file | `typeast.read_source_parameters(source)` returns the file and local Div declarations as `(path, fields)` pairs. Pass a loaded template and its Pandoc document as `read_source_parameters(template, tree)` to reuse the AST. The reader preserves parameter blocks and composition links. It creates no render index and runs no build callbacks. |
 | Parse a complete manuscript | Use `engine.parse(source)` to load the entry, apply the selected parser and inspect the assembled blocks. |
 | Parse one child in a custom parser | Call `child = ctx.load_template("parts/method.md")` and `ctx.parse(child)`. The child runs its selected parser. Its own build queues stay inactive. |
 | Assemble a list of chapters | Return `assemble(ctx, children)` from your parser. Import `assemble` from `typeast.builtins`. It retains the children’s scopes, resources and layout. See [custom lists](compose.md#custom-lists). |

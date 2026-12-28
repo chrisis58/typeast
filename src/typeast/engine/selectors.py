@@ -139,20 +139,25 @@ def compile_selector(text):
             pos += 1
 
 
+def child_slots(items):
+    """Yield each content node with its slot, through Pandoc arrays and citation maps."""
+    entries = enumerate(items) if isinstance(items, list) else items.items()
+    for key, item in entries:
+        if isinstance(item, dict) and 't' in item:
+            if is_content(item):
+                yield items, key, item
+        elif isinstance(item, (list, dict)):
+            yield from child_slots(item)
+
+
 def children(value):
     """Yield immediate tagged children, including inlines in citations and table cells."""
-    if isinstance(value, list):
-        for item in value:
-            if isinstance(item, (dict, list)):
-                yield from children(item)
-    elif isinstance(value, dict):
-        if 't' in value:
-            if is_content(value):
-                yield value
-        else:
-            for item in value.values():
-                if isinstance(item, (dict, list)):
-                    yield from children(item)
+    if isinstance(value, dict) and 't' in value:
+        if is_content(value):
+            yield value
+    elif isinstance(value, (list, dict)):
+        for _, _, node in child_slots(value):
+            yield node
 
 
 @dataclass(slots=True, eq=False)

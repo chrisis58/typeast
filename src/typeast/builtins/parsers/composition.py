@@ -5,9 +5,8 @@ import re
 from urllib.parse import unquote, urlsplit
 
 from typeast.engine import Template, nodes
-from typeast.engine.sources import div_parameters
 from typeast.engine.diagnostics import DiagnosticError
-from typeast.engine.pipeline import read_markdown
+from typeast.engine.markdown_reader import read_markdown
 
 
 COMPOSABLE_MARKDOWN = "composable-markdown"
@@ -58,7 +57,7 @@ def _directive(block):
     return None
 
 
-def directives(blocks, source, *, providers=None, profile=None):
+def directives(blocks, source, *, providers=(), local=None):
     """Only whole paragraphs in document flow can be replaced by blocks."""
     for block in blocks:
         link = _directive(block)
@@ -68,14 +67,10 @@ def directives(blocks, source, *, providers=None, profile=None):
                 raise DiagnosticError('invalid_template', 'Expected {.compose} with an optional #id', path=source)
             yield block, _target(target, source), link, providers
         elif block['t'] == 'Div':
-            # Graph discovery only needs paths. Resolve each lexical scope once
-            # on the joint tree, before its child parsers run.
             layers = providers
-            if layers is not None:
-                values = div_parameters(block, source, profile)
-                if values.get('provide'):
-                    layers = (*layers, values['provide'])
-            yield from directives(block['c'][1], source, providers=layers, profile=profile)
+            if local and (values := local.get(id(block))):
+                layers = (*layers, values)
+            yield from directives(block['c'][1], source, providers=layers, local=local)
         elif any('compose' in attr[1] for attr, _, _ in nodes(block, 'Link')):
             raise DiagnosticError('invalid_template', 'A .compose link must occupy its own paragraph '
                                   'at document level or inside a Div', path=source,

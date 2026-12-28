@@ -121,13 +121,15 @@ class WorkspaceEngine(RenderEngine):
             error.at(where)
             raise
 
-    def _resolve_template(self, template, *, child=False, overrides=None, profile=None):
-        if not child and template.path.resolve() == self.entry:
-            params = merge_entry_defaults(template.params, self.root, self.config, packages=self._include_packages)
-            # Only an entry or its selected profile chooses the parser.
-            params.pop('parser', None)
-            template.params = params
-        return super()._resolve_template(template, child=child, overrides=overrides, profile=profile)
+    def _parameter_loader(self):
+        return replace(super()._parameter_loader(), defaults=self._entry_defaults)
+
+    def _entry_defaults(self, template):
+        if template.path != self.entry:
+            return template.params
+        params = merge_entry_defaults(template.params, self.root, self.config, packages=self._include_packages)
+        # Only an entry or its selected profile chooses the parser.
+        return {k: v for k, v in params.items() if k != 'parser'}
 
     def _load(self, path, *, child=False, overrides=None, profile=None):
         template = super()._load(path, child=child, overrides=overrides, profile=profile)

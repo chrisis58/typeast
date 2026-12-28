@@ -13,11 +13,9 @@ from .layouts import LayoutContext
 from .metadata import parse_yaml_metadata, plain
 from .options import CliOption
 from .parameters import Metadata
-from .pipeline import (
-    FRONT_MATTER, PANDOC_FORMAT, ParserContext, PostParseContext, PreParseContext, PreRenderContext,
-    RenderPipeline, Template, nodes, pandoc,
-    pandoc_executable, parse_markdown,
-)
+from .markdown_reader import FRONT_MATTER, PANDOC_FORMAT, Template, nodes, pandoc, pandoc_executable, parse_markdown
+from .pipeline import ParserContext, PostParseContext, PreParseContext, PreRenderContext, RenderPipeline
+from .source_parameters import read_source_parameters
 from .postpublish import PostPublishContext, PostPublishResult
 from .rules import TransformContext, WriteContext
 from .selectors import select

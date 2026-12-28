@@ -1,0 +1,568 @@
+"""Read declarations for static checks without consuming a template, a tree or a build."""
+from copy import deepcopy
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+from typeast import (DiagnosticError, RenderEngine, RenderPipeline, Template, parser, post_parse,
+                     read_source_parameters, transform)
+from typeast.engine import parse_markdown
+from typeast.workspace import WorkspaceEngine, init_workspace
+
+
+class SourceParameterTests(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+
+    def write(self, name, text):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding='utf-8')
+        return path
+
+    def test_standalone_file_is_not_a_build_or_a_composition(self):
+        self.write('settings.yml', 'database: [a.json, b.json]\ntitle: Shared\n')
+        source = self.write('main.md', '''---
+include: settings.yml::database
+parser: not-installed
+classes: [chapter]
+build: {pre-parse: [not-installed]}
+---
+[Unresolved](absent.md){.compose}
+
+::: {#wrapper .note}
+A class and ID alone do not declare parameters.
+:::
+
+::: {.note database="notes.json"}
+Text
+:::
+''')
+        self.assertEqual(read_source_parameters(str(source)), (
+            (source, {'database': ['a.json', 'b.json'], 'classes': ['chapter'],
+                      'build': {'pre-parse': ['not-installed']}}),
+            (source, {'database': 'notes.json'}),
+        ))
+        self.assertEqual(read_source_parameters(self.write('empty.md', '')), ((self.root / 'empty.md', {}),))
+
+    def test_nested_lexical_sources_follow_parent_paths_then_restore_siblings(self):
+        source = self.write('main.md', '''---
+typeast: {context: {source: book/main.md}, extra: true}
+database: main.json
+---
+::::: {.group label="outer"}
+
+~~~{.yaml .typeast-params}
+typeast: {context: {source: parts/chapter.md}}
+database: [chapter.json]
+~~~
+
+::: {.plain}
+
+::: {.inner}
+~~~{.yaml .typeast-params}
+typeast: {context: {source: ../appendix.md}}
+database: appendix.json
+~~~
+
+Inner
+:::
+
+:::
+
+> ::: {.source database="quote.json"}
+> Quote
+> :::
+
+:::::
+
+::: {.source database="final.json"}
+End
+:::
+''')
+        root = self.root / 'book/main.md'
+        chapter = self.root / 'book/parts/chapter.md'
+        self.assertEqual(read_source_parameters(source), (
+            (root, {'database': 'main.json', 'typeast': {'extra': True}}),
+            (chapter, {'label': 'outer', 'database': ['chapter.json']}),
+            (self.root / 'book/appendix.md', {'database': 'appendix.json'}),
+            (chapter, {'database': 'quote.json'}),
+            (root, {'database': 'final.json'}),
+        ))
+
+    def test_reuse_template_and_ast_without_any_mutation_or_extra_read(self):
+        template = Template(self.root / 'virtual.md', {
+            'profiles': {'draft': {'title': 'Draft'}}, 'build': {'profile': 'draft'},
+            'database': ['main.json'],
+        }, '''::: {.box level="1"}
+~~~{.yaml .typeast-params}
+database: [inner.json]
+provide: {ink: blue}
+profiles:
+  draft:
+    level: 0
+    params: {write: {borders: {enabled: false, color: null}}}
+~~~
+
+Example
+:::
+''')
+        tree = parse_markdown(template.body, self.root)
+        tree['meta']['ignored'] = {'t': 'MetaString', 'c': 'Not frontmatter'}
+        before = deepcopy((template, tree))
+        with (patch('typeast.engine.source_parameters.parse_markdown', side_effect=AssertionError),
+              patch.object(Template, 'load', side_effect=AssertionError)):
+            values = read_source_parameters(template, tree, overrides={'title': 'Proof'})
+            self.assertEqual(values[0][1]['title'], 'Proof')
+            inner = values[1][1]
+            self.assertEqual(inner['level'], 0)
+            self.assertEqual(inner['params']['write']['borders'], {'enabled': False, 'color': None})
+            values[0][1]['database'].append('extra')
+            inner['database'].clear()
+            base = read_source_parameters(template, tree, profile=lambda names: None)
+            self.assertEqual(base[0][1], {'build': {}, 'database': ['main.json']})
+            self.assertEqual(base[1][1], {'level': '1', 'database': ['inner.json'], 'provide': {'ink': 'blue'}})
+        self.assertEqual((template, tree), before)
+
+    def test_paths_and_local_overlays_agree_with_rule_execution(self):
+        source = self.write('main.md', '''---
+database: base.json
+profiles: {draft: {database: review.json}}
+---
+:::: {.part database="local.json"}
+~~~{.yaml .typeast-params}
+typeast: {context: {source: parts/one.md}}
+profiles: {draft: {database: notes.json}}
+~~~
+
+A footnote.[^data]
+
+::::
+
+[^data]:
+    ::: {.part database="footnote.json"}
+
+    Footnote
+
+    :::
+''')
+        seen = []
+
+        @transform(':root, Div.part')
+        def collect(ctx):
+            seen.append((ctx.path, ctx.meta.get('database')))
+
+        engine = RenderEngine(collect)
+        options = {'overrides': {'build': {'profile': 'draft'}}}
+        fields = read_source_parameters(source, engine=engine, **options)
+        self.assertEqual(seen, [])
+        self.assertEqual([values['database'] for _, values in fields],
+                         ['review.json', 'notes.json', 'footnote.json'])
+        engine.render(source, **options)
+        self.assertEqual(seen, [(path, values['database']) for path, values in fields])
+
+    def test_typed_values_and_source_paths_agree_across_nested_and_sibling_scopes(self):
+        source = self.write('main.md', '''---
+typeast: {context: {source: book/root.md}}
+provide: {ink: gray}
+params: {transform: {collect: {weight: 1}}}
+profiles: {proof: {filters: [entry]}}
+---
+:::: {.part}
+~~~typeast-params
+typeast: {context: {source: chapters/body.md}}
+provide: {ink: blue}
+profiles:
+  proof:
+    filters: [false, null, 0]
+    params: {transform: {collect: {weight: 0}}}
+~~~
+
+::: {.part filters="base"}
+~~~typeast-params
+profiles:
+  proof:
+    filters: [inner]
+    typeast: {context: {source: ../tail.md}}
+~~~
+
+Inside
+:::
+
+::::
+
+::: {.part filters="end"}
+After
+:::
+''')
+        visits = []
+
+        @transform(':root, Div.part')
+        def collect(ctx):
+            visits.append((ctx.path, ctx.meta['filters'], ctx.meta.param('weight'),
+                           ctx.meta.inject('ink', default=None)))
+
+        options = {'profile': 'proof', 'overrides': {'filters': ['override']}}
+        fields = read_source_parameters(source, **options)
+        root = self.root / 'book/root.md'
+        self.assertEqual([(path, d['filters']) for path, d in fields], [
+            (root, ['override']), (self.root / 'book/chapters/body.md', [False, None, 0]),
+            (self.root / 'book/tail.md', ['inner']), (root, 'end'),
+        ])
+        RenderEngine(collect).render(source, **options)
+        self.assertEqual([(p, value) for p, value, _, _ in visits], [(p, d['filters']) for p, d in fields])
+        self.assertEqual([(weight, ink) for _, _, weight, ink in visits],
+                         [(1, 'gray'), (0, 'blue'), (0, 'blue'), (1, 'gray')])
+        # Static dictionaries contain only local declarations, without inherited defaults.
+        self.assertNotIn('params', fields[2][1])
+        self.assertNotIn('provide', fields[2][1])
+
+    def test_entry_load_failures_share_structured_diagnostics(self):
+        engine = RenderEngine()
+        for yaml, options, code, field in [
+            ('include: absent.yml', {}, 'invalid_template', None),
+            ('provide: {bad.key: true}', {}, 'invalid_params', 'provide'),
+            ('params: {layout: {toc: []}}', {}, 'invalid_params', 'params.layout.toc'),
+            ('typeast: []', {}, 'invalid_source', 'typeast'),
+            ('title: text', {'profile': 'missing'}, 'unknown_profile', 'profiles'),
+            ('title: text', {'overrides': {'parser': None}}, 'invalid_parser', 'parser'),
+            ('title: text', {'overrides': {'classes': 'oops'}}, 'invalid_classes', 'classes'),
+        ]:
+            with self.subTest(yaml=yaml, options=options):
+                source = self.write('main.md', '---\n' + yaml + '\n---\nBody')
+                self.assert_same_diagnostic(source, engine, code, source, field, **options)
+
+    def assert_same_diagnostic(self, source, engine, code, path, field, **options):
+        diagnostics = []
+        for read in (read_source_parameters, engine.parse, engine.render):
+            with self.assertRaises(DiagnosticError) as caught:
+                read(source, **options)
+            diagnostics.append(caught.exception.as_dict())
+        self.assertEqual(diagnostics[1:], diagnostics[:1] * 2)
+        error = diagnostics[0]
+        self.assertEqual((error['code'], error['path'], error['field']), (code, str(path), field))
+
+    def test_duplicate_fields_and_invalid_providers_use_the_enclosing_source(self):
+        engine = RenderEngine()
+        outer = self.root / 'parts/one.md'
+        document = '''---
+profiles: {proof: {}}
+---
+::::: {.part}
+
+~~~{.yaml .typeast-params}
+profiles:
+  proof:
+    typeast: {context: {source: parts/one.md}}
+~~~
+
+:::: wrapper
+
+::: {.part database="child.json"}
+
+~~~{.yaml .typeast-params}
+OPTIONS
+~~~
+
+Inner
+:::
+
+::::
+
+:::::
+'''
+        for options, code, field in [
+            ('database: duplicate.json', 'invalid_params', 'typeast-params'),
+            ('provide: {bad.key: true}', 'invalid_params', 'typeast-params'),
+            ('params: {write: {bad: []}}', 'invalid_params', 'params.write.bad'),
+            ('bad: [', 'invalid_params', 'typeast-params'),
+            ('typeast: {context: {source: false}}', 'invalid_source', 'typeast.context.source'),
+            ('typeast: {context: []}', 'invalid_source', 'typeast.context'),
+            (r'typeast: {context: {source: "invalid\0name"}}', 'invalid_source', 'typeast.context.source'),
+        ]:
+            with self.subTest(options=options):
+                source = self.write('main.md', document.replace('OPTIONS', options))
+                self.assert_same_diagnostic(source, engine, code, outer, field, profile='proof')
+
+    def test_outer_scope_error_precedes_a_later_invalid_parameter_block(self):
+        source = self.write('main.md', ''':::: outer
+~~~typeast-params
+typeast: {context: {source: sub/part.md}}
+params: {unknown: {}}
+~~~
+
+::: inner
+~~~typeast-params
+bad: [
+~~~
+:::
+
+::::
+''')
+        for read in (read_source_parameters, RenderEngine().render):
+            with self.subTest(read=read), self.assertRaises(DiagnosticError) as caught:
+                read(source)
+            error = caught.exception
+            self.assertEqual((error.code, error.path, error.field),
+                             ('invalid_params', str(self.root / 'sub/part.md'), 'params.unknown'))
+
+    def test_static_walk_never_builds_node_frames_or_changes_an_invalid_tree(self):
+        template = Template(self.root / 'main.md', {}, '')
+        tree = parse_markdown('''::: note
+~~~typeast-params
+label: First
+~~~
+
+Body
+:::
+
+::: other
+~~~typeast-params
+label: Second
+~~~
+
+More
+:::
+''', self.root)
+        original = deepcopy(tree)
+        with (patch.object(RenderPipeline, '__init__', side_effect=AssertionError('created a pipeline')),
+              patch('typeast.engine.scopes.NodeScope', side_effect=AssertionError('created a render frame'))):
+            fields = read_source_parameters(template, tree)
+            self.assertEqual([d.get('label') for _, d in fields], [None, 'First', 'Second'])
+            self.assertEqual(tree, original)
+            tree['blocks'][1]['c'][1][0]['c'][1] = 'bad: ['
+            before_error = deepcopy(tree)
+            with self.assertRaises(DiagnosticError):
+                read_source_parameters(template, tree)
+            self.assertEqual(tree, before_error)
+
+    def test_nested_diagnostics_in_a_composed_file_keep_the_local_source(self):
+        part = self.write('parts/chapter.md', ''':::: {.part}
+~~~typeast-params
+typeast: {context: {source: nested/section.md}}
+~~~
+
+::: {.inner database="default.json"}
+~~~typeast-params
+database: duplicate.json
+~~~
+
+Inner
+:::
+
+::::
+''')
+        entry = self.write('main.md', '[Chapter](parts/chapter.md){.compose}')
+        with self.assertRaises(DiagnosticError) as static:
+            read_source_parameters(part)
+        with self.assertRaises(DiagnosticError) as live:
+            RenderEngine().render(entry)
+        self.assertEqual(static.exception.path, str(self.root / 'parts/nested/section.md'))
+        for field in ('code', 'path', 'field', 'message', 'hint'):
+            self.assertEqual(getattr(live.exception, field), getattr(static.exception, field))
+
+    def test_custom_parser_providers_follow_scopes_but_links_use_the_physical_source(self):
+        calls = []
+
+        @parser('leaf')
+        def custom(ctx):
+            calls.append((ctx.template.path, ctx.meta.inject('ink', default=None)))
+            return parse_markdown(ctx.template.body, ctx.template.path.parent)
+
+        leaf = self.write('leaf.md', '---\nparser: leaf\n---\nLeaf')
+        body = '''---
+typeast: {context: {source: book/main.md}}
+provide: {ink: black}
+---
+:::: outer
+~~~typeast-params
+typeast: {context: {source: parts/body.md}}
+provide: {ink: blue}
+~~~
+
+::: {.inner label="default"}
+~~~typeast-params
+weight: 2
+~~~
+
+[Inside](leaf.md){.compose}
+:::
+
+::::
+
+[Outside](leaf.md){.compose}
+'''
+        entry = self.write('main.md', body)
+        engine = RenderEngine(custom)
+        fields = read_source_parameters(entry, engine=engine)
+        self.assertEqual(calls, [])
+        self.assertEqual(fields[-1][0], self.root / 'book/parts/body.md')
+        engine.render(entry)
+        self.assertEqual(calls, [(leaf, 'blue'), (leaf, 'black')])
+        self.write('main.md', body.replace('weight: 2', 'label: duplicate'))
+        with self.assertRaises(DiagnosticError) as static:
+            read_source_parameters(entry)
+        with self.assertRaises(DiagnosticError) as live:
+            engine.parse(entry)
+        self.assertEqual(static.exception.path, str(fields[-1][0]))
+        for field in ('code', 'path', 'field', 'message', 'hint'):
+            self.assertEqual(getattr(live.exception, field), getattr(static.exception, field))
+
+    def test_existing_engine_retains_its_queues_state_trace_and_effective_profile(self):
+        calls = []
+
+        @post_parse('observe')
+        def observe(ctx):
+            calls.append('hook')
+
+        @transform(':root')
+        def count(ctx):
+            calls.append('rule')
+            ctx.state['visited'] = True
+
+        engine = RenderEngine(observe, count)
+        source = self.write('file.md', '''---
+build: {post-parse: [observe]}
+profiles: {preview: {title: Preview}, full: {title: Full}}
+---
+One
+''')
+        engine.render(source, profile='full')
+        engine.build_profile = 'preview'
+        trace, scopes, state = engine.trace, engine.scopes, engine.state
+        result = read_source_parameters(source, engine=engine)
+        self.assertEqual(result[0][1], {'build': {'post-parse': ['observe']}, 'title': 'Preview'})
+        self.assertEqual(read_source_parameters(source, engine=engine, profile='full')[0][1]['title'], 'Full')
+        self.assertEqual(calls, ['hook', 'rule'])
+        self.assertIs(engine.trace, trace)
+        self.assertIs(engine.scopes, scopes)
+        self.assertIs(engine.state, state)
+        self.assertTrue(engine.state['visited'])
+        self.assertEqual(engine.effective_profile, 'full')
+        self.assertEqual(engine.build_profile, 'preview')
+
+    def test_workspace_defaults_local_packages_and_profile_selection(self):
+        init_workspace('.', output_dir=self.root)
+        self.write('pyproject.toml', '[tool.typeast]\ndefaults = "common.yml"\n'
+                   'plugins = [{factory = "notes::Plugin", path = "src"}]\n')
+        self.write('src/notes/__init__.py', 'class Plugin:\n    def __init__(self, root, options): pass\n')
+        self.write('src/notes/common.yml', 'title: Shared\nlanguage: en\n')
+        self.write('common.yml', 'include: notes::common.yml\nbuild: {profile: draft}\n'
+                   'profiles: {draft: {title: Draft}}\n')
+        entry = self.write('manuscript/main.md', '''---
+language: fr
+---
+::: note
+~~~{.yaml .typeast-params}
+profiles: {draft: {enabled: false}}
+~~~
+:::
+''')
+        other = self.write('other.md', '---\ninclude: notes::common.yml::language\n---\nOther')
+        engine = WorkspaceEngine(self.root, entry)
+        root, local = read_source_parameters(entry, engine=engine)
+        self.assertEqual(root, (entry, {'language': 'fr', 'title': 'Draft', 'build': {}}))
+        self.assertEqual(local, (entry, {'enabled': False}))
+        self.assertEqual(read_source_parameters(other, engine=engine), ((other, {'language': 'en'}),))
+        self.assertIsNone(engine.effective_profile)
+        self.assertIsNone(engine.output_filename)
+        self.assertFalse((self.root / 'output/main.docx').exists())
+        visits = []
+
+        @transform(':root, Div.note')
+        def collect(ctx):
+            visits.append((ctx.path, dict(ctx.meta)))
+
+        engine.register(collect)
+        engine.render(entry)
+        self.assertEqual(engine.effective_profile, 'draft')
+        self.assertEqual(visits, [(entry, {'title': root[1]['title'], 'language': root[1]['language']}), local])
+
+    def test_moved_div_resolves_its_relative_source_again_without_consuming_a_second_fence(self):
+        entry = self.write('main.md', '''---
+build: {post-parse: [move]}
+---
+:::: parent
+~~~typeast-params
+typeast: {context: {source: parts/main.md}}
+~~~
+
+::: child
+~~~typeast-params
+typeast: {context: {source: sub/item.md}}
+flag: false
+~~~
+
+~~~typeast-params
+flag: visible
+~~~
+:::
+
+::::
+''')
+        visits = []
+
+        @post_parse('move')
+        def move(ctx):
+            parent, = ctx.select('Div.parent')
+            ctx.ast['blocks'].append(parent['c'][1].pop())
+
+        @transform('Div.child')
+        def collect(ctx):
+            visits.append((ctx.path, ctx.meta['flag'], len(ctx.select('CodeBlock'))))
+
+        original = read_source_parameters(entry)
+        self.assertEqual(original[-1], (self.root / 'parts/sub/item.md', {'flag': False}))
+        tree = RenderEngine(move, collect).render(entry)
+        self.assertEqual(visits, [(self.root / 'sub/item.md', False, 1)])
+        self.assertEqual(read_source_parameters(entry, tree)[-1], (self.root / 'sub/item.md', {'flag': False}))
+
+    def test_live_source_occurrences_and_consumed_fences_are_detached(self):
+        child = self.write('child.md', '''---
+database: [child.json]
+---
+::: {.note enabled="yes"}
+~~~{.yaml .typeast-params}
+database: [part.json]
+~~~
+
+Body
+:::
+''')
+        entry = self.write('main.md', '[A](child.md){.compose}\n\n[B](child.md){.compose}')
+        tree = RenderEngine().parse(entry)
+        results = read_source_parameters(entry, tree)
+        self.assertEqual(results[0], (entry, {}))
+        self.assertEqual(results[1:3], results[3:])
+        self.assertEqual(results[1:3], ((child, {'database': ['child.json']}),
+                                        (child, {'enabled': 'yes', 'database': ['part.json']})))
+        results[1][1]['database'].clear()
+        results[2][1]['database'].clear()
+        self.assertEqual(read_source_parameters(entry, tree)[1:3], results[3:])
+
+    def test_structured_diagnostics_for_invalid_source_tree_and_local_options(self):
+        source = self.root / 'main.md'
+        with self.assertRaises(DiagnosticError) as missing:
+            read_source_parameters(source)
+        self.assertEqual((missing.exception.code, missing.exception.path), ('template_io', str(source)))
+        self.write('main.md', 'Body')
+        with self.assertRaises(DiagnosticError) as invalid:
+            read_source_parameters(source, {'blocks': []})
+        self.assertEqual((invalid.exception.code, invalid.exception.path), ('invalid_ast', str(source)))
+        with self.assertRaises(DiagnosticError) as unknown:
+            read_source_parameters(source, profile='missing')
+        self.assertEqual(unknown.exception.code, 'unknown_profile')
+        for options, code in [
+            ('level: 1', 'invalid_params'),
+            ('params: {wrong: {}}', 'invalid_params'),
+            ('typeast: {context: {source: false}}', 'invalid_source'),
+            ('profiles: {draft: {classes: [bad]}}', 'invalid_params'),
+        ]:
+            with self.subTest(options=options):
+                self.write('main.md', '::: {.note level="2"}\n~~~{.yaml .typeast-params}\n' + options + '\n~~~\n:::\n')
+                with self.assertRaises(DiagnosticError) as error:
+                    read_source_parameters(source)
+                self.assertEqual((error.exception.code, error.exception.path), (code, str(source)))

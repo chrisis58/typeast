@@ -126,6 +126,44 @@ with output.open("xb") as stream:
 - **`engine.active_style_sets`** — 样式解析后实际激活的样式集名称集合。
 - `engine.parse(source)` 返回执行 AST Hook 前的组合 AST。`engine.render(source)` 返回执行 Transform 后的 AST。调用 `render_docx(...)` 时才执行原生 Write 和 Layout 回调。
 
+### 不执行构建，直接读取源文件参数 {#source-parameters}
+
+逐文件检查 Markdown 时，使用 `read_source_parameters(source, tree=None, *, engine=None, profile=None, overrides=None)`。例如，按每份来源文件所在的目录解析参考文献库路径。
+
+```python
+from typeast import read_source_parameters
+
+for owner, fields in read_source_parameters("manuscript/main.md"):
+    files = fields.get("database") or []
+    if isinstance(files, str):
+        files = [files]
+    for name in files:
+        print((owner.parent / name).resolve())
+```
+
+返回值是一个元组，按文档顺序排列多组独立的 `(Path, dict)`。第一组始终对应源文件，即使文件没有前置元数据。后续每组对应一处局部声明，同一路径多次出现时分别保留。
+
+静态读取和构建管线共用同一个参数加载器。源文件、profile、覆盖参数和工作区配置相同时，两者按相同的顺序解析声明。每一层都先校验父作用域，再处理子节点。离开 Div 后，后续同级节点恢复使用上层的来源路径。
+
+- 可以传路径或已经加载的 `Template`。读取时会解析 YAML 引用、选择 profile 并应用运行时覆盖。传入 `engine=workspace_engine` 后，可以读取该引擎已加载的插件包预设，工作区默认配置只对它指定的入口生效。读取操作保留引擎当前的构建状态和执行记录。
+- 带键值属性或以 `typeast-params` 块开头的 Div 提供局部字段。只有类名或 ID 的 Div 不会增加记录。YAML 值保留类型。局部 profile 沿用入口的选择，不能安排构建步骤。每组字典只记录该层的字段，包括显式声明的 `params` 和 `provide`。渲染时用 [`ctx.meta`](../extending/rules#render-contexts) 读取继承值和规则专用参数。
+- 每个路径都是绝对路径。嵌套的 `typeast.context.source` 相对于上层来源文件解析，解析后转为返回的路径。参数字典中不含解析器选择和 profile 定义。
+- 静态读取不会创建运行管线或渲染节点索引。默认只解析单个 Markdown 正文，保留 `.compose` 链接，不调用注册的解析器、Hook 或规则。已有正文的 Pandoc 文档时，传入 `tree` 即可跳过正文解析。入口字段仍取自模板，原 AST、参数块和模板保持不变。
+
+参数声明有误时，接口抛出 `DiagnosticError`。例如，`main.md` 中的外层 Div 将 `typeast.context.source` 设为 `parts/one.md`，内层 Div 在 YAML 参数块里重复声明了已有属性。静态读取和构建都会报告 `invalid_params`，`field` 为 `typeast-params`，`path` 指向 `parts/one.md` 的绝对路径。构建时还可能附带正在执行的扩展名和阶段。解析器和 Hook 也可能在构建时新增或修改声明。
+
+```python
+from pathlib import Path
+from typeast import Template, read_source_parameters
+from typeast.engine import parse_markdown
+
+template = Template.load(Path("manuscript/main.md"))
+tree = parse_markdown(template.body, template.path.parent)
+entry, *local = read_source_parameters(template, tree)
+```
+
+直接传入 `engine.parse()` 返回的内存树时，也能读取已组合文稿各次插入的参数。树中的局部参数已经完成选择，复用时请保持 profile 和覆盖参数一致。序列化成 JSON 后，这些内存关联会丢失。静态读取不检查扩展注册情况或执行构建队列。检查组合后的文稿请使用 `check(source)`。
+
 ### 独立管线的默认处理器 {#pipeline-defaults}
 
 `RenderEngine` 默认使用 `composable-markdown`。单独构建管线时，只需一个解析器即可得到 AST。可以按需注册任意数量的[选择器规则](../extending/rules)。
@@ -158,7 +196,7 @@ headers = select(tree, "Header")
 - **装饰器** `input_provider`、`parser`、`transform`、`write`、`layout`、`pre_parse`、`post_parse`、`pre_render`、`post_render`、`pre_publish`、`post_publish`
 - **选项与样式** `CliOption`、`Metadata`、`BuildInput`、`StyleSpec`、`StyleSet`、`LayoutTarget`
 - **上下文与结果** `Template`、`ParserContext`、`TransformContext`、`WriteContext`、`LayoutContext`、`PreParseContext`、`PostParseContext`、`PreRenderContext`、`PostRenderContext`、`PrePublishContext`、`PostPublishContext`、`PostPublishResult`、`DiagnosticError`、`ProgressEvent`
-- **引擎与辅助函数** `RenderEngine`、`RenderPipeline`、`render_docx`、`select`、`plain`、`resource_path`、`image_target`
+- **引擎与辅助函数** `RenderEngine`、`RenderPipeline`、`render_docx`、`read_source_parameters`、`select`、`plain`、`resource_path`、`image_target`
 - **组合辅助**（`typeast.builtins`）：`assemble(ctx, children)`
 - **Word 排版辅助**（`typeast.workspace.word`）：`AppliedWordLayout(data)`
 - **DOCX XML 差异对比**（`typeast.builtins.hooks.docx_diff`）：`compare_docx(baseline_bytes, target_bytes, base_label="baseline", deletions="comments")`

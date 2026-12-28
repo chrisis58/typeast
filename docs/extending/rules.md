@@ -84,7 +84,26 @@ Edit the native objects in place and return `None`. Use Transform to change the 
 
 Match `:root` or a document-level Div. Every matched Div establishes one scope even when several rules match it. Use `section=True` for new-page sections. A rule can declare `writes` to detect overlapping operations on one section. See [page layout and section exports](/builtins/layout).
 
+## RENDER callback contexts {#render-contexts}
+
+The workspace runs these callbacks in order. Each Hook or rule receives `ctx.meta` (a read-only snapshot), `ctx.log` (a logger) and `ctx.report` (a dictionary for this invocation). Use `ctx.meta.get("title")` for an ordinary field, `ctx.meta.param("size", 10)` for this extension’s option and `ctx.meta.inject("theme.ink", default="black")` for a value supplied by an enclosing scope.
+
+| Callback | Additional access | Result |
+| --- | --- | --- |
+| `pre-render` | `ctx.ast` contains the assembled document. `ctx.sources` lists inserted Divs with `source_path` and `params`. `ctx.resource_base` is the entry directory. `ctx.select(...)` searches the whole tree. `ctx.advance(name, current, total)` reports progress. | Edit the AST in place and return `None`. |
+| Transform | The rule API below, `ctx.defer(callback)` and `ctx.section.export(key, value)`. | Edit in place, replace or remove a node as described [above](#transform). |
+| Deferred callback | Takes no arguments. A closure can still use the original context. Registration and section exports have closed. | Complete pending AST edits before final matching. The return value is ignored. |
+| Write | The rule API and the mapped python-docx objects in `ctx.native` or `ctx.elements`. Pandoc has already converted the document. | Edit native content in place and return `None`. |
+| Layout | The rule API, python-docx `ctx.document` and `ctx.section`, and read-only `ctx.exports` for this section. | Edit section formatting in place and return `None`. Preserve section count and order. |
+| `post-render` | `ctx.data` holds the complete DOCX as bytes. | Return the resulting DOCX bytes, including when unchanged. |
+
+In Layout, `ctx.section_index` counts physical sections from zero. `ctx.is_first` marks the first call for this matched scope. For example, if a title occupies section 0, a chapter can have `ctx.is_first == True` at index 1. `ctx.created` marks a section created by Typeast and `ctx.continuation` indicates the same logical section as the previous one.
+
+`ctx.docx`, `ctx.section_options` and `ctx.previous_options` expose document defaults and the current and previous section options. `ctx.targets` lists all declared writes for this section, while `ctx.written` lists those of earlier Layout callbacks on it.
+
 ## State and parameters
+
+Transform, Write and Layout share the following rule API. The two RENDER Hooks receive document-wide contexts. Use `ctx.report` for diagnostics and `ctx.state` for data shared across rules.
 
 | API | Lifetime and visibility |
 | --- | --- |

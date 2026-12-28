@@ -27,6 +27,10 @@ def classes(params, path):
     return list(dict.fromkeys(names))
 
 
+class LocalDiv(dict):
+    """Keep typed options outside the JSON tree after consuming a parameter block."""
+
+
 class SourceDiv(dict):
     """A JSON-transparent Div. Repeated insertions each get their own path and metadata."""
 
@@ -48,8 +52,13 @@ def with_source(values, source):
 
 
 def take_source(params, parent):
-    options = metadata_mapping(params.pop('typeast', {}), 'typeast').copy()
-    context = metadata_mapping(options.pop('context', {}), 'typeast.context', {'source'})
+    field = 'typeast'
+    try:
+        options = metadata_mapping(params.pop('typeast', {}), field).copy()
+        field = 'typeast.context'
+        context = metadata_mapping(options.pop('context', {}), field, {'source'})
+    except ValueError as error:
+        raise DiagnosticError('invalid_source', str(error), path=parent, field=field) from error
     if options:
         params['typeast'] = options
     if 'source' not in context:
@@ -58,7 +67,14 @@ def take_source(params, parent):
     if not isinstance(value, str) or not value.strip():
         raise DiagnosticError('invalid_source', 'typeast.context.source must be a nonempty path',
                               path=parent, field='typeast.context.source')
-    return (parent.parent / value).resolve()
+    if '\0' in value:
+        raise DiagnosticError('invalid_source', 'typeast.context.source cannot contain a null character',
+                              path=parent, field='typeast.context.source')
+    try:
+        return (parent.parent / value).resolve()
+    except (ValueError, OSError, RuntimeError) as error:
+        raise DiagnosticError('invalid_source', f'Cannot resolve typeast.context.source: {error}',
+                              path=parent, field='typeast.context.source') from error
 
 
 def has_parameters(body):

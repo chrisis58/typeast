@@ -229,6 +229,8 @@ blocks
 - 每次插入的文稿都有独立的来源路径和选项。这些信息在内存中随节点传递，不会写入 Pandoc 的块 JSON。跨作用域传值请使用 `provide` 与 `ctx.meta.inject()`。
 - 使用 `::: page-layout` 为一组章节应用[页面布局](layout.zh-CN.md)。其他语义 Div 中也能放组合链接。
 
+静态检查接口 `typeast.read_source_parameters(source)` 和构建管线共用参数加载器。两者都先处理外层 Div，再进入子节点。嵌套的 `typeast.context.source` 相对于上层来源文件解析。内层 Div 重复声明参数时，`invalid_params` 会指向该来源文件。离开 Div 后，同级节点恢复使用上层来源。`.compose` 链接仍相对于实际写有链接的 Markdown 文件解析。
+
 ## HTML 与资源路径
 
 独立成段的 HTML 图片会转换为包含 `Image` 的段落。下面的图片在 AST 中宽度为 `6cm`，HTML 预览仍可使用 `320` 像素。
@@ -248,6 +250,7 @@ blocks
 | 任务 | API |
 | --- | --- |
 | 读取一段 Markdown 字符串 | `typeast.engine.parse_markdown(text, directory)` 返回 Pandoc 文档，并转换支持的 HTML。它不会加载模板，所以 `.compose` 链接仍是 `Link`。 |
+| 读取单个源文件的参数 | `typeast.read_source_parameters(source)` 按顺序返回文件和局部 Div 的 `(路径, 参数字典)`。已有模板和 Pandoc 文档时，可用 `read_source_parameters(template, tree)` 复用 AST。读取时保留参数块和组合链接，不创建渲染索引，也不运行构建回调。 |
 | 解析整份原稿 | 用 `engine.parse(source)` 加载入口并调用选中的解析器，查看组合后的块。 |
 | 在自定义解析器里解析一个子模板 | 先调用 `child = ctx.load_template("parts/method.md")`，再调用 `ctx.parse(child)`。子模板使用自己的解析器，自己的构建队列不会执行。 |
 | 按清单组合多个章节 | 从 `typeast.builtins` 导入 `assemble`，在解析器里返回 `assemble(ctx, children)`。它保留子模板的局部作用域和资源路径。详见[自定义清单](compose.zh-CN.md#自定义清单)。 |

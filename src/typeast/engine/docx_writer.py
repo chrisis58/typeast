@@ -8,7 +8,8 @@ import re
 from tempfile import TemporaryDirectory
 from zipfile import ZIP_STORED, BadZipFile, ZipFile
 
-from .pipeline import nodes, pandoc, rebase_resources, relative_target
+from .markdown_reader import nodes, pandoc
+from .pipeline import rebase_resources, relative_target
 from .diagnostics import DiagnosticError
 from .docx_validation import validate_docx
 from .layouts import dispatch_layouts

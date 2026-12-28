@@ -9,12 +9,14 @@ from tempfile import TemporaryDirectory
 from urllib.parse import unquote
 
 from typeast.engine import PANDOC_FORMAT, Template, nodes, pandoc_executable, parse_markdown
-from typeast.engine.sources import source_div
 from typeast.engine.diagnostics import DiagnosticError
 from typeast.engine.html_blocks import normalize_col_tags
+from typeast.engine.markdown_reader import decode_markdown, read_markdown
 from typeast.engine.metadata import merge_parser_meta
-from typeast.engine.pipeline import decode_markdown, read_markdown, relative_target
+from typeast.engine.pipeline import relative_target
 from typeast.engine.providers import provided
+from typeast.engine.source_parameters import Fields, walk_parameters
+from typeast.engine.sources import source_div, take_source
 from typeast.engine.validation import validate_native_meta
 
 from .composition import COMPOSABLE_MARKDOWN, directives
@@ -29,6 +31,7 @@ _TITLE = re.compile(r'\A(?:%[^\n]*(?:\n[ \t]+\S[^\n]*)*(?:\n|\Z)){1,3}')
 class _Part:
     template: Template
     providers: tuple = ()
+    needs_providers: bool = False
     children: list["_Part"] = field(default_factory=list)
     link_attr: list | None = None
     block: dict = field(default_factory=dict)
@@ -48,6 +51,8 @@ class Assembly:
         if include:
             self.parts.append(part)
         part.children = [self._instantiate(child) for child in node.children]
+        part.needs_providers = (part.template.parser != COMPOSABLE_MARKDOWN or
+                                any(child.needs_providers for child in part.children))
         return part
 
     def read(self, graph, *, include_entry=False):
@@ -93,11 +98,8 @@ class Assembly:
                 # The joint read resolves references and notes across files. Match
                 # original slots. The ID belongs to the declaring source until
                 # repeated anchors and local links have been disambiguated.
-                # Parts are in preorder. The entry's providers already live on ctx.meta.
-                layers = part.providers
-                if part is not entry and part.children and (local := provided(leaf.params, leaf.path)):
-                    layers = (*layers, local)
-                slots = directives(block['c'][1], leaf.path, providers=layers, profile=self.ctx.profile)
+                layers, local = self._parser_providers(part, entry)
+                slots = directives(block['c'][1], leaf.path, providers=layers, local=local)
                 for (slot, path, link, providers), child in zip(slots, part.children, strict=True):
                     if (leaf.path.parent / path).resolve() != child.template.path:
                         raise DiagnosticError('invalid_template', 'Composition changed during joint reading',
@@ -112,6 +114,27 @@ class Assembly:
         else:
             tree['blocks'] = [self._bind(child) for child in entry.children]
         return tree
+
+    def _parser_providers(self, part, entry):
+        """Only custom parsers need providers before the assembled tree is scanned."""
+        if not part.needs_providers:
+            return (), None
+        leaf = part.template
+        # The entry has already consumed its source setting and provided values.
+        # Nested source paths affect diagnostics, never the location of a link.
+        origin = self.ctx._source_path if part is entry else None
+        origin = origin or take_source(leaf.params.copy(), leaf.path)
+        layers = part.providers
+        if part is not entry and (values := provided(leaf.params, origin)):
+            layers = (*layers, values)
+        local = {}
+
+        def collect(node, fields):
+            if values := fields.values.get('provide'):
+                local[id(node)] = values
+
+        walk_parameters(part.block['c'][1], Fields.entry(origin, {}), self.ctx.profile, declare=collect)
+        return layers, local
 
     def _local_metadata(self, tree, entry, sections, sources):
         """A joint Pandoc read combines YAML blocks from every file. Undo that scope only."""

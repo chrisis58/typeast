@@ -84,7 +84,26 @@ def align(ctx):
 
 选择 `:root` 或文档级 Div。同一 Div 即使命中多条规则，也只建立一个作用域。用 `section=True` 请求另起一页。声明 `writes` 可以发现同一节内的写入冲突。详见[页面布局与节数据导出](/zh-CN/builtins/layout)。
 
+## RENDER 阶段的回调上下文 {#render-contexts}
+
+工作区按下表顺序执行回调。每个 Hook 和规则都有只读元数据快照 `ctx.meta`、日志器 `ctx.log` 和本次调用的报告字典 `ctx.report`。用 `ctx.meta.get("title")` 读普通字段，`ctx.meta.param("size", 10)` 读当前扩展的选项，`ctx.meta.inject("theme.ink", default="black")` 读作用域提供的继承值。
+
+| 回调 | 专用接口 | 修改与返回值 |
+| --- | --- | --- |
+| `pre-render` | `ctx.ast` 是组合后的完整文档，`ctx.sources` 按插入顺序列出带 `source_path` 和 `params` 的子文稿 Div，`ctx.resource_base` 是入口目录。`ctx.select(...)` 查询全文，`ctx.advance(name, current, total)` 报告进度。 | 原地修改 AST，返回 `None`。 |
+| Transform | 下方的规则接口、`ctx.defer(callback)` 和 `ctx.section.export(key, value)`。 | 可原地修改、替换或删除节点，见上文 [Transform](#transform)。 |
+| 延迟回调 | 无参数，通过闭包使用原上下文。此时已不能登记新的回调或导出节数据。 | 在最终匹配前完成 AST 修改。引擎忽略返回值。 |
+| Write | 下方的规则接口，以及 `ctx.native` 或 `ctx.elements` 中映射的 python-docx 对象。此时 Pandoc 已经完成转换。 | 原地修改原生文档内容，返回 `None`。 |
+| Layout | 下方的规则接口、python-docx 的 `ctx.document` 和 `ctx.section`，以及本节的只读数据 `ctx.exports`。 | 原地修改节格式，返回 `None`，保持节的数量和顺序。 |
+| `post-render` | `ctx.data` 是完整的 DOCX 字节。 | 返回处理后的 DOCX 字节，未修改时也要返回原值。 |
+
+Layout 中的 `ctx.section_index` 是从零开始的物理节序号。`ctx.is_first` 表示当前匹配作用域首次执行。例如，文档标题占用第 0 节时，章节首次执行 Layout 的节序号可以是 1。`ctx.created` 表示这个节由 Typeast 创建，`ctx.continuation` 表示沿用上一物理节的逻辑分节。
+
+`ctx.docx`、`ctx.section_options`、`ctx.previous_options` 分别提供文档默认配置、本节和上一节的选项。`ctx.targets` 列出本节所有声明的写入目标，`ctx.written` 列出本节前序 Layout 已声明的写入目标。
+
 ## 状态与参数
+
+Transform、Write、Layout 共享下列规则接口。两个 RENDER Hook 各自处理整份文档。诊断信息写入 `ctx.report`，跨规则共享的数据放在 `ctx.state`。
 
 | 接口 | 生命周期和可见范围 |
 | --- | --- |

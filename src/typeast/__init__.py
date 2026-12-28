@@ -5,7 +5,7 @@ from .engine import (
     PreParseContext, PrePublishContext, PreRenderContext, ProgressEvent, RenderEngine, RenderPipeline,
     TransformContext, WriteContext, StyleSet, StyleSpec, Template, select,
     image_target, input_provider, layout, parser, plain, post_parse,
-    post_publish, post_render, pre_parse, pre_publish, pre_render, render_docx, transform,
+    post_publish, post_render, pre_parse, pre_publish, pre_render, read_source_parameters, render_docx, transform,
     resource_path, write,
 )
 
@@ -15,6 +15,6 @@ __all__ = [
     "PreParseContext", "PrePublishContext", "PreRenderContext", "ProgressEvent", "RenderEngine", "RenderPipeline",
     "TransformContext", "WriteContext", "StyleSet", "StyleSpec", "Template", "select",
     "image_target", "input_provider", "layout", "parser", "plain", "post_parse",
-    "post_publish", "post_render", "pre_parse", "pre_publish", "pre_render", "render_docx", "transform",
-    "resource_path", "write",
+    "post_publish", "post_render", "pre_parse", "pre_publish", "pre_render", "read_source_parameters",
+    "render_docx", "resource_path", "transform", "write",
 ]

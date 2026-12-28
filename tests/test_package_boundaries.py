@@ -14,6 +14,7 @@ class PackageBoundaryTests(unittest.TestCase):
         distribution = metadata.distribution("typeast")
         files = {str(path).replace("\\", "/") for path in distribution.files}
         for module in ("engine/pipeline", "engine/extensions", "engine/validation", "engine/docx_validation",
+                       "engine/markdown_reader", "engine/source_parameters",
                        "engine/rules", "engine/selectors", "engine/sources", "engine/scopes", "engine/tracking",
                        "builtins/rules/pagination", "builtins/rules/tables", "workspace/cli",
                        "workspace/pipeline",

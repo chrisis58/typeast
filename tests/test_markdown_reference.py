@@ -5,7 +5,7 @@ import re
 from tempfile import TemporaryDirectory
 import unittest
 
-from typeast import RenderEngine, plain
+from typeast import RenderEngine, plain, read_source_parameters
 from typeast.engine import nodes, parse_markdown
 from typeast.workspace import inspect_extensions
 
@@ -114,6 +114,8 @@ class MarkdownReferenceTests(unittest.TestCase):
                 binding, = [s for s in samples if '{#note ' in s]
                 attrs = self.parse(binding)['blocks'][0]['c'][0]
                 self.assertEqual(dict(attrs[2]), {'level': 'high'})
+                self.assertIn('typeast.read_source_parameters(source)', page)
+                self.assertEqual(read_source_parameters(self.source)[1], (self.source.resolve(), {'level': 'high'}))
                 result = self.engine.render(self.source)
                 self.assertEqual(result['blocks'][0]['c'][0], ['note', ['example'], [['level', 'high']]])
 
