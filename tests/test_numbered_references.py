@@ -96,7 +96,7 @@ $$
     def test_equation_must_be_the_only_expression_in_a_content_div(self):
         examples = [('eq_inline', '$x$'), ('two', '$$x$$\n\n$$y$$'), ('explanation', '$$x$$\n\nMore.'),
                     ('suffix', '$$x$$.'), ('eq_named .note', '$$x$$'), ('bound .aside', '$$x$$'),
-                    ('page .page-layout', '$$x$$'), ('nested', '> $$x$$')]
+                    ('page .page-layout .section', '$$x$$'), ('nested', '> $$x$$')]
         text = '\n\n'.join('::: {#' + attr + '}\n\n' + content + '\n\n:::' for attr, content in examples)
         text += r"""
 

@@ -270,7 +270,7 @@ class TransformPass:
                 d = rule.declaration
                 with trace_rule(self.engine, rule, frame) as (run, record), extension_boundary('transform', d.name, frame.path):
                     kind = frame.kind
-                    ctx = TransformContext(**context_fields(self.engine, rule, frame, run), section=SectionWriter())
+                    ctx = TransformContext(**context_fields(self.engine, rule, frame, run), section=SectionWriter(d.name))
                     callbacks = ctx._callbacks
                     if replaced:
                         raise DiagnosticError('rule_conflict', 'An earlier rule already replaced this node',
@@ -279,7 +279,14 @@ class TransformPass:
                         value = rule.callback(ctx)
                     finally:
                         ctx._callbacks = None
-                        exports = ctx.section._close()
+                        exports, mark = ctx.section._close()
+                    if mark:
+                        if frame.section_mark:
+                            raise DiagnosticError('section_overlap',
+                                                  f'Node already marked by {frame.section_mark.transform!r}',
+                                                  field='section')
+                        frame.section_mark = mark
+                        record['section_mark'] = dict(exclusive=mark.exclusive, page_break=mark.page_break)
                     if exports:
                         record['exports'] = exports
                         frame.add_exports(d.name, exports)

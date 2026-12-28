@@ -67,6 +67,7 @@ class FinalInspectionTests(unittest.TestCase):
             calls.append(('transform', ctx.meta.param('tone')))
             ctx.local['secret'] = object()
             ctx.report['detail'] = 'private-report'
+            ctx.section.mark(page_break='all')
             ctx.section.export('key', 'private-export')
             ctx.node['c'][0][1].clear()
 
@@ -83,7 +84,7 @@ class FinalInspectionTests(unittest.TestCase):
         def mark(ctx):
             self.fail('unexpected write')
 
-        @layout('.ready', name='chapter', section=True, writes=('footer',))
+        @layout('.ready', name='chapter', writes=('footer',))
         def chapter(ctx):
             self.fail('unexpected layout')
 
@@ -125,6 +126,9 @@ class FinalInspectionTests(unittest.TestCase):
         self.assertEqual([r['name'] for r in result['rules'] if r['stage'] == 'write'], ['mark'])
         self.assertTrue(all(r['stage'] in ('write', 'layout') for r in result['rules']))
         self.assertIn('chapter', [item['layout'] for item in result['layouts']])
+        mark, = result['sections']
+        self.assertEqual((mark['transform'], mark['page_break'], mark['exclusive']), ('decorate', 'all', False))
+        self.assertNotIn('section', result['layouts'][0])
         transform_run, = [r for r in result['transforms'] if r['plugin'] == 'example::Plugin']
         self.assertEqual((transform_run['name'], transform_run['calls'], transform_run['deferred']), ('decorate', 1, 1))
         before, = result['explain_post_parse']
@@ -329,6 +333,7 @@ class FinalInspectionTests(unittest.TestCase):
 
         @transform('Div.card')
         def card(ctx):
+            ctx.section.mark()
             ctx.node['c'][0][1].append('changed')
 
         @write('.changed > Para')
@@ -340,6 +345,8 @@ class FinalInspectionTests(unittest.TestCase):
         self.assertEqual(result['input'], {'provider': 'draft', 'identity': 'v1'})
         self.assertFalse(roots[0].exists())
         self.assertNotIn(roots[0].name, json.dumps(result))
+        self.assertEqual([s['path'] for s in result['sections']], [str(self.root / 'part.md')] * 2)
+        self.assertEqual([s['index'] for s in result['sections']], [item['index'] for item in result['explain']])
         for key in ('explain', 'explain_post_parse'):
             first, second = result[key]
             self.assertNotEqual(first['index'], second['index'])

@@ -110,6 +110,8 @@ For [SVG rasterization](../builtins/svg-rasterize), inspect `svg-rasterize.repor
 
 ### Inspect individual rule calls
 
+When a Transform requests a section, its `rules[]` record includes `section_mark` with `exclusive` and `page_break`. To see which marks survived node replacement and deferred edits, read `sections` in [`inspect pipeline --final --json`](./cli#inspect-final). In the build report, `layouts` lists the physical sections each Layout actually formatted.
+
 The `rules` list follows the actual invocation order. A Transform records `when` as `enter` or `leave`. Transform indices refer to the tree after `pre-render`. Write indices refer to the final AST. Two different objects can have the same index across passes. Use [`--final --explain`](./cli#inspect-final) to follow objects within one inspection. Typeast does not automatically record `ctx.local` values. The callback’s own duration is `elapsed_seconds`. A [deferred callback](../extending/lifecycle-and-hooks#deferred-rendering) adds a `deferred` record with a separate count, status and duration.
 
 ```python
@@ -204,6 +206,10 @@ The same fields appear on `diagnostics[]` from `check` and `inspect pipeline`, o
 | `invalid_ast`, `invalid_parser_result`, `invalid_transform_result`, `ambiguous_node` | Locate the malformed or reused node with `field` and `stage` |
 | `unsupported_write_target`, `docx_mapping_invalid`, `invalid_write_result` | Check the target type, mapped Word range and Write callback return value |
 | `invalid_docx`, `read_only_violation` | [DOCX package check](../extending/word-and-postprocess#docx-integrity) (including footnote picture relationships) or modified bytes from a `read_only=True` hook |
+| `invalid_section_mark` | Check the boolean `exclusive` and the [`page_break` choices](/builtins/section) in Transform |
+| `section_overlap` | Keep one mark per node. Remove a nested mark when either range is exclusive |
+| `partial_section` | Move the Layout or local `docx` setting to a complete section, or mark the Div in Transform |
+| `duplicate_section_export` | Export each key once per logical section. For different chapter titles, mark each chapter |
 | `layout_conflict`, `invalid_layout_params`, `invalid_section_boundary`, `invalid_section_export` | Check overlapping write targets, options, document-level Divs and section exports |
 
 #### Non-blocking warning codes (`warnings[]` in `.build.json`)

@@ -9,22 +9,19 @@ from typeast.workspace import configure_pandoc
 
 @transform('.box', name='box', when='leave')
 def box(ctx):
-    return None
+    ctx.section.mark()
 
 
 @transform('.leaf', name='leaf', when='leave')
 def leaf(ctx):
+    ctx.section.mark(page_break='all')
     ctx.section.export('label', 'child')
     return None
 
 
-@layout('.page', name='page-section', page_break='all')
-def page_section(ctx):
-    pass
-
 @transform('.page', name='page', when='leave')
 def page(ctx):
-    return None
+    ctx.section.mark(page_break='all')
 
 
 class SectionTreeReviewTests(unittest.TestCase):
@@ -42,11 +39,7 @@ class SectionTreeReviewTests(unittest.TestCase):
         def show(ctx):
             self.calls.append((ctx.section_index, ctx.is_first, dict(ctx.exports)))
 
-        @layout('.leaf', section=True)
-        def leaf_section(ctx):
-            pass
-
-        self.engine = RenderEngine(show, box, leaf, leaf_section, page, page_section)
+        self.engine = RenderEngine(show, box, leaf, page)
 
     def write(self, text, name='entry.md'):
         path = self.root / name
@@ -68,7 +61,7 @@ class SectionTreeReviewTests(unittest.TestCase):
         actual, = [row for row in self.engine.trace.rules if row['name'] == 'leaf']
         self.assertEqual(planned, actual['index'])
 
-    def test_preflight_rejects_page_requests_inside_footnotes_and_cells(self):
+    def test_final_plan_rejects_page_requests_inside_footnotes_and_cells(self):
         note = 'Text [^a]\n\n[^a]: Note\n\n    ::: {.page}\n\n    Body\n\n    :::'
         cell = ('+-----------------------+\n'
                 '| ::: {.page}           |\n'
@@ -79,9 +72,11 @@ class SectionTreeReviewTests(unittest.TestCase):
                 '+-----------------------+')
         for name, text in [('note', note), ('cell', cell)]:
             with self.subTest(location=name):
+                self.engine._parse_document(self.write(text), run_pre_render=False)
                 with self.assertRaises(ValueError) as error:
-                    self.engine._parse_document(self.write(text), run_pre_render=False)
+                    self.engine.render(self.write(text))
                 self.assertEqual(error.exception.code, 'invalid_section_boundary')
+                self.assertEqual((error.exception.stage, error.exception.extension), ('transform', 'page'))
 
     def test_custom_heading_exports_survive_nested_compose(self):
         @transform('Header')

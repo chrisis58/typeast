@@ -13,6 +13,7 @@ typeast inspect                                           # Overview of all exte
 typeast inspect --builtins                                # Built-ins only (ignore workspace plugins)
 typeast inspect parsers composable-markdown               # Source syntax, composition and AST examples
 typeast inspect rules running-title                       # Title selection and chapter exports
+typeast inspect rules section                            # Independent sections and page breaks
 typeast inspect rules keep-together                       # Native Word paragraph grouping
 typeast inspect parsers composable-markdown --lang zh-CN  # Simplified Chinese parser reference
 typeast inspect hooks word-update --json                  # Machine-readable detail
@@ -24,6 +25,7 @@ typeast inspect hooks word-update --json                  # Machine-readable det
 | --- | --- | --- | --- |
 | [Composable Markdown parser](./composable-markdown) | Parser | `RenderEngine` | Reads Pandoc Markdown, resolves [composition links](./compose) and resource paths, and returns one AST |
 | [running-title](./running-title) | Transform | `RenderEngine` | Chooses a fallback running title when leaving `:root` |
+| [section](./section) | Transform | `RenderEngine` | Marks an independent section with optional page breaks |
 | [keep-together](./keep-together) | Write | `RenderEngine` | Groups the paragraphs and tables in `Div.keep-together` |
 | [table-header](./table-header) | Write | `RenderEngine` | Draws header rules on styled tables |
 | [page-defaults](./layout) | Layout | `RenderEngine` | Uses document header and page numbering defaults |
@@ -45,7 +47,7 @@ typeast inspect hooks word-update --json                  # Machine-readable det
 ## Registration scopes
 
 - **`RenderPipeline`**: Empty core pipeline—registers only the extensions you pass explicitly.
-- **`RenderEngine`**: Loads `RENDER_EXTENSIONS` (`composable-markdown`, `markdown`, `page-layout`, `blank-compact`, `numbered-references`, `svg-rasterize`) for standalone rendering.
+- **`RenderEngine`** loads `RENDER_EXTENSIONS` for standalone rendering. This includes the parser, all built-in selector rules and the rendering hooks listed above.
 - **`WorkspaceEngine`**: Adds `WORKSPACE_EXTENSIONS` (`git`, `git-review`, `word-update`, `close-output`, `export-pdf`, `open-output`) plus any plugins declared in `[tool.typeast]`.
 
 Hooks are registered for discovery, but only run when explicitly scheduled in the entry's effective `build` queues.

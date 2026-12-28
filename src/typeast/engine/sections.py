@@ -1,5 +1,6 @@
 """Invocation-local writes and the read-only snapshot shared by layouts on a section."""
 from collections.abc import Mapping
+from dataclasses import dataclass
 import json
 
 from .diagnostics import DiagnosticError
@@ -22,11 +23,33 @@ def _export_snapshot(value):
 _MISSING = object()
 
 
-class SectionWriter:
-    """A rule can submit data during its own call, but cannot read the section."""
+@dataclass(frozen=True)
+class SectionMark:
+    transform: str
+    exclusive: bool
+    page_break: str
 
-    def __init__(self):
+
+class SectionWriter:
+    """Stage a logical section request and exports for one Transform invocation."""
+
+    def __init__(self, name):
+        self._name = name
         self._pending = {}
+        self._mark = None
+
+    def mark(self, *, exclusive=False, page_break='none'):
+        """Delimit the matched document or Div if it survives the final AST scan."""
+        if self._pending is None:
+            raise ValueError('section.mark is only available during rule execution')
+        if not isinstance(exclusive, bool):
+            raise DiagnosticError('invalid_section_mark', 'exclusive must be a bool', field='exclusive')
+        if page_break not in ('none', 'before', 'after', 'all'):
+            raise DiagnosticError('invalid_section_mark', 'page_break must be none, before, after or all',
+                                  field='page_break')
+        if self._mark is not None:
+            raise DiagnosticError('section_overlap', 'A node can only be marked once', field='section')
+        self._mark = SectionMark(self._name, exclusive, page_break)
 
     def export(self, key, value=_MISSING):
         if self._pending is None:
@@ -52,7 +75,7 @@ class SectionWriter:
 
     def _close(self):
         pending, self._pending = self._pending, None
-        return pending
+        return pending, self._mark
 
 
 class SectionData:

@@ -17,7 +17,7 @@ page-numbering:
 
 A rule reads ordinary fields through `ctx.meta` and its settings through `ctx.meta.param(key, default)`. For example, `params.layout.page-layout.header` supplies a default. A local `header` in a Div's parameter block can override it. Use `ctx.meta.inject(key, default=...)` for inherited values.
 
-To limit the layout to part of the document, put the class on a fenced Div. Keep paragraphs and composition links at document level inside it.
+To keep the cover separate, mark the following group as one [independent section](section.md). In this example both chapters are ordinary content. For separate chapters, move `.section` from the group to each chapter and leave `.page-layout` on the group.
 
 ````markdown
 ---
@@ -28,7 +28,7 @@ docx:
 
 [Cover](cover.md){.compose}
 
-::: page-layout
+::: {.section .page-layout page-break="before"}
 
 ```{.yaml .typeast-params}
 header:
@@ -51,6 +51,8 @@ page-numbering:
 Use `header.style` with one content mode. Set `text` for a fixed label, `heading` for a Word STYLEREF field at levels 1–9, or `left` and `right` for tab-aligned content. The last mode needs page width and side margins. Either side accepts `{title: true}`. The rule reads `ctx.exports["header-title"]` first and falls back to the [document title](running-title.md).
 
 For `page-numbering` use `decimal`, `upperRoman` or `lowerRoman` as `format`. A positive `start` applies on first entering the scope. Subsequent physical sections continue the count. The `page-defaults` rule reads document defaults from `docx` on `:root`. Local `docx.header-style` and `docx.page-numbering` in composed sources can override the corresponding settings.
+
+A composed source can cover several marked sections. Its `docx.page-numbering.start` takes effect once per occurrence. If another chapter overrides the start, the rest of the group continues from that chapter. Composing the group a second time applies its start again.
 
 ## Write targets and conflicts
 
@@ -79,9 +81,11 @@ Use `typeast inspect rules page-layout` to see declared paths or `dynamic`. Run 
 
 ## Sections and page breaks
 
-A layout selector can match `:root` or a document-level Div nested only inside other Divs. A matching Div scopes a continuous section by default. `section=True` requests new pages at both edges. Use `page_break="before"`, `"after"`, `"all"` or `"none"` to choose the sides explicitly. Adjacent requests share a boundary. The engine avoids extra breaks at the beginning and end of the document.
+A Layout selector may match `:root` or a document-level Div nested only inside other Divs. Its range must cover **whole sections**. Layouts and local `docx` settings never split a section. For a range that cuts through a section, `partial_section` identifies the offending Div or composed file. Align the range with existing marks or mark it in Transform.
 
-The engine applies Write rules before it finalizes Word sections. For each physical section, Layout rules run from the outermost scope to the innermost. Each scope runs once per covered section. A child may create a nested section. Content after the child resumes the surrounding scope. Matching several rules on one Div shares the boundary.
+Pandoc may generate a title block before the entry Div. For a layout that also covers that title, target `:root`. To style the body separately, mark the body with `.section`.
+
+After `defer`, the final AST determines which [Transform marks](section.md) survive and which exports belong together. After Write callbacks edit the native objects, the Writer establishes physical Word sections and checks coverage against the actual content. Each Layout runs once per covered section, from outermost to innermost. One layout can span multiple sections. Several rules on one Div share the same range.
 
 ## Read section data
 
@@ -90,9 +94,10 @@ from typeast import LayoutTarget, layout, transform
 
 @transform("Div.chapter")
 def label(ctx):
+    ctx.section.mark(page_break="before")
     ctx.section.export("label", ctx.meta.get("title", ctx.path.stem))
 
-@layout("Div.chapter", section=True, writes=LayoutTarget.HEADER)
+@layout("Div.chapter", writes=LayoutTarget.HEADER)
 def chapter_header(ctx):
     header = ctx.section.header
     header.is_linked_to_previous = False
@@ -100,7 +105,7 @@ def chapter_header(ctx):
     ctx.report["section"] = ctx.section_index
 ```
 
-Register both functions with `engine.register(label, chapter_header)` in a plugin. Use `classes: [chapter]` on the chapter. The two declarations have different jobs and can be replaced independently.
+Register both functions with `engine.register(label, chapter_header)` in a plugin. Use `classes: [chapter]` on the chapter. This example declares its own mark. Omit `ctx.section.mark(...)` if the built-in `.section` already marks that node.
 
 - Transform submits JSON values through `ctx.section.export(key, value)` or `ctx.section.export(mapping)`. Contributions follow surviving nodes to their nearest section. Duplicate export keys in the same section fail the build. The export window closes before deferred callbacks.
 - Layout receives a read-only snapshot through `ctx.exports`. Lists become tuples. Use `ctx.is_first` for one-time initialization and `ctx.section_index` for the zero-based physical section index.
@@ -111,4 +116,4 @@ Register both functions with `engine.register(label, chapter_header)` in a plugi
 
 The `rules` array records Transform and Write invocations. The `layouts` array groups Layout calls by matched scope. Each record lists the source, physical sections, total callback time and nonempty per-section reports. For a physical index `i`, read `record.get("section_ids", {}).get(str(i), i)` to find the logical scope ID. On failure the record also includes `failed_section` and `error`.
 
-If a Transform changes a container or its classes, run `typeast inspect pipeline entry.md --final --explain .page-layout --json`. It runs AST callbacks and layout parameter checks. The `layouts` list describes planned scopes and targets. Physical sections are determined after DOCX conversion. Layout can read `ctx.local` values set by Transform and Write on the same object. Layout calls on the same object share that dictionary across physical sections. After a move, the new position determines ancestry and section membership.
+If a Transform changes a container or its classes, run `typeast inspect pipeline entry.md --final --explain .page-layout --json`. It runs AST callbacks and layout parameter checks. The `sections` list describes surviving marks. The `layouts` list describes planned scopes and write targets. Physical sections are determined after DOCX conversion. Layout can read `ctx.local` values set by Transform and Write on the same object. Layout calls on the same object share that dictionary across physical sections. After a move, the new position determines ancestry and section membership.

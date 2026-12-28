@@ -13,6 +13,7 @@ typeast inspect                                           # 浏览全部已注�
 typeast inspect --builtins                                # 仅查看内置扩展（忽略当前工作区插件）
 typeast inspect parsers composable-markdown --lang zh-CN  # 原稿语法、组合与 AST
 typeast inspect rules running-title --lang zh-CN          # 页眉标题与章节导出
+typeast inspect rules section    --lang zh-CN             # 独立分节与分页方式
 typeast inspect rules keep-together --lang zh-CN          # Word 同页组
 typeast inspect hooks word-update --json                  # 获取 JSON 结构化详情
 ```
@@ -23,6 +24,7 @@ typeast inspect hooks word-update --json                  # 获取 JSON 结构�
 | --- | --- | --- | --- |
 | [Composable Markdown 解析器](./composable-markdown) | 解析器 | `RenderEngine` | 读取 Pandoc Markdown，处理[组合链接](./compose)与资源路径，生成一棵 AST |
 | [running-title](./running-title) | Transform | `RenderEngine` | 离开 `:root` 时计算默认页眉标题 |
+| [section](./section) | Transform | `RenderEngine` | 标记独立节，可选是否另起一页 |
 | [keep-together](./keep-together) | Write | `RenderEngine` | 将 `Div.keep-together` 内的段落和表格尽量排在同一页 |
 | [table-header](./table-header) | Write | `RenderEngine` | 为设置了样式的表格绘制表头横线 |
 | [page-defaults](./layout) | Layout | `RenderEngine` | 读取文档默认的页眉与页码设置 |
@@ -44,7 +46,7 @@ typeast inspect hooks word-update --json                  # 获取 JSON 结构�
 ## 默认注册范围
 
 - **`RenderPipeline`**：极简核心管线，不预注册任何扩展，完全按调用方传入注册。
-- **`RenderEngine`**：默认加载 `RENDER_EXTENSIONS`（`composable-markdown`、`markdown`、`page-layout`、`blank-compact`、`numbered-references`、`svg-rasterize`），适合独立渲染。
+- **`RenderEngine`** 默认加载 `RENDER_EXTENSIONS`，包含上表中的解析器、全部内置选择器规则和渲染阶段的 Hook，可独立使用。
 - **`WorkspaceEngine`**：额外加载 `WORKSPACE_EXTENSIONS`（`git`、`git-review`、`word-update`、`close-output`、`export-pdf`、`open-output`）以及 `[tool.typeast]` 中声明的插件。
 
 所有 Hook 注册后仅用于发现与校验，只有在入口有效 `build` 队列中显式选中时才会执行。

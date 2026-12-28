@@ -1,15 +1,15 @@
 """Resolve layout rules against final semantic scopes, then dispatch per physical section."""
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 from copy import deepcopy
-from uuid import uuid4
+from dataclasses import dataclass, field
+from itertools import count
 
-from .sources import SourceDiv, source_name
 from .diagnostics import DiagnosticError, extension_boundary
 from .rules import RuleContext, context_fields
-from .sections import SectionData
 from .metadata import metadata_mapping
+from .sections import SectionData
+from .sources import SourceDiv, source_name
 
 
 @dataclass(kw_only=True)
@@ -45,18 +45,20 @@ class LayoutScope:
 
 
 @dataclass(eq=False)
-class Boundary:
+class Region:
+    """A layout range. Only an explicit Transform mark gives it new section data."""
+    frame: object = None
+    parent: Region | None = None
     scopes: tuple = ()
     options: dict = field(default_factory=dict)
     data: SectionData = field(default_factory=SectionData)
-    parent: Boundary | None = None
-    page_break: str = 'none'
 
-
-@dataclass(frozen=True)
-class BreakRequest:
-    target: Boundary
-    new_page: bool
+    def marked_regions(self):
+        region = self
+        while region is not None:
+            if region.frame.section_mark:
+                yield region
+            region = region.parent
 
 
 def _validate(scope, params, style_keys):
@@ -74,16 +76,17 @@ def _validate(scope, params, style_keys):
 
 
 class LayoutPlan:
-    """A matching Div delimits an area. Its enclosing rules run in every enclosed section."""
+    """Bind layouts to explicit logical sections without creating any breaks."""
 
     def __init__(self, engine, scopes):
         self.source_dir = engine._source.parent
         self.engine = engine
         self.docx = scopes.root.fields.values.get('docx', {})
-        self.initial = Boundary(data=SectionData(0))
+        self.initial = Region(scopes.root, data=SectionData(0))
         self.regions = {id(scopes.root.node): self.initial}
         self.scopes = []
-        self.boundaries = {}
+        self.sections = []
+        self._section_ids = count(1)
         self.docx_keys = set()
         self.options = set(self.docx)
         for source in scopes.sources:
@@ -98,29 +101,46 @@ class LayoutPlan:
         return self.initial
 
     def add(self, frame):
+        mark = frame.section_mark
         rules = frame.rules.get('layout', ())
+        if rules:
+            for rule in rules:
+                self.docx_keys.update(rule.declaration.docx_keys)
+            rules = [r for r in rules if not r.declaration.docx_keys or
+                     not self.options.isdisjoint(r.declaration.docx_keys)]
         options = {}
         if isinstance(frame.node, SourceDiv):
-            # Only settings claimed by a layout can create a source-local section.
             options = {k: v for k, v in frame.fields.values.get('docx', {}).items() if k in self.docx_keys}
-        if not rules and not options:
+        if not (mark or rules or options):
             return
+        region = self.initial
         if frame.parent is not None:
             if frame.kind != 'Div' or any(p.kind != 'Div' for p in _ancestors(frame) if p.parent):
-                raise DiagnosticError('invalid_section_boundary', 'Layouts require a document-level Div or :root',
-                                      path=frame.path, field='selector', stage='layout',
-                                      extension=rules[0].declaration.name if rules else None)
+                layout_name = rules[0].declaration.name if rules else None
+                raise DiagnosticError('invalid_section_boundary', 'Sections and layouts require a document-level Div or :root',
+                                      path=frame.path, field='section' if mark else 'selector',
+                                      stage='transform' if mark else 'layout',
+                                      extension=mark.transform if mark else layout_name)
             outer = self.owner(frame.parent)
-            region = Boundary(outer.scopes, options, SectionData(len(self.regions)), outer)
+            region = Region(frame, outer, outer.scopes, options or outer.options, outer.data)
+            if mark:
+                for ancestor in outer.marked_regions():
+                    other = ancestor.frame.section_mark
+                    if other.exclusive or mark.exclusive:
+                        raise DiagnosticError('section_overlap',
+                                              f'Section from {mark.transform!r} overlaps {other.transform!r} '
+                                              f'at node {ancestor.frame.index}', path=frame.path, field='section',
+                                              stage='transform', extension=mark.transform,
+                                              hint='Remove a nested mark or make both sections non-exclusive.')
+                region.data = SectionData(next(self._section_ids))
             self.regions[id(frame.node)] = region
-        else:
-            region = self.initial
+        if mark:
+            self.sections.append(dict(section_id=region.data.section_id, transform=mark.transform,
+                                      index=frame.index, path=str(frame.path), exclusive=mark.exclusive,
+                                      page_break=mark.page_break))
         for rule in rules:
             d = rule.declaration
             with extension_boundary('layout', d.name, frame.path):
-                self.docx_keys.update(d.docx_keys)
-                if d.docx_keys and self.options.isdisjoint(d.docx_keys):
-                    continue
                 params = frame.fields.metadata('layout', d.name)._layout_options()
                 if d.docx_keys:
                     params['docx'] = {k: v for k, v in self.docx.items() if k in d.docx_keys}
@@ -135,13 +155,10 @@ class LayoutPlan:
                                     field='writes')
                 self.scopes.append(scope)
                 region.scopes += (scope,)
-                request = d.page_break or ('all' if d.section else 'none')
-                if request != 'none':
-                    region.page_break = request if region.page_break in ('none', request) else 'all'
 
     def describe(self):
         return [dict(layout=s.name, path=str(s.frame.path), selector=s.rule.declaration.selector,
-                     scope_index=s.index, writes=list(s.writes), section=s.rule.declaration.section)
+                     scope_index=s.index, writes=list(s.writes))
                 for s in self.scopes]
 
     def collect_exports(self, scopes):
@@ -151,18 +168,45 @@ class LayoutPlan:
                 for name, path, values in frame.exports:
                     region.data.include(f'{name!r} ({path}, node {frame.index})', path, values)
 
-    def _marker(self, target, new_page):
-        token = 'section' + uuid4().hex
-        self.boundaries[token] = BreakRequest(target, new_page)
-        xml = f"<w:p><w:r><w:t>{token}</w:t></w:r></w:p>"
-        return {'t': 'RawBlock', 'c': ['openxml', xml]}
+    def requires_break(self, previous, current):
+        """Only a change of logical section can split adjacent content."""
+        if previous is current:
+            return False
+        if previous.data is not current.data:
+            return True
+        # When leaving a range, diagnose the inner Div rather than its parent.
+        cursor = previous.parent
+        while cursor is not None and cursor is not current:
+            cursor = cursor.parent
+        frame = previous.frame if cursor is current else current.frame
+        rules = frame.rules.get('layout', ())
+        error = DiagnosticError('partial_section', 'A layout must cover complete sections',
+                                stage='layout', extension=rules[0].declaration.name if rules else None,
+                                path=frame.path, field='selector' if rules else 'docx',
+                                hint='Mark the range with ctx.section.mark() in a Transform or select whole sections.')
+        error.match = dict(ast_stage='final', **self.engine._index.explain(frame, ('write', 'layout')))
+        raise error
 
-    def wrap(self, node, blocks):
-        region = self.regions.get(id(node))
-        if not region or not region.parent:
-            return blocks
-        return [self._marker(region, region.page_break in ('before', 'all')), *blocks,
-                self._marker(region.parent, region.page_break in ('after', 'all'))]
+    def validate_ranges(self, blocks):
+        """Check visible AST neighbours. The Writer checks again against actual Word content."""
+        if not any(r.parent and r.data is r.parent.data for r in self.regions.values()):
+            return
+
+        def content(items, region):
+            for block in items:
+                if block['t'] == 'Div':
+                    yield from content(block['c'][1], self.regions.get(id(block), region))
+                elif block['t'] == 'RawBlock':
+                    # Raw content may introduce a native Word section or disappear.
+                    yield None
+                elif block['t'] != 'Null':
+                    yield region
+
+        previous = None
+        for current in content(blocks, self.initial):
+            if previous is not None and current is not None:
+                self.requires_break(previous, current)
+            previous = current
 
 
 def _ancestors(frame):
@@ -173,7 +217,7 @@ def _ancestors(frame):
 
 def dispatch_layouts(doc, sections, plan):
     """Invoke each enclosing scope once per section, from the outside in."""
-    previous, seen = Boundary(), set()
+    previous, seen = Region(), set()
     expected = tuple(s._sectPr for s, _, _ in sections)
     specials = ('first_page_header', 'first_page_footer', 'even_page_header', 'even_page_footer')
     for index, (section, current, created) in enumerate(sections):
@@ -195,7 +239,7 @@ def dispatch_layouts(doc, sections, plan):
                     **context_fields(plan.engine, rule, frame, run), document=doc, section=section,
                     is_first=scope not in seen, section_index=index, _exports=exports, docx=plan.docx,
                     section_options=current.options, previous_options=previous.options, targets=targets,
-                    written=written, created=created, continuation=current is previous)
+                    written=written, created=created, continuation=current.data is previous.data)
                 seen.add(scope)
                 try:
                     if rule.callback(context) is not None:

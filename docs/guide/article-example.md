@@ -73,7 +73,9 @@ Both entries share the [page layout][layout]. Adding `include: issue.yml` suppli
 
 The [original plugin][register] registers the extensions. [`defaults.yml`][defaults] schedules lifecycle hooks. Current workspaces load plugins in `[[tool.typeast.plugins]]` and use selectors to match nodes.
 
-For a new plugin, use `@transform("Div.section", when="leave")` to add headings after the contents are ready. Use `@write(".data-table Table")` for native Word borders and `@layout("Div.article")` for running page elements.
+For a new plugin, use `@transform("Div.chapter", when="leave")` to add headings after the contents are ready. Use `@write(".data-table Table")` for native Word borders and `@layout("Div.article")` for running page elements.
+
+If articles in a collection need different headers, mark each article with [`.section`](/builtins/section). The same `@layout("Div.article")` can then format each complete Word section.
 
 The [published build log][pipeline] records what ran for this specific article.
 

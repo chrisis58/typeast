@@ -58,8 +58,13 @@ def page_defaults(ctx):
                       if 'header-style' in local else None)
     settings.local = (numbering(local['page-numbering'], 'docx.page-numbering')
                       if 'page-numbering' in local else None)
-    if ctx.continuation and settings.local:
-        settings.local = (settings.local[0], None)
+    if settings.local and settings.local[1] is not None:
+        # The same source options can cover several marked sections, even around
+        # a local override. A repeated composition has its own options object.
+        source = id(ctx.section_options)
+        if source in settings.numbered_sources:
+            settings.local = (settings.local[0], None)
+        settings.numbered_sources.add(source)
     if ctx.created:
         page = section._sectPr.find(qn('w:pgNumType'))
         if page is not None:
@@ -100,6 +105,7 @@ class PageSettings:
         self.fmt = 'decimal'
         self.continue_local = False
         self.style_written = False
+        self.numbered_sources = set()
 
     def number(self, section, fmt, start, index):
         local_format, local_start = self.local or (None, None)

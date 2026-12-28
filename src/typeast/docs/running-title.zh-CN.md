@@ -15,21 +15,17 @@ header:
 # 三个样地的观测记录
 ```
 
-[页面布局规则](layout.zh-CN.md)优先读取节导出的 `header-title`。要让每章有自己的标题，可以在插件中注册下面两条规则，在章节的前置元数据中写入 `classes: [chapter]` 和 `title`。
+[页面布局规则](layout.zh-CN.md)优先读取节导出的 `header-title`。要让每章有自己的标题，在每章的前置元数据中写入 `classes: [chapter, section]` 和 `title`。[内置 Transform](section.zh-CN.md) 标记逻辑节，下面的规则导出标题。
 
 ```python
-from typeast import layout, transform
+from typeast import transform
 
-@transform("Div.chapter")
+@transform(".chapter")
 def chapter_title(ctx):
     ctx.section.export("header-title", ctx.meta["title"])
-
-@layout("Div.chapter", section=True)
-def chapter_page(ctx):
-    pass
 ```
 
-在插件的 `install` 中调用 `engine.register(chapter_title, chapter_page)`。同一节重复导出同一个键会报错。原稿语法和多文件组合见 [Composable Markdown 解析器](composable-markdown.zh-CN.md)。
+在插件的 `install` 中调用 `engine.register(chapter_title)`。同一节重复导出同一个键会报错。原稿语法和多文件组合见 [Composable Markdown 解析器](composable-markdown.zh-CN.md)。
 
 ## 选择状态的存放位置
 
@@ -37,4 +33,4 @@ def chapter_page(ctx):
 - 同一章的 Transform、延迟回调、Write 和 Layout 可共用该 Div 的 `ctx.local`。移动原节点会保留状态。新包装节点、替换对象和 `deepcopy` 副本都从空字典开始，即使 ID 相同。
 - 供节内其他布局使用的标题通过 `ctx.section.export` 导出。引擎根据最终树中保留的节点收集导出值。已经登记的回调仍会执行，但移除节点的导出值不会自动交给替换对象。
 
-用 `typeast inspect pipeline manuscript/main.md --final --explain "Div.chapter" --json` 检查章节是否仍匹配布局。该命令执行 AST 回调，查询结果不包含局部状态或节导出值。
+用 `typeast inspect pipeline manuscript/main.md --final --explain "Div.chapter" --json` 检查章节及其分节标记。该命令执行 AST 回调，查询结果不包含局部状态或节导出值。

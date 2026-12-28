@@ -110,6 +110,8 @@ Typeast 提供两套面向脚本、CI 流水线和 AI Coding Agent 的结构化 
 
 ### 查看单次规则调用
 
+Transform 请求分节时，对应的 `rules[]` 记录中会包含 `section_mark`，其中有 `exclusive` 和 `page_break`。要确认节点替换和延迟操作后还保留了哪些标记，查看 [`inspect pipeline --final --json`](./cli#inspect-final) 的 `sections`。构建报告中 `layouts` 记录每条 Layout 实际处理的物理节。
+
 `rules` 按实际调用顺序排列。Transform 的 `when` 为 `enter` 或 `leave`。Transform 的 `index` 来自 `pre-render` 后的树，Write 的序号来自最终 AST。两个序号相同也可能是不同对象。用 [`--final --explain`](./cli#inspect-final) 在一次查询中追踪对象。引擎不会自动记录 `ctx.local` 的内容。`elapsed_seconds` 记录回调本身的耗时。登记[延迟操作](../extending/lifecycle-and-hooks#deferred-rendering)时，`deferred` 单独记录数量、状态和耗时。
 
 ```python
@@ -204,6 +206,10 @@ for call in data["rules"]:
 | `invalid_ast`、`invalid_parser_result`、`invalid_transform_result`、`ambiguous_node` | 根据 `field` 和 `stage` 定位错误或复用的节点 |
 | `unsupported_write_target`、`docx_mapping_invalid`、`invalid_write_result` | 核对目标类型、Word 对象范围和 Write 回调返回值 |
 | `invalid_docx`、`read_only_violation` | [DOCX 包校验](../extending/word-and-postprocess#docx-integrity)（含脚注图片关系）或 `read_only=True` Hook 返回了改动后的字节 |
+| `invalid_section_mark` | 检查 Transform 中的布尔值 `exclusive` 和 [`page_break` 取值](/zh-CN/builtins/section) |
+| `section_overlap` | 每个节点只能标记一次。任一范围互斥时，移除嵌套的分节标记 |
+| `partial_section` | 将 Layout 或局部 `docx` 配置移到完整节上，或在 Transform 中标记对应 Div |
+| `duplicate_section_export` | 同一逻辑节内每个键只导出一次。各章标题不同时，分别标记每章 |
 | `layout_conflict`、`invalid_layout_params`、`invalid_section_boundary`、`invalid_section_export` | 核对写入目标冲突、选项、文档级 Div 和节导出值 |
 
 #### 非阻断警告码（`.build.json` 中的 `warnings[]`）

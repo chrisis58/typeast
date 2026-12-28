@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from docx import Document
+from docx.enum.section import WD_SECTION
 
 from typeast.workspace import inspect_pipeline, publish
 
@@ -38,6 +39,26 @@ class DocumentationTests(unittest.TestCase):
                 self.assertEqual([p.text for p in doc.paragraphs], [label, name])
                 self.assertTrue(all(p.runs[0].bold for p in doc.paragraphs))
                 self.assertEqual(str(doc.paragraphs[0].runs[0].font.color.rgb), '174B67')
+
+    def test_reuse_a_chapter_inline_and_in_its_own_section(self):
+        for lang in ('', 'zh-CN'):
+            with self.subTest(lang=lang), TemporaryDirectory() as temp:
+                root = Path(temp)
+                (root / 'pyproject.toml').write_text('[tool.typeast]\nsource-root = "manuscript"\n')
+                source = root / 'manuscript/main.md'
+                source.parent.mkdir()
+                chapter = source.with_name('chapter.md')
+                chapter.write_text('---\nclasses: [chapter]\n---\nContent', encoding='utf8')
+                page = (DOCS / lang / 'extending/rules.md').read_text(encoding='utf8')
+                example, = snippets(page.split('{#migration}')[1], 'markdown')
+                source.write_text(example, encoding='utf8')
+                self.assertEqual(len(Document(publish(chapter)).sections), 1)
+                plan = inspect_pipeline(source, final=True, explain='Div.chapter')
+                self.assertEqual(len(plan['explain']), 2)
+                self.assertEqual([s['transform'] for s in plan['sections']], ['section'])
+                doc = Document(publish(source))
+                self.assertEqual([s.start_type for s in doc.sections[1:]], [WD_SECTION.NEW_PAGE])
+                self.assertEqual([p.text for p in doc.paragraphs].count('Content'), 2)
 
     def test_note_state_and_final_selection(self):
         for lang in ('', 'zh-CN'):

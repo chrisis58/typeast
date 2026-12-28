@@ -33,6 +33,7 @@ class Tracking:
         self.plan = engine.layout_plan
         self.selected = {key: frame for key, frame in engine.scopes.frames.items() if 'write' in frame.rules}
         self.markers = {}
+        self.boundaries = {}
         self.prefix = 'ta' + uuid4().hex[:20]
         self.offset = 1000000000 + uuid4().int % 900000000
 
@@ -59,8 +60,21 @@ class Tracking:
                           {'t': 'RawBlock', 'c': ['openxml', end]}]
             else:
                 blocks = [output]
-            result.extend(self.plan.wrap(node, blocks))
+            region = self.plan.regions.get(id(node))
+            if region is not None:
+                result.append(self._edge(region))
+                result.extend(blocks)
+                result.append(self._edge(region.parent))
+            else:
+                result.extend(blocks)
         return result
+
+    def _edge(self, target):
+        # Layout-only edges track coverage. They never request physical sections.
+        token = 'section' + uuid4().hex
+        self.boundaries[token] = target
+        xml = f"<w:p><w:r><w:t>{token}</w:t></w:r></w:p>"
+        return {'t': 'RawBlock', 'c': ['openxml', xml]}
 
     def apply(self, doc):
         if not self.selected:
@@ -109,7 +123,7 @@ class Tracking:
                 objects = []
                 for element in items[positions[start] + 1:positions[end]]:
                     if element.tag == qn('w:p'):
-                        if self.plan.boundaries and ''.join(element.xpath('./w:r/w:t/text()')) in self.plan.boundaries:
+                        if self.boundaries and ''.join(element.xpath('./w:r/w:t/text()')) in self.boundaries:
                             continue
                         objects.append(Paragraph(element, doc._body))
                     elif element.tag == qn('w:tbl'):

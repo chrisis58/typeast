@@ -73,7 +73,9 @@ Shortest routes from one corner to the opposite corner.
 
 [原版插件][register]注册扩展，[`defaults.yml`][defaults] 安排各阶段的 Hook。当前工作区使用 `[[tool.typeast.plugins]]` 加载插件，由选择器匹配节点。
 
-新插件可以用 `@transform("Div.section", when="leave")` 在子节点就绪后添加标题，用 `@write(".data-table Table")` 设置 Word 原生表格边框，用 `@layout("Div.article")` 设置页眉页脚。
+新插件可以用 `@transform("Div.chapter", when="leave")` 在子节点就绪后添加标题，用 `@write(".data-table Table")` 设置 Word 原生表格边框，用 `@layout("Div.article")` 设置页眉页脚。
+
+如果合集中各篇文章需要不同的页眉，给每篇文章加上 [`.section`](/zh-CN/builtins/section)。同一条 `@layout("Div.article")` 规则就能逐篇设置完整的 Word 节。
 
 [发布清单][pipeline]记录了原稿构建中实际执行的步骤。
 

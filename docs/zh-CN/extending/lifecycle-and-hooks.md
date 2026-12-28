@@ -33,7 +33,7 @@ def chapter_list(ctx):
 ```
 
 - 入口可用 `parser: chapter-list` 选择解析器。`ParserContext` 提供 `template`、`profile`、`log`、`report`、`load_template(source, relative_to=...)` 和 `parse(child, providers=...)`。请返回 Pandoc JSON 文档。
-- 给文档级 Div 添加类名并注册 `@layout("Div.chapter", section=True)` 即可分节。详见[页面布局](/zh-CN/builtins/layout)。
+- 单独为章节分节时，使用 [`.section`](/zh-CN/builtins/section) 或在 Transform 中调用 `ctx.section.mark()`。Writer 完成分节后，再由 [Layout](/zh-CN/builtins/layout) 处理完整的节。
 
 ### 解析器元数据 {#parser-metadata}
 

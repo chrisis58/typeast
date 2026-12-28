@@ -157,6 +157,7 @@ typeast inspect
 typeast inspect --builtins --json
 typeast inspect parsers composable-markdown
 typeast inspect rules keep-together --lang zh-CN
+typeast inspect rules section --builtins --lang zh-CN
 typeast inspect rules page-layout --json
 typeast inspect pipeline manuscript/main.md --explain "Div.keep-together" --json
 typeast inspect pipeline manuscript/main.md --final --explain "Table" --json
@@ -215,6 +216,7 @@ typeast inspect pipeline manuscript/main.md --profile draft --json
 | `ast_stage` | 默认为 `post-parse`。`--final` 时为 `final` |
 | `rules` | 入选规则与匹配节点数。默认预览三个阶段，最终树只列 Write 和 Layout |
 | `transforms` | 仅 `--final`。逐条汇总实际执行的 Transform 次数 `calls` 和延迟回调数 `deferred` |
+| `sections` | 仅 `--final`。按最终树顺序列出保留的[分节标记](/zh-CN/builtins/section)。`transform`、`path`、`index` 定位规则和节点。`section_id` 是逻辑节编号，文档为 0。`exclusive` 和 `page_break` 记录互斥和换页请求。物理节由 Writer 在写出时确定。 |
 | `explain` | 指定 `--explain` 时，在 `ast_stage` 对应的树中列出命中节点、从根到父节点的 `ancestors` 及候选规则 `candidates`，含 `selected`、`specificity` 和 `reason` |
 | `explain_post_parse` | 同时指定 `--final --explain` 时，列出 `post-parse` 后的命中节点和候选，便于对照 `explain` |
 | `ast_schedule` | 按执行顺序排列的整篇 AST 步骤（每项含 `paths`） |

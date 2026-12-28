@@ -25,6 +25,7 @@ The template loader recognizes opening YAML directly. The [built-in parser](/bui
 | Read another source format | `@parser` returns a Pandoc document. |
 | Count headings, insert blocks or attach a style | `@transform` works on a matched AST node. |
 | Format a native Word table or paragraph range | `@write` receives selected DOCX objects after conversion. |
+| Give a chapter its own section | Use [`.section`](/builtins/section) or call `ctx.section.mark()` in Transform. The Writer creates the breaks after Write. |
 | Set running headers, page numbers or margins | `@layout` receives a physical Word section. |
 | Run a document-wide pass, review changes or export a PDF | Choose a [hook](./lifecycle-and-hooks) at the appropriate boundary. |
 

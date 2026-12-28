@@ -33,7 +33,7 @@ def chapter_list(ctx):
 ```
 
 - Set `parser: chapter-list` in the entry. `ParserContext` provides `template`, `profile`, `log`, `report`, `load_template(source, relative_to=...)` and `parse(child, providers=...)`. Return a Pandoc JSON document.
-- To start a section, give a document-level Div a class and register `@layout("Div.chapter", section=True)`. See [Page layout](/builtins/layout).
+- To give a chapter its own section, add [`.section`](/builtins/section) or call `ctx.section.mark()` in a Transform. The Writer creates breaks before [Layout](/builtins/layout) formats the complete sections.
 
 ### Parser metadata {#parser-metadata}
 

@@ -10,13 +10,14 @@ from docx import Document
 from docx.oxml.ns import qn
 import yaml
 
-from typeast import RenderEngine, select, render_docx, layout, transform
+from typeast import RenderEngine, select, render_docx, transform
 from typeast.workspace import publish, configure_pandoc
 
 
-@layout('.chapter', name='chapter-section', section=True)
+@transform('.chapter', name='chapter-section')
 def chapter_section(ctx):
-    pass
+    ctx.section.mark(page_break='all')
+
 
 @transform('.chapter', name='chapter', when='leave')
 def chapter(ctx):
@@ -74,17 +75,30 @@ class PageNumberingTests(unittest.TestCase):
 
     def test_document_default_and_local_override_across_continuous_leaves(self):
         self.write('first.md')
-        self.write('second.md', {'docx': {'page-numbering': {'format': 'upperRoman', 'start': 3}}})
+        self.write('second.md', {'classes': ['section'], 'docx': {'page-numbering': {'format': 'upperRoman', 'start': 3}}})
         self.write('third.md')
         entry = self.write('assembly.md', {'docx': {
             'page-numbering': {'format': 'lowerRoman', 'start': 7}}},
             '[First](first.md){.compose}\n\n[Second](second.md){.compose}\n\n[Third](third.md){.compose}')
         self.assertEqual(self.sections(render_docx(entry)), [('lowerRoman', '7'), ('upperRoman', '3'), ('upperRoman', None)])
 
+    def test_local_start_applies_once_per_composed_source_across_marked_sections(self):
+        self.write('part.md', {'classes': ['section']})
+        self.write('restart.md', {'classes': ['section'], 'docx': {'page-numbering': {'start': 8}}})
+        self.write('group.md', {'docx': {'page-numbering': {'format': 'upperRoman', 'start': 4}}},
+                   '[A](part.md){.compose}\n\n[B](part.md){.compose}\n\n'
+                   '[C](restart.md){.compose}\n\n[D](part.md){.compose}')
+        book = self.write('book.md', body='[First](group.md){.compose}\n\n[Repeat](group.md){.compose}')
+        group = [('upperRoman', '4'), ('upperRoman', None), ('upperRoman', '8'), ('upperRoman', None)]
+        self.assertEqual(self.sections(render_docx(book)), group * 2)
+
     def test_partial_local_values_continue_current_section_numbering(self):
         values = [{'format': 'upperRoman', 'start': 2}, None, {}, {'start': 7}, {'format': 'decimal'}]
         for index, value in enumerate(values):
-            self.write(f'part{index}.md', {'docx': {'page-numbering': value}} if value is not None else {})
+            params = {'classes': ['section']}
+            if value is not None:
+                params['docx'] = {'page-numbering': value}
+            self.write(f'part{index}.md', params)
         entry = self.write('assembly.md', {},
                            '\n\n'.join(f'[Part](part{index}.md){{.compose}}' for index in range(len(values))))
         self.assertEqual(self.sections(render_docx(entry)), [
@@ -134,7 +148,7 @@ class PageNumberingTests(unittest.TestCase):
         self.assertEqual(self.sections(render_docx(entry, engine=RenderEngine(chapter, chapter_section))), [('decimal', '1'), ('decimal', None), ('decimal', '1')])
 
     def test_leaving_numbered_group_restores_unnumbered_default(self):
-        self.write('part.md')
+        self.write('part.md', {'classes': ['section']})
         numbered = page_layout('page-numbering: {format: decimal, start: 1}', '[Inside](part.md){.compose}')
         entry = self.write('assembly.md', body='[Before](part.md){.compose}\n\n' + numbered
                            + '\n\n[After](part.md){.compose}')
@@ -154,7 +168,7 @@ class PageNumberingTests(unittest.TestCase):
         self.assertTrue(any('page-numbering' in value for value in locals_ if 'typeast' not in value))
 
     def test_composed_flow_inside_another_layout_retains_sources_and_page_numbers(self):
-        self.write('a.md', {'docx': {'page-numbering': {'start': 9}}})
+        self.write('a.md', {'classes': ['section'], 'docx': {'page-numbering': {'start': 9}}})
         self.write('b.md')
         inner = page_layout('page-numbering: {format: upperRoman, start: 1}', '[A](a.md){.compose}\n\n[B](b.md){.compose}')
         self.write('group.md', body=inner)

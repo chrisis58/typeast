@@ -32,6 +32,7 @@ const SECTIONS = [
       'builtins/composable-markdown',
       'builtins/compose',
       'builtins/running-title',
+      'builtins/section',
       'builtins/keep-together',
       'builtins/table-header',
       'builtins/layout',

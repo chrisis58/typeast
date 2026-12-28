@@ -7,7 +7,7 @@ import unittest
 
 from docx import Document
 import yaml
-from typeast import RenderEngine, layout, render_docx, select, transform
+from typeast import RenderEngine, render_docx, select, transform
 from typeast.workspace import configure_pandoc
 
 
@@ -32,13 +32,10 @@ class HeaderStyleTests(unittest.TestCase):
             'review': {'header': {'left': 'Anonymous'}}}
         @transform('.chapter')
         def title(ctx):
+            ctx.section.mark(page_break='all')
             ctx.section.export('header-title', ctx.meta['header-title'])
 
-        @layout('.chapter', section=True)
-        def chapter(ctx):
-            pass
-
-        self.engine = RenderEngine(title, chapter)
+        self.engine = RenderEngine(title)
         for name in ('before', 'inside', 'more', 'after'):
             self.write(name + '.md', {'classes': ['chapter'], 'header-title': name}, 'Text.')
 
@@ -94,7 +91,7 @@ class HeaderStyleTests(unittest.TestCase):
         self.layouts['outer']['header']['style'] = 'Header EN'
         self.layouts['literal'] = {'header': {'text': 'Literal'}}
         self.layouts['field'] = {'header': {'heading': '1'}}
-        self.write('inside.md', {}, '# Inside')
+        self.write('inside.md', {'classes': ['section']}, '# Inside')
         literal = self.scope('literal', '[Before](before.md){.compose}')
         field = self.scope('field', '[Inside](inside.md){.compose}')
         english = self.scope('english', literal + '\n\n' + field, '::::')
@@ -135,7 +132,7 @@ class HeaderStyleTests(unittest.TestCase):
         for index, row in enumerate(rows):
             self.assertEqual(list(row[2].values()), ['upperRoman', '1'] if index == 0 else ['upperRoman'])
 
-    def test_static_header_style_changes_create_boundaries_and_restore(self):
+    def test_static_header_style_follows_explicit_boundaries_and_restores(self):
         rows = self.snapshot(render_docx(self.local_entry(static=True), engine=self.engine))
         self.assertEqual([r[:2] for r in rows], [('Institution\tFixed', 'Header'),
             ('Institution\tFixed', 'Header EN'), ('Institution\tFixed', 'Header'), ('Institution\tFixed', 'Header')])
@@ -175,7 +172,7 @@ class HeaderStyleTests(unittest.TestCase):
 
     def test_document_default_restored_after_local_override_with_native_header(self):
         self.native_reference()
-        self.write('inside.md', {'docx': {'header-style': 'Header'}}, 'Text.')
+        self.write('inside.md', {'classes': ['section'], 'docx': {'header-style': 'Header'}}, 'Text.')
         path = self.write('assembled.md', {'docx': {
             'reference-doc': 'reference.docx', 'header-style': 'Header EN', 'styles': self.styles}},
             '[Before](before.md){.compose}\n\n[Inside](inside.md){.compose}\n\n[More](more.md){.compose}')
@@ -204,7 +201,7 @@ class HeaderStyleTests(unittest.TestCase):
         link.append(run)
         header.paragraphs[0]._p.append(link)
         reference.save(self.root / 'reference.docx')
-        self.write('inside.md', {'docx': {'header-style': 'Header EN'}}, 'Text.')
+        self.write('inside.md', {'classes': ['section'], 'docx': {'header-style': 'Header EN'}}, 'Text.')
         entry = self.write('native.md', {'docx': {
             'reference-doc': 'reference.docx', 'styles': self.styles}},
             '[Before](before.md){.compose}\n\n[Inside](inside.md){.compose}\n\n[More](more.md){.compose}')

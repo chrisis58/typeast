@@ -67,10 +67,10 @@ docx:
 
 ## 分节页眉与页码（`page-layout`）
 
-用 `::: page-layout` 包裹一组章节。整篇文稿使用同一布局时，在文件头写 `classes: [page-layout]`。使用左右对齐页眉时，先按上面的示例设置页面尺寸和页边距。
+使用 [`.section`](/zh-CN/builtins/section) 标记独立的节，在同一个 Div 上加 `.page-layout` 为它设置布局。如果内部各章已有分节标记，外层 Div 只保留 `.page-layout`。在入口文件写 `classes: [page-layout]` 可以覆盖整篇正文。如果 Pandoc 另外生成标题块，参见[布局作用域](/zh-CN/builtins/layout)中的处理方法。
 
 ````markdown
-::: page-layout
+::: {.section .page-layout}
 
 ```{.yaml .typeast-params}
 header:
@@ -91,13 +91,14 @@ page-numbering:
 
 - **`header`** 支持固定的 `text`、Word STYLEREF 标题级别 `heading`（1–9）或左右对齐的 `left`、`right`。`{title: true}` 优先读取当前节导出的 `header-title`，缺省时使用文档标题。按章切换标题见[页眉标题](/zh-CN/builtins/running-title)。
 - **`page-numbering`** 支持 `format`（`decimal`、`upperRoman`、`lowerRoman`）与可选起始页码 `start`。
-- 切换页眉内容或重启页码请使用**同级**布局 Div；嵌套布局若写入同一目标，预检会立即报 `layout_conflict`。
+- 切换页眉或重启页码时使用同级的节。嵌套布局写入同一目标会触发 `layout_conflict`。布局只覆盖部分节内容时会触发 `partial_section`。
 
 ## 按章切换页眉样式（`docx.header-style`）
 
-任意章节都可以单独切换页眉段落样式（例如英文摘要切为英文页眉字体），且完整保留原有页码格式与连续编号：
+要让某个组合章节单独使用不同的页眉样式，先为该章标记分节，再设置局部样式。
 
 ```yaml
+classes: [section]
 docx:
   header-style: Header EN
 ```
@@ -106,4 +107,4 @@ docx:
 
 ## 进阶：自定义分节布局与插件样式集
 
-插件可通过 `StyleSet` 定义样式集，用 `@layout("Div.chapter", section=True)` 为每章分节。详见[选择器与规则](/zh-CN/extending/rules)、[样式集](/zh-CN/extending/lifecycle-and-hooks)和[布局作用域](/zh-CN/builtins/layout)。
+插件可通过 `StyleSet` 定义样式集。要让每章另起一页，在匹配 `Div.chapter` 的 Transform 中调用 `ctx.section.mark(page_break="before")`。详见[选择器与规则](/zh-CN/extending/rules)、[样式集](/zh-CN/extending/lifecycle-and-hooks)和[布局作用域](/zh-CN/builtins/layout)。

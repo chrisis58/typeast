@@ -37,8 +37,8 @@ Pandoc 类型名区分大小写。支持类型、ID、类名、属性存在或�
 1. 解析器组合文稿，入口的 `post-parse` 与 `pre-render` Hook 可以修改 AST。
 2. 遍历开始前匹配 Transform 规则。对每个节点先执行 `when="enter"`，再按文档顺序访问子节点，最后执行 `when="leave"`。遍历到的每个节点上，每条规则最多执行一次。新增节点不会触发下一轮 Transform。
 3. `ctx.defer(callback)` 将无参数回调安排在遍历之后，按登记顺序执行。引擎在转换前校验最终 AST。
-4. Write 和 Layout 选择器匹配最终 AST。Pandoc 转成 DOCX 后，引擎移除临时范围标记，调用 Write 操作对应的原生对象。子范围先于外层范围处理。
-5. 引擎确定物理节。对每个节，从外向内调用覆盖它的 Layout 规则。`post-render` 收到已处理的 DOCX。
+4. 引擎按最终 AST 检查分节标记、归集节导出，并匹配 Write 和 Layout 选择器。Pandoc 转成 DOCX 后，引擎移除临时范围标记，调用 Write 操作对应的原生对象。子范围先于外层范围处理。
+5. 核心 DOCX Writer 根据标记实际分节。对每个完整的 Word 节，按从外向内的顺序调用覆盖它的 Layout 规则。`post-render` 收到已处理的 DOCX。
 
 ### Transform
 
@@ -80,9 +80,17 @@ def align(ctx):
 
 请原地修改原生对象并返回 `None`。需要修改 AST 时使用 Transform。[同页组](/zh-CN/builtins/keep-together)和[表头横线](/zh-CN/builtins/table-header)也通过这套接口实现。
 
+### 逻辑节
+
+在 Transform 中对 `:root` 或文档级 Div 调用一次 `ctx.section.mark()`。两个参数的默认值为 `exclusive=False` 和 `page_break="none"`。Div 可以套在其他 Div 内，不能在列表、表格单元格或脚注内分节。章节另起一页用 `ctx.section.mark(page_break="before")`。其余取值为 `"after"`（节后换页）、`"all"`（前后都换页）和 `"none"`（连续分节）。
+
+[内置 `section` 规则](/zh-CN/builtins/section)只匹配 `Div.section`，使用 `exclusive=True`。标题和行内 Span 上的同名类不会触发分节。重复标记同一节点，或在互斥范围内外嵌套分节标记，都会报 `section_overlap`。相邻章节共用一个边界。Writer 跳过空范围，保留已有的 Word 分节。
+
+节导出归入最近的有效分节标记，找不到标记时归入文档。`typeast inspect pipeline manuscript/main.md --final --json` 的 `sections` 列出延迟回调执行后保留的标记。静态检查 `check` 不执行 Transform。
+
 ### Layout
 
-选择 `:root` 或文档级 Div。同一 Div 即使命中多条规则，也只建立一个作用域。用 `section=True` 请求另起一页。声明 `writes` 可以发现同一节内的写入冲突。详见[页面布局与节数据导出](/zh-CN/builtins/layout)。
+用 `:root` 或文档级 Div 选择一个或多个完整的节。Layout 匹配和局部 `docx` 配置都不会创建分节。范围只覆盖节的一部分时，`partial_section` 会指出需要移动或补充分节标记的作用域。声明 `writes` 可以发现同一节内的写入冲突。详见[页面布局与节数据导出](/zh-CN/builtins/layout)。
 
 ## RENDER 阶段的回调上下文 {#render-contexts}
 
@@ -91,8 +99,8 @@ def align(ctx):
 | 回调 | 专用接口 | 修改与返回值 |
 | --- | --- | --- |
 | `pre-render` | `ctx.ast` 是组合后的完整文档，`ctx.sources` 按插入顺序列出带 `source_path` 和 `params` 的子文稿 Div，`ctx.resource_base` 是入口目录。`ctx.select(...)` 查询全文，`ctx.advance(name, current, total)` 报告进度。 | 原地修改 AST，返回 `None`。 |
-| Transform | 下方的规则接口、`ctx.defer(callback)` 和 `ctx.section.export(key, value)`。 | 可原地修改、替换或删除节点，见上文 [Transform](#transform)。 |
-| 延迟回调 | 无参数，通过闭包使用原上下文。此时已不能登记新的回调或导出节数据。 | 在最终匹配前完成 AST 修改。引擎忽略返回值。 |
+| Transform | 下方的规则接口、`ctx.defer(callback)`、`ctx.section.mark(...)` 和 `ctx.section.export(key, value)`。 | 可原地修改、替换或删除节点，见上文 [Transform](#transform)。 |
+| 延迟回调 | 无参数，通过闭包使用原上下文。此时已不能登记新的回调、标记分节或导出节数据。 | 在最终匹配前完成 AST 修改。引擎忽略返回值。 |
 | Write | 下方的规则接口，以及 `ctx.native` 或 `ctx.elements` 中映射的 python-docx 对象。此时 Pandoc 已经完成转换。 | 原地修改原生文档内容，返回 `None`。 |
 | Layout | 下方的规则接口、python-docx 的 `ctx.document` 和 `ctx.section`，以及本节的只读数据 `ctx.exports`。 | 原地修改节格式，返回 `None`，保持节的数量和顺序。 |
 | `post-render` | `ctx.data` 是完整的 DOCX 字节。 | 返回处理后的 DOCX 字节，未修改时也要返回原值。 |
@@ -127,10 +135,10 @@ Transform、Write、Layout 共享下列规则接口。两个 RENDER Hook 各自�
 
 | 操作 | 最终 AST 上的结果 |
 | --- | --- |
-| 原地修改、返回 `ctx.node` 或移动原对象 | 保留局部状态和节导出。Write 与 Layout 按新位置重新确定祖先、参数和匹配规则。 |
+| 原地修改、返回 `ctx.node` 或移动原对象 | 保留局部状态、分节标记和节导出。Write 与 Layout 按新位置重新确定祖先、参数和匹配规则。 |
 | 用新 Div 包住原节点 | 新 Div 从空状态开始，原节点保留自己的状态。 |
 | 返回新对象或 `deepcopy(ctx.node)` | 每个新对象都从空状态开始，即便原生 ID、内容和位置完全相同。如果替换时保留了原来的子节点，这些子节点仍保留自己的状态。 |
-| 返回 `[]` | 移除该节点。已经登记的 `defer` 仍会执行，闭包能读到原状态。留在树外的节点不参与 Write、Layout 或节导出。 |
+| 返回 `[]` | 移除该节点。已经登记的 `defer` 仍会执行，闭包能读到原状态。留在树外的节点不参与 Write、Layout、分节或节导出。 |
 
 `enter` 返回 `[before, ctx.node, after]` 时，继续访问原节点的后代，再执行它的 `leave`。此时 `leave` 只替换或删除原节点，两侧新增的兄弟节点保留。若 `enter` 仅返回包住原节点的新 Div，则跳过原节点的后代遍历和 `leave`。需要先处理子树时，在 `leave` 再包裹。
 
@@ -175,7 +183,9 @@ typeast inspect pipeline manuscript/main.md --final --explain "Div.note" --json
 
 ## 工作区迁移 {#migration}
 
-旧处理器字段和模板别名已移除。例如，把 `renderer: chapter` 和 `layout: page-layout` 改成 `classes: [chapter, page-layout]`。对应的围栏 Div 写成 `::: {.chapter .page-layout}`。普通 Markdown 无需指定类名。
+需要独立分节的章节，把 `renderer: chapter` 和 `layout: page-layout` 改成 `classes: [chapter, section, page-layout]`。对应的围栏 Div 写成 `::: {.chapter .section .page-layout}`。随文引用片段时，只保留 `chapter`。普通 Markdown 无需指定类名。
+
+`@layout` 已移除 `section` 和 `page_break` 参数。把分节请求移到 Transform。需要节前节后都换页时，用 `ctx.section.mark(page_break="all")`。页眉、页脚和页边距继续由 Layout 设置。
 
 | 现有需求 | 迁移方式 |
 | --- | --- |
@@ -183,7 +193,25 @@ typeast inspect pipeline manuscript/main.md --final --explain "Div.note" --json
 | 同时选择解析器和格式 | 按需设置 `parser`，用 `classes` 描述内容，删除模板别名。 |
 | 等子节点就绪后修改章节正文 | 使用 `@transform("Div.chapter", when="leave")`。原地编辑 `ctx.node["c"][1]`，保留 Div 的 ID、类名和属性。仅原样返回正文的回调可以删除。 |
 | 为章节内的表格设置边框 | 使用 `@write(".chapter Table")` 修改 `ctx.native`，匹配时自动追踪表格。 |
-| 让每章另起一页 | 使用 `@layout("Div.chapter", section=True)`。Transform 中通过 `ctx.section.export(...)` 导出数据，Layout 中通过 `ctx.exports` 读取。 |
+| 让每章另起一页 | 用 `.section` 搭配 `page-break="before"`，或在 `@transform("Div.chapter")` 中调用 `ctx.section.mark(page_break="before")`。用 `ctx.section.export(...)` 导出标题，在 Layout 中读取 `ctx.exports`。 |
 | 配置扩展专用参数 | 迁至 `params.transform.名称`、`params.write.名称` 或 `params.layout.名称`。同步修改 CLI 参数和 Python 覆盖值的路径。 |
+
+### 同一章既可内嵌，也可独立分节
+
+在 `manuscript/chapter.md` 只保留 `classes: [chapter]`，移除旧 Layout 的分节参数。在 `manuscript/main.md` 中只包裹需要独立分节的那次引用。第一次引用与引言共用一节，第二次引用另起一页。
+
+```markdown
+引言。
+
+[随文引用](chapter.md){.compose}
+
+::: {.section page-break="before"}
+
+[独立章节](chapter.md){.compose}
+
+:::
+```
+
+运行 `typeast inspect pipeline manuscript/main.md --final --json`。两次引用都应用章节规则，只有外层 Div 产生分节标记。通过 [Git 审阅](/zh-CN/builtins/git-review) 比较版本时，选择已经采用同一规则的基线，便于区分正文修改和分节结构变化。
 
 先用 `typeast inspect rules` 核对注册结果，再分别对单章和全文入口运行 `inspect pipeline` 和 `publish`。对照相同选择器下的样式、章内计数和分节页眉。

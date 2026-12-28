@@ -12,7 +12,7 @@ _EMPTY = MappingProxyType({})
 
 class NodeScope(Cursor):
     """A node in one occurrence of the document. State is never shared across builds."""
-    __slots__ = ('fields', '_state', 'exports', 'rules', 'index')
+    __slots__ = ('fields', '_state', 'exports', 'section_mark', 'rules', 'index')
 
     def __init__(self, node, parent, fields, index, previous):
         super().__init__(node, parent)
@@ -21,6 +21,7 @@ class NodeScope(Cursor):
         # Most words and spaces need no state, matches or section data.
         self._state = previous._state if previous else None
         self.exports = previous.exports if previous else ()
+        self.section_mark = previous.section_mark if previous else None
         self.rules = _EMPTY
 
     @property

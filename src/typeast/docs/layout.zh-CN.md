@@ -17,7 +17,7 @@ page-numbering:
 
 规则通过 `ctx.meta` 读取普通字段，用 `ctx.meta.param(key, default)` 读取专用参数。例如 `params.layout.page-layout.header` 提供默认值，Div 参数块里的局部 `header` 可以覆盖它。需要后代继承的值使用 `ctx.meta.inject(key, default=...)`。
 
-只想影响部分内容时，把类名写在围栏 Div 上。在该 Div 内可以直接放段落和组合链接。
+以下示例将封面后的两章合为一个[独立节](section.zh-CN.md)，章内无需标记分节。若要每章独立分节，把 `.section` 移到各章，外层只保留 `.page-layout`。
 
 ````markdown
 ---
@@ -28,7 +28,7 @@ docx:
 
 [Cover](cover.md){.compose}
 
-::: page-layout
+::: {.section .page-layout page-break="before"}
 
 ```{.yaml .typeast-params}
 header:
@@ -51,6 +51,8 @@ page-numbering:
 `header.style` 可以搭配一种内容模式。`text` 指定固定文字，`heading` 使用 1–9 级 Word STYLEREF 域，`left` 和 `right` 用制表位对齐左右内容，需要设置纸张宽度和左右页边距。任一侧可以写 `{title: true}`，规则先读取 `ctx.exports["header-title"]`，再回退到[文档标题](running-title.zh-CN.md)。
 
 `page-numbering` 的 `format` 可取 `decimal`、`upperRoman` 或 `lowerRoman`。可选的正整数 `start` 在首次进入作用域时生效，后续物理节连续编号。`page-defaults` 规则匹配 `:root` 并读取 `docx` 下的文档默认值。被组合文稿可用局部 `docx.header-style` 和 `docx.page-numbering` 覆盖对应设置。
+
+同一份组合稿可以覆盖多个已标记的节。其 `docx.page-numbering.start` 在每次引用时只生效一次。某章单独指定页码起始值后，后续章节从该章继续编号。再次引用整组章节时，重新应用整组的起始值。
 
 ## 写入范围与冲突
 
@@ -79,9 +81,11 @@ page-numbering:
 
 ## 分节与分页
 
-布局选择器可以匹配 `:root` 或文档级 Div。Div 只能嵌套在其他 Div 内。匹配到的 Div 默认形成连续节。`section=True` 在两侧请求新页，也可用 `page_break="before"`、`"after"`、`"all"` 或 `"none"` 明确指定。相邻请求合用一个边界，文档首尾不会因此额外分页。
+Layout 选择器可以匹配 `:root` 或仅嵌套在其他 Div 内的文档级 Div。匹配范围必须覆盖**完整的节**。Layout 和局部 `docx` 设置都不会自动分节。如果范围从节中间开始或结束，`partial_section` 会指出相应的 Div 或子文稿。可调整范围以对齐现有节边界，或者在 Transform 中标记分节。
 
-引擎先执行 Write 规则，再确定 Word 的物理节。每一节内，Layout 规则由外向内执行，每个匹配的作用域执行一次。子节点可建立嵌套的节，随后正文恢复外层作用域。多条布局规则匹配同一 Div 时共用分节边界。
+Pandoc 可能在入口 Div 前生成标题块。要把标题块也纳入布局，可用 `:root` 选择整篇文档。要给正文单独设置布局，可在正文上标记 `.section`。
+
+`defer` 结束后，引擎根据最终 AST 确定保留的 [Transform 分节标记](section.zh-CN.md)和导出数据的归属。Write 回调完成原生对象编辑后，Writer 建立 Word 物理节，按实际内容复核范围。每一节内，Layout 由外向内执行，每个覆盖该节的作用域执行一次。同一布局可跨多个节，多条规则匹配同一 Div 时共用范围。
 
 ## 读取节数据
 
@@ -90,9 +94,10 @@ from typeast import LayoutTarget, layout, transform
 
 @transform("Div.chapter")
 def label(ctx):
+    ctx.section.mark(page_break="before")
     ctx.section.export("label", ctx.meta.get("title", ctx.path.stem))
 
-@layout("Div.chapter", section=True, writes=LayoutTarget.HEADER)
+@layout("Div.chapter", writes=LayoutTarget.HEADER)
 def chapter_header(ctx):
     header = ctx.section.header
     header.is_linked_to_previous = False
@@ -100,7 +105,7 @@ def chapter_header(ctx):
     ctx.report["section"] = ctx.section_index
 ```
 
-在插件内调用 `engine.register(label, chapter_header)`，章节文件写 `classes: [chapter]`。两条规则可独立替换。
+在插件内调用 `engine.register(label, chapter_header)`，章节文件写 `classes: [chapter]`。本例由自定义规则标记分节。如果已使用内置的 `.section` 标记该节点，请省略 `ctx.section.mark(...)`。
 
 - Transform 通过 `ctx.section.export(key, value)` 或 `ctx.section.export(mapping)` 提交 JSON 值。数据跟随保留下来的节点归入最近的节。同一节内重复导出同名键会报错。延迟回调开始前，导出窗口已关闭。
 - Layout 通过 `ctx.exports` 读取只读快照，列表会转成元组。`ctx.is_first` 标识首次进入作用域，`ctx.section_index` 是从零开始的物理节序号。
@@ -111,4 +116,4 @@ def chapter_header(ctx):
 
 `rules` 数组记录每次 Transform 和 Write 调用，`layouts` 数组按匹配的作用域汇总 Layout 调用。记录包含来源文件、物理节序号、回调总耗时和非空的逐节报告。物理节 `i` 对应的逻辑节 ID 用 `record.get("section_ids", {}).get(str(i), i)` 读取。失败记录还包含 `failed_section` 和 `error`。
 
-如果 Transform 调整了容器或类名，用 `typeast inspect pipeline entry.md --final --explain .page-layout --json` 检查最终 AST。查询会执行 AST 回调和布局参数检查，`layouts` 列出规划的作用域及写入目标，实际物理节在生成 DOCX 后确定。Layout 可以读取同一节点上 Transform 和 Write 留下的 `ctx.local`。同一节点上的 Layout 跨物理节调用时共用这个字典。移动节点后，祖先与所属节按新位置确定。
+如果 Transform 调整了容器或类名，用 `typeast inspect pipeline entry.md --final --explain .page-layout --json` 检查最终 AST。查询会执行 AST 回调和布局参数检查，`sections` 列出保留的分节标记，`layouts` 列出布局作用域及写入目标。实际物理节在生成 DOCX 后确定。Layout 可以读取同一节点上 Transform 和 Write 留下的 `ctx.local`。同一节点上的 Layout 跨物理节调用时共用这个字典。移动节点后，祖先与所属节按新位置确定。

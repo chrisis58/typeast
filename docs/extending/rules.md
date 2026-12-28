@@ -37,8 +37,8 @@ Use Pandoc type names with their original case. Selectors support type, ID, clas
 1. The parser combines the document. The entry’s `post-parse` and `pre-render` hooks can edit the AST.
 2. Typeast matches Transform rules before traversal. At each node it runs `when="enter"` rules, visits children in document order, then runs `when="leave"` rules. Each rule runs at most once on each visited node. Newly created nodes do not trigger another Transform pass.
 3. `ctx.defer(callback)` schedules a zero-argument callback after traversal. Deferred work runs in registration order. Typeast validates the final AST before conversion.
-4. Write and Layout selectors match that final tree. Pandoc converts it to DOCX. Typeast removes its temporary range markers and calls Write on the associated native objects. Descendant ranges run before containing ranges.
-5. Typeast resolves physical sections and calls the enclosing Layout rules from outside to inside on each section. `post-render` receives the completed DOCX.
+4. Typeast checks section marks on the final tree, groups exports and matches Write and Layout selectors. Pandoc converts the tree to DOCX. Typeast removes its temporary range markers and calls Write on native objects, descendants first.
+5. The DOCX Writer creates the requested section breaks. Layout rules run from outside to inside on each complete Word section. `post-render` receives the completed DOCX.
 
 ### Transform
 
@@ -80,9 +80,17 @@ Only selected blocks are tracked. Match a whole `Figure` to work with its native
 
 Edit the native objects in place and return `None`. Use Transform to change the AST. The [keep-together](/builtins/keep-together) and [table-header](/builtins/table-header) rules use this same interface.
 
+### Logical sections
+
+Call `ctx.section.mark()` once during Transform on `:root` or a document-level Div. The defaults are `exclusive=False` and `page_break="none"`. The Div may sit inside other Divs. A list, table cell or note cannot contain a section. For a chapter that starts on a new page, use `ctx.section.mark(page_break="before")`. Other choices are `"after"`, `"all"` (both edges) and `"none"` (continuous).
+
+The [`section` Transform](/builtins/section) matches only `Div.section` and sets `exclusive=True`. A heading or span with the same class does not mark a section. Marking the same node twice or nesting a mark inside or around an exclusive range raises `section_overlap`. Adjacent chapters share a boundary. The Writer skips empty ranges and preserves existing Word sections.
+
+Exports belong to the nearest surviving mark, or the document if there is none. `typeast inspect pipeline manuscript/main.md --final --json` lists these marks under `sections` after deferred edits. Static `check` does not execute Transform.
+
 ### Layout
 
-Match `:root` or a document-level Div. Every matched Div establishes one scope even when several rules match it. Use `section=True` for new-page sections. A rule can declare `writes` to detect overlapping operations on one section. See [page layout and section exports](/builtins/layout).
+Use `:root` or a document-level Div to format one or more complete sections. Neither a Layout match nor local `docx` options create breaks. If the range cuts through a section, `partial_section` identifies the scope to move or mark. Declare `writes` to detect conflicting changes on a section. See [page layout and section exports](/builtins/layout).
 
 ## RENDER callback contexts {#render-contexts}
 
@@ -91,8 +99,8 @@ The workspace runs these callbacks in order. Each Hook or rule receives `ctx.met
 | Callback | Additional access | Result |
 | --- | --- | --- |
 | `pre-render` | `ctx.ast` contains the assembled document. `ctx.sources` lists inserted Divs with `source_path` and `params`. `ctx.resource_base` is the entry directory. `ctx.select(...)` searches the whole tree. `ctx.advance(name, current, total)` reports progress. | Edit the AST in place and return `None`. |
-| Transform | The rule API below, `ctx.defer(callback)` and `ctx.section.export(key, value)`. | Edit in place, replace or remove a node as described [above](#transform). |
-| Deferred callback | Takes no arguments. A closure can still use the original context. Registration and section exports have closed. | Complete pending AST edits before final matching. The return value is ignored. |
+| Transform | The rule API below, `ctx.defer(callback)`, `ctx.section.mark(...)` and `ctx.section.export(key, value)`. | Edit in place, replace or remove a node as described [above](#transform). |
+| Deferred callback | Takes no arguments. A closure can still use the original context. Registration, section marks and exports have closed. | Complete pending AST edits before final matching. The return value is ignored. |
 | Write | The rule API and the mapped python-docx objects in `ctx.native` or `ctx.elements`. Pandoc has already converted the document. | Edit native content in place and return `None`. |
 | Layout | The rule API, python-docx `ctx.document` and `ctx.section`, and read-only `ctx.exports` for this section. | Edit section formatting in place and return `None`. Preserve section count and order. |
 | `post-render` | `ctx.data` holds the complete DOCX as bytes. | Return the resulting DOCX bytes, including when unchanged. |
@@ -127,10 +135,10 @@ Within one build, `ctx.local` belongs to a specific Pandoc node object. Transfor
 
 | Operation | Result on the final AST |
 | --- | --- |
-| Edit in place, return `ctx.node` or move the object | Local state and section exports follow it. Write and Layout use the new ancestry, parameters and matches. |
+| Edit in place, return `ctx.node` or move the object | Local state, section marks and exports follow it. Write and Layout use the new ancestry, parameters and matches. |
 | Wrap the original node in a new Div | The wrapper starts empty. The original keeps its state. |
 | Return a new object or `deepcopy(ctx.node)` | Each new object starts empty, even at the same position with identical content and ID. Any original children reused in a replacement keep their own state. |
-| Return `[]` | The node leaves the tree. Already scheduled `defer` callbacks still run and can read the old state through their closure. Detached nodes contribute no Write, Layout or section exports. |
+| Return `[]` | The node leaves the tree. Already scheduled `defer` callbacks still run and can read the old state through their closure. Detached nodes contribute no Write, Layout, section marks or exports. |
 
 If `enter` returns `[before, ctx.node, after]`, traversal continues into the original node and calls its `leave` rules. A replacement or deletion on `leave` affects only that node. Both new siblings survive. If `enter` returns only a new Div wrapping the original, traversal skips the original node’s descendants and `leave`. Wrap on `leave` to process the subtree first.
 
@@ -175,7 +183,9 @@ Read `specificity`, `selected` and `reason` on each candidate. A rule can lose t
 
 ## Migrating a workspace {#migration}
 
-Old handler fields and aliases are unsupported. For example, replace `renderer: chapter` and `layout: page-layout` with `classes: [chapter, page-layout]`. The equivalent fenced Div starts with `::: {.chapter .page-layout}`. Ordinary Markdown needs no class.
+Replace `renderer: chapter` and `layout: page-layout` with `classes: [chapter, section, page-layout]` for a chapter with its own section. The equivalent fenced Div starts with `::: {.chapter .section .page-layout}`. For an inline excerpt, keep just `chapter`. Ordinary Markdown needs no class.
+
+`@layout` no longer accepts `section` or `page_break`. Move the break request to Transform. To start a new page on both sides, use `ctx.section.mark(page_break="all")`. Keep header, footer and margin changes in Layout.
 
 | Existing task | How to migrate |
 | --- | --- |
@@ -183,7 +193,25 @@ Old handler fields and aliases are unsupported. For example, replace `renderer: 
 | Select a parser and formatting together | Set `parser` when needed and put semantic names in `classes`. Remove template aliases. |
 | Change chapter blocks after processing children | Use `@transform("Div.chapter", when="leave")`. Edit `ctx.node["c"][1]` to keep the Div’s ID, classes and attributes. Remove pass-through callbacks. |
 | Set table borders for one chapter | Use `@write(".chapter Table")` and edit `ctx.native`. Matching automatically tracks the table. |
-| Start each chapter on a new page | Use `@layout("Div.chapter", section=True)`. Export values during Transform with `ctx.section.export(...)` and read `ctx.exports` during Layout. |
+| Start each chapter on a new page | Add `.section` with `page-break="before"`, or call `ctx.section.mark(page_break="before")` from `@transform("Div.chapter")`. Export titles with `ctx.section.export(...)` and read `ctx.exports` in Layout. |
 | Configure a private option | Move it to `params.transform.NAME`, `params.write.NAME` or `params.layout.NAME`. Update CLI flags and Python overrides to use the new path. |
+
+### Reuse one chapter in two ways
+
+Keep `classes: [chapter]` on `manuscript/chapter.md`. Remove the old Layout break options. In `manuscript/main.md`, wrap only the occurrence that needs a separate section. The first copy shares a section with the introduction. The second starts a new page.
+
+```markdown
+Introduction.
+
+[Excerpt](chapter.md){.compose}
+
+::: {.section page-break="before"}
+
+[Full chapter](chapter.md){.compose}
+
+:::
+```
+
+Run `typeast inspect pipeline manuscript/main.md --final --json`. Both occurrences keep the chapter rules. Only the wrapper contributes a mark. When comparing versions with [Git review](/builtins/git-review), use a baseline that already follows these rules so that a change of section structure does not obscure text edits.
 
 Use `typeast inspect rules` to confirm registration. Run `inspect pipeline` and `publish` on a single chapter and on the assembled entry. Check that styles, per-chapter counts and section headers agree where the same selectors apply.

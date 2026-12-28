@@ -41,9 +41,9 @@ class BoundaryTests(unittest.TestCase):
         return error
 
     def test_layout_attributes_and_docx_bookmarks_survive_dispatch(self):
-        self.write('part.md', '---\nclasses: [page-layout]\n---\n[leaf](leaf.md){.compose}')
+        self.write('part.md', '---\nclasses: [page-layout, section]\n---\n[leaf](leaf.md){.compose}')
         self.write('leaf.md', '# Heading\n\nBody')
-        for content in ('::: {#part .chapter .page-layout lang="en"}\n\n# Heading\n\n:::',
+        for content in ('::: {#part .chapter .page-layout .section lang="en"}\n\n# Heading\n\n:::',
                         '[part](part.md){.compose #part}'):
             with self.subTest(content=content):
                 self.write('main.md', '[Go](#part)\n\n' + content)
@@ -519,7 +519,7 @@ class Plugin:
         def frame(ctx):
             pass
 
-        self.write('main.md', 'Lead\n\n::: {.frame}\nBody\n:::\n\nEnd')
+        self.write('main.md', '::: {.frame}\nLead\n\nBody\n\nEnd\n:::')
         engine = RenderPipeline(source, prose, frame)
         self.assertEqual([*nodes(engine.render(self.entry), 'Str')], ['Lead', 'Body', 'End'])
         self.assertEqual(engine.trace.rules, [])
@@ -679,11 +679,15 @@ class plugin:
         self.write('main.md', '---\nbuild: {pre-parse: [replace]}\n---\nPlaceholder')
         self.write('part.md', 'Intro\n\n::: {.frame}\nInside\n:::\n\n[End](chapter.md){.compose}')
         self.write('chapter.md', 'End')
-        engine = RenderPipeline(composable_markdown, body, frame, replace_source)
+        @transform('.frame')
+        def mark_frame(ctx):
+            ctx.section.mark()
+
+        engine = RenderPipeline(composable_markdown, body, frame, mark_frame, replace_source)
         tree = engine.render(self.entry)
         self.assertEqual(list(nodes(tree['blocks'], 'Str')), ['Intro', 'Inside', 'End'])
         self.assertEqual([part['classes'] for part in engine.parts], [[], [], []])
-        self.assertEqual(engine.trace.rules, [])
+        self.assertEqual([r['name'] for r in engine.trace.rules], ['mark_frame'])
         ordinary = self.write('default.md', 'Text')
         self.assertEqual(inspect_pipeline(ordinary)['classes'], [])
 

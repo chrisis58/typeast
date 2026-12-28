@@ -105,6 +105,7 @@ export default defineConfig({
               text: 'Selector rules',
               items: [
                 { text: 'Running title', link: '/builtins/running-title' },
+                { text: 'Independent sections', link: '/builtins/section' },
                 { text: 'Keep a group together', link: '/builtins/keep-together' },
                 { text: 'Table header rules', link: '/builtins/table-header' },
                 { text: 'Page layout and defaults', link: '/builtins/layout' },
@@ -208,6 +209,7 @@ export default defineConfig({
               text: '选择器规则',
               items: [
                 { text: '页眉标题', link: '/zh-CN/builtins/running-title' },
+                { text: '独立分节', link: '/zh-CN/builtins/section' },
                 { text: '同页组', link: '/zh-CN/builtins/keep-together' },
                 { text: '表头横线', link: '/zh-CN/builtins/table-header' },
                 { text: '页面布局与默认设置', link: '/zh-CN/builtins/layout' },

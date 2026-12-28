@@ -27,7 +27,7 @@
 
 ## 分节
 
-用 `::: page-layout` 包围段落和组合链接，可以共享[页面布局](layout.zh-CN.md)。单纯的文件边界不会要求 Word 分节。若要为每章单独分节，请在插件中注册 `@layout("Div.chapter", section=True)`，参见[页眉标题示例](running-title.zh-CN.md)。
+用 `::: page-layout` 包围一组完整的节，可以共享[页面布局](layout.zh-CN.md)。文件边界和布局本身都不会自动分节。每章独立分节时，可在章节 frontmatter 中写 `classes: [chapter, section]`。也可以在组合位置用 [`.section`](section.zh-CN.md) 包裹未标记的章节。参见[页眉标题示例](running-title.zh-CN.md)。
 
 ## 依赖图与联合解析
 

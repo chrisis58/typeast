@@ -30,6 +30,7 @@ class RuleStateTests(unittest.TestCase):
             # State may hold objects unsuitable for JSON or copying.
             ctx.local['opaque'] = object()
             locals_seen.append(ctx.local)
+            ctx.section.mark()
             ctx.section.export('label', 'Chapter')
 
         @transform('Div.card')
@@ -58,7 +59,7 @@ class RuleStateTests(unittest.TestCase):
         def second(ctx):
             ctx.local['steps'].append('second')
 
-        @layout('Div.ready', section=True)
+        @layout('Div.ready')
         def apply(ctx):
             self.assertIs(ctx.local, locals_seen[-1])
             self.assertEqual(ctx.exports['label'], 'Chapter')
@@ -91,13 +92,13 @@ class RuleStateTests(unittest.TestCase):
             self.assertEqual(ctx.local['written'], ['One', 'Two'])
             ctx.local['sections'].append(ctx.section_index)
 
-        @layout('Div.sheet', section=True)
+        @layout('Div.sheet')
         def page(ctx):
             self.assertNotIn('visited', ctx.local)
             ctx.local['visited'] = True
             events.append((tuple(ctx.root.state['sections']), ctx.local['text']))
 
-        self.render('::: sheet\n\nOne\n\n:::\n\n::: sheet\n\nTwo\n\n:::',
+        self.render('::: {.sheet .section}\n\nOne\n\n:::\n\n::: {.sheet .section}\n\nTwo\n\n:::',
                     RenderEngine(start, write_text, document, page))
         self.assertEqual(events, [((0,), 'One'), ((0, 1), 'Two')])
 
@@ -131,7 +132,7 @@ class RuleStateTests(unittest.TestCase):
             ctx.local['seen'] = True
             events.append('parent')
 
-        @layout('Div.generated', section=True)
+        @layout('Div.generated')
         def page(ctx):
             self.assertEqual(ctx.local, {'child': 'inner', 'seen': True})
             self.assertEqual(ctx.exports['label'], 'exported')
@@ -161,7 +162,7 @@ class RuleStateTests(unittest.TestCase):
             ctx.local['written'] = ctx.node['t']
             events.append(ctx.node['t'])
 
-        @layout('Div#same', section=True)
+        @layout('Div#same')
         def page(ctx):
             self.assertNotIn('old', ctx.exports)
             self.assertEqual(ctx.local, {'written': 'Div'})

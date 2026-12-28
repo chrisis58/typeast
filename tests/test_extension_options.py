@@ -98,7 +98,7 @@ class ExtensionOptionsTests(unittest.TestCase):
         @transform('.sample', name='sample', when='leave', cli=flag('content'))
         def content(ctx):
             observe(ctx, 'content')
-            return None
+            ctx.section.mark()
 
         @layout('.sample', name='sample', cli=flag('page'), validate=lambda values: self.assertEqual(values['value'], 'page'))
         def page(ctx):
@@ -229,7 +229,7 @@ provide: {theme: {ink: black}}
 build: {profile: proof}
 profiles: {proof: {}}
 ---
-::: {.page-layout}
+::: {.page-layout .section}
 ```{.yaml .typeast-params}
 provide: {theme: {ink: red}}
 profiles: {proof: {provide: {theme: {ink: purple}}}}

@@ -77,9 +77,7 @@ def _rule(rule, *, detail=False):
     result.update(_implementation(rule.callback))
     result['styles'] = [style.name for style in declaration.styles]
     if declaration.stage == 'layout':
-        result.update(writes='dynamic' if callable(declaration.writes) else list(declaration.writes),
-                      section=declaration.section,
-                      page_break=declaration.page_break or ('all' if declaration.section else 'none'))
+        result['writes'] = 'dynamic' if callable(declaration.writes) else list(declaration.writes)
     return result
 
 
@@ -345,11 +343,12 @@ def _inspect_plan(engine, source_root, version, selected, output, overrides, fin
     plan['ast_stage'] = 'final' if final else 'post-parse'
     if final:
         plan['transforms'] = _transform_counts(engine.trace.rules)
+        plan['sections'] = engine.layout_plan.sections
     engine.describe_rules(plan)
     if selected.provider:
         plan['input'] = input_origin(selected)
         plan['source'], plan['config'] = str(selected.original.source), str(selected.original.config)
-        for group in ('templates', 'layouts', 'parts', 'explain', 'explain_post_parse'):
+        for group in ('templates', 'layouts', 'sections', 'parts', 'explain', 'explain_post_parse'):
             for item in plan.get(group, ()):
                 if 'path' in item:
                     item['path'] = _original_path(selected, item['path'])
@@ -372,8 +371,6 @@ def _detail_fields(item):
         yield 'Plugin', item['plugin']
         if item.get('when'):
             yield 'When', item['when']
-    if 'section' in item:
-        yield 'Section', f"{item['section']}  Page break  {item['page_break']}"
     if item.get('styles'):
         yield 'Styles', ', '.join(item['styles'])
     flags = [flag for flag in ('requires_word', 'layout', 'read_only') if item.get(flag)]
@@ -523,6 +520,11 @@ def rule_lines(plan, *, path_format=str):
         for rule in plan['transforms']:
             yield (f"  {rule['when']}  {rule['name']}  {rule['selector']}  "
                    f"calls={rule['calls']}  deferred={rule['deferred']}")
+        if plan['sections']:
+            yield 'Logical section marks'
+            for item in plan['sections']:
+                yield (f"  {item['section_id']}  {item['transform']}  node {item['index']}  "
+                       f"exclusive={item['exclusive']}  page-break={item['page_break']}  {path_format(item['path'])}")
     yield 'Final AST - Write and Layout plan' if final else 'Rule preview after post-parse'
     for rule in plan['rules']:
         yield f"  {rule['stage']}  {rule['name']}  {rule['selector']}  matches={rule['matches']}"

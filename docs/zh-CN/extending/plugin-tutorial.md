@@ -300,7 +300,7 @@ classes: [guide-intro]
 ```
 
 ::: warning 同一逻辑节内每个导出键只能写入一次
-简报共用一节，只有 `guide-title` 规则导出这个键。每章需要独立标题时，为每章注册对应的分节规则。
+简报共用一节，只有 `guide-title` 规则导出这个键。需要独立的章节标题时，给每章设置 `classes: [chapter, section]`，每章各导出一个标题。详见[独立分节](/zh-CN/builtins/section)。
 :::
 
 ### 随包分发 YAML 预设 {#ship-a-preset}
@@ -347,6 +347,7 @@ uv run typeast publish manuscript/main.md
 | 子树共享的默认值 | `provide` 与 `ctx.meta.inject("guide.label", default=...)` | 当前作用域及后代 |
 | 跨部件可变计数或引用表 | `ctx.state` | 单次渲染过程（键名请加插件前缀） |
 | 最终 AST 校验前的处理 | `ctx.defer(callback)` | Transform 遍历后的无参回调 |
+| 标记逻辑节 | `ctx.section.mark(...)` | 在 Transform 中对文档根或文档级 Div 调用一次，由 Writer 完成实际分节。 |
 | 向布局传递节数据 | `ctx.section.export(...)` → `ctx.exports` | 同一逻辑节内每个键仅可写一次 |
 | 单次调用的统计与进度日志 | `ctx.report` 与 `ctx.log` | 构建报告与 stderr 进度回调 |
 

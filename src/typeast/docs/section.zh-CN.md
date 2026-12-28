@@ -1,0 +1,85 @@
+# 独立分节
+
+[English](section.md) · **简体中文**
+
+内置 Transform 规则 `section` 只匹配 `Div.section`。用 `::: section` 包住一个章节或一组正文，即可让它独占一个 Word 节。Writer 默认在两侧连续分节。
+
+```markdown
+::: section
+
+这段正文独占一节。
+
+:::
+```
+
+标题、行内 Span 或图片上的 `section` 类名不会触发分节。共用同一 Word 节的普通章节可以使用 `.chapter`。需要设置独立节的布局时，加上 [`.page-layout`](layout.zh-CN.md)。
+
+````markdown
+前言。
+
+::: {.section .page-layout page-break="before"}
+
+```{.yaml .typeast-params}
+header:
+  text: 附录
+```
+
+附录正文。
+
+:::
+
+结束语。
+````
+
+附录另起一页，结束语通过连续分节恢复外层布局。相邻的分节请求共用一个边界，空范围和文档首尾不会额外分节。
+
+## 组合章节
+
+如果希望每章在[组合](compose.zh-CN.md)后另起一页，可在章节文件中写入以下 frontmatter。多章共用相同的页眉设置时，将 `.page-layout` 放在外层。
+
+```yaml
+---
+classes: [chapter, section]
+params:
+  transform:
+    section:
+      page-break: before
+---
+```
+
+用 `params.transform.section.page-break` 设置这条规则的默认换页方式。Div 上的局部 `page-break` 属性优先。
+
+如果需要内嵌章节，保留内容类 `chapter`，移除 `section` 及其参数。同一文件需要以两种方式使用时，可以只在组合位置的外层 Div 上写 `.section`。章节自身与包裹它的 Div 只标记一处。
+
+| `page-break` | 范围开始处 | 范围结束处 |
+| --- | --- | --- |
+| `none`（默认） | 连续分节 | 连续分节 |
+| `before` | 另起一页 | 连续分节 |
+| `after` | 连续分节 | 另起一页 |
+| `all` | 另起一页 | 另起一页 |
+
+Div 与文档根之间只允许有其他 Div。在 frontmatter 中声明 `classes: [section]` 时，规则匹配包裹入口正文或组合子文稿的 Div。列表项、表格单元格和脚注内不能分节。相邻范围可以共用边界。独立节内可以有普通内容和布局规则，嵌套其他分节标记会触发 `section_overlap`。
+
+## 自定义 Transform
+
+可以通过公开接口为指定的选择器分节。在插件中调用 `engine.register(chapter)` 注册下列函数。使用这条规则的章节应省略 `.section`，避免重复标记同一节点。
+
+```python
+from typeast import transform
+
+@transform("Div.chapter")
+def chapter(ctx):
+    ctx.section.mark(exclusive=True, page_break="before")
+    ctx.section.export("header-title", ctx.meta["title"])
+```
+
+自定义 Transform 可以在 `:root` 或文档级 Div 上调用一次 `ctx.section.mark()`，默认参数为 `exclusive=False` 和 `page_break="none"`。自定义标记仅在双方都允许嵌套时才可包含彼此。内置规则固定使用 `exclusive=True`。与 `ctx.local` 和节导出数据一样，标记跟随移动后的原对象。删除或替换对象会丢弃原标记，副本从未标记状态开始。请在 Transform 回调内提交标记，进入 `defer` 后不能再提交。
+
+## 检查结果
+
+```sh
+typeast inspect rules section --builtins --lang zh-CN
+typeast inspect pipeline manuscript/main.md --final --explain Div.section --json
+```
+
+`check` 和默认预览不执行 Transform。使用 `--final` 后，查看 `sections` 中保留的标记和 `layouts` 中的布局计划。如果出现 `partial_section`，说明布局或局部节设置在同一节内发生变化。可将范围边缘移到已有节边界，或者标记合适的 Div。原始内容中已有的 Word 分节要等写出 DOCX 时才能确认。

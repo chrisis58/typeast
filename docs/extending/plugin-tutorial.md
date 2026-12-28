@@ -300,7 +300,7 @@ This issue covers checks to run before publication.
 ```
 
 ::: warning One write per export key per section
-The digest shares one section. Only the `guide-title` rule exports this key. For independent chapter titles, match each chapter with a separate section scope.
+The digest shares one section. Only `guide-title` exports this key. For independent chapter titles, give each chapter `classes: [chapter, section]` and export one title per chapter. See [Independent sections](/builtins/section).
 :::
 
 ### Ship a YAML preset {#ship-a-preset}
@@ -347,6 +347,7 @@ uv run typeast publish manuscript/main.md
 | Shared defaults | `provide` and `ctx.meta.inject("guide.label", default=...)` | This scope and its descendants |
 | Mutable counters or cross-part lookup tables | `ctx.state` | Single render pass (prefix keys with plugin name) |
 | Work before final AST validation | `ctx.defer(callback)` | A zero-argument callback after Transform traversal |
+| Start a logical section | `ctx.section.mark(...)` | Call once in Transform on the root or a document-level Div. The Writer applies the breaks. |
 | Transform to Layout | `ctx.section.export(...)` → `ctx.exports` | Each key can be exported once per logical section |
 | Per-call metrics and progress logs | `ctx.report` & `ctx.log` | Build report and stderr progress callbacks |
 

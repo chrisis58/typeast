@@ -25,6 +25,7 @@ Typeast 将 **Markdown** 解析成 **Pandoc 抽象语法树（AST）**，再生�
 | 读取其他格式的输入 | `@parser` 返回 Pandoc 文档。 |
 | 统计标题、插入正文、添加样式属性 | `@transform` 处理匹配的 AST 节点。 |
 | 设置原生 Word 表格或一组段落 | `@write` 在格式转换后接收对应的 DOCX 对象。 |
+| 单独为一章分节 | 用 [`.section`](/zh-CN/builtins/section) 或在 Transform 中调用 `ctx.section.mark()`。Writer 在 Write 之后完成分节。 |
 | 设置页眉、页码或页边距 | `@layout` 接收物理节。 |
 | 全文扫描、差异审阅、导出 PDF | 在合适的边界接入[生命周期 Hook](./lifecycle-and-hooks)。 |
 

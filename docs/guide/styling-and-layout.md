@@ -67,10 +67,10 @@ docx:
 
 ## Section headers & page numbering (`page-layout`)
 
-Use `::: page-layout` to group chapters. For an entire file, set `classes: [page-layout]` in front matter. Set the page size and margins shown above when using left and right header fields.
+Use [`.section`](/builtins/section) to mark one section. Add `.page-layout` on the same Div to format it. For a group of chapters with their own section marks, keep only `.page-layout` on the wrapper. Use `classes: [page-layout]` on the entry for the whole body. If Pandoc generates a separate title block, see [Layout scopes](/builtins/layout) for how to include or separate it.
 
 ````markdown
-::: page-layout
+::: {.section .page-layout}
 
 ```{.yaml .typeast-params}
 header:
@@ -91,13 +91,14 @@ page-numbering:
 
 - **`header`** supports fixed `text`, Word STYLEREF `heading` at levels 1–9, or tab-aligned `left` and `right` fields. A `{title: true}` field uses the section’s `header-title` export or the document title. See [Running title](/builtins/running-title) for per-chapter titles.
 - **`page-numbering`** supports `format` (`decimal`, `upperRoman`, `lowerRoman`) and optional `start`.
-- Place distinct header/numbering zones in **sibling** layout Divs; overlapping write targets in nested layouts are caught at preflight (`layout_conflict`).
+- Use sibling sections to switch headers or restart numbering. Nested layouts that write the same target fail with `layout_conflict`. A layout that covers only part of a section fails with `partial_section`.
 
 ## Switching header styles per chapter (`docx.header-style`)
 
-Any chapter can pick a different paragraph style for its header (for instance, switching from a Chinese header style to an English one for an abstract) without disturbing page numbering:
+To change the header style for a composed chapter, give it a section boundary and set its local style.
 
 ```yaml
+classes: [section]
 docx:
   header-style: Header EN
 ```
@@ -106,4 +107,4 @@ Precedence from lowest to highest: document-level `docx.header-style` < enclosin
 
 ## Custom section layouts & plugin styles
 
-Plugins can define `StyleSet` bundles and open a new section for every chapter with `@layout("Div.chapter", section=True)`. See [Selectors and rules](/extending/rules), [Style sets](/extending/lifecycle-and-hooks) and [Layout scopes](/builtins/layout).
+Plugins can define `StyleSet` bundles. To start a chapter on a new page, call `ctx.section.mark(page_break="before")` in a Transform on `Div.chapter`. See [Selectors and rules](/extending/rules), [Style sets](/extending/lifecycle-and-hooks) and [Layout scopes](/builtins/layout).

@@ -14,9 +14,10 @@ from typeast.engine.execution import ExecutionTrace
 from typeast.workspace import configure_pandoc, inspect_pipeline, publish
 
 
-@layout('.chapter', name='chapter-section', section=True)
+@transform('.chapter', name='chapter-section')
 def chapter_section(ctx):
-    pass
+    ctx.section.mark(page_break='all')
+
 
 @transform('.chapter', name='chapter', when='leave')
 def chapter(ctx):
@@ -145,7 +146,7 @@ class LayoutTests(unittest.TestCase):
         row, = json.loads(out.with_suffix('.build.json').read_bytes())['layouts']
         record = row['page-layout']
         self.assertGreaterEqual(record.pop('elapsed_seconds'), 0)
-        self.assertEqual(record, {'source': 'parts/contents.md', 'sections': [0], 'section_ids': {'0': 1}, 'report': {}})
+        self.assertEqual(record, {'source': 'parts/contents.md', 'sections': [0], 'report': {}})
 
     def test_providers_and_profiles_in_composed_layouts(self):
         seen = []
@@ -188,7 +189,7 @@ profiles:
             ctx.section.footer.paragraphs[0].text = ctx.meta["text"]
 
         engine = RenderEngine(label)
-        book = self.write('book.md', 'Before\n\n::: {.test text="Only here"}\nInside\n:::\n\nAfter')
+        book = self.write('book.md', 'Before\n\n::: {.section .test text="Only here"}\nInside\n:::\n\nAfter')
         doc = Document(BytesIO(render_docx(book, engine=engine)))
         self.assertEqual([s.footer.paragraphs[0].text for s in doc.sections], ['', 'Only here', ''])
         tree = engine.render(self.write('unmatched.md', '::: {.absent}\nText\n:::'))
@@ -337,7 +338,7 @@ profiles:
                     story.is_linked_to_previous = False
                     story.paragraphs[0].text = key
 
-        entry = self.write('a.md', '::: {.special text="yes"}\nX\n:::\n\n::: {.special}\nY\n:::')
+        entry = self.write('a.md', '::: {.section .special text="yes"}\nX\n:::\n\n::: {.section .special}\nY\n:::')
         doc = Document(BytesIO(render_docx(entry, engine=RenderEngine(special))))
         for key in keys:
             self.assertEqual([getattr(s, key).paragraphs[0].text for s in doc.sections], [key, ''])
@@ -469,12 +470,9 @@ profiles:
             ctx.section.export({'note': 'nested'})
             return None
 
-        @layout('.outer', name='outer-section', section=True)
-        def outer_section(ctx):
-            pass
-
         @transform('.outer', name='outer', when='leave')
         def outer(ctx):
+            ctx.section.mark(page_break='all')
             n = ctx.state.get('n', 0)
             ctx.state['n'] = n + 1
             ctx.section.export({'label': f'value-{n}'})
@@ -488,7 +486,7 @@ profiles:
         def labels(ctx):
             seen.append(dict(ctx.exports))
 
-        engine = RenderEngine(inner, outer, outer_section, plain, labels)
+        engine = RenderEngine(inner, outer, plain, labels)
         self.write('part.md', '---\nclasses: [outer]\n---\n::: {.inner}\nBody\n:::')
         self.write('plain.md', '---\nclasses: [plain]\n---\nEnd')
         book = self.write('book.md', '---\nclasses: [labels]\n---\n'

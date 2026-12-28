@@ -25,12 +25,9 @@ class ExportsReviewTests(unittest.TestCase):
             ctx.section.export('label', 'entry')
             return None
 
-        @layout('.child', name='child-section', section=True)
-        def child_section(ctx):
-            pass
-
         @transform('.child', name='child', when='leave')
         def child(ctx):
+            ctx.section.mark(page_break='all')
             ctx.section.export({'label': 'child'})
             return None
 
@@ -38,7 +35,7 @@ class ExportsReviewTests(unittest.TestCase):
         def probe(ctx):
             seen.append(ctx.exports.get('label'))
 
-        engine = RenderEngine(entry, child, child_section, probe)
+        engine = RenderEngine(entry, child, probe)
         for prefix, expected in (('', ['child']), ('Introduction\n\n', ['entry', 'child'])):
             with self.subTest(prefix=prefix):
                 seen.clear()

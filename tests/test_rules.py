@@ -144,6 +144,7 @@ class RuleTests(unittest.TestCase):
         @transform('.chapter', when='leave')
         def leave(ctx):
             self.assertEqual(ctx.local['labels'], ['Body'])
+            ctx.section.mark(page_break='all')
             ctx.section.export('n', ctx.local['chapter'])
             ctx.defer(lambda: observations.append(('defer', ctx.local['chapter'])))
 
@@ -153,7 +154,7 @@ class RuleTests(unittest.TestCase):
             observations.append(('write', n))
             ctx.native.add_run(f" {ctx.local['label']}{n}")
 
-        @layout('.chapter', section=True)
+        @layout('.chapter')
         def page(ctx):
             observations.append(('layout', ctx.exports['n']))
             self.assertEqual(ctx.local['chapter'], ctx.exports['n'])

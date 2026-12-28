@@ -32,11 +32,11 @@ class ParserTests(unittest.TestCase):
     def test_markdown_composes_in_place_with_nested_prose_and_layout(self):
         self.write('parts/inner.md', 'Before\n\n[Leaf](child%20file.md){.compose}\n\nAfter')
         self.write('parts/child file.md', 'Child')
-        entry = self.write('entry.md', '# Start\n\n::: {.page-layout}\n\n'
+        entry = self.write('entry.md', '# Start\n\n::: {.page-layout .section}\n\n'
                            '[Inner](parts/inner.md){.compose}\n\n:::\n\nEnd')
         blocks = RenderEngine().render(entry)['blocks']
         self.assertEqual([plain(block) for block in blocks], ['Start', 'Before\nChild\nAfter', 'End'])
-        self.assertEqual(blocks[1]['c'][0][1], ['page-layout'])
+        self.assertEqual(blocks[1]['c'][0][1], ['page-layout', 'section'])
 
     def test_ordinary_links_lists_and_code_are_not_directives(self):
         for tail in ('', '\n\n[Insert](leaf.md){.compose}'):
@@ -286,7 +286,7 @@ class ParserTests(unittest.TestCase):
         entry = self.write('entry.md', '[A](a/book.md){.compose}\n\n[B](b/book.md){.compose}')
         for directory in ('a', 'b'):
             self.write(directory + '/book.md', '---\nparser: book\n---\nIndex')
-            self.write(directory + '/sub/inner.md', '---\nclasses: [page-layout]\n'
+            self.write(directory + '/sub/inner.md', '---\nclasses: [page-layout, section]\n'
                        'page-numbering: {format: upperRoman}\n---\n[L](../../leaf.md){.compose}')
         self.write('leaf.md', '# Heading {#anchor}\n\n[Here](#anchor)')
         blocks = RenderEngine(book).render(entry)['blocks']

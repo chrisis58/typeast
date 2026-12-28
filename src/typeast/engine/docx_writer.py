@@ -637,19 +637,26 @@ def _split_before(element, section, new_page):
     section.start_type = WD_SECTION.NEW_PAGE if new_page else WD_SECTION.CONTINUOUS
 
 
-def build_sections(doc, plan):
+def _new_page_between(previous, current):
+    # Compare the actual neighbours. An empty range between them contributes no break.
+    left, right = set(previous.marked_regions()), set(current.marked_regions())
+    return (any(r.frame.section_mark.page_break in ('after', 'all') for r in left - right) or
+            any(r.frame.section_mark.page_break in ('before', 'all') for r in right - left))
+
+
+def build_sections(doc, tracking):
     """Resolve adjacent requests at the next content block, never at document edges."""
     from docx.oxml.ns import qn
 
     sections = iter(list(doc.sections))
     section = next(sections)
-    current, boundaries = plan.initial, plan.boundaries
+    current, boundaries = tracking.plan.initial, tracking.boundaries
     consumed = set()
     created = False
     mapping = []
     body = doc._element.body
-    previous = None
-    target, new_page = None, False
+    has_content = False
+    target = None
     for element in list(body):
         if element.tag == qn("w:p"):
             marker = "".join(element.xpath("./w:r/w:t/text()"))
@@ -657,27 +664,27 @@ def build_sections(doc, plan):
                 if marker in consumed:
                     raise ValueError("Duplicated a section or page boundary")
                 consumed.add(marker)
-                request = boundaries[marker]
-                target = request.target
-                new_page = new_page or request.new_page
+                target = boundaries[marker]
                 body.remove(element)
                 continue
         if element.tag not in {qn("w:p"), qn("w:tbl"), qn("w:sdt")}:
             continue
-        if target is not None:
-            if previous is not None:
+        native_break = element.tag == qn("w:p") and element.xpath("./w:pPr/w:sectPr")
+        # A paragraph containing only section properties ends the preceding content.
+        # Keep the pending range for the first block after that native boundary.
+        if target is not None and not (native_break and len(element) == 1):
+            if has_content and tracking.plan.requires_break(current, target):
                 mapping.append((current, created))
-                _split_before(element, section, new_page)
+                _split_before(element, section, _new_page_between(current, target))
                 created = True
-            current = target
-        target, new_page = None, False
-        if element.tag == qn("w:p") and element.xpath("./w:pPr/w:sectPr"):
+            current, target = target, None
+        if native_break:
             mapping.append((current, created))
             section = next(sections)
             created = False
-            previous = None
+            has_content = False
         else:
-            previous = element
+            has_content = True
     if len(consumed) != len(boundaries):
         raise ValueError("DOCX writer lost a requested section or page boundary")
     mapping.append((current, created))
@@ -862,7 +869,7 @@ def _write_docx(parsed, engine, output_dir, *, link_base=None):
             data = generate(paper)
     else:
         data = generate(reference_doc)
-    needs_layout = bool(config or plan.initial.scopes or plan.boundaries or tracking.selected)
+    needs_layout = bool(config or plan.initial.scopes or tracking.boundaries or tracking.selected)
     data = _normalize_pictures(data, tree, path=source, transient=needs_layout,
                                trace=engine.trace, conversion_warnings=conversion_warnings)
     if not needs_layout:
@@ -870,7 +877,7 @@ def _write_docx(parsed, engine, output_dir, *, link_base=None):
     engine.notify("Apply document styles and establish Word sections")
     doc = prepare_document(data, config)
     tracking.apply(doc)
-    sections = build_sections(doc, plan)
+    sections = build_sections(doc, tracking)
     engine.notify("Apply layouts")
     dispatch_layouts(doc, sections, plan)
     return finish_document(doc, config, engine.display_style_ids)

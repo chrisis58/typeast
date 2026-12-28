@@ -19,7 +19,7 @@
 
 Replace `entry.md` with the required Markdown template path, such as `manuscript/main.md`. `--config` selects only the workspace configuration. Omitting the template gives exit code `2`. See [Select a template](../guide/workspace-and-config#template-path).
 
-For a single `entry.md`, add an empty `[tool.typeast]` table to `pyproject.toml` in the same directory and run `typeast render entry.md -o preview.docx`. To render outside a workspace, use the [standalone Python API](./python-api#standalone-engine).
+For a single `entry.md`, add an empty `[tool.typeast]` table to `pyproject.toml` in the same directory and run `typeast render entry.md -o preview.docx`. To render outside a workspace, use the [section Python API](./python-api#standalone-engine).
 
 ### Exit codes
 
@@ -157,6 +157,7 @@ typeast inspect
 typeast inspect --builtins --json
 typeast inspect parsers composable-markdown
 typeast inspect rules keep-together --lang zh-CN
+typeast inspect rules section --builtins
 typeast inspect rules page-layout --json
 typeast inspect pipeline manuscript/main.md --explain "Div.keep-together" --json
 typeast inspect pipeline manuscript/main.md --final --explain "Table" --json
@@ -215,6 +216,7 @@ The selector runs independently on each tree. Read `final_index` in `explain_pos
 | `ast_stage` | `post-parse` by default or `final` with `--final` |
 | `rules` | Selected rules and matching node counts. The preview covers all three stages. The final tree covers Write and Layout only. |
 | `transforms` | With `--final`, actual Transform `calls` and `deferred` callback counts per rule |
+| `sections` | With `--final`, one row per surviving [section mark](/builtins/section), in final tree order. `transform`, `path` and `index` identify the rule and node. `section_id` identifies the logical section (0 for the document). `exclusive` and `page_break` describe the request. The Writer determines the physical sections later. |
 | `explain` | With `--explain`, matching nodes at `ast_stage`, `ancestors` from root to parent and `candidates` with `selected`, `specificity` and `reason` |
 | `explain_post_parse` | With `--final --explain`, the matching nodes and candidates after `post-parse` for comparison with `explain` |
 | `ast_schedule` | Whole-AST steps in execution order (`paths` per invocation) |

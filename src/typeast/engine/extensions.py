@@ -82,8 +82,6 @@ class Rule(Extension):
     style_keys: object = None
     writes: object = ()
     docx_keys: tuple = ()
-    section: bool = False
-    page_break: str | None = None
 
     def targets(self, params):
         return write_targets(self.writes(params)) if callable(self.writes) else self.writes
@@ -137,18 +135,14 @@ def write(selector, *, name=None, key=None, summary='', docs=None, cli=None, sty
     return _rule('write', selector, name=name, key=key, summary=summary, docs=docs, cli=cli, styles=styles)
 
 
-def layout(selector, *, name=None, key=None, section=False, page_break=None, summary='', docs=None,
-           cli=None, styles=(), validate=None, style_keys=None, writes=(), docx_keys=()):
-    """Apply page settings to physical sections within a matched document or Div."""
-    if not isinstance(section, bool):
-        raise ValueError('section must be a bool')
-    if page_break not in (None, 'none', 'before', 'after', 'all'):
-        raise ValueError('page_break must be none, before, after or all')
+def layout(selector, *, name=None, key=None, summary='', docs=None, cli=None, styles=(),
+           validate=None, style_keys=None, writes=(), docx_keys=()):
+    """Apply page settings to complete sections covered by a document or Div."""
     for check in (validate, style_keys):
         if check is not None and not callable(check):
             raise TypeError('layout validators and style_keys must be callable')
     return _rule('layout', selector, name=name, key=key, summary=summary, docs=docs, cli=cli, styles=styles,
-                 section=section, page_break=page_break, docx_keys=tuple(docx_keys), validate=validate, style_keys=style_keys,
+                 docx_keys=tuple(docx_keys), validate=validate, style_keys=style_keys,
                  writes=writes if callable(writes) else write_targets(writes))
 
 

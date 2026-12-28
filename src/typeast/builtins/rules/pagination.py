@@ -1,5 +1,13 @@
 """General pagination for explicitly grouped Markdown blocks."""
-from typeast.engine import write
+from typeast.engine import transform, write
+
+
+@transform('Div.section', name='section', key='pagination.section',
+           summary='Give a document-level Div its own non-overlapping Word section.',
+           docs='typeast::docs/section.md')
+def section(ctx):
+    """Mark one exclusive section with optional page breaks at its edges."""
+    ctx.section.mark(exclusive=True, page_break=ctx.meta.param('page-break', 'none'))
 
 
 @write('Div.keep-together', name='keep-together', key='pagination.keep-together',

@@ -377,7 +377,7 @@ class RenderPipeline:
         for frame in scopes.frames.values():
             try:
                 self._index.resolve(frame, stages)
-                if not frame.rules and not isinstance(frame.node, SourceDiv):
+                if not (frame.rules or frame.section_mark or isinstance(frame.node, SourceDiv)):
                     continue
                 for phase, rules in frame.rules.items():
                     self._style_rules.update(rule.identifier for rule in rules)
@@ -387,7 +387,8 @@ class RenderPipeline:
                     self.layout_plan.add(frame)
             except DiagnosticError as error:
                 error.at(frame.path)
-                error.match = dict(ast_stage=ast_stage, **self._index.explain(frame, stages))
+                matched = ('transform',) if error.stage == 'transform' else stages
+                error.match = dict(ast_stage=ast_stage, **self._index.explain(frame, matched))
                 raise
         if self.layout_plan:
             self.planned_layouts = self.layout_plan.describe()
@@ -600,6 +601,7 @@ class RenderPipeline:
         self._check_entry_config(tree['meta'], root.path, 'transform', 'document')
         final = self._scan(root, tree, previous=scopes)
         self._plan_rules(final, ('write', 'layout'), ast_stage='final')
+        self.layout_plan.validate_ranges(tree['blocks'])
         self.layout_plan.collect_exports(final)
         active = {(r.declaration.stage, r.declaration.name) for r in self.rules if r.identifier in self._style_rules}
         for kind, name in sorted(self._rule_overrides - active):

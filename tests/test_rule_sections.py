@@ -33,8 +33,8 @@ class SectionTests(unittest.TestCase):
         return Document(BytesIO(render_docx(self.write(text), engine=RenderEngine(*handlers))))
 
     def test_invalid_declarations(self):
-        for options in (dict(section=1), dict(page_break=False), dict(page_break='both')):
-            with self.subTest(options=options), self.assertRaises(ValueError):
+        for options in (dict(section=True), dict(section=False), dict(page_break='all'), dict(page_break=None)):
+            with self.subTest(options=options), self.assertRaises(TypeError):
                 layout('.example', **options)
         with self.assertRaises(TypeError):
             transform('.removed', expands=True)
@@ -43,11 +43,11 @@ class SectionTests(unittest.TestCase):
 
     def test_section_sides_and_edge_deduplication(self):
         new, same = WD_SECTION.NEW_PAGE, WD_SECTION.CONTINUOUS
-        for mode, expected in ((None, [new, new]), ('all', [new, new]), ('none', [same, same]),
+        for mode, expected in (('all', [new, new]), ('none', [same, same]),
                                ('before', [new, same]), ('after', [same, new])):
-            @layout('.sheet', section=True, page_break=mode)
+            @transform('.sheet')
             def sheet(ctx):
-                return None
+                ctx.section.mark(page_break=mode)
 
             with self.subTest(mode=mode):
                 doc = self.doc('Before\n\n' + div('sheet') + '\n\nAfter', sheet)
@@ -58,7 +58,7 @@ class SectionTests(unittest.TestCase):
                 self.assertFalse(doc._element.xpath('.//w:br[@w:type="page"]'))
 
     def test_unselected_groups_preserve_a_single_section(self):
-        @layout('.sheet', section=True)
+        @transform('.sheet')
         def sheet(ctx):
             self.fail('unmatched rule')
 
@@ -69,19 +69,23 @@ class SectionTests(unittest.TestCase):
     def test_pagination_is_per_occurrence_and_child_classes_can_opt_in(self):
         seen = []
 
-        @layout('.sheet[split=yes]', section=True)
+        @transform('.sheet[split=yes]')
+        def mark(ctx):
+            ctx.section.mark()
+
+        @layout('.sheet[split=yes]')
         def separate(ctx):
             seen.append(ctx.section_index)
 
         doc = self.doc('Lead\n\n' + div('sheet', 'A', ' split="yes"') +
-                       '\n\n' + div('sheet', 'B') + '\n\nTail', separate)
+                       '\n\n' + div('sheet', 'B') + '\n\nTail', mark, separate)
         self.assertEqual(len(doc.sections), 3)
         self.assertEqual(seen, [1])
 
     def test_nested_compose_and_inline_classes_keep_sections(self):
-        @layout('Div.chapter', section=True)
+        @transform('Div.chapter')
         def chapter(ctx):
-            pass
+            ctx.section.mark()
 
         self.write('---\nclasses: [chapter]\n---\nA', 'leaf.md')
         self.write('[A](leaf.md){.compose}', 'part.md')
@@ -109,9 +113,9 @@ class SectionTests(unittest.TestCase):
             with self.assertRaises(TypeError):
                 ctx.exports['a'] = 3
 
-        @layout('.group', section=True)
+        @transform('.group')
         def group(ctx):
-            return None
+            ctx.section.mark()
 
         entry = ':::: {.show .group}\n\n' + div('contribute', attrs=' key="a"') + '\n\n'
         doc = self.doc(entry + div('contribute', attrs=' key="b"') + '\n\n::::', contribute, show, group)
@@ -146,7 +150,11 @@ class SectionTests(unittest.TestCase):
         def outer(ctx):
             calls.append(('outer', ctx.section_index, ctx.is_first, ctx.exports.get('name')))
 
-        @layout('.inner', section=True)
+        @transform('.inner')
+        def mark(ctx):
+            ctx.section.mark(page_break='all')
+
+        @layout('.inner')
         def inner(ctx):
             calls.append(('inner', ctx.section_index, ctx.is_first, ctx.exports.get('name')))
 
@@ -155,7 +163,7 @@ class SectionTests(unittest.TestCase):
             ctx.section.export('name', ctx.meta['name'])
 
         text = ':::: {.outer name="A"}\nLead\n\n' + div('inner', attrs=' name="B"') + '\n\nTail\n::::'
-        self.doc(text, inner, outer, names)
+        self.doc(text, inner, outer, names, mark)
         self.assertEqual(calls, [('outer', 0, True, 'A'), ('outer', 1, False, 'B'),
                                  ('inner', 1, True, 'B'), ('outer', 2, False, 'A')])
 
@@ -207,7 +215,11 @@ class SectionTests(unittest.TestCase):
     def test_identical_selectors_in_distinct_layout_rules_share_one_boundary(self):
         calls = []
 
-        @layout('Div.note', section=True)
+        @transform('Div.note')
+        def mark(ctx):
+            ctx.section.mark()
+
+        @layout('Div.note')
         def notes(ctx):
             calls.append(ctx.section_index)
 
@@ -215,6 +227,6 @@ class SectionTests(unittest.TestCase):
         def second(ctx):
             calls.append(ctx.section_index)
 
-        doc = self.doc('A\n\n' + div('note') + '\n\nB', notes, second)
+        doc = self.doc('A\n\n' + div('note') + '\n\nB', mark, notes, second)
         self.assertEqual(len(doc.sections), 3)
         self.assertEqual(calls, [1, 1])

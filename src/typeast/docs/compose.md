@@ -27,7 +27,7 @@ Place `provide: {theme: {ink: blue}}` on an assembly and read `ctx.meta.inject("
 
 ## Sections
 
-Use `::: page-layout` around paragraphs and composition links for a shared [page layout](layout.md). File boundaries alone do not request new Word sections. To give every chapter its own section, register `@layout("Div.chapter", section=True)` in a plugin. See the [running title example](running-title.md).
+Use `::: page-layout` around whole sections for a shared [page layout](layout.md). File boundaries and layouts do not split the document. For independent chapters, set `classes: [chapter, section]` in each chapter’s front matter or wrap each unmarked chapter in [`.section`](section.md) at the composition site. See the [running title example](running-title.md).
 
 ## Dependency graph and joint parsing
 
