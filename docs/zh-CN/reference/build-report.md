@@ -18,6 +18,7 @@ Typeast 提供两套面向脚本、CI 流水线和 AI Coding Agent 的结构化 
 - `build_profile` 记录实际生效的 profile，未选择时为 `null`。
 - `status` 在发布后队列执行期间为 `running`，结束时为 `completed` 或 `failed`。队列为空时，首次写出的就是最终报告。
 - `elapsed_seconds` 从选择输入计时，直到最后一个实际执行的动作结束，包含 PDF 导出。CLI 发布摘要使用同一数值。`generated_utc` 记录当前报告的生成时间。
+- `stage_timings_seconds` 记录工作区连续执行的五个阶段。Rich 展示的已结束阶段耗时与这里一致。除舍入误差外，各阶段耗时之和等于 `elapsed_seconds`。
 - `timings_seconds` 按操作名称汇总耗时。例如多次调用 `export-pdf` 的耗时累加到 `Post-publish: export-pdf`，每次调用的明细见 `hooks`。嵌套操作的计时有重叠，直接求和会重复计算。
 - `style_sets` — 实际激活的样式集排序列表（比预检更准确，因为 `pre-render` 可能改动绑定）。
 - `parsers` — 按启动顺序记录解析器调用（`source`、`status`、`elapsed_seconds`、`report`）；联合读取记为一次 `markdown`，叶模板出现次数记在 `report.sources`。
@@ -30,6 +31,20 @@ Typeast 提供两套面向脚本、CI 流水线和 AI Coding Agent 的结构化 
 显式选择输入后，报告包含 `input.provider` 和 `input.identity`。使用 `--input git:HEAD` 时，标识为解析后的完整提交哈希。直接构建当前工作树时没有这一字段。
 
 在 `hooks.pre-publish` 数组中，[Git 审阅](../builtins/git-review)的 `git-review.report` 用 `target_profile` 和 `base_profile` 记录两边实际采用的 profile。`null` 表示使用基础配置。基准缺少目标所选的 profile 时，报告会额外记录 `profile_fallback: missing-in-base`。
+
+### 如何阅读阶段耗时
+
+| 阶段 | 计时范围 |
+| --- | --- |
+| `INIT` | 选择输入、初始化工作区并检查 Pandoc |
+| `LOAD` | 加载入口模板并确定生效的 profile |
+| `PARSE` | 执行 `pre-parse`、解析文档、扫描 AST，直到 `post-parse` 完成 |
+| `RENDER` | 执行 `pre-render`、校验绑定、渲染 AST、执行延迟回调、生成 DOCX 并应用版式，直到 `post-render` 完成 |
+| `PUBLISH` | 按需保留中间文件、执行 `pre-publish`、写入成品并执行 `post-publish` |
+
+例如，`pre-render` 中的 SVG 栅格化耗时计入 `Render document`，也包含在所属的 `RENDER` 阶段内。各项 `Post-render: <名称>` 同样属于 `RENDER`。只看解析器回调的耗时，查阅 `parsers`。要把解析前后的 Hook 一并计入，查阅 `Parse document`。
+
+状态为 `running` 时，`PUBLISH` 只统计到首次报告快照。最终快照包含已完成或失败的发布后操作，计时截止到序列化该快照之前。Git 差异对比等嵌套渲染的耗时归入调用它的 Hook 所在阶段，外层阶段连续计时。
 
 ### 如何判断发布结果
 
@@ -47,6 +62,19 @@ Typeast 提供两套面向脚本、CI 流水线和 AI Coding Agent 的结构化 
 
 ```json
 {
+  "elapsed_seconds": 2.4,
+  "stage_timings_seconds": {
+    "INIT": 0.1,
+    "LOAD": 0.05,
+    "PARSE": 0.5,
+    "RENDER": 1.5,
+    "PUBLISH": 0.25
+  },
+  "timings_seconds": {
+    "Parse document": 0.5,
+    "Render document": 1.3,
+    "Post-render: format": 0.2
+  },
   "parsers": [
     {"markdown": {"source": "intro.md", "elapsed_seconds": 0.02, "status": "completed", "report": {}}}
   ],

@@ -95,9 +95,13 @@ class PublishLifecycleTests(unittest.TestCase):
                 raise PermissionError('report locked')
             return atomic_write(path, data, **options)
 
+        progress = Mock()
         with self.install(), patch('typeast.workspace.pipeline.atomic_write', side_effect=fail_report):
             with self.assertRaisesRegex(PermissionError, 'report locked'):
-                publish(self.source, skip_hooks={'git-review'})
+                publish(self.source, skip_hooks={'git-review'}, progress=progress)
+            events = [call.args[0] for call in progress.on_progress_event.call_args_list]
+            self.assertFalse(any(e.kind == 'build' for e in events))
+            self.assertEqual((events[-1].kind, events[-1].name, events[-1].status), ('stage-end', 'PUBLISH', 'failed'))
             self.assertFalse(self.output.exists())
             self.output.write_bytes(b'previous')
             mode = self.output.stat().st_mode
@@ -227,6 +231,57 @@ class PublishLifecycleTests(unittest.TestCase):
         self.assertFalse(final.exists())
         self.assertEqual(Document(final.with_stem('entry-1')).paragraphs[0].text, 'Chapter')
 
+    def test_stage_clock_partitions_parse_render_and_publication(self):
+        self.write_template('renderer: timed\nbuild: {post-parse: [parse-step], pre-render: [prepare], '
+                            'post-render: [finish], pre-publish: [write-step]}')
+        clock = 100.0
+
+        @post_parse('parse-step')
+        def parse_step(ctx):
+            nonlocal clock
+            clock += 2
+
+        @pre_render('prepare')
+        def prepare(ctx):
+            nonlocal clock
+            clock += 3
+
+        @renderer('timed')
+        def timed(ctx):
+            nonlocal clock
+            clock += 4
+            return ctx.blocks
+
+        @post_render('finish')
+        def finish(ctx):
+            nonlocal clock
+            clock += 5
+            return ctx.data
+
+        @pre_publish('write-step')
+        def write_step(ctx):
+            nonlocal clock
+            clock += 6
+            return ctx.data
+
+        progress = Mock()
+        with (self.install(parse_step, prepare, timed, finish, write_step),
+              patch('typeast.workspace.pipeline.perf_counter', lambda: clock),
+              patch('typeast.engine.execution.perf_counter', lambda: clock)):
+            path = publish(self.source, progress=progress)
+        report = json.loads(path.with_suffix('.build.json').read_bytes())
+        durations = dict(INIT=0, LOAD=0, PARSE=2, RENDER=12, PUBLISH=6)
+        self.assertEqual(report['stage_timings_seconds'], durations)
+        self.assertEqual(report['elapsed_seconds'], sum(durations.values()))
+        self.assertEqual(report['timings_seconds']['Parse document'], 2)
+        self.assertEqual(report['timings_seconds']['Render document'], 7)
+        self.assertEqual(report['timings_seconds']['Post-render: finish'], 5)
+        self.assertEqual(report['hooks']['pre-render'][0]['prepare']['elapsed_seconds'], 3)
+        events = [call.args[0] for call in progress.on_progress_event.call_args_list]
+        self.assertEqual([(e.name, e.elapsed) for e in events if e.kind == 'stage-end'], list(durations.items()))
+        self.assertLess(next(i for i, e in enumerate(events) if e.name == 'RENDER'),
+                        next(i for i, e in enumerate(events) if e.name == 'prepare'))
+
     def test_report_and_progress_include_the_entire_post_publish_queue(self):
         self.write_template('build: {post-publish: [check-links, check-links]}')
         calls = []
@@ -247,6 +302,8 @@ class PublishLifecycleTests(unittest.TestCase):
         self.assertEqual(calls[0]['word_navigation'], 'not-run')
         report = json.loads(path.with_suffix('.build.json').read_bytes())
         self.assertEqual((report['status'], report['elapsed_seconds']), ('completed', 6))
+        self.assertEqual(calls[0]['stage_timings_seconds']['PUBLISH'], 0)
+        self.assertEqual(report['stage_timings_seconds']['PUBLISH'], 6)
         self.assertEqual(report['timings_seconds']['Post-publish: check-links'], 6)
         self.assertEqual([step['check-links']['elapsed_seconds'] for step in report['hooks']['post-publish']], [2, 4])
         self.assertEqual((report['word_toc_update'], report['word_navigation']), ('not-applicable', 'passed'))
@@ -316,6 +373,7 @@ class PublishLifecycleTests(unittest.TestCase):
         report = json.loads(self.output.with_suffix('.build.json').read_bytes())
         self.assertEqual((report['status'], report['elapsed_seconds']), ('failed', 4))
         self.assertEqual(report['word_navigation'], 'failed')
+        self.assertEqual(report['stage_timings_seconds']['PUBLISH'], 4)
         self.assertEqual(report['timings_seconds']['Post-publish: links'], 1)
         self.assertEqual(report['timings_seconds']['Post-publish: bookmarks'], 3)
         self.assertNotIn('Post-publish: open-output', report['timings_seconds'])

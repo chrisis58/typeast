@@ -66,6 +66,9 @@ class SvgRasterizeTests(unittest.TestCase):
         for path in (output, publish(copy_path, skip_hooks={'git-review'})):
             data = path.read_bytes()
             with ZipFile(BytesIO(data)) as archive:
+                xml = archive.read('word/document.xml')
+                self.assertNotIn(b'data:image/png', xml)
+                self.assertIn(b'descr="Flow detail"', xml)
                 media = [archive.read(name) for name in archive.namelist() if name.startswith('word/media/')]
             self.assertEqual(len(media), 4)
             self.assertTrue(all(image.startswith(b'\x89PNG\r\n\x1a\n') for image in media))

@@ -200,7 +200,7 @@ class BuildLog:
     def on_progress_event(self, event: ProgressEvent):
         if event.kind == "hook" and event.status == "completed":
             print(event.queue, event.name, event.elapsed, file=sys.stderr)
-        elif event.kind == "build":
+        elif event.kind in ("stage-end", "build"):
             print(event.name, event.status, event.elapsed, file=sys.stderr)
 
 
@@ -208,6 +208,8 @@ publish("manuscript/main.md", progress=BuildLog())
 ```
 
 Each `ProgressEvent` has a `kind` and `name`. A workspace build emits `stage` transitions, a `profile` event for a named selection, `template` loads, `hook` calls, `work` counts, `warning` messages and `output` paths as applicable. Hook events include `queue` and `status` (`running`, `completed` or `failed`). The final event for each hook includes `elapsed` in seconds.
+
+The workspace emits `stage` when each stage starts and `stage-end` when it completes or fails. Each pair shares a `name`, such as `RENDER`. The end event carries `status` and `elapsed` in seconds, matching `stage_timings_seconds` when a report is written. Nested renders keep their stage events local. Standalone engine calls emit extension progress without workspace stages.
 
 When `publish` writes the final [build report](./build-report), it emits a `build` event named `publish`. Its `status` is `completed` or `failed` and its `elapsed` matches the report's `elapsed_seconds`, including the last attempted post-publication action. An error before publication leaves the previous report intact and emits no `build` event. Render-only calls also skip this event.
 

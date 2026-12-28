@@ -80,8 +80,9 @@ class RichDisplay:
     def finish(self, failed):
         with self.lock:
             self.finished = monotonic()
+            if self.current.status == 'running':
+                self.current.elapsed = self.finished - self.current.started
             self.current.status = 'failed' if failed else 'completed'
-            self.current.elapsed = self.finished - self.current.started
         if self.live:
             self.live.stop()
         else:
@@ -98,12 +99,12 @@ class RichDisplay:
             return
         with self.lock:
             self.updated = monotonic()
-            if event.kind == 'stage' and self.current.name != event.name:
-                now = monotonic()
-                self.current.elapsed = now - self.current.started
-                self.current.status = 'completed'
+            if event.kind == 'stage-end':
+                step = self.steps[event.name]
+                step.status, step.elapsed = event.status, event.elapsed
+            elif event.kind == 'stage':
                 self.current = self.steps[event.name]
-                self.current.started = now
+                self.current.started = self.updated
                 self.current.status = 'running'
                 self.work, self.message = None, ''
             elif event.kind == 'build':

@@ -21,6 +21,12 @@ All document-wide Word formatting lives under the top-level `docx` mapping in `m
 | `typography` | Mapping | `punctuation-compression` (bool), `balance-fullwidth-halfwidth` (bool), `compatibility-mode` (`11`, `12`, `14`, `15`) |
 | `styles` | Mapping by Word style key | Overrides or creates paragraph, character, and table styles |
 
+## Embedded picture descriptions
+
+The core DOCX writer keeps the author's alternative text and title on `wp:docPr`. For example, `![Network diagram](figures/network.png)` keeps “Network diagram” as alt text. Pandoc may also copy the image source into `pic:cNvPr/@descr`. When that value exactly matches an image target in the final AST, Typeast removes the redundant attribute before layout and `post-render`. This covers local paths, temporary Git snapshot paths and data URIs from SVG rasterization. No configuration is required.
+
+This step preserves captions, other descriptions, image relationships and the embedded image bytes. Metadata inside the image, such as EXIF or PNG text entries, remains intact. Review the source images separately before distributing a document.
+
 ## Style definitions (`docx.styles.<key>`)
 
 Configure existing styles by Word name (`Normal`, `Body Text`, `Heading 1`, `Header`, etc.) or create new ones by specifying `type: paragraph`, `type: character`, or `type: table`.

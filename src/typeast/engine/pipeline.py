@@ -890,11 +890,9 @@ class RenderPipeline:
                 plan, containers = self._scan(root, tree)
         return root, tree, plan, containers
 
-    def _finish_parse(self, parsed, ast_steps, *, run_pre_render):
-        parsed = self._apply_ast_steps('post-parse', ast_steps['post-parse'], parsed)
-        if run_pre_render:
-            emit_progress(self._progress, 'stage', 'RENDER')
-            parsed = self._apply_ast_steps('pre-render', ast_steps['pre-render'], parsed)
+    def _prepare_render(self, parsed, steps):
+        # A pre-render hook can supply bindings required by the final AST.
+        parsed = self._apply_ast_steps('pre-render', steps, parsed)
         return self._validate_bindings(parsed)
 
     def _load_entry(self, target, *, overrides=None, profile=None):
@@ -904,9 +902,12 @@ class RenderPipeline:
 
     def _parse_document(self, target, *, overrides=None, profile=None, run_pre_render=True):
         root = self._load_entry(target, overrides=overrides, profile=profile)
-        return self._parse_loaded_template(root, run_pre_render=run_pre_render)
+        parsed, steps = self._parse_loaded_template(root)
+        if run_pre_render:
+            return self._prepare_render(parsed, steps)
+        return self._validate_bindings(parsed)
 
-    def _parse_loaded_template(self, root, *, run_pre_render=True):
+    def _parse_loaded_template(self, root):
         parsed = self._parse_source(root)
         root = parsed[0]
         build = build_metadata(root.params, root.path)
@@ -918,7 +919,8 @@ class RenderPipeline:
         if not build:
             root.params.pop('build', None)
         self._entry_build = deepcopy(build)
-        return self._finish_parse(parsed, ast_steps, run_pre_render=run_pre_render)
+        parsed = self._apply_ast_steps('post-parse', ast_steps['post-parse'], parsed)
+        return parsed, ast_steps['pre-render']
 
     def _parse_source(self, root):
         """Run the entry source hooks and parser. Only the parser assembles children."""

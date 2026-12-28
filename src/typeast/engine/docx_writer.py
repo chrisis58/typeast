@@ -6,9 +6,9 @@ import os
 from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
-from zipfile import ZipFile
+from zipfile import ZIP_STORED, ZipFile
 
-from .pipeline import pandoc, rebase_resources, relative_target
+from .pipeline import nodes, pandoc, rebase_resources, relative_target
 from .docx_validation import validate_docx
 from .layouts import LayoutPlan, dispatch_layouts
 from .keep_together import apply_groups, mark_groups
@@ -880,13 +880,52 @@ def rebase_docx_links(data, directory, base):
                     changed = True
             if changed:
                 updates[name] = etree.tostring(root, encoding='UTF-8', xml_declaration=True, standalone=True)
-        if not updates:
-            return data
-        result = BytesIO()
-        with ZipFile(result, 'w') as output:
-            for item in source.infolist():
-                output.writestr(item, updates[item.filename] if item.filename in updates else source.read(item))
-        return result.getvalue()
+        return _replace_parts(source, updates) if updates else data
+
+
+def _replace_parts(source, updates, *, transient=False):
+    result = BytesIO()
+    with ZipFile(result, 'w') as output:
+        for item in source.infolist():
+            content = updates[item.filename] if item.filename in updates else source.read(item)
+            # python-docx will compress a transient package again after layout.
+            output.writestr(item, content, compress_type=ZIP_STORED if transient else None)
+    return result.getvalue()
+
+
+def _normalize_picture_descriptions(data, tree, *, transient=False):
+    """Drop Pandoc's duplicate source on embedded pictures, leaving Word alt text intact."""
+    from lxml import etree
+    from docx.oxml.ns import qn
+
+    sources = {target[0] for _, _, target in nodes(tree, 'Image')}
+    if not sources:
+        return data
+    # A rasterized image's data URI can exceed libxml2's attribute size limit.
+    parser = etree.XMLParser(resolve_entities=False, no_network=True,
+                             huge_tree=any(len(src) >= 10_000_000 for src in sources))
+    updates = {}
+    with ZipFile(BytesIO(data)) as source:
+        # Leave headers and footers from the reference document alone.
+        for name in ('word/document.xml', 'word/footnotes.xml', 'word/endnotes.xml', 'word/comments.xml'):
+            if name not in source.namelist():
+                continue
+            xml = source.read(name)
+            if b'descr=' not in xml:
+                continue
+            root = etree.fromstring(xml, parser)
+            changed = False
+            for picture in root.iter(qn('pic:pic')):
+                props = picture.find(qn('pic:nvPicPr') + '/' + qn('pic:cNvPr'))
+                if props is None or props.get('descr') not in sources:
+                    continue
+                blip = picture.find(qn('pic:blipFill') + '/' + qn('a:blip'))
+                if blip is not None and blip.get(qn('r:embed')):
+                    del props.attrib['descr']
+                    changed = True
+            if changed:
+                updates[name] = etree.tostring(root, encoding='UTF-8', xml_declaration=True, standalone=True)
+        return _replace_parts(source, updates, transient=transient) if updates else data
 
 
 def _write_docx(parsed, engine, output_dir, *, link_base=None):
@@ -924,7 +963,9 @@ def _write_docx(parsed, engine, output_dir, *, link_base=None):
             data = pandoc_docx(tree, source.parent, reference_doc=paper)
     else:
         data = pandoc_docx(tree, source.parent, reference_doc=reference_doc)
-    if not (config or plan.initial.scopes or plan.boundaries or keep_groups):
+    needs_layout = bool(config or plan.initial.scopes or plan.boundaries or keep_groups)
+    data = _normalize_picture_descriptions(data, tree, transient=needs_layout)
+    if not needs_layout:
         return data
     engine.notify("Apply document styles and establish Word sections")
     doc = prepare_document(data, config)

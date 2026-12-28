@@ -91,14 +91,26 @@ class ProgressTests(unittest.TestCase):
         self.assertEqual([e.name for e in completed], ['blank-compact', 'blank-compact', 'svg-rasterize'])
         self.assertTrue(all(e.elapsed >= 0 for e in completed))
 
+    def test_render_without_hooks_ends_each_stage_once(self):
+        obs = Observer()
+        render(self.source, progress=obs)
+        self.assertEqual([(e.kind, e.name) for e in obs.events if e.kind.startswith('stage')],
+                         [(kind, name) for name in ('INIT', 'LOAD', 'PARSE', 'RENDER')
+                          for kind in ('stage', 'stage-end')])
+
     def test_rich_uses_the_reported_elapsed_time_even_on_failure(self):
         for status in ('completed', 'failed'):
             stream = StringIO()
             progress = ConsoleProgress(stream=stream, mode='rich')
+            progress.on_progress_event(ProgressEvent('stage-end', 'INIT', status='completed', elapsed=2.18))
+            progress.on_progress_event(ProgressEvent('stage', 'PUBLISH'))
+            progress.on_progress_event(ProgressEvent('stage-end', 'PUBLISH', status=status, elapsed=90))
             progress.on_progress_event(ProgressEvent('build', 'publish', status=status, elapsed=92.18))
             progress.display.finish(failed=status == 'failed')
             result = 'failed' if status == 'failed' else 'succeeded'
             self.assertIn(f'Build {result} in 92.2s', stream.getvalue())
+            self.assertIn('2.2s', stream.getvalue())
+            self.assertIn('90.0s', stream.getvalue())
 
     def test_live_rich_shows_the_result_only_in_the_summary(self):
         for command in ('publish', 'render'):
@@ -175,8 +187,8 @@ class ProgressTests(unittest.TestCase):
         obs = Observer()
         with self.assertRaisesRegex(ValueError, 'expected an SVG'):
             publish(self.source, progress=obs)
-        self.assertEqual([(e.name, e.status) for e in obs.events if e.status == 'failed'],
-                         [('svg-rasterize', 'failed')])
+        self.assertEqual([(e.kind, e.name) for e in obs.events if e.status == 'failed'],
+                         [('hook', 'svg-rasterize'), ('stage-end', 'RENDER')])
         self.assertFalse(any(e.kind == 'output' for e in obs.events))
         (self.root / 'a.md').write_text('[Entry](entry.md){.compose}', encoding='utf-8')
         out, err = self.cli('publish', str(self.source), '--progress', 'rich', failure=True)

@@ -18,6 +18,7 @@ Build reports may contain local filesystem paths. Review or exclude `.build.json
 - `build_profile` names the effective profile, or `null` when no profile was selected.
 - `status` is `running` while post-publication actions are pending, then `completed` or `failed`. With an empty queue the first report is final.
 - `elapsed_seconds` measures the build from input selection through the last attempted action, including PDF export. The CLI uses this value for the final publish duration. `generated_utc` dates the report snapshot.
+- `stage_timings_seconds` records the five consecutive workspace stages. Rich uses the same durations for completed stages. Their sum equals `elapsed_seconds` up to rounding.
 - `timings_seconds` groups operations by name. Repeated calls contribute to one total such as `Post-publish: export-pdf`. Use `hooks` for individual calls. Nested measurements overlap, so adding them can double-count time.
 - `style_sets` — sorted, unique names of actually active style sets (more authoritative than preflight because `pre-render` hooks can alter bindings).
 - `parsers` — parser calls in start order (`source`, `status`, `elapsed_seconds`, `report`). Joint reads record one `markdown` call with the number of leaf occurrences in `report.sources`.
@@ -30,6 +31,20 @@ Build reports may contain local filesystem paths. Review or exclude `.build.json
 When the command selects an input, the report includes `input.provider` and `input.identity`. For `--input git:HEAD` the identity is the resolved full commit hash. Builds from working files omit this field.
 
 In the `hooks.pre-publish` array, [Git review](../builtins/git-review) records `target_profile` and `base_profile` in `git-review.report`. A value of `null` denotes base settings. If the baseline lacks the selected profile, the report also includes `profile_fallback: missing-in-base`.
+
+### Reading stage timings
+
+| Stage | Included work |
+| --- | --- |
+| `INIT` | Select the input, initialize the workspace and check Pandoc |
+| `LOAD` | Load the entry template and resolve its profile |
+| `PARSE` | Run `pre-parse`, parse the document, scan the AST and finish `post-parse` |
+| `RENDER` | Run `pre-render`, validate bindings, render the AST, run deferred callbacks, write and lay out the DOCX, then run `post-render` |
+| `PUBLISH` | Retain any requested intermediate file, run `pre-publish`, write the output and run `post-publish` |
+
+For example, SVG rasterization in `pre-render` contributes to `Render document` and its parent stage `RENDER`. Each `Post-render: <name>` operation is also part of `RENDER`. To measure parser callbacks alone, read `parsers`. To measure parsing through the last `post-parse` hook, read `Parse document`.
+
+A `running` report shows `PUBLISH` up to the first snapshot. The final snapshot includes completed and failed post-publication actions and excludes the time spent serializing that snapshot. A nested render, such as a Git comparison, counts toward the calling hook's stage without restarting the outer stage clock.
 
 ### Reading a publication result
 
@@ -47,6 +62,19 @@ For [SVG rasterization](../builtins/svg-rasterize), inspect `svg-rasterize.repor
 
 ```json
 {
+  "elapsed_seconds": 2.4,
+  "stage_timings_seconds": {
+    "INIT": 0.1,
+    "LOAD": 0.05,
+    "PARSE": 0.5,
+    "RENDER": 1.5,
+    "PUBLISH": 0.25
+  },
+  "timings_seconds": {
+    "Parse document": 0.5,
+    "Render document": 1.3,
+    "Post-render: format": 0.2
+  },
   "parsers": [
     {"markdown": {"source": "intro.md", "elapsed_seconds": 0.02, "status": "completed", "report": {}}}
   ],

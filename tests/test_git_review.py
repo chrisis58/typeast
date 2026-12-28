@@ -356,6 +356,27 @@ class GitReviewTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'TOML'):
             publish(self.source, config=self.root / 'workspace.yml', overrides=review_params(base=self.base))
 
+    def test_snapshot_pictures_and_nested_render_stages(self):
+        from unittest.mock import Mock
+        from PIL import Image
+
+        Image.new('RGB', (16, 8), 'blue').save(self.root / 'manuscripts' / 'diagram.png')
+        self.write('manuscripts/body.md', '![Diagram](diagram.png)\n')
+        baseline = self.commit()
+        self.write('manuscripts/body.md', 'A change.\n\n![Diagram](diagram.png)\n')
+        target = self.commit()
+        progress = Mock()
+        output = publish(self.source, overrides=review_params(base=baseline), input='git:' + target,
+                         progress=progress)
+        events = [call.args[0] for call in progress.on_progress_event.call_args_list]
+        self.assertEqual([e.name for e in events if e.kind == 'stage'],
+                         ['INIT', 'LOAD', 'PARSE', 'RENDER', 'PUBLISH'])
+        with ZipFile(output) as package:
+            xml = package.read('word/document.xml')
+            self.assertIn(b'descr="Diagram"', xml)
+            self.assertNotIn(b'diagram.png', xml)
+            self.assertNotIn(b'typeast-git-', xml)
+
     def test_child_svg_queue_does_not_change_images_in_snapshots(self):
         self.write('manuscripts/image.svg', '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">'
                    '<circle cx="5" cy="5" r="4" fill="blue"/></svg>')

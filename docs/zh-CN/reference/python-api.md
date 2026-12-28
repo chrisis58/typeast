@@ -200,7 +200,7 @@ class BuildLog:
     def on_progress_event(self, event: ProgressEvent):
         if event.kind == "hook" and event.status == "completed":
             print(event.queue, event.name, event.elapsed, file=sys.stderr)
-        elif event.kind == "build":
+        elif event.kind in ("stage-end", "build"):
             print(event.name, event.status, event.elapsed, file=sys.stderr)
 
 
@@ -208,6 +208,8 @@ publish("manuscript/main.md", progress=BuildLog())
 ```
 
 每个 `ProgressEvent` 都有 `kind` 和 `name`。工作区构建按实际情况发出阶段切换 `stage`、具名配置选择 `profile`、模板加载 `template`、Hook 调用 `hook`、工作计数 `work`、警告 `warning` 和产物路径 `output` 事件。Hook 事件带有队列名 `queue` 和状态 `status`，状态可为 `running`、`completed` 或 `failed`。每次 Hook 调用结束时，`elapsed` 记录本次耗时，单位为秒。
+
+工作区在阶段开始时发送 `stage`，在阶段完成或失败时发送 `stage-end`。这对事件的 `name` 相同，例如 `RENDER`。结束事件携带 `status` 和以秒为单位的 `elapsed`，发布时与报告中的 `stage_timings_seconds` 一致。嵌套渲染的阶段事件只在内层生效。单独调用核心引擎时仍有扩展进度事件，工作区阶段事件仅由工作区发送。
 
 `publish` 写出最终[构建报告](./build-report)后，会发送名为 `publish` 的 `build` 事件。`status` 为 `completed` 或 `failed`，`elapsed` 与报告的 `elapsed_seconds` 一致，包含最后一个实际执行的发布后动作。发布前出错时，原报告保留，不发送 `build` 事件。仅渲染时也不会发送该事件。
 

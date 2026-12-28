@@ -239,14 +239,14 @@ class _PlanEngine(WorkspaceEngine):
         self.templates[0]['queues'][stage] = [name for name, _ in steps]
         return steps
 
-    def _finish_parse(self, parsed, ast_steps, *, run_pre_render):
-        result = super()._finish_parse(parsed, ast_steps, run_pre_render=run_pre_render)
+    def _validate_bindings(self, parsed):
+        result = super()._validate_bindings(parsed)
         root = result[0]
         self.templates[0].update(parser=root.parser, renderer=root.renderer)
         paths = [part['path'] for part in self.parts]
         self.ast_schedule = {
-            stage: [dict(name=name, paths=paths) for name, _ in steps]
-            for stage, steps in ast_steps.items()
+            stage: [dict(name=name, paths=paths) for name in self.templates[0]['queues'][stage]]
+            for stage in ('post-parse', 'pre-render')
         }
         return result
 

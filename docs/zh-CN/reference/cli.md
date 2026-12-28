@@ -110,7 +110,7 @@ typeast publish manuscript/main.md --quiet
 - **`plain`** 逐行输出带时间戳的日志。等待期间每五秒重复提示当前操作。重定向 stderr 或将 `TERM` 设为 `dumb`、`unknown` 时，默认使用此模式。
 - **`rich`** 在交互终端原地刷新。重定向时会写入静态摘要，不含光标控制序列。设置 `NO_COLOR` 可关闭颜色。
 
-`publish` 依次展示 `INIT`、`LOAD`、`PARSE`、`RENDER` 和 `PUBLISH`。每次执行的 Hook 都按顺序单独列出耗时，包括重复调用。`render` 在 `RENDER` 结束。
+`publish` 依次展示 `INIT`、`LOAD`、`PARSE`、`RENDER` 和 `PUBLISH`。每次执行的 Hook 都按顺序单独列出耗时，包括重复调用。`render` 在 `RENDER` 结束。工作区在 `post-parse` 完成后、`pre-render` 开始前从 `PARSE` 切换到 `RENDER`，两个队列都为空时也遵循这一边界。Rich 显示的各阶段最终耗时与[构建报告](./build-report)中的 `stage_timings_seconds` 一致。
 
 进度条分别统计已完成的渲染器调用和 `svg-rasterize` 处理的本地 SVG 文件。同一 SVG 被多次引用时只计一次。等待 Pandoc 或 Word 等无法预知总量的操作时，界面显示当前操作和耗时。结束时会列出产物路径和大小。失败时可查看出错的阶段或 Hook、可用的修复提示，以及模板循环引用的路径树。
 

@@ -543,21 +543,60 @@ def _record_post_publish(report, records):
                                       if state in navigation), 'not-run')
 
 
+class _BuildStages:
+    """Use one clock for stage transitions, report snapshots and progress events."""
+
+    def __init__(self, progress):
+        self.progress = progress
+        self.started = self.since = perf_counter()
+        self.current = 'INIT'
+        self.completed = {}
+        self.finished = None
+        emit_progress(progress, 'stage', self.current)
+
+    def _end(self, now, status):
+        elapsed = round(now - self.since, 6)
+        self.completed[self.current] = elapsed
+        emit_progress(self.progress, 'stage-end', self.current, status=status, elapsed=elapsed)
+
+    def enter(self, name):
+        now = perf_counter()
+        self._end(now, 'completed')
+        self.since, self.current = now, name
+        emit_progress(self.progress, 'stage', name)
+
+    def snapshot(self, now):
+        durations = {**self.completed, self.current: round(now - self.since, 6)}
+        return dict(elapsed_seconds=round(now - self.started, 6), stage_timings_seconds=durations)
+
+    def finish(self, status):
+        now = self.finished if self.finished is not None else perf_counter()
+        self._end(now, status)
+        if self.finished is not None:
+            emit_progress(self.progress, 'build', 'publish', status=status, elapsed=round(now - self.started, 6))
+
+
 def _build(source, *, output=None, config=None, progress=None, profile=None, overrides=None,
            input=None, skip_hooks=(), render_only=False, keep_intermediate=False, in_memory=False,
            _providers=None):
-    started = perf_counter()
-    with (open_input(source, config, input, providers=_providers) as (selected, project),
-          nullcontext() if in_memory else writing_outputs(selected.original.root)):
-        return _build_document(selected, project, started=started, output=output, progress=progress, profile=profile,
-                               overrides=overrides, skip_hooks=skip_hooks, render_only=render_only,
-                               keep_intermediate=keep_intermediate, in_memory=in_memory, nested=_providers is not None)
+    stages = _BuildStages(progress)
+    status = 'failed'
+    try:
+        with (open_input(source, config, input, providers=_providers) as (selected, project),
+              nullcontext() if in_memory else writing_outputs(selected.original.root)):
+            result = _build_document(selected, project, stages=stages, output=output, profile=profile,
+                                     overrides=overrides, skip_hooks=skip_hooks, render_only=render_only,
+                                     keep_intermediate=keep_intermediate, in_memory=in_memory, nested=_providers is not None)
+        status = 'completed'
+        return result
+    finally:
+        stages.finish(status)
 
 
-def _build_document(selected, project, *, started, output, progress, profile, overrides, skip_hooks,
+def _build_document(selected, project, *, stages, output, profile, overrides, skip_hooks,
                     render_only, keep_intermediate, in_memory, nested):
+    progress = stages.progress
     timings = {}
-    emit_progress(progress, 'stage', 'INIT')
 
     def notify(message):
         if progress is not None:
@@ -593,12 +632,14 @@ def _build_document(selected, project, *, started, output, progress, profile, ov
                       render_only=True, in_memory=True, progress=notify, _providers=engine.input_providers)
 
     engine.render_bytes = render_input
-    emit_progress(progress, 'stage', 'LOAD')
+    stages.enter('LOAD')
     template = measure('Load entry template', lambda: engine._load(source_path, overrides=overrides))
     if engine.effective_profile is not None:
         emit_progress(progress, 'profile', engine.effective_profile)
-    emit_progress(progress, 'stage', 'PARSE')
-    parsed = measure('Parse document', lambda: engine._parse_loaded_template(template))
+    stages.enter('PARSE')
+    parsed, pre_render = measure('Parse document', lambda: engine._parse_loaded_template(template))
+
+    stages.enter('RENDER')
     relative = source_path.relative_to(source_root)
     output_root = selected.original.root
     if destination is None and not in_memory:
@@ -608,7 +649,8 @@ def _build_document(selected, project, *, started, output, progress, profile, ov
     if output_root != root:
         link_base = (output_root / os.path.relpath(link_base, root)).resolve()
     data = measure('Render document', lambda: _render_docx_from_ast(
-        parsed, engine=engine, output_dir=destination.parent if destination else None, link_base=link_base))
+        engine._prepare_render(parsed, pre_render), engine=engine,
+        output_dir=destination.parent if destination else None, link_base=link_base))
     data = engine.finish_docx(data, measure=measure)
     if in_memory:
         return data
@@ -620,7 +662,7 @@ def _build_document(selected, project, *, started, output, progress, profile, ov
             raise FileExistsError(f'render output already exists: {destination}') from error
         emit_progress(progress, 'output', 'DOCX', path=destination)
         return destination
-    emit_progress(progress, 'stage', 'PUBLISH')
+    stages.enter('PUBLISH')
     if keep_intermediate:
         path = engine.output_path(relative, root=output_root, retained=True).resolve()
         intermediate = rebase_docx_links(data, destination.parent, path.parent)
@@ -649,9 +691,12 @@ def _build_document(selected, project, *, started, output, progress, profile, ov
         raise ValueError(f'Invalid build report: expected JSON-compatible values: {error}') from error
 
     def save_report(path, status):
-        report.update(status=status, elapsed_seconds=round(perf_counter() - started, 6),
-                      generated_utc=datetime.now(timezone.utc).isoformat())
+        now = perf_counter()
+        report.update(status=status, **stages.snapshot(now), generated_utc=datetime.now(timezone.utc).isoformat())
         atomic_write(path, json.dumps(report, ensure_ascii=False, indent=2).encode())
+        # Commit the snapshot time only after a successful final write.
+        if status != 'running':
+            stages.finished = now
 
     def write_report(destination):
         timings['Write DOCX'] = round(perf_counter() - before, 6)
@@ -683,6 +728,5 @@ def _build_document(selected, project, *, started, output, progress, profile, ov
             if engine.post_publish:
                 _record_post_publish(report, engine.trace.hooks.get('post-publish', []))
                 save_report(context.build_report, status)
-            emit_progress(progress, 'build', 'publish', status=status, elapsed=report['elapsed_seconds'])
     notify(f"Complete in {report['elapsed_seconds']:.1f}s: {destination}")
     return destination

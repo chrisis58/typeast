@@ -21,6 +21,12 @@
 | `typography` | 映射 | `punctuation-compression`（标点压缩）、`balance-fullwidth-halfwidth`（全半角间距平衡）、`compatibility-mode`（`11`/`12`/`14`/`15`） |
 | `styles` | 按 Word 样式键映射 | 覆盖或新建段落、字符与表格样式 |
 
+## 内嵌图片的描述
+
+核心 DOCX Writer 在 `wp:docPr` 中保留作者的替代文字和标题。例如，`![网络结构图](figures/network.png)` 的替代文字仍是“网络结构图”。Pandoc 有时还会将图片来源复制到 `pic:cNvPr/@descr`。当该值与最终 AST 中的图片目标完全一致时，Typeast 会在应用版式和执行 `post-render` 前移除这个冗余属性。这项处理默认生效，覆盖本地路径、Git 快照临时路径和 SVG 栅格化产生的数据 URI。
+
+这一步保留题注、其他描述、图片关联关系和内嵌图片的原始字节。图片内部的 EXIF、PNG 文本等元数据也会保留。对外分发文档前，请单独检查源图片。
+
 ## 样式定义（`docx.styles.<key>`）
 
 按 Word 样式名配置已有样式（如 `Normal`、`Body Text`、`Heading 1`、`Header`）；新建参考文档中不存在的样式时必须显式声明 `type: paragraph`、`type: character` 或 `type: table`。

@@ -111,7 +111,7 @@ To capture the path, pipe or redirect stdout. For example, `> result.txt` saves 
 - **`plain`** prints timestamped lines and repeats the current operation every five seconds while waiting. This is also the default when stderr is redirected or `TERM` is `dumb` or `unknown`.
 - **`rich`** shows the live view in a terminal. When redirected, it writes a static summary without cursor controls. Set `NO_COLOR` to disable colors.
 
-During `publish`, the display tracks `INIT`, `LOAD`, `PARSE`, `RENDER` and `PUBLISH`. Each hook appears in execution order with its own duration, including repeated calls. `render` stops at `RENDER`.
+During `publish`, the display tracks `INIT`, `LOAD`, `PARSE`, `RENDER` and `PUBLISH`. Each hook appears in execution order with its own duration, including repeated calls. `render` stops at `RENDER`. The workspace switches from `PARSE` to `RENDER` after `post-parse` and before `pre-render`, even when both queues are empty. The final stage durations in Rich match `stage_timings_seconds` in the [build report](./build-report).
 
 The bars count completed renderer calls and distinct local SVG files processed by `svg-rasterize`. For operations without a known total, such as waiting for Pandoc or Word, the display shows the current operation and elapsed time. The summary lists files and sizes. On failure, look for the failed stage or hook, diagnostic hints when available, and the reference tree for a template cycle.
 
