@@ -31,6 +31,10 @@ def inspect_size(ctx: PostRenderContext) -> bytes:
 
 `render_docx()`、工作区渲染和发布都会检查生成的 DOCX。字节 Hook 或 Word 步骤替换文档时，引擎在下一个使用者接收这些字节前再次检查。校验包括 ZIP 条目和 CRC、`[Content_Types].xml` 中的主文档类型、`_rels/.rels` 中的内部主文档关系，以及 `word/document.xml` 的文档根节点和正文。版面、分页和域结果仍由相应的验收步骤核对。
 
+核心 Writer 在 Pandoc 生成 DOCX 后会检查一次[脚注图片](../reference/docx-options#footnote-pictures)。每个内嵌图片 ID 优先在 `word/_rels/footnotes.xml.rels` 中解析。只有脚注表缺少该 ID，且 `word/_rels/document.xml.rels` 中同名 ID 唯一指向 `word/media/` 下实际存在的内部图片时，才复制这条关系。替换 DOCX 的 Hook 需要保留这些关系。
+
+遇到关系缺失且无法补齐、ID 重复、目标指向外部或类型冲突时，`invalid_docx` 的 `path` 指向源文件，`field` 指向相关的包内部件，`message` 包含图片 ID。例如，两张关系表都缺少 `rId7` 时，可在 `word/footnotes.xml` 中定位 `r:embed="rId7"`，再核对两张关系表和目标图片文件。
+
 例如，插件只把 `word/document.xml` 写回一个新 ZIP 时，构建会以 `invalid_docx` 中止，`field` 指向缺失的 `[Content_Types].xml`。发布前失败会保留上一次的 DOCX 和构建报告。`post-publish` 运行时成品已发布，动作失败会停止后续动作，并把结构化诊断写入现有报告的 `post_publish` 记录。
 
 ## Windows 桌面 Word 自动化（`requires_word=True`）

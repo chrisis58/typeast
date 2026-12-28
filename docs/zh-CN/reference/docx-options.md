@@ -27,6 +27,20 @@
 
 这一步保留题注、其他描述、图片关联关系和内嵌图片的原始字节。图片内部的 EXIF、PNG 文本等元数据也会保留。对外分发文档前，请单独检查源图片。
 
+## 脚注中的图片 {#footnote-pictures}
+
+行内脚注和引用式脚注都可以直接使用 Markdown 图片语法，无需注册 Hook 或增加配置。
+
+```markdown
+参见标定说明。[^setup]
+
+[^setup]: 图中标出了标定点。![标定点位置](figures/marks.png)
+```
+
+Word 通过脚注部件自己的关系表查找内嵌图片。如果 Pandoc 只在主文档关系表中登记了图片，核心 Writer 会在应用版式和执行 `post-render` 前补齐脚注关系。重复引用会复用 DOCX 内已有的图片文件。脚注中已有的有效图片关系和超链接保持不变。
+
+如果无法唯一确定安全的内部图片，Typeast 会以 [`invalid_docx`](../extending/word-and-postprocess#docx-integrity) 中止构建。这项检查在写出 DOCX 时执行，请使用 `render` 或 `publish` 验证结果。
+
 ## 样式定义（`docx.styles.<key>`）
 
 按 Word 样式名配置已有样式（如 `Normal`、`Body Text`、`Heading 1`、`Header`）；新建参考文档中不存在的样式时必须显式声明 `type: paragraph`、`type: character` 或 `type: table`。

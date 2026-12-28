@@ -31,6 +31,10 @@ All three phases see the entry fields after `pre-render`, including edits to the
 
 `render_docx()`, workspace rendering and publishing check the generated DOCX. When a byte hook or Word step replaces the document, Typeast checks the new bytes before the next consumer receives them. Checks cover ZIP entries and CRCs, the main content type in `[Content_Types].xml`, the internal main-document relationship in `_rels/.rels`, and the document root and body in `word/document.xml`. Use a separate verification step for layout, pagination or field results.
 
+The core writer checks [pictures in footnotes](../reference/docx-options#footnote-pictures) once, immediately after Pandoc generates the DOCX. It resolves each embedded image ID in `word/_rels/footnotes.xml.rels` first. Only a missing ID can be copied from `word/_rels/document.xml.rels`, and only if it identifies one internal image backed by an existing image part under `word/media/`. A hook that replaces the DOCX must preserve these relationships.
+
+For a missing, duplicate, external or conflicting image relationship, `invalid_docx` identifies the source in `path`, the affected package part in `field` and the image ID in `message`. For instance, if `rId7` is missing from both tables, inspect `word/footnotes.xml` for `r:embed="rId7"` and check the two tables and the target media file.
+
 For example, a hook that writes only `word/document.xml` to a new ZIP stops the build with `invalid_docx`. The `field` points to the missing `[Content_Types].xml`. A failure before publication leaves the previous DOCX and build report in place. A `post-publish` failure happens after publication. It stops subsequent actions and adds a structured diagnostic to the existing report's `post_publish` records.
 
 ## Windows Word automation (`requires_word=True`)

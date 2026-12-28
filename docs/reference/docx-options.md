@@ -27,6 +27,20 @@ The core DOCX writer keeps the author's alternative text and title on `wp:docPr`
 
 This step preserves captions, other descriptions, image relationships and the embedded image bytes. Metadata inside the image, such as EXIF or PNG text entries, remains intact. Review the source images separately before distributing a document.
 
+## Pictures in footnotes {#footnote-pictures}
+
+Use regular Markdown images in inline or reference footnotes. No hook or setting is required.
+
+```markdown
+See the calibration notes.[^setup]
+
+[^setup]: The reference marks are shown here. ![Calibration marks](figures/marks.png)
+```
+
+Word resolves embedded pictures through the footnote part's own relationships. If Pandoc lists a picture only in the main document's relationship table, the core writer adds the missing footnote relationship before layout and `post-render`. Repeated references reuse the media already in the DOCX. Existing footnote bindings and hyperlinks stay intact.
+
+If Typeast cannot identify a unique, safe internal image, it stops with [`invalid_docx`](../extending/word-and-postprocess#docx-integrity). This check runs when writing the DOCX, so use `render` or `publish` to verify the output.
+
 ## Style definitions (`docx.styles.<key>`)
 
 Configure existing styles by Word name (`Normal`, `Body Text`, `Heading 1`, `Header`, etc.) or create new ones by specifying `type: paragraph`, `type: character`, or `type: table`.
