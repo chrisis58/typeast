@@ -198,6 +198,68 @@ class CommandDisplayTests(unittest.TestCase):
                                         diagnostics=[], **inspect_pipeline(self.source))
                         self.assertEqual(json.loads(actual), expected)
 
+    def test_json_argument_errors_report_the_selected_query_and_exit_two(self):
+        cases = [
+            (['init', '.', '--starter', 'unknown', '--json'], 'init', '--starter'),
+            (['check', '--json'], 'check', 'source'),
+            (['check', self.source, '--set', '--json'], 'check', '--set'),
+            (['check', self.source, '--json', '--unknown'], 'check', '--unknown'),
+            (['inspect', 'rules', '--json'], 'inspect', 'rules'),
+            (['inspect', '--json', 'pipeline'], 'inspect pipeline', 'source'),
+            (['inspect', 'pipeline', self.source, '--explain', '--json'], 'inspect pipeline', '--explain'),
+            (['inspect', 'renderer', 'section', '--lang', 'xx', '--json'], 'inspect renderer', '--lang'),
+            (['inspect', '--json', 'hooks', 'git-review', '--extra'], 'inspect hooks', '--extra'),
+            (['inspect', 'renderer', '--config', self.config, '--builtins', '--json'], 'inspect renderer', '--builtins'),
+            (['inspect', '--builtins', 'pipeline', self.source, '--json'], 'inspect pipeline', '--builtins'),
+            (['inspect', '--config', 'pipeline', '--format', 'bad', '--json'], 'inspect', '--format'),
+        ]
+        with patch('typeast.workspace.cli._query') as query:
+            for args, command, fragment in cases:
+                with self.subTest(args=args):
+                    out, err = self.run_cli(*args, out=Terminal, err=Terminal, status=2)
+                    self.assertEqual(err, '')
+                    self.assertEqual(len(out.splitlines()), 1)
+                    payload = json.loads(out)
+                    diagnostic, = payload.pop('diagnostics')
+                    self.assertEqual(payload, dict(schema_version=2, command=command, ok=False))
+                    self.assertEqual(diagnostic['code'], 'invalid_arguments')
+                    self.assertIn(fragment, diagnostic['message'])
+                    self.assertIn(f'typeast {command} --help', diagnostic['hint'])
+            query.assert_not_called()
+
+    def test_json_help_errors_keep_plugin_output_off_stdout(self):
+        def broken_plugin(*args, **kwargs):
+            print('Loading plugin')
+            raise ValueError('Invalid configuration')
+
+        with patch('typeast.workspace.inspection.extension_registry', side_effect=broken_plugin) as load:
+            out, err = self.run_cli('check', '--config', self.config, '--help', '--json', status=2)
+            self.assertEqual(err, 'Loading plugin\n')
+            diagnostic, = json.loads(out)['diagnostics']
+            self.assertEqual(diagnostic['code'], 'invalid_arguments')
+            self.assertIn('Invalid configuration', diagnostic['message'])
+            out, err = self.run_cli('check', '--config', '--help', '--json', status=2)
+            self.assertEqual(err, '')
+            self.assertIn('--config', json.loads(out)['diagnostics'][0]['message'])
+            load.assert_called_once()
+
+    def test_json_does_not_replace_help_or_change_unrelated_usage_errors(self):
+        for args in (['check', '--json', '--help'], ['inspect', 'renderer', '--help', '--json']):
+            with self.subTest(args=args):
+                with redirect_stdout(StringIO()) as out, redirect_stderr(StringIO()) as err:
+                    with self.assertRaises(SystemExit) as shown:
+                        main(args)
+                self.assertEqual(shown.exception.code, 0)
+                self.assertIn('usage:', out.getvalue())
+                self.assertEqual(err.getvalue(), '')
+        for args in (['init', '--starter', 'invalid'], ['inspect', 'pipeline'],
+                     ['check', '--format', 'bad', '--', '--json'],
+                     ['clean', '--json'], ['publish', '--json'], ['render', '--json']):
+            with self.subTest(args=args):
+                out, err = self.run_cli(*args, status=2)
+                self.assertEqual(out, '')
+                self.assertIn('usage:', err)
+
     def test_diagnostic_fields_cycles_and_plain_errors(self):
         self.source.write_text('---\nparser: not-a-parser\n---\nExample', encoding='utf-8')
         out, err = self.run_cli('check', self.source, err=Terminal, status=1)

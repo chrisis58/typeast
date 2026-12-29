@@ -11,6 +11,7 @@ from ._versions import CLI_SCHEMA_VERSION
 from .scaffold import STARTERS, _create_workspace
 
 
+_QUERY_COMMANDS = ('init', 'check', 'inspect')
 CONFIG_HELP = 'TOML file with [tool.typeast] (default: search upward for pyproject.toml)'
 
 
@@ -28,15 +29,16 @@ def _runtime_options(args):
     return dict(overrides=args.overrides, input=args.input, skip_hooks=args.skip_hooks)
 
 
-def _help_options(argv):
+def _help_options(argv, parser_class):
     # A plain --help remains usable outside a workspace. With --config, discover
     # the same extensions as inspect without resolving an entry or starting Pandoc.
     from .inspection import extension_registry
-    probe = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+    probe = parser_class(add_help=False, allow_abbrev=False)
     probe.add_argument('--config', type=Path)
     args, _ = probe.parse_known_args(argv)
     source = next((Path(s) for s in argv if not s.startswith('-') and s.lower().endswith('.md')), Path.cwd())
-    engine = extension_registry(source, config=args.config)
+    with redirect_stdout(sys.stderr if '--json' in argv else sys.stdout):
+        engine = extension_registry(source, config=args.config)
     if argv[0] == 'render':
         return {flag: option for flag, option in engine.cli_options.items()
                 if option.kind != 'hook' or engine._hooks[option.name].stage not in ('pre-publish', 'post-publish')}
@@ -82,7 +84,7 @@ def _run_clean(args):
         else:
             print('Skipped cleanup of busy workspace outputs: ' + ', '.join(paths), file=sys.stderr)
 
-    preview = [] if args.dry_run else None
+    preview: list[Path] | None = [] if args.dry_run else None
     try:
         output, count = clean(args.config, dry_run=args.dry_run, on_busy=warn,
                               on_remove=preview.append if preview is not None else None)
@@ -128,7 +130,15 @@ def _query(args):
                               config=args.config, builtins=args.builtins, compact=args.json, lang=args.lang)
 
 
-def _write_json(payload):
+def _query_name(command, kind):
+    return f'{command} {kind}' if kind else command
+
+
+def _write_json(command, *, result=None, error=None):
+    payload = dict(schema_version=CLI_SCHEMA_VERSION, command=command, ok=error is None,
+                   diagnostics=[error.as_dict()] if error is not None else [])
+    if result is not None:
+        payload.update(result)
     text = json.dumps(payload, ensure_ascii=False) + '\n'
     # Windows pipes may default to a legacy code page. Keep the CLI wire format
     # UTF-8 without changing the encoding of a caller's redirected text stream.
@@ -141,10 +151,7 @@ def _write_json(payload):
 
 
 def _run_query(args):
-    command = args.command
-    if command == 'inspect' and args.kind:
-        command += ' ' + args.kind
-    envelope = dict(schema_version=CLI_SCHEMA_VERSION, command=command, ok=True, diagnostics=[])
+    command = _query_name(args.command, getattr(args, 'kind', None))
     try:
         # Keep ordinary plugin print() output away from the machine-readable stream.
         with redirect_stdout(sys.stderr if args.json else sys.stdout):
@@ -161,12 +168,12 @@ def _run_query(args):
             error = DiagnosticError(code, str(error) or type(error).__name__, path=path,
                                     hint='Check workspace settings, template metadata and plugin declarations.')
         if args.json:
-            _write_json({**envelope, 'ok': False, 'diagnostics': [error.as_dict()]})
+            _write_json(command, error=error)
         else:
             _error(args, error)
         raise SystemExit(1) from None
     if args.json:
-        _write_json({**envelope, **result})
+        _write_json(command, result=result)
     elif use_rich(args.format, sys.stdout):
         console = console_for(sys.stdout)
         if args.command == 'init':
@@ -190,9 +197,24 @@ def _run_query(args):
             format_inspection(args.kind, result)
 
 
-def main(argv=None):
-    argv = list(sys.argv[1:] if argv is None else argv)
-    parser = argparse.ArgumentParser(description='Build Markdown using workspace configuration')
+def _parse_args(argv: list[str]) -> argparse.Namespace:
+    # argparse can fail before it reaches --json. A token after -- is positional.
+    options = argv[:argv.index('--')] if '--' in argv else argv
+    json_query = '--json' in options and options[0] in _QUERY_COMMANDS
+    args = argparse.Namespace()
+
+    class Parser(argparse.ArgumentParser):
+        def error(self, message):
+            if not json_query:
+                super().error(message)
+            # A failing subparser has not yet copied its kind to the root namespace.
+            kind = next((name for name, sub in kinds.choices.items() if sub is self), getattr(args, 'kind', None))
+            command = _query_name(argv[0], kind)
+            error = DiagnosticError('invalid_arguments', message, hint=f'Run typeast {command} --help.')
+            _write_json(command, error=error)
+            self.exit(2)
+
+    parser = Parser(description='Build Markdown using workspace configuration')
     commands = parser.add_subparsers(dest='command', required=True)
     init = commands.add_parser('init', help='Create a new workspace from the bundled starter template')
     _format_argument(init)
@@ -261,18 +283,23 @@ def main(argv=None):
     c.add_argument('--dry-run', action='store_true', help='List files, links and directories without removing them')
     c.add_argument('--config', type=Path, help=CONFIG_HELP)
     registry = None
-    if (argv and (argv[0] in ('publish', 'render', 'check') or (argv[0] == 'inspect' and 'pipeline' in argv))
-            and ('-h' in argv or '--help' in argv)):
+    if (options and (options[0] in ('publish', 'render', 'check') or (options[0] == 'inspect' and 'pipeline' in options))
+            and ('-h' in options or '--help' in options)):
         try:
-            registry = _help_options(argv)
+            registry = _help_options(options, Parser)
         except (ValueError, ImportError, OSError) as error:
             parser.error(str(error))
     for command in (b, render, check, plan):
         add_assignments(command, argv, registry=registry)
-    args = parser.parse_args(argv)
+    parser.parse_args(argv, namespace=args)
     if args.command == 'inspect' and args.builtins and (args.config or args.kind == 'pipeline'):
         inspect.error('--builtins cannot be combined with --config or pipeline')
-    if args.command in ('init', 'check', 'inspect'):
+    return args
+
+
+def main(argv=None):
+    args = _parse_args(list(sys.argv[1:] if argv is None else argv))
+    if args.command in _QUERY_COMMANDS:
         return _run_query(args)
     if args.command == 'clean':
         return _run_clean(args)

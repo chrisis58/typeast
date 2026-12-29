@@ -33,6 +33,8 @@
 - `1` — 命令执行失败或查询未命中
 - `2` — 命令行参数或用法错误
 
+使用 `init`、`check` 或 `inspect` 时，加 `--json` 可在以上三种退出码下从 stdout 读取单个 UTF-8 JSON 对象。缺少必填参数、选项值不在允许范围内或选项冲突时，命令返回 `2`，并在 `diagnostics` 中给出 `invalid_arguments` 和帮助提示。例如，`typeast check --json` 缺少模板路径。补上路径后可执行 `typeast check manuscript/main.md --json`。
+
 ## 通用选项
 
 | 选项 | 适用命令 | 行为 |
@@ -77,7 +79,7 @@ typeast check manuscript/main.md --json
 | `rich` | 强制使用表格、Markdown 帮助和错误面板。重定向后写出静态 UTF-8 文本，不含终端样式控制码。 |
 | `plain` | 保留原有的逐行输出与 Markdown 帮助源码。 |
 
-设置 `NO_COLOR` 可关闭颜色并保留布局。脚本调用 `inspect`、`check` 和 `init` 时，`--json` 优先于 `--format`。无论成功或失败，都沿用版本 1 的 JSON 结构。 重定向时，`inspect` 的所有输出格式均使用 UTF-8 编码。
+设置 `NO_COLOR` 可关闭颜色并保留布局。重定向时，`inspect` 的所有输出格式均使用 UTF-8。`--json` 优先于 `--format`，使用 [CLI JSON 格式版本 2](./build-report)。`--help` 仍显示文本帮助。
 
 - `init` 列出本次写入的文件。Rich 视图还会按生成内容显示目录树和适用的后续命令。单独指定 `--format` 时保留交互提问。
 - `check` 成功时显示入口与所选 profile。失败时列出诊断码，以及可用的来源文件、字段和修复提示。遇到循环引用时，用树形结构展示引用路径。

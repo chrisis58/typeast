@@ -33,6 +33,8 @@ Preflight stops before `pre-render`. It runs no Transform, `defer`, Write or Lay
 - `1` — command failed or lookup found no match
 - `2` — CLI argument / usage error
 
+For `init`, `check` and `inspect`, pass `--json` to read one UTF-8 JSON object from stdout on all three exit codes. A missing argument, invalid choice or option conflict returns `2` with `invalid_arguments` and a help hint in `diagnostics`. For example, `typeast check --json` lacks a template path. Retry with `typeast check manuscript/main.md --json`.
+
 ## Common options
 
 | Option | Commands | Behavior |
@@ -77,7 +79,7 @@ Use `--format` for command results and `--progress` for live builds. For `inspec
 | `rich` | Format tables, Markdown help and error panels even when redirected. Redirected Rich output is static UTF-8 text without terminal styling codes. |
 | `plain` | Keep the original line-oriented output and raw Markdown help. |
 
-Set `NO_COLOR` to keep the layout without colors. Redirected `inspect` output uses UTF-8 in all formats. For scripts, `--json` on `inspect`, `check` and `init` takes precedence over `--format` and keeps the version 1 JSON schema, including on failure.
+Set `NO_COLOR` to keep the layout without colors. Redirected `inspect` output uses UTF-8 in all formats. `--json` takes precedence over `--format` and uses [CLI JSON schema 2](./build-report). `--help` still displays text help.
 
 - `init` lists the files written. Rich adds a directory tree and next steps for the selected starter. `--format` alone keeps interactive prompts.
 - `check` shows the source and profile on success. A failed check reports the diagnostic code, source, field and hint when available. Circular references appear as a path tree.

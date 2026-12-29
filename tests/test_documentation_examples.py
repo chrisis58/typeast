@@ -31,22 +31,24 @@ def run_demo(root, script):
 
 
 class HelpExampleTests(unittest.TestCase):
-    def test_pipeline_diagrams_show_the_public_rule_decorators(self):
+    def test_readme_groups_renderer_rules_and_detailed_pipeline_shows_decorators(self):
         for suffix in ('', '.zh-CN'):
             pipeline = files('typeast').joinpath('docs', f'pipeline{suffix}.svg')
             overview = DOCS / 'public/images' / f'markdown-to-docx{suffix}.svg'
-            diagrams = [pipeline]
-            if overview.is_file():
-                diagrams.append(overview)
-            for diagram in diagrams:
+            diagrams = [(pipeline, ['@renderer.transform', '@renderer.write', '@renderer.layout'])]
+            if DOCS.is_dir():  # The source distribution excludes the site and its README illustrations.
+                diagrams.append((overview, ['@renderer']))
+            for diagram, expected in diagrams:
                 with self.subTest(diagram=diagram.name):
                     svg = ET.fromstring(diagram.read_bytes())
                     labels = [element.text for element in svg.findall('.//{*}text') if element.text]
                     self.assertIn('@parser', labels)
-                    self.assertEqual([label for label in labels if label.startswith('@renderer.')],
-                                     ['@renderer.transform', '@renderer.write', '@renderer.layout'])
+                    self.assertEqual([label for label in labels if label.startswith('@renderer')], expected)
                     if diagram == pipeline:
                         self.assertIn('ParameterLoader', labels)
+                    else:
+                        self.assertIn('Hooks', labels)
+                        self.assertEqual(len(svg.findall(".//{*}g[@id='optional-hooks']/{*}circle")), 4)
 
     def test_site_and_offline_examples_import_only_public_names(self):
         import typeast

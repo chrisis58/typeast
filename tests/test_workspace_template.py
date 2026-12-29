@@ -42,8 +42,7 @@ class WorkspaceTemplateTests(unittest.TestCase):
                     root = init_workspace(".", output_dir=self.temp_dir() / "sample", starter=starter, lang=lang)
                     project = root / "pyproject.toml"
                     data = parse_project_toml(project.read_bytes(), project)
-                    minimum = "0.2.0a6.dev0" if starter == "manuscript" else "0.2.0a7.dev0"
-                    self.assertIn(f"typeast>={minimum},<0.3", data["project"]["dependencies"])
+                    self.assertIn("typeast>=0.2.0a7.dev0,<0.3", data["project"]["dependencies"])
                     self.assertFalse((root / "workspace.yml").exists())
                     settings = load_config(root)
                     self.assertNotIn("entry", settings)
@@ -71,6 +70,9 @@ class WorkspaceTemplateTests(unittest.TestCase):
                         for command in ("uv sync --locked", "Conda", "poetry install --no-root"):
                             self.assertIn(command, guide)
                         self.assertNotIn("pipx", guide)
+                        self.assertIn("invalid_arguments", guide)
+                        if name != "AGENTS.md":
+                            self.assertIn("typeast>=0.2.0a7.dev0,<0.3", guide)
                         self.assertEqual("manuscript/" in guide, writing)
                         self.assertEqual("uv run typeast publish manuscript/main.md" in guide, writing)
                         self.assertEqual("uv run typeast clean --dry-run" in guide, writing)
@@ -287,7 +289,7 @@ class WorkspaceTemplateTests(unittest.TestCase):
         project = root / "pyproject.toml"
         raw = (
             '# A comment mentioning [tool.typeast]\n[project]\nname = "existing"\nversion = "2.0"\n'
-            'dependencies = ["typeast", "some-library"]  # keep this\n'
+            'dependencies = ["typeast==0.2.0a5", "some-library"]  # keep this\n'
             '[build-system]\nrequires = ["poetry-core"]\nbuild-backend = "poetry.core.masonry.api"\n'
             '[tool.poetry]\npackages = [{ include = "existing" }]\n[tool.ruff]\nline-length = 96\n'
             '[tool.setuptools.packages.find]\nwhere = ["lib"]'

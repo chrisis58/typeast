@@ -35,7 +35,8 @@ Never assume file layouts, profile names, or installed extensions. Inspect the w
 
 ```sh
 typeast inspect --json
-typeast inspect <category> <name> --json      # rules reading-note, hooks git-review
+typeast inspect renderer transform::section --json
+typeast inspect hooks git-review --json
 typeast inspect pipeline manuscript/main.md --json
 typeast inspect pipeline manuscript/main.md --profile <name> --json
 ```
@@ -62,8 +63,8 @@ For a local edit, [check](../reference/cli#preflight) the chapter if it is a val
 
 **Streams and exit codes:**
 
-- Exit codes: `0` = success, `1` = command failure or lookup miss, `2` = CLI argument/usage error.
-- `init --json`, `inspect --json` and `check --json` emit one UTF-8 JSON object with `schema_version: 2` on success and failure. Plugin output and warnings go to stderr.
+- With `--json`, read one UTF-8 JSON object from stdout for `init`, `inspect` and `check` on exit codes `0`, `1` and `2`. The `schema_version` is `2`. Plugin output and warnings go to stderr.
+- Exit code `0` means success. On `1`, read `diagnostics` to investigate the failure or lookup miss. On `2`, follow the `invalid_arguments` hint and correct the command before changing the manuscript or configuration.
 - Match Renderers by their full `identifier`, such as `write::table-header`. A [build report](../reference/build-report) has its own `schema_version: 1` and records the installed `typeast_version`.
 - For `render` and `publish`: progress and warnings go to stderr; when stdout is redirected or `--progress plain` / `--quiet` is used, stdout prints `DOCX: <path>` on success.
 

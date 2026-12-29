@@ -14,7 +14,9 @@ Run `typeast inspect renderer transform::reading-note --json` to see the selecto
 {% endif %}
 ## Get started
 
-Choose one environment and run its commands from the project root with Python 3.10+.
+Use Python 3.10+ and `{{ cookiecutter._typeast_requirement }}`. If you ran `init .` in an existing Python project, check its dependencies. Typeast preserves them. Run the commands for one environment from the project root.
+
+For scripts, add `--json` to `init`, `check` or `inspect`. Read the single JSON object on stdout even when the command fails. Exit code `2` with `invalid_arguments` means you need to correct the command line.
 
 ### uv (recommended)
 
@@ -33,7 +35,7 @@ Commit `uv.lock` and use `uv sync --locked` to reproduce the environment on anot
 
 ### Conda or venv + pip
 
-Reuse the active environment. In a fresh environment, {% if cookiecutter.starter == 'manuscript' %}install Typeast with `python -m pip install --pre typeast`.{% else %}use `python -m pip install -e .` to install the project and dependencies with the default packaging settings.{% endif %}
+Reuse the active environment. In a fresh environment, {% if cookiecutter.starter == 'manuscript' %}install Typeast with `python -m pip install --pre "{{ cookiecutter._typeast_requirement }}"`.{% else %}use `python -m pip install -e .` to install the project and dependencies with the default packaging settings.{% endif %}
 
 ```sh
 {% if cookiecutter.starter != 'manuscript' -%}

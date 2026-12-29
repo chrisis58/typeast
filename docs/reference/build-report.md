@@ -167,7 +167,9 @@ for scope in data["renderer"]["layout"]:
 
 ## Structured diagnostics (`--json`)
 
-`typeast init . --json`, `typeast check manuscript/main.md --json`, and all `typeast inspect ... --json` queries print a single UTF-8 JSON object to stdout (plugin `print()` calls are redirected to stderr):
+`typeast init . --json`, `typeast check manuscript/main.md --json` and `typeast inspect ... --json` each write one UTF-8 JSON object to stdout. Plugin `print()` calls go to stderr.
+
+[Exit codes](./cli) `1` and `2` both set `ok` to `false`. If argument parsing fails, `command` identifies the recognized command, such as `inspect pipeline`. Branch on `diagnostics[0].code` because the wording of `message` can vary by Python version. This example shows a check that found a hook in the wrong stage.
 
 ```json
 {
@@ -236,6 +238,7 @@ The same fields appear on `diagnostics[]` from `check` and `inspect pipeline`, o
 
 | Code | What to check |
 | --- | --- |
+| `invalid_arguments` | Exit code `2`. Use `message` and `hint` to check required arguments, flag names, allowed values and conflicting options |
 | `output_exists`, `scaffold_error` | Existing `[tool.typeast]`, directory or starter path conflict, or workspace generation failure |
 | `workspace_not_found`, `invalid_workspace`, `invalid_toml` | `pyproject.toml` path, TOML syntax, `[tool.typeast]` structure, and field types |
 | `invalid_template` | Template error, including YAML syntax in `defaults.yml`, included files, or Markdown front matter |

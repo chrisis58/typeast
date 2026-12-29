@@ -167,7 +167,9 @@ for scope in data["renderer"]["layout"]:
 
 ## 结构化诊断（`--json`）
 
-`typeast init . --json`、`typeast check manuscript/main.md --json` 和所有 `typeast inspect ... --json` 均向 stdout 输出单个 UTF-8 JSON 对象（插件自身的 `print()` 会重定向到 stderr）：
+`typeast init . --json`、`typeast check manuscript/main.md --json` 和 `typeast inspect ... --json` 均向 stdout 输出单个 UTF-8 JSON 对象。插件自身的 `print()` 会重定向到 stderr。
+
+[退出码](./cli)为 `1` 或 `2` 时，`ok` 都是 `false`。参数解析失败时，`command` 保留已识别的命令，如 `inspect pipeline`。脚本应匹配 `diagnostics[0].code`，`message` 的措辞可能随 Python 版本变化。下面是一次检查发现 Hook 阶段配置错误时的输出。
 
 ```json
 {
@@ -236,6 +238,7 @@ Transform、Write 或 Layout 回调失败时，引擎自动在诊断中补充 `o
 
 | 错误码 | 排查方向 |
 | --- | --- |
+| `invalid_arguments` | 退出码 `2`。根据 `message` 和 `hint` 核对必填参数、选项拼写、候选值与互斥选项 |
 | `output_exists`、`scaffold_error` | 已有 `[tool.typeast]`、目标目录或模板路径冲突，或工作区生成失败 |
 | `workspace_not_found`、`invalid_workspace`、`invalid_toml` | `pyproject.toml` 路径、TOML 语法、`[tool.typeast]` 结构与字段类型 |
 | `invalid_template` | 模板错误，含 `defaults.yml`、引入文件或 Markdown frontmatter 中的 YAML 语法 |

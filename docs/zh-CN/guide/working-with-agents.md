@@ -35,7 +35,8 @@ Typeast 从设计之初就面向人与 AI 协同写作（**Agent Native**）：�
 
 ```sh
 typeast inspect --json
-typeast inspect <category> <name> --json      # rules reading-note, hooks git-review
+typeast inspect renderer transform::section --json
+typeast inspect hooks git-review --json
 typeast inspect pipeline manuscript/main.md --json
 typeast inspect pipeline manuscript/main.md --profile <name> --json
 ```
@@ -62,8 +63,8 @@ typeast inspect pipeline manuscript/main.md --profile <name> --json
 
 **输出流与退出码约定：**
 
-- 退出码：`0` = 成功，`1` = 命令失败或查询未命中，`2` = 命令行参数或用法错误。
-- `init --json`、`inspect --json`、`check --json` 在成功和失败时均向 stdout 写出一个 UTF-8 JSON 对象，`schema_version` 为 `2`。插件打印和警告写入 stderr。
+- `init`、`inspect`、`check` 加 `--json` 后，退出码为 `0`、`1` 或 `2` 时都从 stdout 读取单个 UTF-8 JSON 对象，`schema_version` 为 `2`。插件打印和警告写入 stderr。
+- 退出码 `0` 表示成功。退出码 `1` 时根据 `diagnostics` 排查命令失败或查询未命中的原因。退出码 `2` 时先按 `invalid_arguments` 的 `hint` 核对命令用法，避免误改原稿或配置。
 - 按完整的 `identifier` 匹配 Renderer，如 `write::table-header`。[构建报告](../reference/build-report)独立维护格式版本，`schema_version` 为 `1`，另用 `typeast_version` 记录引擎版本。
 - `render` 与 `publish`：进度与警告写入 stderr；重定向 stdout 或使用 `--progress plain` / `--quiet` 时，成功后 stdout 打印一行 `DOCX: <path>`。
 

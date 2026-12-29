@@ -69,6 +69,7 @@ class InspectionTests(unittest.TestCase):
             ('typeast', ['check', str(source)], '章节', 0),
             ('typeast', ['inspect', 'hooks', '未知步骤', '--builtins'], '未知步骤', 1),
             ('typeast', ['check', str(source), '--profile', '未定义'], '未定义', 1),
+            ('typeast', ['init', '.', '--starter', '无效模板'], '无效模板', 2),
         ]:
             with self.subTest(module=module, args=args):
                 result = subprocess.run([sys.executable, '-m', module, *args, '--json'],

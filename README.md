@@ -25,7 +25,7 @@
 
 > **Typeast is in alpha.** Some APIs may change in ways that break existing projects. By default, we maintain documentation only for the latest version. For help, [contact the maintainers on GitHub Issues](https://github.com/chrisis58/typeast/issues).
 
-![Markdown to Pandoc AST to DOCX. Transform adds a label, Write styles it and Layout adds a header. Hooks can run before and after parsing and rendering.](https://raw.githubusercontent.com/chrisis58/typeast/main/docs/public/images/markdown-to-docx.svg)
+![A parser converts Markdown to a Pandoc AST. A renderer turns the AST into a DOCX reading card. Hooks can run before and after parsing and rendering.](https://raw.githubusercontent.com/chrisis58/typeast/main/docs/public/images/markdown-to-docx.svg)
 
 The body of this reading card is just `**Dune**`. A Transform rule adds “This week”, a Write rule styles it and a Layout rule puts “Book club” in the header.
 

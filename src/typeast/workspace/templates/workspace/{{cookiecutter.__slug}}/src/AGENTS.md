@@ -6,7 +6,7 @@
 - 在 `src/{{ cookiecutter.__module }}/renderer.py` 维护 `@renderer.transform`、`@renderer.write` 和 `@renderer.layout` 三条规则。新扩展在同包的 `__init__.py` 中通过 `Plugin.install(engine)` 和 `engine.register(...)` 注册。
 - 本地插件通过 `path = "src"` 加载，包内使用相对导入。用 `ctx.path` 定位资源。通过 `ctx.meta` 读取业务字段，`ctx.meta.param("label")` 读取本扩展的参数，`ctx.meta.inject("reading.label", default="提示")` 读取共享值。
 - 用 `typeast inspect renderer --json` 核对同一类型的名称是否唯一。声明时写 `name="reading-note"`，查询时用 `transform::reading-note`。只有无歧义时才能省略类型。覆盖同类操作时使用相同的 `key`。用 `from typeast import pandoc` 调用引擎选定的 Pandoc。
-- 通过装饰器的 `cli={"--note-label": CliOption("label")}` 声明选项。测试局部 Div 值优先于命令行传入的默认值。
+- 通过装饰器的 `cli={"--note-label": CliOption("label")}` 声明选项。测试局部 Div 值优先于命令行传入的默认值。检查 `--json` 诊断时，区分命令行用法错误 `invalid_arguments` 和扩展选项值错误 `invalid_option`。
 - 在 `tests/test_plugin.py` 中使用临时目录和虚构内容。运行 `uv run python -m unittest discover -s tests -v`。
 {% if cookiecutter.starter == 'combined' -%}
 - 同时检查 `manuscript/chapters/next-steps.md` 中的示例和全文成品。
@@ -21,7 +21,7 @@
 - Use `@renderer.transform`, `@renderer.write` and `@renderer.layout` in `src/{{ cookiecutter.__module }}/renderer.py`. Register extensions via `engine.register(...)` in `Plugin.install(engine)` in the adjacent `__init__.py`.
 - Use relative imports with `path = "src"`. Use `ctx.path` for assets, `ctx.meta` for document fields, `ctx.meta.param("label")` for private options and `ctx.meta.inject("reading.label", default="Note")` for shared values.
 - Check name uniqueness within each type with `typeast inspect renderer --json`. Declare `name="reading-note"` and query `transform::reading-note`. Use short names only when unambiguous. Use a shared `key` for competing rules. Import `pandoc` from `typeast` to use the engine’s Pandoc executable.
-- Declare flags on the decorator with `cli={"--note-label": CliOption("label")}`. Test that a local Div value wins over a command-line default.
+- Declare flags on the decorator with `cli={"--note-label": CliOption("label")}`. Test that a local Div value wins over a command-line default. In `--json` diagnostics, distinguish CLI usage errors (`invalid_arguments`) from invalid extension values (`invalid_option`).
 - Use temporary directories and synthetic inputs in `tests/test_plugin.py`. Run `uv run python -m unittest discover -s tests -v`.
 {% if cookiecutter.starter == 'combined' -%}
 - Also verify the example in `manuscript/chapters/next-steps.md` and the full document.

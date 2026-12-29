@@ -14,7 +14,9 @@
 {% endif %}
 ## 开始使用
 
-请在项目根目录使用 Python 3.10+，任选一种环境。
+请使用 Python 3.10+ 和 `{{ cookiecutter._typeast_requirement }}`。在已有 Python 项目中运行 `init .` 会保留原有依赖，请核对版本。选择一种环境，在项目根目录运行对应命令。
+
+脚本可为 `init`、`check` 或 `inspect` 添加 `--json`。即使命令失败，也可以从 stdout 读取单个 JSON 对象。退出码为 `2` 且诊断码为 `invalid_arguments` 时，先修正命令行参数。
 
 ### uv（推荐）
 
@@ -33,7 +35,7 @@ uv run typeast publish manuscript/main.md
 
 ### Conda 或 venv + pip
 
-沿用已激活的环境。在新环境中，{% if cookiecutter.starter == 'manuscript' %}用 `python -m pip install --pre typeast` 安装 Typeast。{% else %}使用默认打包配置时，可用 `python -m pip install -e .` 安装项目及依赖。{% endif %}
+沿用已激活的环境。在新环境中，{% if cookiecutter.starter == 'manuscript' %}用 `python -m pip install --pre "{{ cookiecutter._typeast_requirement }}"` 安装 Typeast。{% else %}使用默认打包配置时，可用 `python -m pip install -e .` 安装项目及依赖。{% endif %}
 
 ```sh
 {% if cookiecutter.starter != 'manuscript' -%}
