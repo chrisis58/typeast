@@ -14,6 +14,7 @@ from .docx_options import check_docx_option, check_keys as check_docx_keys
 from .execution import Execution, ExecutionTrace, emit_progress, extension_logger
 from .extensions import HOOK_KINDS, Hook, hook_registration
 from .pandoc_io import nodes
+from .plan import BuildPlan, check_entry_config
 from .template import Template
 from .source_parameters import LoadedSource, ParameterLoader
 from .sources import ParsedTree, SourceDiv, classes, source_name, take_source, with_source
@@ -542,24 +543,7 @@ class RenderPipeline:
         return self._load(child, child=True)
 
     def _check_entry_config(self, params, path, stage, name, *, child=False):
-        """Extensions may rewrite content, but cannot reschedule a loaded entry."""
-        if not isinstance(params, dict):
-            raise DiagnosticError('invalid_template', f'{stage} {name!r} must leave entry parameters as a mapping',
-                                  path=path)
-        field = next((key for key in ('profiles', 'include', 'parser', 'renderer') if key in params), None)
-        build = params.get('build', {})
-        expected = {} if child else self._entry_build
-        if not same_value(expected, build):
-            field = 'build'
-            if isinstance(build, dict) and 'build' in params:
-                for key in sorted(expected.keys() | build.keys(), key=str):
-                    if key not in build or key not in expected or not same_value(build[key], expected[key]):
-                        field = f'build.{key}'
-                        break
-        if field:
-            raise DiagnosticError('frozen_entry_config', f'{stage} {name!r} changed {field} after loading',
-                                  field=field, path=path,
-                                  hint='Set build options and profiles on the source entry before parsing.')
+        check_entry_config(params, path, stage, name, {} if child else self._entry_build)
         # Source callbacks can edit the template directly. Diagnose a bad edit
         # before the next extension reads it. AST hooks are rescanned immediately.
         if stage in ('pre-parse', 'parser'):
@@ -655,21 +639,20 @@ class RenderPipeline:
         if scopes is None:
             self._source = tree.source_path
             self.effective_profile = tree.profile
-            self._entry_build = deepcopy(build_metadata(tree['meta'], tree.path))
-            self._check_entry_config(tree['meta'], tree.path, 'render', 'document')
+            self._entry_build = tree.plan.settings()
             scopes = self._scan(tree)
             self._validate_declarations((tree, scopes))
         parsed = tree, scopes
-        if tree.pre_render:
+        if tree.plan.pre_render:
             try:
-                steps = self._queue_steps('pre-render', list(tree.pre_render))
+                steps = self._queue_steps('pre-render', list(tree.plan.pre_render))
             except DiagnosticError as error:
                 raise error.at(tree.path)
             # Check only declarations changed by pre-render.
             previous = {key: (path, deepcopy(params)) for key, path, params in self._declarations(parsed)}
             parsed = self._apply_ast_steps('pre-render', steps, parsed)
         self.trace.ast_steps.append('pre-render')
-        if tree.pre_render:
+        if tree.plan.pre_render:
             self._validate_declarations(parsed, previous)
         self._plan_rules(parsed[1], ('transform',), ast_stage='pre-render')
         return parsed
@@ -681,45 +664,46 @@ class RenderPipeline:
 
     def _load_for_build(self, target, *, overrides=None, profile=None):
         root = self._load_entry(target, overrides=overrides, profile=profile)
-        return root, self._ast_queues(root)
+        queues = self._ast_queues(root)
+        plan = BuildPlan.capture(self.effective_profile, build_metadata(root.params, root.path),
+                                 (name for name, _ in queues['pre-render']), self._rule_overrides)
+        return root, queues, plan
 
     def _parse_document(self, target, *, overrides=None, profile=None):
         loaded = self._load_for_build(target, overrides=overrides, profile=profile)
         return self._parse_loaded_template(*loaded)
 
-    def _parse_loaded_template(self, root, queues):
+    def _parse_loaded_template(self, root, queues, plan):
         """Complete PARSE without selecting rules against an intermediate tree."""
-        tree, scopes = self._parse_source(root, queues['pre-parse'], pre_render=queues['pre-render'])
+        tree, scopes = self._parse_source(root, queues['pre-parse'], plan=plan)
         build = build_metadata(tree['meta'], tree.path)
         build.pop('post-parse', None)
         build.pop('pre-render', None)
         if not build:
             tree['meta'].pop('build', None)
-        self._entry_build = deepcopy(build)
+        self._entry_build = plan.settings()
         parsed = self._apply_ast_steps('post-parse', queues['post-parse'], (tree, scopes))
         self.trace.ast_steps.append('post-parse')
         self._validate_declarations(parsed)
         return parsed
 
-    def _parse_source(self, root, steps=None, *, pre_render=()):
+    def _parse_source(self, root, steps=None, *, plan=None):
         """Run the entry source hooks and parser. Only the parser assembles children."""
         root = self._prepare_source(root, steps)
         self.trace.ast_steps.append('pre-parse')
         self._source = take_source(root.params, root.path)
         raw, retained = self._parse_input(root)
         native = {'t': 'MetaMap', 'c': retained} if retained else None
-        tree = self._tree_type(raw, path=root.path, source_path=self._source, profile=self.effective_profile,
-                               parser=root.parser, native_meta=native,
-                               pre_render=tuple(name for name, _ in pre_render),
-                               rule_overrides=frozenset(self._rule_overrides))
+        tree = self._tree_type(raw, path=root.path, source_path=self._source, parser=root.parser,
+                               native_meta=native, plan=plan or BuildPlan(self.effective_profile))
         tree['meta'] = root.params
         if names := classes(root.params, root.path):
             attr = ['', names, []]
             tree['blocks'] = [dict(t='Div', c=[attr, tree['blocks']])]
-        plan = self._scan(tree, resolve_resources=True)
+        scopes = self._scan(tree, resolve_resources=True)
         self._reference_dirs.clear()
         self.trace.ast_steps.append('parse')
-        return tree, plan
+        return tree, scopes
 
     def parse(self, target: str | Path, *, source_base: str | Path | None = None,
               overrides: Mapping | None = None, profile: str | ProfileSelector | None = None) -> dict[str, Any]:
@@ -759,7 +743,7 @@ class RenderPipeline:
         self._plan_rules(final, ('write', 'layout'), ast_stage='final')
         self._finalize_layout_plan(final)
         active = {(r.declaration.stage, r.declaration.name) for r in self.rules if r.identifier in self._style_rules}
-        for kind, name in sorted(tree.rule_overrides - active):
+        for kind, name in sorted(tree.plan.rule_overrides - active):
             extension_logger(self.notify, progress=self._progress).warning(
                 'Unused override: params.%s.%s has no match in this document', kind, name)
         meta = self._render_metadata(tree).copy()

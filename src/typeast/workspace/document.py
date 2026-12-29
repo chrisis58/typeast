@@ -8,12 +8,14 @@ from typing import Any, NoReturn
 from typeast import DiagnosticError
 from typeast.engine.metadata import from_meta, same_value, to_meta
 from typeast.engine.parameters import CONTROL_FIELDS
+from typeast.engine.plan import BuildPlan, check_entry_config
+from typeast.engine.scopes import checked_divs
 from typeast.engine.selectors import child_slots
 from typeast.engine.sources import LocalDiv, ParsedTree, SourceDiv, source_name
 from typeast.engine.validation import validate_document, validate_native_meta
 
 from ._versions import PARSED_DOCUMENT_SCHEMA_VERSION, typeast_version
-from .config import PROJECT_FILE
+from .config import PROJECT_FILE, build_options, queue_names
 from .inputs import original_path
 
 
@@ -117,6 +119,32 @@ def _restore_scopes(tree, scopes, root):
         owner[key] = restored
 
 
+def _restore_plan(data, path):
+    field = 'typeast.plan'
+    data = _mapping(data, field, ['profile', 'build', 'rule_overrides'])
+    profile = data['profile']
+    if profile is not None:
+        profile = _text(profile, field + '.profile')
+    build = _mapping(data['build'], field + '.build')
+    if {'pre-parse', 'post-parse', 'profile'} & build.keys():
+        _invalid(field + '.build', 'A saved plan cannot repeat source hooks or choose another profile')
+    before = field + '.build.pre-render'
+    pre = [_text(name, before) for name in _array(build.get('pre-render'), before)]
+    # Validate shapes without loading a workspace or resolving any callbacks.
+    params = {'build': build}
+    build_options(params, path)
+
+    for key in ('post-render', 'pre-publish', 'pre-publish-append', 'post-publish'):
+        if key in build:
+            queue_names(params, path, key)
+    rules = set()
+    for pair in _array(data['rule_overrides'], field + '.rule_overrides'):
+        if not isinstance(pair, list) or len(pair) != 2 or pair[0] not in ('transform', 'write', 'layout'):
+            _invalid(field + '.rule_overrides', 'Expected renderer kind and name')
+        rules.add((pair[0], _text(pair[1], field + '.rule_overrides')))
+    return BuildPlan.capture(profile, build, pre, rules)
+
+
 class ParsedDocument(ParsedTree):
     """A scoped AST returned by workspace.parse(). Only to_json() includes the render input."""
 
@@ -134,11 +162,13 @@ class ParsedDocument(ParsedTree):
             for part in scopes.sources:
                 part.source_path = original_path(selected, part.source_path)
 
+    def _validate(self):
+        validate_document(self)
+        check_entry_config(self['meta'], self.path, 'PARSE', 'document', self.plan.settings())
+
     def _working_copy(self, selected):
         """Rendering mutates blocks, links and metadata. Never consume a caller's tree."""
-        # A caller may have edited the live dictionary since PARSE. Validate
-        # before provider rebasing or workspace option binding inspects it.
-        validate_document(self)
+        self._validate()
         tree = deepcopy(self)
         if selected.provider:
             def relocate(path):
@@ -159,25 +189,31 @@ class ParsedDocument(ParsedTree):
                 'meta': to_meta(fields, native=self.native_meta)['c'], 'blocks': self['blocks']}
 
     def _snapshot(self):
-        validate_document(self)
+        self._validate()
+        divs = checked_divs(self)
         root = self.config.parent
         pandoc = self._pandoc()
         meta = pandoc['meta']
         # Keep document values in Pandoc. Only controls and values that lose their
         # Python types in Pandoc (e.g. numbers or null) need separate storage.
-        params = {k: v for k, v in self['meta'].items() if k not in meta or not same_value(v, from_meta(meta[k]))}
+        params = {k: v for k, v in self['meta'].items()
+                  if k != 'build' and (k not in meta or not same_value(v, from_meta(meta[k])))}
         native = self.native_meta['c'] if self.native_meta else {}
         # A hook can change a rich title and a later hook can restore its original value.
         retained = {k: None if v == meta.get(k) else v for k, v in native.items()}
         context = {
             'schema_version': PARSED_DOCUMENT_SCHEMA_VERSION, 'typeast_version': typeast_version(),
             'entry': _location(self.entry, root, 'entry'), 'path': _location(self.path, root, 'path'),
-            'source': _location(self.source_path, root, 'source'), 'profile': self.profile, 'parser': self.parser,
+            'source': _location(self.source_path, root, 'source'), 'parser': self.parser,
             'input': {'provider': self.provider, 'identity': self.identity, 'selector': self.selector}
             if self.provider else None,
-            'pre_render': list(self.pre_render), 'rule_overrides': [list(pair) for pair in sorted(self.rule_overrides)],
+            'plan': {
+                'profile': self.profile,
+                'build': {'pre-render': list(self.plan.pre_render), **self.plan.settings()},
+                'rule_overrides': [list(pair) for pair in sorted(self.plan.rule_overrides)],
+            },
             'parameters': params, 'meta_order': list(self['meta']), 'native_meta': retained,
-            'scopes': [_scope(node, root, i) for i, (_, _, node) in enumerate(_divs(self['blocks']))],
+            'scopes': [_scope(node, root, i) for i, node in enumerate(divs)],
             'extra': {key: value for key, value in self.items() if key not in pandoc},
         }
         return {'pandoc': pandoc, 'typeast': context}
@@ -212,16 +248,23 @@ class ParsedDocument(ParsedTree):
         version = state.get('schema_version')
         if type(version) is not int or version != PARSED_DOCUMENT_SCHEMA_VERSION:
             _invalid('typeast.schema_version', 'Unsupported parsed document schema')
-        _mapping(state, 'typeast', ['schema_version', 'typeast_version', 'entry', 'path', 'source', 'profile',
-                                    'parser', 'input', 'pre_render', 'rule_overrides', 'parameters', 'meta_order',
-                                    'native_meta', 'scopes', 'extra'])
+        _mapping(state, 'typeast', ['schema_version', 'typeast_version', 'entry', 'path', 'source', 'plan',
+                                    'parser', 'input', 'parameters', 'meta_order', 'native_meta', 'scopes', 'extra'])
         _text(state['typeast_version'], 'typeast.typeast_version')
         ast = _mapping(result['pandoc'], 'pandoc', ['pandoc-api-version', 'meta', 'blocks'])
         validate_document(ast, native=True)
         meta = ast['meta']
+        root = config.parent
+        path = _path(root, state['path'], 'typeast.path')
+        plan = _restore_plan(state['plan'], path)
         params = _mapping(state['parameters'], 'typeast.parameters')
+        if 'build' in params:
+            _invalid('typeast.parameters.build', 'Build settings belong only to typeast.plan')
         values = {key: from_meta(item) for key, item in meta.items()}
         values.update(params)
+        if settings := plan.settings():
+            values['build'] = settings
+        check_entry_config(values, path, 'restore', 'document', plan.settings())
         order = _array(state['meta_order'], 'typeast.meta_order')
         if len(order) != len(values) or set(order) != values.keys():
             _invalid('typeast.meta_order', 'Metadata names do not match the parsed document')
@@ -233,19 +276,9 @@ class ParsedDocument(ParsedTree):
         if extra.keys() & ast.keys():
             _invalid('typeast.extra', 'Extra fields cannot replace Pandoc document fields')
         ast.update(extra)
-        root = config.parent
         _restore_scopes(ast, state['scopes'], root)
-        pre = tuple(_text(name, 'typeast.pre_render') for name in _array(state['pre_render'], 'typeast.pre_render'))
-        rules = set()
-        for pair in _array(state['rule_overrides'], 'typeast.rule_overrides'):
-            if not isinstance(pair, list) or len(pair) != 2 or pair[0] not in ('transform', 'write', 'layout'):
-                _invalid('typeast.rule_overrides', 'Expected renderer kind and name')
-            rules.add((pair[0], _text(pair[1], 'typeast.rule_overrides')))
-        profile = state['profile']
-        doc = cls(ast, path=_path(root, state['path'], 'typeast.path'),
-                  source_path=_path(root, state['source'], 'typeast.source'),
-                  profile=_text(profile, 'typeast.profile') if profile is not None else None,
-                  parser=_text(state['parser'], 'typeast.parser'), pre_render=pre, rule_overrides=frozenset(rules),
+        doc = cls(ast, path=path, source_path=_path(root, state['source'], 'typeast.source'),
+                  parser=_text(state['parser'], 'typeast.parser'), plan=plan,
                   native_meta={'t': 'MetaMap', 'c': native} if native else None)
         if not same_value(doc._pandoc()['meta'], meta):
             _invalid('typeast.parameters', 'Typed values conflict with Pandoc metadata')

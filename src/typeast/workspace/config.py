@@ -122,13 +122,16 @@ def build_options(params, where, *, report=None):
             'read-only': read('read-only', toolkit.bool, True)}
 
 
-def queue_names(params, where, key, report):
+def queue_names(params, where, key, report=None):
     build = build_metadata(params, where)
     field = f'{where}: build.{key}'
 
     def invalid(error):
-        report(DiagnosticError('invalid_queue', str(error), field=f'build.{key}', path=where,
-                               hint='Use a YAML list of hook names.'))
+        problem = DiagnosticError('invalid_queue', str(error), field=f'build.{key}', path=where,
+                                  hint='Use a YAML list of hook names.')
+        if report is None:
+            raise problem from error
+        report(problem)
 
     try:
         items = toolkit.list(build.get(key, []), field)

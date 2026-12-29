@@ -737,7 +737,7 @@ def _build_document(selected, project, *, stages, output, profile, overrides, sk
             return tree
     else:
         tree, scopes = document._working_copy(selected), None
-        engine._configure_output(tree['meta'], tree.path)
+        engine._configure_output({'build': tree.plan.settings()}, tree.path)
         if tree.profile is not None:
             emit_progress(progress, 'profile', tree.profile)
 

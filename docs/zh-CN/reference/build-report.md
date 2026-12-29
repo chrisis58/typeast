@@ -259,12 +259,13 @@ Transform、Write 或 Layout 回调失败时，引擎自动在诊断中补充 `o
 | `ambiguous_rule`、`unknown_rule` | 从 `typeast inspect renderer --json` 中选择完整的 `类型::名称` |
 | `invalid_selector`、`rule_conflict` | 检查选择器语法、操作键与优先级 |
 | `unknown_profile`、`invalid_profile`、`unknown_build_option`、`invalid_queue`、`invalid_override` | Profile 名称（禁止嵌套 `build.profile`）、`build` 键名与列表类型、`--set` 路径/YAML 值或 API `overrides` |
-| `frozen_entry_config` | 回调在加载后改写了入口保留字段（`build`、`profiles`、`include`），检查报错回调与 `field` |
+| `frozen_entry_config` | 回调或调用方在 LOAD 后改写了入口保留设置。查看 `field`，在解析前设置该选项。 |
 | `template_cycle` | `.compose` 组合或 YAML `include` 出现循环引用 |
 | `plugin_load_error`、`plugin_init_error` | 本地插件 `path` 与相对导入、外部包安装状态、`module::callable` 工厂写法与 `options` |
 | `documentation_error` | 包名、`docs` 资源路径及 UTF-8 编码 |
 | `extension_failed`、`io_error` | 按 `stage`、`extension` 与 `path` 定位失败回调或文件 I/O 错误 |
-| `invalid_ast`、`invalid_parser_result`、`invalid_transform_result`、`ambiguous_node` | 根据 `field` 和 `stage` 定位错误或复用的节点 |
+| `invalid_ast`、`invalid_parser_result`、`invalid_transform_result` | 根据 `field` 和 `stage` 定位格式错误的节点。 |
+| `ambiguous_node` | 同一个内容节点出现在两个位置。检查诊断中的来源，保存或渲染前用 `copy.deepcopy` 为重复插入的内容创建独立副本。 |
 | `unsupported_write_target`、`docx_mapping_invalid`、`invalid_write_result` | 核对目标类型、Word 对象范围和 Write 回调返回值 |
 | `invalid_docx`、`read_only_violation` | [DOCX 包校验](../extending/word-and-postprocess#docx-integrity)（含脚注图片关系）或 `read_only=True` Hook 返回了改动后的字节 |
 | `invalid_section_mark` | 检查 Transform 中的布尔值 `exclusive` 和 [`page_break` 取值](/zh-CN/builtins/section) |

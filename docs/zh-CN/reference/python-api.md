@@ -163,9 +163,15 @@ data = render_bytes(restored)
 | JSON 字段 | 保存的内容 |
 | --- | --- |
 | `pandoc` | 完整的标准 Pandoc 文档。同一次解析的结果与 [`typeast parse -o`](./cli#parse-output) 一致。ID、class、属性、行内格式和正文块都保留在这里。 |
-| `typeast` | 格式版本、入口、profile、选定的输入版本、待执行的渲染步骤、作用域声明和恢复 Python 参数类型所需的信息。 |
+| `typeast` | 来源路径、选定的输入版本、作用域声明、带类型的参数和构建计划。快照格式版本 `typeast.schema_version` 为 `2`。 |
 
 交给 Pandoc 时只取 `pandoc`。用 Typeast 恢复时请保留两部分。每个 Div 按文档顺序对应一个作用域位置，没有声明参数的普通 Div 对应空值。重复插入同一文件也会分别记录。单独调整导出后节点的顺序可能破坏对应关系。直接执行 `json.dumps(doc)` 会丢失作用域信息。
+
+**编辑解析结果**
+
+保存或渲染前，可以修改 `doc["meta"]["title"]` 等普通字段和 `doc["blocks"]` 中的正文。重复插入一段内容时，请用 `copy.deepcopy(block)` 创建副本。浅复制仍可能共享行内节点。两个位置复用同一个内容节点时，`to_json()` 和渲染都会在第二次出现的来源处报告 `ambiguous_node`。独立节点的文字可以相同。
+
+LOAD 冻结已选 profile、待执行的 Hook 队列、输出设置和显式覆盖的 Renderer 参数命名空间标识。快照把这些信息统一保存在 `typeast.plan`。如果 `doc["meta"]` 中有 `build`，它是剩余设置的独立副本。增删或改写其中的设置，包括原地修改队列，都会在保存或渲染时触发 `frozen_entry_config`。要更改计划，请重新解析源文件。仅本次更换输出路径时，可调用 `render(doc, output="proof.docx")`。
 
 **恢复构建时的约定**
 

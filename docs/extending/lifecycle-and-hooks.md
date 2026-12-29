@@ -70,7 +70,7 @@ Decorators use underscores (`@hook.pre_parse`), while YAML `build` queues use hy
 
 ### Frozen entry configuration
 
-Typeast resolves the profile, output paths and hook queues at load time. A `pre-parse` hook can return a new `Template` and set `Template.parser`. Later edits to the build schedule, profiles or includes fail with `frozen_entry_config`.
+LOAD freezes the profile, output settings and hook queues. A `pre-parse` hook can return a new `Template` and set `Template.parser`. AST hooks can edit the title, body and other document fields. Changing `build`, `profiles` or `include` after LOAD raises `frozen_entry_config`. The same check applies when [saving or rendering a parsed document](../reference/python-api#restore-parse).
 
 ### Source metadata in AST hooks {#phase-example}
 

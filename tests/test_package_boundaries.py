@@ -13,8 +13,9 @@ class PackageBoundaryTests(unittest.TestCase):
     def test_engine_distribution_excludes_application_modules_and_resources(self):
         distribution = metadata.distribution("typeast")
         files = {str(path).replace("\\", "/") for path in distribution.files}
-        for module in ("_api", "builtins/_defaults", "engine/pipeline", "engine/extensions", "engine/validation", "engine/docx_validation",
-                       "engine/pandoc_io", "engine/template", "engine/source_parameters",
+        for module in ("_api", "builtins/_defaults", "engine/pipeline", "engine/plan", "engine/extensions",
+                       "engine/validation", "engine/docx_validation", "engine/pandoc_io",
+                       "engine/template", "engine/source_parameters",
                        "engine/rules", "engine/selectors", "engine/sources", "engine/scopes", "engine/tracking",
                        "builtins/renderer/pagination", "builtins/renderer/tables", "workspace/cli",
                        "builtins/renderer/layouts", "builtins/renderer/_pages",

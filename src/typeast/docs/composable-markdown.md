@@ -85,7 +85,11 @@ restored = ParsedDocument.from_json(payload, config="pyproject.toml")
 data = render_bytes(restored)
 ```
 
-`pandoc` is identical to the CLI export. `typeast` holds source scopes, typed options and pending render steps. Plain `json.dumps(doc)` drops this information. Set options when parsing. On restore, supply the trusted host configuration and keep external assets, tools and plugins available. A fresh render binds hooks by name, starting at `pre-render`. Plugins must pass needed values through JSON-compatible AST fields, metadata or scoped parameters. Keep instance state local to the run.
+`pandoc` matches the CLI export. `typeast` preserves sources, scopes and typed options. Snapshot schema 2 stores the plan frozen at LOAD in `typeast.plan`. Plain `json.dumps(doc)` drops this information.
+
+Edit the title or body freely. Set the profile, hook queues and output settings when parsing. Editing `doc["meta"]["build"]` afterwards triggers `frozen_entry_config` when saving or rendering. Use `copy.deepcopy(block)` to repeat a block. Sharing a content node between positions triggers `ambiguous_node` on both paths.
+
+Restore with a trusted host configuration and keep assets, tools and plugins available. A new render binds hooks by name, starting at `pre-render`. Pass data between phases through JSON-compatible AST fields, metadata or scoped parameters. Keep instance state local to the run.
 
 Use `typeast inspect pipeline manuscript/main.md --explain "Div.example" --json` to preview matches after `post-parse`. The JSON lists completed steps in `coverage.executed` and the remaining plan in `coverage.planned`. A tie for one rule key (`rule_conflict`) or overlapping Layout writes (`layout_conflict`) can disappear when the tree changes. Preview reports these in `warnings`. With only warnings the command succeeds.
 

@@ -259,12 +259,13 @@ The planner can report `rule_conflict` and `layout_conflict` as warnings on the 
 | `ambiguous_rule`, `unknown_rule` | Choose a listed `type::name` from `typeast inspect renderer --json` |
 | `invalid_selector`, `rule_conflict` | Check selector syntax, keys and priorities |
 | `unknown_profile`, `invalid_profile`, `unknown_build_option`, `invalid_queue`, `invalid_override` | Profile name (no nested `build.profile`), `build` keys/list types, `--set` path/YAML value, or API `overrides` |
-| `frozen_entry_config` | A callback mutated a reserved entry setting (`build`, `profiles`, `include`) after load—check callback and `field` |
+| `frozen_entry_config` | A callback or caller changed a reserved entry setting after LOAD. Check `field` and set the option before parsing. |
 | `template_cycle` | Circular `.compose` or YAML `include` reference |
 | `plugin_load_error`, `plugin_init_error` | Local plugin `path` and relative imports, external package install, `module::callable` factory, and `options` |
 | `documentation_error` | Package name, `docs` resource path, and UTF-8 encoding |
 | `extension_failed`, `io_error` | Follow `stage`, `extension`, and `path` to locate the failing callback or I/O error |
-| `invalid_ast`, `invalid_parser_result`, `invalid_transform_result`, `ambiguous_node` | Locate the malformed or reused node with `field` and `stage` |
+| `invalid_ast`, `invalid_parser_result`, `invalid_transform_result` | Use `field` and `stage` to locate the malformed node. |
+| `ambiguous_node` | A content node occupies two positions. Check the reported source and use `copy.deepcopy` for each additional occurrence before saving or rendering. |
 | `unsupported_write_target`, `docx_mapping_invalid`, `invalid_write_result` | Check the target type, mapped Word range and Write callback return value |
 | `invalid_docx`, `read_only_violation` | [DOCX package check](../extending/word-and-postprocess#docx-integrity) (including footnote picture relationships) or modified bytes from a `read_only=True` hook |
 | `invalid_section_mark` | Check the boolean `exclusive` and the [`page_break` choices](/builtins/section) in Transform |

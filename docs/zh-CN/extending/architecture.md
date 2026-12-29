@@ -82,7 +82,9 @@ print(tree["blocks"])
 
 ### 从 PARSE 到 RENDER {#parse-to-render}
 
-工作区将 [`ParsedDocument`](../reference/python-api#restore-parse) 交给 RENDER。树中已经包含 `post-parse` 的修改，同时保留入口、已选 profile、输入版本、原生元数据、每次插入的作用域声明和待执行的渲染队列。正常构建直接复用当前作用域索引，无需编码 JSON。
+工作区把 [`ParsedDocument`](../reference/python-api#restore-parse) 交给 RENDER。可编辑的树已经包含 `post-parse` 的修改。文档保留入口、输入版本、原生元数据和每次插入的作用域声明。LOAD 将已选 profile、待执行的队列、输出设置和显式覆盖的 Renderer 参数命名空间标识冻结为独立计划。正常构建复用当前作用域索引，无需编码 JSON。
+
+快照将 `typeast.plan` 与 `pandoc` 分开保存。序列化和渲染都会对照计划检查入口设置，并要求每个内容节点只出现在一个位置。这样可以在 JSON 将共享子树展开成多个副本前发现问题。
 
 Python 传入保存过的解析结果时，INIT 加载宿主工作区的配置和扩展。RENDER 在独立副本上重建索引、校验来源声明、绑定待执行的 Hook，随后沿用同一条 `pre-render`、Transform、延迟回调、Writer、Write、Layout 和 `post-render` 执行路径。跳过 LOAD、Parser 和已经完成的 Hook。详见[跨阶段数据传递原则](../guide/what-is-typeast#phase-data)。
 

@@ -219,7 +219,7 @@ class SourceView:
 
 
 def walk_parameters(items, inherited, profile, *, declare=None, bind=None, parent=None):
-    """Visit scopes in document order. Only a build supplies a node binding callback."""
+    """Visit scopes in document order. A binding callback sees each content occurrence."""
     for owner, slot, node in child_slots(items):
         fields, typed = inherited, None
         if node['t'] == 'Div':
@@ -227,5 +227,8 @@ def walk_parameters(items, inherited, profile, *, declare=None, bind=None, paren
             if declare is not None and fields is not inherited:
                 declare(node, fields)
         frame = bind(owner, slot, node, parent, fields, typed) if bind is not None else None
+        if typed is not None:
+            # Binding can replace a raw Div with a scoped one, consuming its parameter block.
+            node = owner[slot]
         if isinstance(node.get('c'), (list, dict)):
             walk_parameters(node['c'], fields, profile, declare=declare, bind=bind, parent=frame)

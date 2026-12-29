@@ -85,7 +85,11 @@ restored = ParsedDocument.from_json(payload, config="pyproject.toml")
 data = render_bytes(restored)
 ```
 
-`pandoc` 与 CLI 导出内容一致。`typeast` 保存来源、作用域、参数类型和待执行的渲染步骤。直接调用 `json.dumps(doc)` 会丢失这些信息。解析时确定构建选项，恢复时指定可信宿主配置，保持外部资源、工具和插件可用。新进程按名称重新绑定 Hook，从 `pre-render` 开始执行。插件通过可用 JSON 表示的 AST 字段、元数据或作用域参数传递后续所需的数据，实例状态仅供本次运行使用。
+`pandoc` 与 CLI 导出内容一致。`typeast` 保存来源、作用域和带类型的参数。第 2 版快照将 LOAD 冻结的构建计划保存在 `typeast.plan`。直接调用 `json.dumps(doc)` 会丢失这些信息。
+
+标题和正文可以修改。请在解析时指定 profile、Hook 队列和输出设置。解析后改写 `doc["meta"]["build"]` 会在保存或渲染时触发 `frozen_entry_config`。重复插入一段内容时请用 `copy.deepcopy(block)`。两个位置共享同一个内容节点时，保存和渲染都会报告 `ambiguous_node`。
+
+恢复时指定可信宿主配置，保持资源、工具和插件可用。新一轮渲染按名称重新绑定 Hook，从 `pre-render` 开始执行。插件通过可用 JSON 表示的 AST 字段、元数据或作用域参数传递后续所需的数据，实例状态仅供本次运行使用。
 
 用 `typeast inspect pipeline manuscript/main.md --explain "Div.example" --json` 预览 `post-parse` 后的匹配。`coverage.executed` 列出已完成的步骤，`coverage.planned` 列出仅做规划的步骤。同一规则键的优先级冲突（`rule_conflict`）和 Layout 写入范围重叠（`layout_conflict`）可能随 AST 变化而消失。预览把这两类冲突列在 `warnings` 中，仅有警告时命令成功。
 

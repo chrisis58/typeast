@@ -163,9 +163,15 @@ data = render_bytes(restored)
 | JSON field | What it carries |
 | --- | --- |
 | `pandoc` | The complete standard document, identical to [`typeast parse -o`](./cli#parse-output) for the same parse. IDs, classes, attributes, inline markup and blocks stay here. |
-| `typeast` | The schema version, entry, profile, selected input, pending render steps, scoped declarations and information needed to recover typed Python fields. |
+| `typeast` | Source paths, selected input, scope declarations, typed values and the build plan. Snapshot format `typeast.schema_version` is `2`. |
 
 Only the `pandoc` member goes to Pandoc. Keep both members together for Typeast. Each Div has a scope slot in document order, including a null slot for a transparent Div. Repeated insertions have distinct slots. Editing or reordering the exported blocks independently can invalidate this correspondence. `json.dumps(doc)` omits the scope data.
+
+**Editing a parsed document**
+
+Change ordinary fields such as `doc["meta"]["title"]` and edit `doc["blocks"]` before saving or rendering. To repeat a block, append `copy.deepcopy(block)`. A shallow copy can still share inline nodes. Both `to_json()` and rendering report `ambiguous_node` at the source of the second occurrence if two positions share a content node. Equal text in independent nodes is fine.
+
+LOAD freezes the selected profile, pending hook queues, output settings and explicit Renderer override keys. A snapshot stores them together in `typeast.plan`. The `build` field, when present in `doc["meta"]`, is a detached view of the remaining settings. Adding, deleting or editing those settings, even inside a queue, raises `frozen_entry_config` on save or render. Parse the source again to change the plan. For a different destination on one run, pass `render(doc, output="proof.docx")`.
 
 **Resuming a build**
 

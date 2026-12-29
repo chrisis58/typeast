@@ -70,7 +70,7 @@ Python 装饰器使用下划线（`@hook.pre_parse`），YAML `build` 队列使�
 
 ### 冻结的入口配置
 
-Typeast 在加载阶段确定 profile、输出路径和 Hook 队列。`pre-parse` 可以返回新的 `Template` 并设置 `Template.parser`。加载后再修改构建计划、profile 或 include 会触发 `frozen_entry_config`。
+LOAD 冻结 profile、输出设置和 Hook 队列。`pre-parse` 可以返回新的 `Template` 并设置 `Template.parser`。AST Hook 可以修改标题、正文和其他文档字段。加载后改写 `build`、`profiles` 或 `include` 会触发 `frozen_entry_config`。[保存或渲染解析结果](../reference/python-api#restore-parse)时也会执行这项检查。
 
 ### 在 AST Hook 中处理来源元数据 {#phase-example}
 

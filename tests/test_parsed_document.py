@@ -1,5 +1,6 @@
 """A parsed workspace document is reusable data, not a running engine."""
 from contextlib import contextmanager, redirect_stdout
+from copy import deepcopy
 from io import BytesIO, StringIO
 import json
 from pathlib import Path
@@ -270,6 +271,166 @@ Example
         self.assertEqual([p.text for p in Document(BytesIO(expected)).paragraphs if p.text],
                          ['Example!', 'Example!', 'Hook', 'Hook', '2'])
 
+    def test_load_freezes_one_plan_while_title_and_body_remain_editable(self):
+        entry = self.write('main.md', """---
+title: Before
+profiles:
+  draft:
+    build:
+      pre-render: [start, omit, start]
+      post-render: [finish]
+      output-filename: original.docx
+      read-only: false
+build: {profile: draft}
+---
+Body
+""")
+        calls = []
+
+        @hook.pre_render('start')
+        def start(ctx):
+            calls.append(('start', ctx.meta['title']))
+
+        @hook.pre_render('omit')
+        def omit(ctx):
+            self.fail('A skipped step was scheduled again')
+
+        @hook.post_render('finish')
+        def finish(ctx):
+            calls.append(('finish', ctx.meta['title']))
+            return ctx.data
+
+        with self.plugin(start, omit, finish):
+            original = parse(entry, skip_hooks=('omit',), overrides={'build': {'output-subdir': 'draft'}})
+            raw = original.to_json()
+            envelope = json.loads(raw)
+            state = envelope['typeast']
+            self.assertEqual(state['schema_version'], 2)
+            self.assertNotIn('build', state['parameters'])
+            self.assertNotIn('build', envelope['pandoc']['meta'])
+            self.assertNotIn('pre_render', state)
+            self.assertNotIn('profile', state)
+            self.assertEqual(state['plan']['profile'], 'draft')
+            self.assertEqual(state['plan']['build'], {
+                'pre-render': ['start', 'start'], 'post-render': ['finish'],
+                'output-filename': 'original.docx', 'output-subdir': 'draft', 'read-only': False,
+            })
+            for doc in (original, self.restore(raw)):
+                self.assertEqual(doc.to_json(), raw)
+                with self.assertRaises(AttributeError):
+                    doc.profile = 'changed'
+                with self.assertRaises(AttributeError):
+                    doc.plan = None
+                with self.assertRaises(AttributeError):
+                    doc.plan.pre_render = ()
+                doc.plan.settings()['post-render'].clear()
+                self.assertEqual(doc.to_json(), raw)
+                doc['meta']['title'] = 'After'
+                doc['meta']['custom'] = {'nested': [0, False, None]}
+                doc['blocks'][0]['c'][0]['c'] = 'Edited'
+                restored = self.restore(doc.to_json())
+                self.assertEqual(restored['meta'], doc['meta'])
+                self.assertEqual(restored.plan, doc.plan)
+                for item in (doc, restored):
+                    calls.clear()
+                    data = render_bytes(item)
+                    self.assertEqual(calls, [('start', 'After'), ('start', 'After'), ('finish', 'After')])
+                    self.assertEqual([p.text for p in Document(BytesIO(data)).paragraphs], ['After', 'Edited'])
+            self.assertEqual(render(restored), self.root / 'output/draft/original.docx')
+            explicit = self.root / 'explicit.docx'
+            self.assertEqual(render(restored, output=explicit), explicit)
+            self.assertEqual(restored.plan.settings()['output-filename'], 'original.docx')
+
+    def test_frozen_fields_fail_before_resuming_or_serializing_a_mutated_document(self):
+        entry = self.write('main.md', """---
+build:
+  pre-render: [start]
+  post-render: [finish]
+  pre-publish: [git-review]
+  output-subdir: draft
+  output-filename: original.docx
+  read-only: true
+---
+Text
+""")
+
+        @hook.pre_render('start')
+        def start(ctx):
+            self.fail('Validate the saved plan before running a hook')
+
+        @hook.post_render('finish')
+        def finish(ctx):
+            self.fail('The edited queue must never run')
+
+        with self.plugin(start, finish):
+            original = parse(entry)
+            for field, change in [
+                ('build.pre-render', lambda m: m['build'].update({'pre-render': []})),
+                ('build.post-render', lambda m: m['build']['post-render'].clear()),
+                ('build.pre-publish', lambda m: m['build']['pre-publish'].append('other')),
+                ('build.output-subdir', lambda m: m['build'].pop('output-subdir')),
+                ('build.output-filename', lambda m: m['build'].update({'output-filename': 'edited.docx'})),
+                ('build.read-only', lambda m: m['build'].update({'read-only': 1})),
+                ('build', lambda m: m.pop('build')),
+                ('build.profile', lambda m: m['build'].update(profile='other')),
+                ('profiles', lambda m: m.update(profiles={})),
+                ('include', lambda m: m.update(include='other.yml')),
+                ('parser', lambda m: m.update(parser='other')),
+            ]:
+                for doc in (deepcopy(original), self.restore(original.to_json())):
+                    change(doc['meta'])
+                    for action in (ParsedDocument.to_json, render_bytes, render):
+                        with self.subTest(field=field, action=action.__name__), self.assertRaises(DiagnosticError) as err:
+                            action(doc)
+                        self.assertEqual((err.exception.code, err.exception.field), ('frozen_entry_config', field))
+                        self.assertEqual(Path(err.exception.path), entry)
+            self.assertFalse((self.root / 'output').exists())
+
+    def test_aliases_fail_with_the_same_lexical_source_before_json_and_render(self):
+        entry = self.write('book.md', '[Nested](chapters/child.md){.compose}')
+        child = self.write('chapters/child.md', '::: note\n\nA **word**.\n\n:::\n')
+        original = parse(entry)
+        for shallow in (False, True):
+            for doc in (deepcopy(original), self.restore(original.to_json())):
+                body = read_source(entry, doc).select('Div.note')[0].node['c'][1]
+                body.append(dict(body[0]) if shallow else body[0])
+                for action in (ParsedDocument.to_json, render_bytes, render):
+                    with self.subTest(shallow=shallow, action=action.__name__), self.assertRaises(DiagnosticError) as err:
+                        action(doc)
+                    self.assertEqual((err.exception.code, err.exception.field), ('ambiguous_node', 'blocks'))
+                    self.assertEqual(Path(err.exception.path), child)
+        self.assertFalse((self.root / 'output').exists())
+        body = read_source(entry, original).select('Div.note')[0].node['c'][1]
+        body.append(deepcopy(body[0]))
+        expected = render_bytes(original)
+        self.assertEqual([p.text for p in Document(BytesIO(expected)).paragraphs], ['A word.', 'A word.'])
+        self.assertEqual(parts(expected), parts(render_bytes(self.restore(original.to_json()))))
+
+    def test_consuming_a_local_parameter_fence_cannot_hide_an_alias(self):
+        original = parse(self.write('main.md', 'Body'))
+        fence = {'t': 'CodeBlock', 'c': [['', ['typeast-params'], []], 'typeast: {context: {source: part.md}}']}
+        node = {'t': 'Div', 'c': [['', [], []], [fence]]}
+        for alias in (node, {'t': 'Div', 'c': [['', [], []], [fence]]}, dict(node)):
+            doc = deepcopy(original)
+            doc['blocks'] = [node, alias]
+            for action in (ParsedDocument.to_json, render_bytes, render):
+                with self.subTest(action=action.__name__), self.assertRaises(DiagnosticError) as err:
+                    action(doc)
+                self.assertEqual(err.exception.code, 'ambiguous_node')
+                self.assertEqual(Path(err.exception.path), self.root / 'part.md')
+        original['blocks'] = [node, deepcopy(node)]
+        self.assertEqual(parts(render_bytes(original)), parts(render_bytes(self.restore(original.to_json()))))
+        self.assertEqual(node['c'][1], [fence])
+
+    def test_new_schedule_is_rejected_even_when_load_has_no_build_settings(self):
+        doc = parse(self.write('main.md', 'Text'))
+        doc['meta']['build'] = {'post-render': []}
+        for action in (ParsedDocument.to_json, render_bytes):
+            with self.assertRaises(DiagnosticError) as error:
+                action(doc)
+            self.assertEqual(error.exception.code, 'frozen_entry_config')
+            self.assertEqual(error.exception.field, 'build.post-render')
+
     def test_parser_native_markup_survives_a_temporary_post_parse_edit(self):
         entry = self.write('input.md', '---\nparser: special\n'
                            'build: {post-parse: [shorten], pre-render: [restore]}\n---\nText')
@@ -331,12 +492,19 @@ sys.stdout.buffer.write(render_bytes(tree))
         cases = [
             lambda x: x['typeast'].update(schema_version=True),
             lambda x: x['typeast'].update(schema_version=999),
-            lambda x: x['typeast'].update(pre_render='step'),
+            lambda x: x['typeast'].update(schema_version=1),
+            lambda x: x['typeast'].pop('plan'),
+            lambda x: x['typeast']['plan'].update(profile=[]),
+            lambda x: x['typeast']['plan']['build'].update({'pre-render': 'step'}),
+            lambda x: x['typeast']['plan']['build'].update({'post-render': [None]}),
+            lambda x: x['typeast']['plan']['build'].update({'post-parse': ['late']}),
+            lambda x: x['typeast']['plan']['build'].update({'output-filename': '../outside'}),
+            lambda x: x['typeast']['parameters'].update(build={}),
             lambda x: x['typeast']['parameters'].update(title='Different'),
             lambda x: x['typeast']['meta_order'].append('title'),
             lambda x: x['typeast']['native_meta'].update(title={'t': 'MetaBool', 'c': 'true'}),
             lambda x: x['typeast'].update(input={'provider': 'abc'}),
-            lambda x: x['typeast'].update(rule_overrides=[['after', 'note']]),
+            lambda x: x['typeast']['plan'].update(rule_overrides=[['after', 'note']]),
             lambda x: x['typeast'].update(entry='C:/external.md'),
             lambda x: x['typeast']['scopes'].append(None),
             lambda x: x['typeast']['scopes'][0].update(params=None),

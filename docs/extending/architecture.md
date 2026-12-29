@@ -82,7 +82,9 @@ print(tree["blocks"])
 
 ### From PARSE to RENDER {#parse-to-render}
 
-The workspace hands [`ParsedDocument`](../reference/python-api#restore-parse) to RENDER. Its tree contains the finished `post-parse` edits. The document also carries the resolved entry, profile, input identity, native metadata, per-occurrence declarations and remaining render queues. The normal build reuses the live scope index without encoding JSON.
+The workspace hands a [`ParsedDocument`](../reference/python-api#restore-parse) to RENDER. Its editable tree contains the finished `post-parse` changes. It retains the entry, input identity, native metadata and per-occurrence declarations. LOAD freezes a separate plan with the profile, pending queues, output settings and explicit Renderer override keys. The normal build reuses the live scope index without encoding JSON.
+
+The snapshot keeps `typeast.plan` separate from `pandoc`. Both serialization and rendering check the visible entry settings against the plan and require a distinct object for each content node. This catches shared subtrees before JSON can turn them into independent copies.
 
 When Python supplies a saved result, INIT loads the host configuration and extensions. RENDER works on a private copy. It rebuilds the index, checks source declarations, binds the pending hooks and follows the same `pre-render`, Transform, deferred callback, Writer, Write, Layout and `post-render` path. It skips LOAD, the parser and the completed hooks. See [cross-phase data](../guide/what-is-typeast#phase-data).
 

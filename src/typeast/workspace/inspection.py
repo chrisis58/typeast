@@ -276,7 +276,7 @@ class _PlanEngine(WorkspaceEngine):
         return template
 
     def _load_for_build(self, target, *, overrides=None, profile=None):
-        root, queues = super()._load_for_build(target, overrides=overrides, profile=profile)
+        root, queues, plan = super()._load_for_build(target, overrides=overrides, profile=profile)
         if self.destination is None:
             self.destination = self.output_path(self.relative_source, root=self.input.original.root).resolve()
         if self.destination.suffix.lower() != '.docx':
@@ -285,7 +285,7 @@ class _PlanEngine(WorkspaceEngine):
         self._require_valid()
         self._workspace_steps.append('load')
         self.templates[0]['queues'] = {stage: [name for name, _ in steps] for stage, steps in queues.items()}
-        return root, queues
+        return root, queues, plan
 
     def _validate_declarations(self, parsed, previous=None):
         super()._validate_declarations(parsed, previous)
