@@ -221,4 +221,6 @@ typeast inspect pipeline manuscript/main.md --final --explain "Div.note" --json
 
 默认查询预览 `post-parse` 后的匹配。加上 [`--final`](../reference/cli#inspect-final) 后，Typeast 还会执行 `pre-render`、Transform 和延迟回调，再规划 Write 与 Layout。插件可能产生副作用。上例中可对照 `explain_post_parse` 和 `explain`，同一个 `Div.note` 在最终树上多了 `counted` 类，`post_parse_index` 指向原节点。两棵树的序号各自独立。
 
-查看候选的 `specificity`、`selected` 和 `reason`。落选原因包括被工作区规则覆盖（`builtin`）、选择器优先级较低（`lower_specificity`）、插件加载较早（`earlier_plugin`）。胜出的规则是该键唯一的匹配项（`only_match`）或优先级最高的匹配项（`highest_priority`）。`equal_priority` 表示并列且没有胜者。若实际规划时仍然并列，会报 `rule_conflict`。Write 和 Layout 的实际调用见[构建报告](../reference/build-report)。
+查看候选的 `specificity`、`selected` 和 `reason`。落选原因包括被工作区规则覆盖（`builtin`）、选择器优先级较低（`lower_specificity`）和插件加载较早（`earlier_plugin`）。胜出规则是该键唯一的匹配项（`only_match`），或具有最高优先级（`highest_priority`）。
+
+最高优先级并列（`equal_priority`）时，该键没有胜出者，其他键照常匹配。查看[默认预览](../reference/cli#inspection-diagnostics)的 `warnings`，按 `rule_conflict` 中的 `match.key` 定位该键，Transform 还需查看 `match.when`。实际匹配时若发生并列，`--final` 将其记入 `diagnostics`，构建也会在相同冲突处停止。Layout 写入范围重叠时，`layout_conflict` 沿用这套规则。实际的 Write 和 Layout 调用见[构建报告](../reference/build-report)。

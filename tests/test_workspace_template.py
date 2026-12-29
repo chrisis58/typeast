@@ -71,6 +71,11 @@ class WorkspaceTemplateTests(unittest.TestCase):
                             self.assertIn(command, guide)
                         self.assertNotIn("pipx", guide)
                         self.assertIn("invalid_arguments", guide)
+                        for term in ("coverage.executed", "coverage.planned", "`warnings`", "`diagnostics`", "--final"):
+                            self.assertIn(term, guide)
+                        if name != "AGENTS.md":
+                            entry = "manuscript/main.md" if writing else "entry.md"
+                            self.assertIn(f"typeast inspect pipeline {entry} --json", guide)
                         if name != "AGENTS.md":
                             self.assertIn("typeast>=0.2.0a8.dev0,<0.3", guide)
                         self.assertEqual("manuscript/" in guide, writing)
@@ -97,6 +102,8 @@ class WorkspaceTemplateTests(unittest.TestCase):
                     if writing:
                         guide = (root / "manuscript/AGENTS.md").read_text("utf-8")
                         self.assertIn("write::table-header", guide)
+                        self.assertIn("inspect pipeline manuscript/main.md --explain Table --json", guide)
+                        self.assertIn("--final", guide)
                         self.assertIn("typeast parse manuscript/main.md --json", guide)
                         self.assertNotIn("typeast check", guide)
                         defaults = (root / "manuscript/defaults.yml").read_text("utf-8")
@@ -128,6 +135,8 @@ class WorkspaceTemplateTests(unittest.TestCase):
                         for path in (root / "AGENTS.md", root / "src/AGENTS.md"):
                             guide = path.read_text("utf-8")
                             self.assertIn("transform::reading-note", guide)
+                            self.assertIn("coverage.planned", guide)
+                            self.assertIn("`diagnostics`", guide)
                             self.assertIn("@renderer.transform", guide)
                             self.assertIn("@hook.post_render", guide)
                             self.assertIn("toolkit.text", guide)

@@ -86,4 +86,4 @@ typeast inspect renderer transform::section --builtins
 typeast inspect pipeline manuscript/main.md --final --explain Div.section --json
 ```
 
-`typeast parse` and the default `inspect pipeline` preview do not run Transform. With `--final`, read `sections` for the retained marks and `layouts` for the planned formatting. A `partial_section` error means that a layout or a local section setting changes inside a section. Move its edge to a section boundary or mark the appropriate Div. Word sections already present in raw content can only be confirmed when writing the DOCX.
+Use `--final` to check marks. Both `typeast parse` and the default preview stop before Transform. On success, `coverage.executed` includes `transform` and `defer`, `sections` lists the surviving marks and `layouts` describes the plan. Read all `diagnostics` on failure. For `section_overlap` remove the nested exclusive mark. For `partial_section` move the edge of a Layout or local setting to a section boundary, or mark the appropriate Div. The Writer checks native sections in raw content when creating the DOCX.

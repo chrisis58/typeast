@@ -83,7 +83,7 @@ Transform、Write 或 Layout 回调失败时，Typeast 自动在诊断的 `origi
 
 同一作用域链中，写入相同区域或其父子路径会触发 `layout_conflict`。例如 `header` 与 `header.style` 冲突，`header.content` 与 `header.style` 可以组合。兄弟作用域互不影响。`page-layout` 按配置声明 `header.content`、`header.style`、`footer` 和 `page-numbering`。不声明 `writes` 的回调无法参与静态冲突检查。这个约定不限制原生对象的访问权限。
 
-用 `typeast inspect renderer layout::page-layout` 查看声明的写入路径或 `dynamic`。用 `typeast inspect pipeline entry.md --explain .page-layout --json` 预览匹配和布局写入目标。
+用 `typeast inspect renderer layout::page-layout` 查看声明的写入路径或 `dynamic`。用 `typeast inspect pipeline entry.md --explain .page-layout --json` 预览匹配的作用域。预览中的 `layout_conflict` 记入 `warnings`，两项声明均可查看。无效的 Layout 参数记入 `diagnostics` 并使检查失败。加上 `--final` 后，变换后的 AST 上若存在写入冲突，检查也会失败。`coverage.planned` 中的 `layout` 表示尚未执行原生回调。
 
 ## 分节与分页
 

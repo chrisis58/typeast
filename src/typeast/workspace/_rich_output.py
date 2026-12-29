@@ -20,7 +20,7 @@ def display_path(path, root=None):
     return str(path.relative_to(root) if path.is_relative_to(root) else path)
 
 
-def print_error(console, error, *, title='Error'):
+def print_error(console, error, *, title='Error', warning=False):
     heading = Text(title)
     if isinstance(error, DiagnosticError):
         heading.append(' / ' + error.code)
@@ -50,7 +50,7 @@ def print_error(console, error, *, title='Error'):
     if heading.cell_len + 6 > console.width:
         body = Group(heading, body)
         heading = None
-    console.print(Panel(body, title=heading, title_align='left', border_style='red',
+    console.print(Panel(body, title=heading, title_align='left', border_style='yellow' if warning else 'red',
                         box=box.ROUNDED if supports_symbols(console) else box.ASCII))
 
 

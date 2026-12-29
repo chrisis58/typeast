@@ -82,7 +82,7 @@ class RuleIndex:
         return dict(**describe(frame), ancestors=ancestors[::-1],
                     candidates=self.resolve(frame, stages, explain=True))
 
-    def resolve(self, frame, stages, *, explain=False):
+    def resolve(self, frame, stages, *, explain=False, report=None):
         identifier, classes, _ = attributes(frame.node)
         by_type = self.index.get(('type', frame.kind), ())
         if not (by_type or self.universal or identifier or classes):
@@ -102,14 +102,19 @@ class RuleIndex:
             if rule not in group or group[rule][0] < rank:
                 group[rule] = rank, ordinal
         winners, details = [], []
-        for (_, _, key), group in groups.items():
+        for (_, when, key), group in groups.items():
             rank = max(score for score, _ in group.values())
             selected = [r for r, (score, _) in group.items() if score == rank]
             if len(selected) != 1 and not explain:
                 names = ', '.join(f'{r.identifier} ({r.declaration.selector})' for r in selected)
-                raise DiagnosticError('rule_conflict', f'{key!r} on {frame.kind} matches {names} at equal priority',
-                                      path=frame.path, field='key', stage=selected[0].declaration.stage,
-                                      hint='Use a more specific selector or give independent operations different keys.')
+                error = DiagnosticError('rule_conflict', f'{key!r} on {frame.kind} matches {names} at equal priority',
+                                        path=frame.path, field='key', stage=selected[0].declaration.stage,
+                                        hint='Use a more specific selector or give independent operations different keys.')
+                if report is None:
+                    raise error
+                report(frame, error, conflict=True, key=key, when=when)
+                # Never choose an arbitrary winner. Other keys remain independent.
+                continue
             if not explain:
                 winner, = selected
                 winners.append((group[winner][1], winner))
@@ -239,11 +244,11 @@ class TransformPass:
         self.visit_children = self.total > sum(map(len, self.scopes.root.rules.values()))
 
     def run(self):
-        if not self.total:
-            return
         root = self.scopes.root
-        emit_progress(self.engine._progress, 'work', 'Transforms', current=0, total=self.total)
-        self._visit(root)
+        if self.total:
+            emit_progress(self.engine._progress, 'work', 'Transforms', current=0, total=self.total)
+            self._visit(root)
+        self.engine.trace.ast_steps.append('transform')
         for path, record, callbacks in self.pending:
             with (self.engine.trace.deferred(record, len(callbacks)),
                   extension_boundary('defer', record['identifier'], path, rule=record)):
@@ -261,6 +266,7 @@ class TransformPass:
                     owner.update(status='failed', error=str(error))
                     owner['deferred'].update(status='failed', error=str(error))
                 raise
+        self.engine.trace.ast_steps.append('defer')
 
     def _walk(self, items):
         if isinstance(items, list):

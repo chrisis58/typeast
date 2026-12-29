@@ -20,6 +20,8 @@
 
 脚本可为 `init`、`parse` 或 `inspect` 添加 `--json`。即使命令失败，也可以从 stdout 读取单个 JSON 对象。退出码为 `2` 且诊断码为 `invalid_arguments` 时，先修正命令行参数。
 
+{% if cookiecutter.starter == 'plugin' %}在使用插件的工作区运行 `typeast inspect pipeline entry.md --json`，将 `entry.md` 换成实际入口。{% else %}用 `uv run typeast inspect pipeline manuscript/main.md --json` 检查计划。{% endif %}通过 `coverage.executed` 和 `coverage.planned` 区分已完成与仅规划的步骤。`warnings` 中的预览冲突可能随 Transform 改变。加上 `--final` 可以执行 AST 回调并核实冲突，仍不生成 DOCX。检查失败时请一起核对 `diagnostics` 中的所有错误。
+
 ### uv（推荐）
 
 ```sh

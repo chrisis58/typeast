@@ -52,7 +52,9 @@ tree = WorkspaceEngine(Path.cwd(), source).parse(source)
 
 Select one build command. Each runs the earlier phases once. `typeast parse` generates no DOCX and skips rule planning.
 
-Use `typeast inspect pipeline manuscript/main.md --explain "Div.example"` to preview matches after `post-parse`. Adding `--final --json` runs `pre-render`, Transform and deferred callbacks. Plugins can have side effects. Compare the preview in `explain_post_parse` with the final Write and Layout candidates in `explain`. Inspection produces no DOCX.
+Use `typeast inspect pipeline manuscript/main.md --explain "Div.example" --json` to preview matches after `post-parse`. The JSON lists completed steps in `coverage.executed` and the remaining plan in `coverage.planned`. A tie for one rule key (`rule_conflict`) or overlapping Layout writes (`layout_conflict`) can disappear when the tree changes. Preview reports these in `warnings`. With only warnings the command succeeds.
+
+Add `--final` to run `pre-render`, Transform and deferred callbacks. Plugins can have side effects. On success, compare `explain_post_parse` with the final Write and Layout candidates in `explain`. Neither mode writes a DOCX or runs native callbacks. On failure, read every item in `diagnostics`. Typeast groups independent errors and stops before running a step that needs invalid input.
 
 ## Front matter and document fields
 

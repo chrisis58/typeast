@@ -71,6 +71,9 @@ class ExecutionTrace:
         self.progress = progress
         self.warnings = []
         self.hooks = {}
+        # Completed AST checkpoints, including empty queues. Callback records
+        # remain separate so a failed or partially run queue is never inferred.
+        self.ast_steps = []
         self.parsers = []
         self.rules = []
         self._layout_records = {}

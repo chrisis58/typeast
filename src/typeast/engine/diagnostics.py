@@ -28,6 +28,11 @@ class DiagnosticError(ValueError):
         self.extension = extension
         self.input: dict[str, Any] | None = None
         self.cycle: tuple[Path, ...] = ()
+        # A caller checking independent declarations may carry other findings
+        # with the first failure. as_dict() still describes one location.
+        self.related: tuple[DiagnosticError, ...] = ()
+        self.warnings: tuple[DiagnosticError, ...] = ()
+        self.coverage: dict[str, list[str]] | None = None
         self.match: dict[str, Any] | None = None
         self.origin: dict[str, Any] | None = None
         super().__init__(message)

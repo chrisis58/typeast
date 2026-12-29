@@ -86,4 +86,4 @@ typeast inspect renderer transform::section --builtins --lang zh-CN
 typeast inspect pipeline manuscript/main.md --final --explain Div.section --json
 ```
 
-`typeast parse` 和 `inspect pipeline` 默认预览不执行 Transform。使用 `--final` 后，查看 `sections` 中保留的标记和 `layouts` 中的布局计划。如果出现 `partial_section`，说明布局或局部节设置在同一节内发生变化。可将范围边缘移到已有节边界，或者标记合适的 Div。原始内容中已有的 Word 分节要等写出 DOCX 时才能确认。
+核对分节标记时使用 `--final`。`typeast parse` 和默认预览都在 Transform 前停止。检查成功时，`coverage.executed` 包含 `transform` 和 `defer`，`sections` 列出保留的分节标记，`layouts` 列出布局计划。失败时请逐项查看 `diagnostics`。遇到 `section_overlap`，应解除互斥标记的嵌套。遇到 `partial_section`，可将 Layout 或局部节设置的范围边缘移到已有节边界，或者标记合适的 Div。原始内容中的原生分节要等 Writer 写出 DOCX 时才能确认。

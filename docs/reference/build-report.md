@@ -169,7 +169,7 @@ for scope in data["renderer"]["layout"]:
 
 `typeast init . --json`, `typeast parse manuscript/main.md --json` and `typeast inspect ... --json` each write one UTF-8 JSON object to stdout. Plugin `print()` calls go to stderr.
 
-[Exit codes](./cli) `1` and `2` both set `ok` to `false`. If argument parsing fails, `command` identifies the recognized command, such as `inspect pipeline`. Branch on `diagnostics[0].code` because the wording of `message` can vary by Python version. This example shows a check that found a hook in the wrong stage.
+[Exit codes](./cli) `1` and `2` both set `ok` to `false`. For an argument error, `command` identifies the recognized command, such as `inspect pipeline`. Read each item in `diagnostics` and branch on its `code`. The wording of `message` can vary by Python version. Here `parse` found a Hook in the wrong stage.
 
 ```json
 {
@@ -192,7 +192,9 @@ for scope in data["renderer"]["layout"]:
 
 Plugin failures have `stage: "plugin"` and identify the factory in `extension`. A failed import or lookup reports `plugin_load_error` at `plugins[i].factory`. A factory or `install()` failure reports `plugin_init_error` at `plugins[i]`. For Python syntax errors, `path` points to the source file and `line` and `column` give the position when available. The CLI also shows the cause during dynamic `--help`. In Python, inspect `error.__cause__` for the original exception. A plugin's own `DiagnosticError` keeps its code and location.
 
-When planning a node fails with `rule_conflict`, `unsupported_write_target` or an invalid layout, inspect `diagnostics[].match`. Its `ast_stage` identifies preview (`post-parse`), Transform selection (`pre-render`) or final Write and Layout selection (`final`). Locate the node using `index`, `node`, `id`, `classes` and `ancestors`. Compare selectors by `key` in `candidates`. Tied candidates have `reason: "equal_priority"` and none is selected. Python exposes the same data in `DiagnosticError.match`.
+[Pipeline inspection](./cli#inspection-diagnostics) separates preview conflicts in `warnings[]` from blocking errors in `diagnostics[]`. Both lists can be nonempty on the same run. Read `coverage.executed` to see which steps completed and `coverage.planned` to see which steps the plan leaves to a build. These fields belong to CLI queries. The `warnings[]` in a `.build.json` file describe an actual build.
+
+For a node match, inspect `warnings[].match` or `diagnostics[].match`. Its `ast_stage` identifies preview (`post-parse`), Transform selection (`pre-render`) or final Write and Layout selection (`final`). Locate the node by `index`, `node`, `id`, `classes` and `ancestors`. For `rule_conflict` use `match.key` and, for Transform, `match.when` to find the affected group in `candidates`. The leaders have `reason: "equal_priority"` and no winner. Python exposes the same data in `DiagnosticError.match`.
 
 ### Locate a rule or deferred callback {#rule-origin}
 
@@ -230,11 +232,13 @@ Suppose a chapter in the [review baseline](../builtins/git-review) declares `cla
 }
 ```
 
-The same fields appear on `diagnostics[]` from `parse` and `inspect pipeline`, on `warnings[]` in a build report and on a failed `post_publish[].diagnostic` when applicable. The report's top-level `input` always describes the target. In Python, read [`DiagnosticError.input`](./python-api#input-errors).
+This mapping covers `diagnostics[]` from `parse` and `inspect pipeline`, `warnings[]` in both pipeline previews and build reports, and failed `post_publish[].diagnostic` records. The report's top-level `input` describes the target. In Python, read [`DiagnosticError.input`](./python-api#input-errors).
 
 ### Diagnostic codes {#diagnostic-codes}
 
-#### Fatal error codes (`diagnostics[]` / `DiagnosticError`)
+#### Errors and preview conflicts
+
+The planner can report `rule_conflict` and `layout_conflict` as warnings on the `post-parse` preview. Both block execution when found during actual selection. Use the containing array to distinguish them.
 
 | Code | What to check |
 | --- | --- |

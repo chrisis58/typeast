@@ -358,5 +358,5 @@ uv run typeast publish manuscript/main.md
 | `plugin_init_error` | 插件已导入。检查工厂入参、选项与 `install(engine)` 实现。运行 `typeast inspect renderer --json` 即可重新检查，无需构建文档。 |
 | 配置了 Hook 但从未执行 | 用 `uv run typeast inspect pipeline ... --profile ...` 检查 `queues`，确认声明在入口而非子模板，且未被 profile 清空。 |
 | `parse` 通过但 `publish` 失败 | 先运行 `uv run typeast render manuscript/chapters/checklist.md -o preview.docx` 到新路径，区分渲染期错误与 `pre-publish` 阶段错误。 |
-| `layout_conflict` | 检查同一作用域链上的 `writes` 声明是否指向相同区域或彼此包含的区域。 |
+| `rule_conflict` 或 `layout_conflict` | 如果出现在 `warnings` 中，先[加 `--final` 核实](../reference/cli#inspection-diagnostics)。确认为错误后，检查 `match.key` 下优先级并列的候选，或同一作用域链上互相重叠的 `writes` 声明。 |
 | 打成 wheel 安装后查不到帮助 | 检查 `[tool.setuptools.package-data]`、`docs="包名::路径.md"` 格式，并用 `python -m zipfile -l file.whl` 核对包内文件。 |

@@ -169,7 +169,7 @@ for scope in data["renderer"]["layout"]:
 
 `typeast init . --json`、`typeast parse manuscript/main.md --json` 和 `typeast inspect ... --json` 均向 stdout 输出单个 UTF-8 JSON 对象。插件自身的 `print()` 会重定向到 stderr。
 
-[退出码](./cli)为 `1` 或 `2` 时，`ok` 都是 `false`。参数解析失败时，`command` 保留已识别的命令，如 `inspect pipeline`。脚本应匹配 `diagnostics[0].code`，`message` 的措辞可能随 Python 版本变化。下面是一次检查发现 Hook 阶段配置错误时的输出。
+[退出码](./cli)为 `1` 或 `2` 时，`ok` 都是 `false`。参数解析失败时，`command` 标明已识别的命令，如 `inspect pipeline`。脚本应遍历 `diagnostics`，根据每一项的 `code` 处理。`message` 的措辞可能随 Python 版本变化。下例中，`parse` 发现 Hook 登记在错误的阶段。
 
 ```json
 {
@@ -192,7 +192,9 @@ for scope in data["renderer"]["layout"]:
 
 插件故障的 `stage` 为 `"plugin"`，`extension` 标明工厂。导入模块或查找工厂失败时，`plugin_load_error` 指向 `plugins[i].factory`。调用工厂或 `install()` 失败时，`plugin_init_error` 指向 `plugins[i]`。Python 语法错误的 `path` 指向出错的源码文件，解释器提供位置时还会返回 `line` 与 `column`。动态加载 `--help` 时也会显示原因。Python 调用者可从 `error.__cause__` 获取原始异常。插件主动抛出的 `DiagnosticError` 保留自身的错误码和位置。
 
-在规划某个节点的规则时，若出现 `rule_conflict`、`unsupported_write_target` 或无效布局等错误，查看 `diagnostics[].match`。`ast_stage` 标明规则预览（`post-parse`）、Transform 匹配（`pre-render`）或最终 Write 与 Layout 匹配（`final`）。结合 `index`、`node`、`id`、`classes` 和 `ancestors` 定位节点。在 `candidates` 中按 `key` 比较选择器，`reason: "equal_priority"` 表示并列的候选都未选中。Python 中可读取 `DiagnosticError.match`。
+[管线检查](./cli#inspection-diagnostics)将预览冲突记入 `warnings[]`，阻断错误记入 `diagnostics[]`，两者可以在同一次检查中出现。通过 `coverage.executed` 确认已完成的步骤，通过 `coverage.planned` 查看留待构建执行的步骤。这些字段属于 CLI 查询结果。`.build.json` 中的 `warnings[]` 记录实际构建产生的警告。
+
+节点问题可查看 `warnings[].match` 或 `diagnostics[].match`。其中 `ast_stage` 标明预览（`post-parse`）、Transform 匹配（`pre-render`）或最终 Write 和 Layout 匹配（`final`）。用 `index`、`node`、`id`、`classes` 和 `ancestors` 定位节点。遇到 `rule_conflict` 时，按 `match.key` 在 `candidates` 中查找相应分组，Transform 还要核对 `match.when`。最高优先级并列的候选标为 `reason: "equal_priority"`，该组没有胜出者。Python 的 `DiagnosticError.match` 提供相同信息。
 
 ### 定位规则或延迟回调 {#rule-origin}
 
@@ -230,11 +232,13 @@ Transform、Write 或 Layout 回调失败时，引擎自动在诊断中补充 `o
 }
 ```
 
-`parse` 与 `inspect pipeline` 的 `diagnostics[]`、构建报告的 `warnings[]` 以及失败的 `post_publish[].diagnostic` 都按上述规则记录来源。报告顶层的 `input` 始终描述构建目标。Python 中可读取 [`DiagnosticError.input`](./python-api#input-errors)。
+上述映射适用于 `parse` 和 `inspect pipeline` 的 `diagnostics[]`、管线预览和构建报告中的 `warnings[]`，以及失败的 `post_publish[].diagnostic`。报告顶层的 `input` 描述构建目标。Python 中读取 [`DiagnosticError.input`](./python-api#input-errors)。
 
 ### 常见诊断码速查 {#diagnostic-codes}
 
-#### 阻断错误码（`diagnostics[]` / `DiagnosticError`）
+#### 错误与预览冲突
+
+规划器在 `post-parse` 预览时可将 `rule_conflict` 和 `layout_conflict` 作为警告报告。实际选择规则时遇到这两类冲突都会中止执行。请按诊断所在的数组判断严重程度。
 
 | 错误码 | 排查方向 |
 | --- | --- |

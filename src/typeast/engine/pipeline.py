@@ -10,7 +10,7 @@ from typing import Any, TypeAlias
 from urllib.parse import quote, unquote, urlsplit
 
 from .diagnostics import DiagnosticError, extension_boundary
-from .docx_options import check_docx_parameters
+from .docx_options import check_docx_option, check_keys as check_docx_keys
 from .execution import Execution, ExecutionTrace, emit_progress, extension_logger
 from .extensions import HOOK_KINDS, Hook, hook_registration
 from .pandoc_io import nodes
@@ -294,14 +294,27 @@ class RenderPipeline:
 
         names = tuple(classes(params, path))
         if 'docx' in params:
-            with extension_boundary('parameter-check', None, path):
-                check_docx_parameters(params['docx'], path, self._docx_keys)
+            options = params['docx']
+            with self._parameter_check(path):
+                check_docx_keys(options, path, self._docx_keys)
+            if isinstance(options, dict):
+                for key, value in options.items():
+                    with self._parameter_check(path):
+                        check_docx_option(key, value, path)
         for check, owner in self._parameter_checks:
             if owner is not None and owner not in self._index.root_layouts:
                 continue
             name = getattr(check, '__qualname__', type(check).__name__)
-            with extension_boundary('parameter-check', name, path):
+            with self._parameter_check(path, name):
                 check(names, deepcopy(params), path)
+
+    @contextmanager
+    def _parameter_check(self, path, name=None):
+        try:
+            with extension_boundary('parameter-check', name, path):
+                yield
+        except DiagnosticError as error:
+            self._diagnose(error)
 
     def _validate_source_settings(self, source):
         # A build already resolved these declarations when loading the entry.
@@ -336,6 +349,23 @@ class RenderPipeline:
         self.resolved_styles = ResolvedStyles(resolved)
         if apply and styles:
             tree['meta']['docx'] = {**docx, 'styles': resolved}
+
+    def _diagnose(self, error, *, conflict=False):
+        """Builds stop immediately. A planner may collect independent findings."""
+        raise error
+
+    def _bind_hooks(self, stage, names, *, field=None):
+        for name in names:
+            try:
+                if not isinstance(name, str):
+                    raise DiagnosticError('invalid_queue', f'build.{stage}: Unknown preprocessor: {name!r}',
+                                          hint='Use a YAML list of hook names.')
+                step = self._require_hook(stage, name)
+            except DiagnosticError as error:
+                error.field = f'build.{field or stage}'
+                self._diagnose(error)
+                continue
+            yield step
 
     def _require_hook(self, stage, name):
         step = self._hooks.get(name)
@@ -407,9 +437,10 @@ class RenderPipeline:
             for kind, entries in namespaces(source, template.path).items():
                 for name in entries:
                     if name not in owners[kind]:
-                        raise DiagnosticError(f'unknown_{kind}', f'Unknown {kind}: {name!r}', path=template.path,
-                                              field=f'params.{kind}.{name}',
-                                              hint='List installed extensions with typeast inspect.')
+                        self._diagnose(DiagnosticError(f'unknown_{kind}', f'Unknown {kind}: {name!r}',
+                                                       path=template.path, field=f'params.{kind}.{name}',
+                                                       hint='List installed extensions with typeast inspect.'))
+                        continue
                     if kind == 'hook':
                         requested.add(name)
                     elif kind in ('transform', 'write', 'layout'):
@@ -419,8 +450,9 @@ class RenderPipeline:
         build = build_metadata(template.params, template.path)
         for name in self.skip_hooks:
             if not isinstance(name, str) or name not in self._hooks:
-                raise DiagnosticError('unknown_hook', f'Unknown hook to skip: {name!r}',
-                                      path=template.path, field='skip_hooks')
+                self._diagnose(DiagnosticError('unknown_hook', f'Unknown hook to skip: {name!r}',
+                                               path=template.path, field='skip_hooks'))
+                continue
             stage = self._hooks[name].stage
             for key in _queue_fields(stage):
                 if isinstance(build.get(key), list):
@@ -432,9 +464,9 @@ class RenderPipeline:
             step = self._hooks[name]
             if not any(isinstance(build.get(key), list) and name in build[key]
                        for key in _queue_fields(step.stage)):
-                raise DiagnosticError('inactive_hook', f'{name} is not scheduled in build.{step.stage}',
-                                      path=template.path, field=f'params.hook.{name}',
-                                      hint=f'Schedule {name!r} in build.{step.stage} or remove the override.')
+                self._diagnose(DiagnosticError(
+                    'inactive_hook', f'{name} is not scheduled in build.{step.stage}', path=template.path,
+                    field=f'params.hook.{name}', hint=f'Schedule {name!r} in build.{step.stage} or remove the override.'))
 
     def _hook_meta(self, name, fields, path):
         return view(fields, 'hook', name, Scope(provided(fields, path)), entry=namespaces(fields, path))
@@ -460,22 +492,30 @@ class RenderPipeline:
                       for f in scopes.frames.values() if not f.parent or isinstance(f.node, SourceDiv)]
         self._style_keys = set(explicit_style_keys(scopes.root.fields.values))
         self.layout_plan = LayoutPlan(self, scopes) if 'layout' in stages else None
+
+        def report(frame, error, *, conflict=False, key=None, when=None):
+            error.at(frame.path)
+            matched = ('transform',) if error.stage == 'transform' else stages
+            error.match = dict(ast_stage=ast_stage, **self._index.explain(frame, matched))
+            if key is not None:
+                error.match['key'] = key
+            if when is not None:
+                error.match['when'] = when
+            self._diagnose(error, conflict=conflict)
+
         for frame in scopes.frames.values():
-            try:
-                self._index.resolve(frame, stages)
-                if not (frame.rules or frame.section_mark or isinstance(frame.node, SourceDiv)):
-                    continue
-                for phase, rules in frame.rules.items():
-                    self._style_rules.update(rule.identifier for rule in rules)
-                    if phase == 'write':
+            self._index.resolve(frame, stages, report=report)
+            if not (frame.rules or frame.section_mark or isinstance(frame.node, SourceDiv)):
+                continue
+            for phase, rules in frame.rules.items():
+                self._style_rules.update(rule.identifier for rule in rules)
+                if phase == 'write':
+                    try:
                         validate_target(frame)
-                if self.layout_plan:
-                    self.layout_plan.add(frame)
-            except DiagnosticError as error:
-                error.at(frame.path)
-                matched = ('transform',) if error.stage == 'transform' else stages
-                error.match = dict(ast_stage=ast_stage, **self._index.explain(frame, matched))
-                raise
+                    except DiagnosticError as error:
+                        report(frame, error)
+            if self.layout_plan:
+                self.layout_plan.add(frame, report)
         if self.layout_plan:
             self.planned_layouts = self.layout_plan.describe()
 
@@ -492,7 +532,10 @@ class RenderPipeline:
                 old_path, old_params = previous[key]
                 if path == old_path and same_value(params, old_params):
                     continue
-            self.validate_parameters(path, params)
+            try:
+                self.validate_parameters(path, params)
+            except DiagnosticError as error:
+                self._diagnose(error.at(path))
 
     def _load_input(self, path, source):
         child = replace(source, path=path) if isinstance(source, Template) else path
@@ -585,16 +628,11 @@ class RenderPipeline:
     def _queue_steps(self, stage, queue):
         """Resolve names without consuming a live queue or recording an inspection plan."""
         if not isinstance(queue, list):
-            raise DiagnosticError("invalid_queue", f"build.{stage} must be a list of names", field=f"build.{stage}",
-                                  hint="Use a YAML list of hook names.")
-        steps = []
-        for name in queue:
-            if not isinstance(name, str):
-                raise DiagnosticError("invalid_queue", f"build.{stage}: Unknown preprocessor: {name!r}",
-                                      field=f"build.{stage}", hint="Use a YAML list of hook names.")
-            step = self._require_hook(stage, name)
-            steps.append((step.name, step.callback))
-        return steps
+            self._diagnose(DiagnosticError("invalid_queue", f"build.{stage} must be a list of names",
+                                            field=f"build.{stage}", hint="Use a YAML list of hook names."))
+            return []
+
+        return [(step.name, step.callback) for step in self._bind_hooks(stage, queue)]
 
     def _apply_ast_steps(self, stage, steps, parsed):
         root, tree, plan = parsed
@@ -621,6 +659,8 @@ class RenderPipeline:
             # Do not call parameter checks twice for an unchanged occurrence.
             previous = {key: (path, deepcopy(params)) for key, path, params in self._declarations(parsed)}
             parsed = self._apply_ast_steps('pre-render', steps, parsed)
+        self.trace.ast_steps.append('pre-render')
+        if steps:
             self._validate_declarations(parsed, previous)
         self._plan_rules(parsed[2], ('transform',), ast_stage='pre-render')
         return parsed
@@ -649,12 +689,14 @@ class RenderPipeline:
             root.params.pop('build', None)
         self._entry_build = deepcopy(build)
         parsed = self._apply_ast_steps('post-parse', queues['post-parse'], parsed)
+        self.trace.ast_steps.append('post-parse')
         self._validate_declarations(parsed)
         return parsed, queues['pre-render']
 
     def _parse_source(self, root, steps=None):
         """Run the entry source hooks and parser. Only the parser assembles children."""
         root = self._prepare_source(root, steps)
+        self.trace.ast_steps.append('pre-parse')
         self._source = take_source(root.params, root.path)
         tree = self._parse_input(root)
         tree['meta'] = root.params
@@ -663,6 +705,7 @@ class RenderPipeline:
             tree['blocks'] = [dict(t='Div', c=[attr, tree['blocks']])]
         plan = self._scan(root, tree, resolve_resources=True)
         self._reference_dirs.clear()
+        self.trace.ast_steps.append('parse')
         return root, tree, plan
 
     def parse(self, target: str | Path, *, source_base: str | Path | None = None,
@@ -685,6 +728,10 @@ class RenderPipeline:
         self._style_defaults(tree)
         return tree['meta']
 
+    def _finalize_layout_plan(self, scopes):
+        self.layout_plan.validate_ranges(scopes.root.node['blocks'])
+        self.layout_plan.collect_exports(scopes)
+
     check_images = staticmethod(_check_images)
 
     def _render_ast(self, parsed):
@@ -697,8 +744,7 @@ class RenderPipeline:
         self._check_entry_config(tree['meta'], root.path, 'transform', 'document')
         final = self._scan(root, tree, previous=scopes)
         self._plan_rules(final, ('write', 'layout'), ast_stage='final')
-        self.layout_plan.validate_ranges(tree['blocks'])
-        self.layout_plan.collect_exports(final)
+        self._finalize_layout_plan(final)
         active = {(r.declaration.stage, r.declaration.name) for r in self.rules if r.identifier in self._style_rules}
         for kind, name in sorted(self._rule_overrides - active):
             extension_logger(self.notify, progress=self._progress).warning(

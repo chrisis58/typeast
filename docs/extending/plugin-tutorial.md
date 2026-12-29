@@ -358,5 +358,5 @@ uv run typeast publish manuscript/main.md
 | `plugin_init_error` | The import succeeded. Check the factory arguments, options and `install(engine)`. Use `typeast inspect renderer --json` to retry without building the document. |
 | Listed hook never runs | Inspect `queues` with `uv run typeast inspect pipeline ... --profile ...`. Confirm the hook is declared on the entry (not only on a child) and not cleared by a profile. |
 | `parse` passes but `publish` fails | Run `uv run typeast render manuscript/chapters/checklist.md -o preview.docx` to an unused path to separate rendering errors from `pre-publish` steps. |
-| `layout_conflict` | Check whether `writes` declarations in one chain overlap. |
+| `rule_conflict` or `layout_conflict` | If it appears in `warnings`, [check with `--final`](../reference/cli#inspection-diagnostics) before editing. For an error, compare equal priorities under `match.key` or overlapping `writes` declarations on one scope chain. |
 | Missing help after wheel install | Check `[tool.setuptools.package-data]`, `docs="pkg::path.md"` syntax, and inspect the archive with `python -m zipfile -l file.whl`. |

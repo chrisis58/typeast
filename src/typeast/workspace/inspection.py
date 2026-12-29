@@ -11,7 +11,7 @@ from typeast.engine.diagnostics import match_trail
 from typeast.engine.extensions import HOOK_KINDS
 from typeast.engine.selectors import compile_selector
 from .config import resolve_workspace
-from .inputs import input_origin, open_input
+from .inputs import describe_input_error, input_origin, open_input
 from .pipeline import WorkspaceEngine, initialize_workspace
 
 
@@ -199,6 +199,12 @@ def inspect_extensions(kind=None, *, name=None, config=None, builtins=False, com
     return result
 
 
+# RENDER is deliberately split. Final inspection completes its AST work,
+# but never enters DOCX conversion or the native callbacks.
+_AFTER_PARSE = ('pre-render', 'transform', 'defer', 'docx', 'write', 'layout',
+                'post-render', 'pre-publish', 'publish', 'post-publish')
+
+
 class _PlanEngine(WorkspaceEngine):
     """Observe the real assembly, including dynamically generated child templates."""
 
@@ -208,11 +214,61 @@ class _PlanEngine(WorkspaceEngine):
         self.ast_schedule = {}
         self.query = None
         self._before = None
+        self._errors = []
+        self._warnings = []
+        self._reported = set()
         super().__init__(*args, **kwargs)
+        self._workspace_steps = ['init']
+
+    def coverage(self, *, failed=False):
+        executed = self._workspace_steps + self.trace.ast_steps
+        planned = [] if failed else [step for step in _AFTER_PARSE if step not in executed]
+        return dict(executed=executed, planned=planned)
+
+    def _diagnose(self, error, *, conflict=False):
+        # Only the selector cascade and overlapping layout writes can report a
+        # speculative conflict. Plugin exceptions keep their original severity.
+        error.at(self.entry)
+        match = error.match or {}
+        key = (conflict, match.get('ast_stage'), match.get('index'), match.get('key'), match.get('when'),
+               error.path, error.line, error.column, error.stage, error.extension, error.field, error.code, error.message)
+        if key in self._reported:
+            return
+        self._reported.add(key)
+        if conflict and match.get('ast_stage') == 'post-parse':
+            hint = 'Run inspect pipeline with --final to check the transformed tree.'
+            error.hint = f'{error.hint} {hint}' if error.hint else hint
+            self._warnings.append(error)
+        else:
+            self._errors.append(error)
+
+    def _require_valid(self):
+        # Never feed a partial queue, invalid source or ambiguous Transform
+        # selection into the next phase.
+        if self._errors:
+            raise self._errors[0]
+
+    def failure(self, error):
+        if error not in self._errors:
+            self._errors.append(error)
+        first, *more = self._errors
+        first.related = tuple(more)
+        first.warnings = tuple(self._warnings)
+        first.coverage = self.coverage(failed=True)
+        for item in (*more, *self._warnings):
+            describe_input_error(item, self.input)
+        return first
 
     def resolve_template(self, template):
         requested_parser = template.params.get("parser", template.parser)
-        template = super().resolve_template(template)
+        try:
+            template = super().resolve_template(template)
+        except DiagnosticError as error:
+            if self.templates:
+                raise  # The active parser needs a valid child immediately.
+            # Queue validation is independent of the entry parser. LOAD will
+            # stop before any callback can receive the unresolved template.
+            self._diagnose(error)
         queues = {stage: [] for stage in ('pre-parse', 'post-parse', 'pre-render')}
         self.templates.append(dict(path=str(template.path), classes=template.params.get('classes', []),
                                    requested_parser=requested_parser, parser=template.parser,
@@ -221,13 +277,32 @@ class _PlanEngine(WorkspaceEngine):
 
     def _load_for_build(self, target, *, overrides=None, profile=None):
         root, queues = super()._load_for_build(target, overrides=overrides, profile=profile)
+        if self.destination is None:
+            self.destination = self.output_path(self.relative_source, root=self.input.original.root).resolve()
+        if self.destination.suffix.lower() != '.docx':
+            self._diagnose(DiagnosticError('invalid_output', 'output must use .docx', path=self.destination,
+                                           field='output', hint='Choose a DOCX path.'))
+        self._require_valid()
+        self._workspace_steps.append('load')
         self.templates[0]['queues'] = {stage: [name for name, _ in steps] for stage, steps in queues.items()}
         return root, queues
+
+    def _validate_declarations(self, parsed, previous=None):
+        super()._validate_declarations(parsed, previous)
+        self._require_valid()
+
+    def _finalize_layout_plan(self, scopes):
+        # A failed Write match cannot change section ownership. An invalid
+        # layout or section boundary would make range checks unreliable.
+        if all(error.stage == 'write' for error in self._errors):
+            super()._finalize_layout_plan(scopes)
+        self._require_valid()
 
     def preview(self, overrides):
         """Only inspection speculates about all rule matches on the post-parse AST."""
         parsed, _ = self._parse_document(self.entry, overrides=self._options(overrides))
         self._plan_rules(parsed[2], ('transform', 'write', 'layout'), ast_stage='post-parse')
+        self._require_valid()
         self._describe_schedule(parsed[0])
 
     def _describe_schedule(self, root):
@@ -245,6 +320,7 @@ class _PlanEngine(WorkspaceEngine):
             self._before = parsed[2].frames
             self._preview = self._matches(self._before, ('transform', 'write', 'layout'))
         prepared = super()._prepare_render(parsed, steps)
+        self._require_valid()
         self._describe_schedule(prepared[0])
         return prepared
 
@@ -296,10 +372,12 @@ def inspect_pipeline(source, *, explain=None, final=False, config=None, profile=
     """Preview rules after post-parse, or run through the final AST with final=True.
 
     Final inspection executes pre-render, Transform and deferred callbacks once.
-    Write and Layout are planned only. No DOCX is produced.
+    Write and Layout are planned only. No DOCX is produced. See coverage
+    and warnings on the plan. On failure, DiagnosticError.related holds
+    further independent errors and DiagnosticError.warnings holds previews.
     """
-    plan, _ = _pipeline_plan(source, explain=explain, final=final, config=config, profile=profile,
-                             overrides=overrides, output=output, input=input, skip_hooks=skip_hooks)
+    plan, _, _ = _pipeline_plan(source, explain=explain, final=final, config=config, profile=profile,
+                                overrides=overrides, output=output, input=input, skip_hooks=skip_hooks)
     return plan
 
 
@@ -318,33 +396,38 @@ def _pipeline_plan(source, *, explain=None, final=False, config, profile, output
         engine, source_root, version = initialize_workspace(selected.source, project, profile=profile,
                                                             engine_type=_PlanEngine)
         engine.input = selected
-        engine.skip_hooks = skip_hooks
-        engine.query = query
-        return _inspect_plan(engine, source_root, version, selected, output, overrides, final)
+        try:
+            engine.skip_hooks = skip_hooks
+            engine.query = query
+            engine.relative_source = engine.entry.relative_to(source_root)
+            engine.destination = Path(output).resolve() if output else None
+            plan, word_steps = _inspect_plan(engine, version, selected, overrides, final)
+        except DiagnosticError as error:
+            raise engine.failure(error)
+        for warning in engine._warnings:
+            describe_input_error(warning, selected)
+        plan['warnings'] = [warning.as_dict() for warning in engine._warnings]
+        return plan, word_steps, engine._warnings
 
 
-def _inspect_plan(engine, source_root, version, selected, output, overrides, final):
+def _inspect_plan(engine, version, selected, overrides, final):
     if final:
         engine.render(engine.entry, overrides=engine._options(overrides))
     else:
         engine.preview(overrides)
-    relative = engine.entry.relative_to(source_root)
-    destination = (Path(output) if output else engine.output_path(relative, root=selected.original.root)).resolve()
-    if destination.suffix.lower() != '.docx':
-        raise DiagnosticError('invalid_output', 'output must use .docx', path=destination,
-                              field='output', hint='Choose a DOCX path.')
     entry = engine.templates[0]
     queues = {**entry['queues'], 'post-render': [step.name for step in engine.post_render],
               'pre-publish': [step.name for step in engine.pre_publish],
               'post-publish': [step.name for step in engine.post_publish]}
     word_steps = {step.name for step in (*engine.pre_publish, *engine.post_publish) if step.requires_word}
-    plan = dict(source=str(engine.entry), config=str(engine.config_path), profile=engine.effective_profile,
+    plan = dict(coverage=engine.coverage(), source=str(engine.entry), config=str(engine.config_path),
+                profile=engine.effective_profile,
                 parser=entry['parser'], requested_parser=entry['requested_parser'],
                 classes=entry['classes'],
                 queues=queues, style_sets=engine.active_style_sets,
                 templates=engine.templates, parts=engine.parts, layouts=engine.planned_layouts,
                 ast_schedule=engine.ast_schedule,
-                output=str(destination),
+                output=str(engine.destination),
                 output_read_only=engine.output_read_only, pandoc=version,
                 requires_word=bool(word_steps),
                 plugins=[item['factory'] for item in engine.config.get('plugins', [])])

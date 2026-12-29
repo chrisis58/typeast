@@ -72,13 +72,15 @@ typeast inspect pipeline manuscript/main.md --profile <name> --json
 
 #### 结构化错误（`--json` 与 `DiagnosticError`）
 
-当 `parse --json` 或 `inspect pipeline --json` 返回 `"ok": false` 时，逐条读取 `diagnostics[]`：
+交接[管线检查](../reference/cli#inspection-diagnostics)结果前，先核对 `coverage.executed` 和 `coverage.planned`。预览成功时也可能有 `warnings`。调整选择器前，先使用相同的 profile 和覆盖参数加 `--final` 核实。若冲突消失，说明 AST 回调已经解决了它。若冲突仍在，优先级并列时核对 `match.key`，Layout 冲突时对照写入目标。原生回调仍需用实际构建验证。
 
-- **`code`**：稳定的错误码（完整清单见[诊断码速查](../reference/build-report#diagnostic-codes)）。
+当 `parse --json` 或 `inspect pipeline --json` 返回 `"ok": false` 时，逐项查看 `diagnostics[]`，一起修正相互独立的错误。回调失败可能使后续检查无法执行，修复后应复跑同一条命令。
+
+- 用 `code` 查询[诊断码速查](../reference/build-report#diagnostic-codes)。
 - 通过 `stage` 和 `extension` 找到失败的解析器、规则、Hook、输入提供器、参数检查或延迟回调。
 - 通过 `path` 和 `field` 定位文件和字段，例如 `blocks[0]`、`build.post-parse`、`params.transform.missing`。
 - 规则失败时，用 [`origin.selector` 和 `origin.index`](../reference/build-report#rule-origin) 定位匹配节点。对于 `defer`，这些字段标明登记回调的节点。要修改的文件看 `path`，插件可能报告来自另一章的数据。
-- **`hint`**：可直接参考的修复建议。
+- 根据 `hint` 选择下一步检查或修改。
 
 需要区分两类常见失败边界：
 

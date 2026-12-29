@@ -72,58 +72,76 @@ def validate_workspace(data, path):
     return data
 
 
-def build_options(params, where):
-    """Validate template build metadata, without applying child settings."""
+def _invalid_path_part(part):
+    reserved = ntpath.isreserved(part) if hasattr(ntpath, 'isreserved') else PureWindowsPath(part).is_reserved()
+    return (not part.strip(' .') or part != part.strip() or reserved
+            or re.search(r'[<>:"/\\|?*\x00-\x1f]', part))
+
+
+def _output_filename(value, field):
+    name = value if isinstance(value, str) else ''
+    has_suffix = name.lower().endswith('.docx')
+    stem = name[:-5] if has_suffix else name
+    if (not has_suffix and ntpath.splitext(name)[1]) or not stem.strip(' .') or _invalid_path_part(name):
+        raise ValueError(f'{field} must be a filename without a directory and with no extension or a .docx extension')
+    return name if has_suffix else name + '.docx'
+
+
+def _output_subdir(value, field):
+    parts = re.split(r'[/\\]', toolkit.text(value, field, nonempty=True))
+    if any(_invalid_path_part(part) for part in parts):
+        raise ValueError(f'{field} must be a relative subdirectory')
+    return Path(*parts)
+
+
+def build_options(params, where, *, report=None):
+    """Read independent output settings. A child must always be valid before parsing."""
+    def invalid(error):
+        if report is None:
+            raise error
+        report(error)
+
     removed = {'word-update-on-export', 'index-refresh-on-open'} & params.keys()
     if removed:
-        raise DiagnosticError('unknown_build_option', f"{', '.join(sorted(removed))} removed; use build.pre-publish",
-                              path=where, field=sorted(removed)[0])
+        invalid(DiagnosticError('unknown_build_option', f"{', '.join(sorted(removed))} removed; use build.pre-publish",
+                                path=where, field=sorted(removed)[0]))
     values = build_metadata(params, where)
 
-    def read(key, parse, **kwargs):
+    def read(key, parse, default=None):
+        if key not in values:
+            return default
         field = f'build.{key}'
         try:
-            return parse(values[key], field, **kwargs)
+            return parse(values[key], field)
         except ValueError as error:
-            raise DiagnosticError('invalid_build_option', str(error), path=where, field=field) from error
+            invalid(DiagnosticError('invalid_build_option', str(error), path=where, field=field))
+            return default
 
-    filename = values.get('output-filename')
-    if 'output-filename' in values:
-        name = filename if isinstance(filename, str) else ''
-        has_docx_suffix = name.lower().endswith('.docx')
-        stem = name[:-5] if has_docx_suffix else name
-        reserved = ntpath.isreserved(name) if hasattr(ntpath, 'isreserved') else PureWindowsPath(name).is_reserved()
-        if ((not has_docx_suffix and ntpath.splitext(name)[1])
-                or not stem.strip(' .') or name != name.strip()
-                or re.search(r'[<>:"/\\|?*\x00-\x1f]', name) or reserved):
-            raise DiagnosticError('invalid_build_option', 'build.output-filename must be a filename without a '
-                                  'directory and with no extension or a .docx extension',
-                                  path=where, field='build.output-filename')
-        if not has_docx_suffix:
-            name += '.docx'
-    else:
-        name = None
-    subdir = values.get('output-subdir')
-    if 'output-subdir' in values:
-        value = read('output-subdir', toolkit.text, nonempty=True)
-        parts = re.split(r'[/\\]', value)
-        if any(not part.strip(' .') or part != part.strip(' .') or
-               re.search(r'[<>:"|?*\x00-\x1f]', part) or (ntpath.isreserved(part) if hasattr(ntpath, 'isreserved') else PureWindowsPath(part).is_reserved())
-               for part in parts):
-            raise DiagnosticError('invalid_build_option', 'build.output-subdir must be a relative subdirectory',
-                                  path=where, field='build.output-subdir')
-        subdir = Path(*parts)
-    read_only = read('read-only', toolkit.bool) if 'read-only' in values else True
-    return {'output-filename': name, 'output-subdir': subdir, 'read-only': read_only}
+    return {'output-filename': read('output-filename', _output_filename),
+            'output-subdir': read('output-subdir', _output_subdir),
+            'read-only': read('read-only', toolkit.bool, True)}
 
 
-def queue_names(params, where, key):
+def queue_names(params, where, key, report):
     build = build_metadata(params, where)
-    if key not in build:
-        return ()
     field = f'{where}: build.{key}'
-    return tuple(toolkit.text(node, f'{field} item {number}', nonempty=True)
-                 for number, node in enumerate(toolkit.list(build[key], field), 1))
+
+    def invalid(error):
+        report(DiagnosticError('invalid_queue', str(error), field=f'build.{key}', path=where,
+                               hint='Use a YAML list of hook names.'))
+
+    try:
+        items = toolkit.list(build.get(key, []), field)
+    except ValueError as error:
+        invalid(error)
+        return ()
+    names = []
+    for number, node in enumerate(items, 1):
+        try:
+            names.append(toolkit.text(node, f'{field} item {number}', nonempty=True))
+        except ValueError as error:
+            invalid(error)
+    return tuple(names)
 
 
 def parse_project_toml(raw, path):

@@ -18,7 +18,7 @@ Typeast 将 **Markdown** 解析成 **Pandoc 抽象语法树（AST）**，再生�
 | **RENDER** | 执行 `pre-render`、校验变更的参数，执行 Transform 和延迟回调。根据最终 AST 匹配 Write 与 Layout。Pandoc 处理引文并生成 DOCX。应用样式、执行 Write、建立物理节、执行 Layout，最后调用 `post-render`。 | `typeast render` 写出中间 DOCX。 |
 | **PUBLISH** | 执行 `pre-publish`，在输出锁保护下发布 DOCX 和报告，再把实际路径传给 `post-publish`。 | `typeast publish` 完成发布。 |
 
-`inspect pipeline` 在 `post-parse` 之后额外预览规则。[`inspect pipeline --final`](../reference/cli#inspect-final) 执行 AST 回调，在最终 AST 上规划 Write 和 Layout。两种查询都不写出 DOCX。Transform 可能改变匹配结果，因此构建无需先通过规则预览。
+`inspect pipeline` 复用截至 `post-parse` 的步骤，再预览规则匹配。[`--final`](../reference/cli#inspection-diagnostics) 继续执行 AST 回调，规划 Write 和 Layout。两种模式都在 `coverage.executed` 中记录已完成的步骤，将 DOCX 操作留在 `coverage.planned` 中。只有预览会把潜在的匹配冲突视为警告。检查会汇总相互独立的问题，在下一步依赖无效输入时停止。构建直接在实际使用的 AST 上选择规则，遇到首个错误即停止。
 
 加载模板时，Typeast 直接识别文件开头的 YAML。解析正文时，[内置解析器](/zh-CN/builtins/composable-markdown)负责 Markdown 方言、HTML 转换和多文件联合解析。工作区在 INIT 检查 Pandoc 的可用性，写出 DOCX 也需要 Pandoc。
 

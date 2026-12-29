@@ -25,7 +25,14 @@ class FinalInspectionTests(unittest.TestCase):
         self.entry = self.root / 'main.md'
         self.entry.write_text('::: {#item .original}\n\nExample\n\n:::\n', encoding='utf8')
         self.rules = []
-        plugin = SimpleNamespace(install=lambda engine: engine.register(*self.rules))
+        self.checks = []
+
+        def install(engine):
+            engine.register(*self.rules)
+            for check in self.checks:
+                engine.register_parameter_check(check)
+
+        plugin = SimpleNamespace(install=install)
         registry = patch('typeast.workspace.pipeline.load_callable', return_value=lambda root, options: plugin)
         registry.start()
         self.addCleanup(registry.stop)
@@ -104,6 +111,11 @@ class FinalInspectionTests(unittest.TestCase):
         preview = json.loads(self.cli(*args)[0])
         self.assertEqual(calls, ['post-parse'])
         self.assertEqual(preview['ast_stage'], 'post-parse')
+        parsed = ['init', 'load', 'pre-parse', 'parse', 'post-parse']
+        render_ast = ['pre-render', 'transform', 'defer']
+        native = ['docx', 'write', 'layout', 'post-render', 'pre-publish', 'publish', 'post-publish']
+        self.assertEqual(preview['coverage'], dict(executed=parsed, planned=render_ast + native))
+        self.assertEqual(preview['warnings'], [])
         self.assertNotIn('transforms', preview)
         self.assertNotIn('explain_post_parse', preview)
         self.assertEqual(preview['explain'][0]['classes'], ['original'])
@@ -121,6 +133,8 @@ class FinalInspectionTests(unittest.TestCase):
         self.assertEqual(result['ast_stage'], 'final')
         self.assertTrue(result['requires_word'])
         self.assertEqual(result['profile'], 'proof')
+        self.assertEqual(result['coverage'], dict(executed=parsed + render_ast, planned=native))
+        self.assertEqual(result['warnings'], [])
         self.assertEqual(result['queues']['pre-publish'], ['publish-step'])
         self.assertEqual([r['name'] for r in result['rules'] if r['stage'] == 'write'], ['mark'])
         self.assertTrue(all(r['stage'] in ('write', 'layout') for r in result['rules']))
@@ -212,10 +226,26 @@ class FinalInspectionTests(unittest.TestCase):
         self.entry.write_text('::: {.original #item role="example"}\n\nText\n\n:::', encoding='utf8')
         self.rules.extend([rename, by_class, by_role])
         self.assertEqual(parse(self.entry), self.entry)
-        with self.assertRaises(DiagnosticError) as caught:
-            inspect_pipeline(self.entry)
-        self.assertEqual(caught.exception.match['ast_stage'], 'post-parse')
+        preview = inspect_pipeline(self.entry, explain='#item')
+        warning, = preview['warnings']
+        self.assertEqual((warning['code'], warning['match']['ast_stage']), ('rule_conflict', 'post-parse'))
+        self.assertIn('--final', warning['hint'])
+        self.assertEqual(warning['match']['candidates'], preview['explain'][0]['candidates'])
+        self.assertFalse(any(r['stage'] == 'write' for r in preview['rules']))
+        stdout, stderr = self.cli('--explain', '#item', '--json')
+        self.assertFalse(stderr)
+        payload = json.loads(stdout)
+        self.assertTrue(payload['ok'])
+        self.assertEqual(payload['diagnostics'], [])
+        self.assertEqual(payload['warnings'], [warning])
+        for mode in ('plain', 'rich'):
+            out, err = self.cli('--format', mode, '--explain', '#item')
+            self.assertIn('tie  write', out)
+            self.assertNotIn('Preview warning', out)
+            for phrase in ('Preview warning', 'rule_conflict', 'Div#item.original', '--final'):
+                self.assertIn(phrase, err)
         plan = inspect_pipeline(self.entry, final=True, explain='#item')
+        self.assertEqual(plan['warnings'], [])
         before, = plan['explain_post_parse']
         tied = [r for r in before['candidates'] if r['stage'] == 'write']
         self.assertEqual([r['reason'] for r in tied], ['equal_priority', 'equal_priority'])
@@ -224,6 +254,193 @@ class FinalInspectionTests(unittest.TestCase):
         self.assertEqual(winner['selector'], '[role]')
         self.assertTrue(winner['selected'])
         self.assertTrue(render_bytes(self.entry).startswith(b'PK'))
+
+    def test_independent_ties_on_one_node_and_its_sibling_leave_unrelated_winners(self):
+        @renderer.write('.original', key='border')
+        def light(ctx):
+            self.fail('no writer')
+
+        @renderer.write('[role]', key='border')
+        def dark(ctx):
+            self.fail('no writer')
+
+        @renderer.write('.original', key='indent')
+        def left(ctx):
+            self.fail('no writer')
+
+        @renderer.write('[role]', key='indent')
+        def right(ctx):
+            self.fail('no writer')
+
+        @renderer.write('Div.original', key='size')
+        def size(ctx):
+            self.fail('no writer')
+
+        self.rules.extend([light, dark, left, right, size])
+        self.entry.write_text('\n\n'.join('::: {#' + name + ' .original role="private"}\n\nBody\n\n:::'
+                                          for name in ('one', 'two')), encoding='utf8')
+        preview = inspect_pipeline(self.entry, explain='#one')
+        warnings = preview['warnings']
+        self.assertEqual([w['match']['id'] for w in warnings], ['one', 'one', 'two', 'two'])
+        self.assertTrue(all(w['code'] == 'rule_conflict' for w in warnings))
+        self.assertEqual([w['match']['key'] for w in warnings], ['border', 'indent'] * 2)
+        self.assertEqual([(r['name'], r['matches']) for r in preview['rules'] if r['stage'] == 'write'],
+                         [('size', 2)])
+        self.assertNotIn('private', json.dumps(preview))
+        self.assertEqual([r['name'] for r in preview['explain'][0]['candidates'] if r['selected']], ['size'])
+        stdout, stderr = self.cli('--final', '--explain', '#one', '--json', error=True)
+        result = json.loads(stdout)
+        self.assertFalse(result['ok'])
+        self.assertFalse(stderr)
+        self.assertEqual(result['warnings'], [])
+        self.assertEqual([d['match']['id'] for d in result['diagnostics']], ['one', 'one', 'two', 'two'])
+        self.assertTrue(all(d['match']['ast_stage'] == 'final' for d in result['diagnostics']))
+        with self.assertRaises(DiagnosticError) as failure:
+            inspect_pipeline(self.entry, final=True)
+        error = failure.exception
+        self.assertEqual([e.as_dict() for e in (error, *error.related)], result['diagnostics'])
+        with self.assertRaises(DiagnosticError) as actual:
+            render_bytes(self.entry)
+        self.assertEqual(actual.exception.as_dict(), result['diagnostics'][0])
+        self.assertFalse(actual.exception.related)
+        self.assertIsNone(actual.exception.coverage)
+        self.assertFalse((self.root / 'output').exists())
+
+    def test_layout_conflicts_are_provisional_but_validation_failures_are_real(self):
+        calls = []
+
+        @renderer.layout('Div.original', writes=('demo',))
+        def all_fields(ctx):
+            self.fail('unexpected native callback')
+
+        @renderer.layout('Div.original', writes=('demo.title', 'demo.body'))
+        def title(ctx):
+            self.fail('unexpected native callback')
+
+        @renderer.layout('Div.original', writes=('demo.footer',))
+        def footer(ctx):
+            self.fail('unexpected native callback')
+
+        def reject(p):
+            calls.append('validation')
+            # A plugin may reuse the same diagnostic code. It is still an error.
+            raise DiagnosticError('layout_conflict', 'invalid options', field='params')
+
+        @renderer.layout('Div.original', validate=reject)
+        def invalid(ctx):
+            self.fail('unexpected native callback')
+
+        self.rules.extend([all_fields, title, footer])
+        result = inspect_pipeline(self.entry)
+        self.assertEqual([w['extension'] for w in result['warnings']], ['layout::title', 'layout::footer'])
+        self.assertEqual([s['layout'] for s in result['layouts'] if s['layout'].startswith('layout::')
+                          and s['selector'] == 'Div.original'], ['layout::all_fields', 'layout::title', 'layout::footer'])
+        self.rules.insert(1, invalid)
+        for final in (False, True):
+            with self.subTest(final=final):
+                calls.clear()
+                stdout, stderr = self.cli(*(['--final'] if final else []), '--json', error=True)
+                result = json.loads(stdout)
+                self.assertFalse(stderr)
+                self.assertEqual(calls, ['validation'])
+                self.assertFalse(result['ok'])
+                self.assertEqual(len(result['diagnostics']), 3 if final else 1)
+                self.assertEqual(len(result['warnings']), 0 if final else 2)
+                self.assertEqual(result['diagnostics'][0]['extension'], 'layout::invalid')
+                self.assertEqual(result['diagnostics'][0]['message'], 'invalid options')
+                self.assertEqual(result['diagnostics'][0]['field'], 'params')
+        for mode in ('rich', 'plain'):
+            out, err = self.cli('--format', mode, error=True)
+            self.assertFalse(out)
+            for phrase in ('invalid options', 'layout::title', 'layout::footer', 'Preview warning', '--final'):
+                self.assertIn(phrase, err)
+
+    def test_bad_queues_report_independent_names_and_stop_before_source_callbacks(self):
+        @hook.pre_parse('must-not-run')
+        def forbidden(ctx):
+            self.fail('a partial queue cannot execute')
+
+        self.rules.append(forbidden)
+        self.entry.write_text('---\nbuild:\n  pre-parse: [must-not-run, absent-a, absent-b]\n'
+                              '  pre-render: [word-update]\n  post-render: [absent-c]\n'
+                              '  pre-publish: [absent-d]\n  post-publish: typo\n---\nText', encoding='utf8')
+        stdout, err = self.cli('--json', error=True)
+        result = json.loads(stdout)
+        self.assertFalse(err)
+        self.assertEqual(result['coverage'], {'executed': ['init'], 'planned': []})
+        self.assertEqual(result['warnings'], [])
+        errors = result['diagnostics']
+        self.assertCountEqual([e['field'] for e in errors],
+                              ['build.pre-parse'] * 2 + ['build.pre-render', 'build.post-render',
+                                                       'build.pre-publish', 'build.post-publish'])
+        self.assertTrue(all(e['path'] == str(self.entry) for e in errors))
+        self.assertEqual({e['code'] for e in errors}, {'invalid_queue', 'unknown_hook', 'wrong_hook_stage'})
+        with self.assertRaises(DiagnosticError) as caught:
+            parse(self.entry)
+        self.assertEqual(caught.exception.as_dict(), errors[0])
+        self.assertEqual(caught.exception.related, ())
+
+    def test_invalid_entry_collects_unrelated_options_and_mixed_queue_items(self):
+        self.entry.write_text('---\nparser: missing\nbuild:\n  output-filename: folder/bad.docx\n'
+                              '  output-subdir: ../bad\n  read-only: sometimes\n  pre-parse: [false, nope]\n'
+                              '  post-publish: [false, bad-name, {}]\n---\nBody', encoding='utf8')
+        args = ('--output', str(self.root / 'bad.txt'), '--skip-hook', 'not-registered',
+                '--set', 'params.write.ghost.value=42', '--set', 'params.hook.word-update.flag=true')
+        result = json.loads(self.cli(*args, '--json', error=True)[0])
+        self.assertEqual(result['coverage'], {'executed': ['init'], 'planned': []})
+        self.assertCountEqual([(d['code'], d['field']) for d in result['diagnostics']], [
+            ('invalid_output', 'output'), ('unknown_parser', 'parser'), ('unknown_hook', 'skip_hooks'),
+            ('unknown_write', 'params.write.ghost'), ('inactive_hook', 'params.hook.word-update'),
+            ('invalid_build_option', 'build.output-filename'), ('invalid_build_option', 'build.output-subdir'),
+            ('invalid_build_option', 'build.read-only'),
+            ('invalid_queue', 'build.pre-parse'), ('unknown_hook', 'build.pre-parse'),
+            ('invalid_queue', 'build.post-publish'), ('unknown_hook', 'build.post-publish'),
+            ('invalid_queue', 'build.post-publish')])
+        self.assertFalse((self.root / 'bad.txt').exists())
+
+    def test_parameter_checks_are_independent_and_isolated_even_on_the_same_source(self):
+        calls = []
+
+        def first(names, params, path):
+            calls.append('first')
+            params['value'] = 0
+            raise DiagnosticError('invalid_value', 'first error', field='value')
+
+        def second(names, params, path):
+            calls.append(params['value'])
+            raise DiagnosticError('invalid_other', 'second error', field='other')
+
+        self.checks.extend((first, second))
+        self.entry.write_text('---\nvalue: 27\ndocx: {unknown: true, page-size: wrong, margin-cm: -1}\n'
+                              '---\nBody', encoding='utf8')
+        results = json.loads(self.cli('--final', '--json', error=True)[0])
+        self.assertEqual(calls, ['first', 27])
+        self.assertEqual([e['field'] for e in results['diagnostics']],
+                         ['docx.unknown', 'docx.page-size', 'docx.margin-cm', 'value', 'other'])
+        self.assertTrue(all(e['stage'] == 'parameter-check' for e in results['diagnostics']))
+        calls.clear()
+        with self.assertRaises(DiagnosticError) as actual:
+            parse(self.entry)
+        self.assertFalse(calls)
+        self.assertEqual(actual.exception.as_dict(), results['diagnostics'][0])
+
+    def test_source_parameter_errors_report_all_sources_and_stop_before_pre_render(self):
+        @hook.pre_render('must-not-run')
+        def forbidden(ctx):
+            self.fail('invalid source parameters must block render preparation')
+
+        self.rules.append(forbidden)
+        self.entry.write_text('---\nbuild: {pre-render: [must-not-run]}\n---\n'
+                              '[A](a.md){.compose}\n\n[B](b.md){.compose}', encoding='utf8')
+        for name in ('a', 'b'):
+            (self.root / f'{name}.md').write_text(f'---\ndocx: {{unknown-{name}: true}}\n---\nBody', encoding='utf8')
+        for args in ((), ('--final',)):
+            with self.subTest(args=args):
+                payload = json.loads(self.cli(*args, '--json', error=True)[0])
+                self.assertEqual(payload['coverage']['executed'][-1], 'post-parse')
+                self.assertEqual(payload['coverage']['planned'], [])
+                self.assertEqual([(Path(e['path']).name, e['field']) for e in payload['diagnostics']],
+                                 [('a.md', 'docx.unknown-a'), ('b.md', 'docx.unknown-b')])
 
     def test_pre_render_conflict_reports_transform_candidates_and_respects_skipped_hooks(self):
         @hook.pre_render('prepare')
@@ -246,6 +463,9 @@ class FinalInspectionTests(unittest.TestCase):
             inspect_pipeline(self.entry, final=True)
         error = caught.exception
         self.assertEqual((error.stage, error.match['ast_stage']), ('transform', 'pre-render'))
+        self.assertEqual((error.match['key'], error.match['when']), ('tag', 'enter'))
+        self.assertEqual(error.coverage['executed'][-1], 'pre-render')
+        self.assertFalse(error.coverage['planned'])
         self.assertEqual({r['name'] for r in error.match['candidates']}, {'first', 'second'})
         result = json.loads(self.cli('--final', '--skip-hook', 'prepare', '--json')[0])
         self.assertEqual(result['queues']['pre-render'], [])
@@ -269,7 +489,10 @@ class FinalInspectionTests(unittest.TestCase):
         self.rules.extend([decorate, base, override])
         parse(self.entry)
         stdout, _ = self.cli('--final', '--explain', '#item', '--json', error=True)
-        diagnostic, = json.loads(stdout)['diagnostics']
+        data = json.loads(stdout)
+        self.assertEqual(data['coverage']['executed'][-1], 'defer')
+        self.assertEqual(data['warnings'], [])
+        diagnostic, = data['diagnostics']
         with self.assertRaises(DiagnosticError) as actual:
             render_bytes(self.entry)
         self.assertEqual(diagnostic, actual.exception.as_dict())
@@ -304,6 +527,45 @@ class FinalInspectionTests(unittest.TestCase):
             self.assertIn("selector '.original Para'", text)
             self.assertIn('Use Transform for note content', text)
 
+    def test_independent_range_errors_are_reported_once_per_invalid_region(self):
+        @renderer.layout('.stripe', writes=('header',))
+        def stripe(ctx):
+            self.fail('a plan must never write native content')
+
+        self.rules.append(stripe)
+        self.entry.write_text('Lead\n\n::: {#one .stripe}\n\nFirst\n\n:::\n\nBody\n\n'
+                              '::: {#two .stripe}\n\nSecond\n\n:::\n\nEnd', encoding='utf8')
+        result = json.loads(self.cli('--final', '--json', error=True)[0])
+        self.assertEqual([(row['code'], row['match']['id']) for row in result['diagnostics']],
+                         [('partial_section', 'one'), ('partial_section', 'two')])
+
+    def test_final_write_tie_does_not_hide_an_independent_partial_section(self):
+        @renderer.write('.a', key='border')
+        def first(ctx):
+            self.fail('unexpected write')
+
+        @renderer.write('.b', key='border')
+        def second(ctx):
+            self.fail('unexpected write')
+
+        @renderer.layout('.stripe', writes=('footer',))
+        def stripe(ctx):
+            self.fail('unexpected layout')
+
+        self.rules.extend([first, second, stripe])
+        self.entry.write_text('::: {#one .a .b}\n\nFirst\n\n:::\n\nLead\n\n'
+                              '::: {#two .stripe}\n\nSecond\n\n:::\n\nEnd', encoding='utf8')
+        preview = inspect_pipeline(self.entry)
+        self.assertEqual([w['code'] for w in preview['warnings']], ['rule_conflict'])
+        result = json.loads(self.cli('--final', '--json', error=True)[0])
+        self.assertEqual([(e['code'], e['match']['id']) for e in result['diagnostics']],
+                         [('rule_conflict', 'one'), ('partial_section', 'two')])
+        self.assertFalse(result['warnings'])
+        with self.assertRaises(DiagnosticError) as actual:
+            render_bytes(self.entry)
+        self.assertEqual(actual.exception.as_dict(), result['diagnostics'][0])
+        self.assertFalse(actual.exception.related)
+
     def test_invalid_selector_and_default_inspection_do_not_run_transform_or_defer(self):
         calls = []
 
@@ -324,7 +586,76 @@ class FinalInspectionTests(unittest.TestCase):
         with self.assertRaises(DiagnosticError) as late:
             inspect_pipeline(self.entry, final=True)
         self.assertEqual((late.exception.stage, late.exception.extension), ('defer', 'transform::failure'))
+        self.assertEqual(late.exception.coverage['executed'][-1], 'transform')
+        self.assertFalse(late.exception.coverage['planned'])
         self.assertEqual(calls, ['run'])
+
+    def test_report_only_completed_steps_on_a_failed_queue_or_final_rescan(self):
+        calls = []
+
+        @hook.post_parse('first')
+        def first(ctx):
+            calls.append('first')
+
+        @hook.post_parse('stop')
+        def stop(ctx):
+            raise ValueError('stop')
+
+        @renderer.transform('#item')
+        def change(ctx):
+            def duplicate():
+                calls.append('deferred')
+                blocks = ctx.node['c'][1]
+                blocks.append(blocks[0])  # Valid JSON, ambiguous identity in the final tree.
+            ctx.defer(duplicate)
+
+        self.rules.extend([first, stop, change])
+        original = self.entry.read_text(encoding='utf8')
+        self.entry.write_text('---\nbuild: {post-parse: [first, stop, first]}\n---\n' + original, encoding='utf8')
+        result = json.loads(self.cli('--json', '--final', error=True)[0])
+        self.assertEqual(calls, ['first'])
+        self.assertEqual(result['coverage'], {'executed': ['init', 'load', 'pre-parse', 'parse'], 'planned': []})
+        self.assertEqual(result['diagnostics'][0]['stage'], 'post-parse')
+
+        self.entry.write_text(original, encoding='utf8')
+        result = json.loads(self.cli('--json', '--final', error=True)[0])
+        self.assertEqual(calls, ['first', 'deferred'])
+        self.assertEqual(result['diagnostics'][0]['code'], 'ambiguous_node')
+        self.assertEqual(result['coverage']['executed'][-2:], ['transform', 'defer'])
+        self.assertFalse(result['coverage']['planned'])
+
+    def test_input_provider_maps_every_warning_and_error_before_the_snapshot_is_removed(self):
+        roots = []
+
+        @input_provider('draft')
+        @contextmanager
+        def draft(original, selector):
+            with TemporaryDirectory() as folder:
+                root = Path(folder).resolve()
+                roots.append(root)
+                (root / self.project.name).write_bytes(self.project.read_bytes())
+                (root / 'main.md').write_text('[A](a.md){.compose}\n\n[B](b.md){.compose}', encoding='utf8')
+                for name in ('a', 'b'):
+                    (root / f'{name}.md').write_text('::: {.a .b}\n\nBody\n\n:::', encoding='utf8')
+                yield original.relocate(root, provider='draft', identity='stored')
+
+        @renderer.write('.a', key='style')
+        def first(ctx):
+            pass
+
+        @renderer.write('.b', key='style')
+        def second(ctx):
+            pass
+
+        self.rules.extend([draft, first, second])
+        for final in (False, True):
+            stdout, stderr = self.cli(*(['--final'] if final else []), '--input', 'draft:v1', '--json', error=final)
+            self.assertEqual(stderr, '')
+            items = json.loads(stdout)['diagnostics' if final else 'warnings']
+            self.assertEqual([item['path'] for item in items], ['a.md', 'b.md'])
+            self.assertTrue(all(item['input'] == {'provider': 'draft', 'identity': 'stored'} for item in items))
+            self.assertNotIn(roots[-1].name, stdout)
+            self.assertFalse(roots[-1].exists())
 
     def test_defer_distinguishes_registration_from_explicit_data_path_in_all_outputs(self):
         roots = []
@@ -426,4 +757,9 @@ class FinalInspectionTests(unittest.TestCase):
         self.assertEqual(caught.exception.path, 'part.md')
         self.assertEqual(caught.exception.input, {'provider': 'draft', 'identity': 'v2'})
         self.assertEqual(caught.exception.match['ancestors'][-1]['classes'], ['card', 'changed'])
+        other, = caught.exception.related
+        self.assertEqual(other.path, 'part.md')
+        self.assertEqual(other.input, caught.exception.input)
+        self.assertNotEqual(other.match['index'], caught.exception.match['index'])
+        self.assertNotIn(roots[-1].name, json.dumps(other.as_dict()))
         self.assertFalse(roots[1].exists())

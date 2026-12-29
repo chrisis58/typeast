@@ -6,6 +6,8 @@ Run commands from the project root. Read `[tool.typeast]` in `pyproject.toml` fi
 For `init`, `parse` and `inspect` with `--json`, read one JSON object from stdout on exit codes `0`, `1` and `2`. On `2`, follow the `invalid_arguments` hint and correct the command before editing any files.
 
 Check `schema_version` before reading results. CLI queries use version 2. Build reports use version 1. Use the full Renderer `identifier` when matching records.
+
+In a workspace with a manuscript, use `inspect pipeline` with `--json` to check the plan. Read all `diagnostics` and confirm preview conflicts in `warnings` with `--final`. Check `coverage.executed` for completed steps. Steps under `coverage.planned` have not run.
 {% if cookiecutter.starter != 'plugin' %}
 ## Manuscripts
 
@@ -34,6 +36,8 @@ With uv, use `uv sync --locked` for a checked-in lockfile. With Poetry, run `poe
 `init`、`parse`、`inspect` 加 `--json` 时，退出码为 `0`、`1` 或 `2` 都从 stdout 读取一个 JSON 对象。退出码为 `2` 时，根据 `invalid_arguments` 的提示先修正命令，避免误改文件。
 
 读取结果前先核对 `schema_version`。CLI 查询使用版本 2，构建报告使用版本 1。匹配 Renderer 记录时使用完整的 `identifier`。
+
+在有原稿的工作区用 `inspect pipeline` 加 `--json` 检查计划。逐项处理 `diagnostics`，用 `--final` 核实 `warnings` 中的预览冲突。`coverage.executed` 列出已完成的步骤，`coverage.planned` 中的步骤尚未执行。
 {% if cookiecutter.starter != 'plugin' %}
 ## 原稿
 

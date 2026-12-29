@@ -159,6 +159,25 @@ class DocumentationTests(unittest.TestCase):
                 measure, = report['hooks']['post-render']
                 self.assertEqual(measure['measure-docx']['report']['bytes'], output.stat().st_size)
 
+    def test_pipeline_coverage_and_python_inspection_examples_match_the_starter(self):
+        for lang in ('', 'zh-CN'):
+            with self.subTest(lang=lang), TemporaryDirectory() as temp:
+                root = init_workspace('.', output_dir=temp, lang=lang or 'en')
+                reference = DOCS / lang / 'reference'
+                cli = (reference / 'cli.md').read_text(encoding='utf8').split('{#inspection-diagnostics}')[1]
+                coverage = json.loads(snippets(cli, 'json')[0])
+                entry = root / 'manuscript/main.md'
+                self.assertEqual(inspect_pipeline(entry)['coverage'], coverage)
+                final = inspect_pipeline(entry, final=True)
+                self.assertEqual(final['coverage']['executed'], coverage['executed'] + coverage['planned'][:3])
+                self.assertEqual(final['coverage']['planned'], coverage['planned'][3:])
+                api = (reference / 'python-api.md').read_text(encoding='utf8').split('{#inspection-diagnostics}')[1]
+                demo = root / 'inspect_example.py'
+                demo.write_text(snippets(api, 'python')[0] + f'\nassert plan["coverage"] == {coverage!r}',
+                                encoding='utf8')
+                run_demo(root, demo)
+                self.assertFalse((root / 'output/main.docx').exists())
+
     def test_pipeline_example_removes_drafts_and_reads_heading_payloads(self):
         for lang in ('', 'zh-CN'):
             with self.subTest(lang=lang), TemporaryDirectory() as temp:

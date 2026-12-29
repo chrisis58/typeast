@@ -8,7 +8,7 @@
 - 用 `typeast inspect renderer --json` 核对同一类型的名称是否唯一。声明时写 `name="reading-note"`，查询时用 `transform::reading-note`。只有无歧义时才能省略类型。覆盖同类操作时使用相同的 `key`。用 `from typeast import pandoc` 调用引擎选定的 Pandoc。
 - 用 `toolkit.text(value, "reading-note.label", nonempty=True)` 校验标签。用 `toolkit.plain(node)` 提取 Pandoc 文本，`toolkit.resource_path(ctx.path, value)` 解析原稿资源。
 - 通过装饰器的 `cli={"--note-label": CliOption("label")}` 声明选项。测试局部 Div 值优先于命令行传入的默认值。检查 `--json` 诊断时，区分命令行用法错误 `invalid_arguments` 和扩展选项值错误 `invalid_option`。
-- `parse` 执行到 `post-parse` 并校验来源参数。用 `inspect pipeline` 预览规则，必要时加 `--final`。测试原生 Write 和 Layout 时应实际执行 `render` 或 `publish`。
+- `parse` 执行至 `post-parse` 并校验来源参数。在使用插件的工作区用 `typeast inspect pipeline entry.md --json` 预览匹配，用 `--final` 核实 `warnings` 中的冲突，并逐项查看 `diagnostics`。`coverage.planned` 中的 Write 和 Layout 原生回调需用 `render` 或 `publish` 验证。
 - 在 `tests/test_plugin.py` 中使用临时目录和虚构内容。运行 `uv run python -m unittest discover -s tests -v`。
 {% if cookiecutter.starter == 'combined' -%}
 - 同时检查 `manuscript/chapters/next-steps.md` 中的示例和全文成品。
@@ -25,7 +25,7 @@
 - Check name uniqueness within each type with `typeast inspect renderer --json`. Declare `name="reading-note"` and query `transform::reading-note`. Use short names only when unambiguous. Use a shared `key` for competing rules. Import `pandoc` from `typeast` to use the engine’s Pandoc executable.
 - Validate labels with `toolkit.text(value, "reading-note.label", nonempty=True)`. Use `toolkit.plain(node)` for Pandoc text and `toolkit.resource_path(ctx.path, value)` for manuscript assets.
 - Declare flags on the decorator with `cli={"--note-label": CliOption("label")}`. Test that a local Div value wins over a command-line default. In `--json` diagnostics, distinguish CLI usage errors (`invalid_arguments`) from invalid extension values (`invalid_option`).
-- `parse` runs through `post-parse` and checks source parameters. Preview rule matches with `inspect pipeline` and optionally `--final`. Exercise native Write and Layout callbacks with `render` or `publish`.
+- `parse` runs through `post-parse` and checks source parameters. In a consuming workspace run `typeast inspect pipeline entry.md --json`, confirm conflicts from `warnings` with `--final` and review all `diagnostics`. Test native Write and Layout callbacks listed in `coverage.planned` with `render` or `publish`.
 - Use temporary directories and synthetic inputs in `tests/test_plugin.py`. Run `uv run python -m unittest discover -s tests -v`.
 {% if cookiecutter.starter == 'combined' -%}
 - Also verify the example in `manuscript/chapters/next-steps.md` and the full document.

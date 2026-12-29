@@ -104,7 +104,7 @@ class LayoutPlan:
             frame = frame.parent
         return self.initial
 
-    def add(self, frame):
+    def add(self, frame, report):
         mark = frame.section_mark
         rules = frame.rules.get('layout', ())
         if rules:
@@ -117,6 +117,31 @@ class LayoutPlan:
             options = {k: v for k, v in frame.fields.values.get('docx', {}).items() if k in self.docx_keys}
         if not (mark or rules or options):
             return
+        try:
+            region = self._region(frame, mark, rules, options)
+        except DiagnosticError as error:
+            report(frame, error)
+            return
+        for rule in rules:
+            try:
+                scope = self._scope(frame, rule)
+            except DiagnosticError as error:
+                report(frame, error)
+                continue
+            for ancestor in region.scopes:
+                overlap = next(((a, b) for a in ancestor.writes for b in scope.writes
+                                if a == b or a.startswith(b + '.') or b.startswith(a + '.')), None)
+                if overlap:
+                    first, second = overlap
+                    error = DiagnosticError('layout_conflict',
+                                            f'Layouts {ancestor.rule.identifier!r} and {rule.identifier!r} '
+                                            f'both write {first!r} / {second!r}',
+                                            field='writes', stage='layout', extension=rule.identifier)
+                    report(frame, error, conflict=True)
+            self.scopes.append(scope)
+            region.scopes += (scope,)
+
+    def _region(self, frame, mark, rules, options):
         region = self.initial
         if frame.parent is not None:
             if frame.kind != 'Div' or any(p.kind != 'Div' for p in _ancestors(frame) if p.parent):
@@ -142,24 +167,17 @@ class LayoutPlan:
             self.sections.append(dict(section_id=region.data.section_id, transform=mark.transform,
                                       index=frame.index, path=str(frame.path), exclusive=mark.exclusive,
                                       page_break=mark.page_break))
-        for rule in rules:
-            d = rule.declaration
-            with extension_boundary('layout', rule.identifier, frame.path):
-                params = frame.fields.metadata('layout', d.name)._layout_options()
-                if d.docx_keys:
-                    params['docx'] = {k: v for k, v in self.docx.items() if k in d.docx_keys}
-                scope = LayoutScope(rule, frame, len(self.scopes), ())
-                _validate(scope, params, self.engine._style_keys)
-                for ancestor in region.scopes:
-                    for first in ancestor.writes:
-                        for second in scope.writes:
-                            if first == second or first.startswith(second + '.') or second.startswith(first + '.'):
-                                raise DiagnosticError('layout_conflict',
-                                    f'Layouts {ancestor.rule.identifier!r} and {rule.identifier!r} '
-                                    f'both write {first!r} / {second!r}',
-                                    field='writes')
-                self.scopes.append(scope)
-                region.scopes += (scope,)
+        return region
+
+    def _scope(self, frame, rule):
+        d = rule.declaration
+        with extension_boundary('layout', rule.identifier, frame.path):
+            params = frame.fields.metadata('layout', d.name)._layout_options()
+            if d.docx_keys:
+                params['docx'] = {k: v for k, v in self.docx.items() if k in d.docx_keys}
+            scope = LayoutScope(rule, frame, len(self.scopes), ())
+            _validate(scope, params, self.engine._style_keys)
+            return scope
 
     def describe(self):
         return [dict(layout=s.rule.identifier, path=str(s.frame.path), selector=s.rule.declaration.selector,
@@ -210,7 +228,10 @@ class LayoutPlan:
         previous = None
         for current in content(blocks, self.initial):
             if previous is not None and current is not None:
-                self.requires_break(previous, current)
+                try:
+                    self.requires_break(previous, current)
+                except DiagnosticError as error:
+                    self.engine._diagnose(error)
             previous = current
 
 

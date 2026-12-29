@@ -72,13 +72,15 @@ For a local edit, [parse](../reference/cli#parse) the chapter if it is a valid e
 
 #### Structured errors (`--json` and `DiagnosticError`)
 
-When `parse --json` or `inspect pipeline --json` returns `"ok": false`, read `diagnostics[]`:
+For [pipeline inspection](../reference/cli#inspection-diagnostics), read `coverage.executed` and `coverage.planned` before reporting what you verified. A preview can succeed with `warnings`. Confirm a suspected conflict with `--final` using the same profile and overrides before changing a selector. If it disappears, the AST callbacks resolved it. If the conflict persists, use `match.key` for a tie or compare Layout write targets for an overlap. Native callbacks still need a real build.
 
-- **`code`**: stable machine-readable error class (see [Diagnostic codes](../reference/build-report#diagnostic-codes)).
+When `parse --json` or `inspect pipeline --json` returns `"ok": false`, review every item in `diagnostics[]`. Correct independent mistakes together. A failed callback can prevent later checks, so rerun the same query after the fix.
+
+- Match `code` against the [diagnostic codes](../reference/build-report#diagnostic-codes).
 - Use `stage` and `extension` to locate failures in a parser, rule, hook, input provider, parameter check or deferred callback.
 - Check `path` and `field` for the file and precise location, such as `blocks[0]`, `build.post-parse` or `params.transform.missing`.
 - For a rule failure, use [`origin.selector` and `origin.index`](../reference/build-report#rule-origin) to find the match. For `defer`, these identify the node that registered the callback. Check `path` for the file to edit. A plugin may report data from a different chapter.
-- **`hint`**: actionable remediation guidance.
+- Use `hint` to choose the next check or edit.
 
 Key error categories to distinguish:
 

@@ -66,6 +66,30 @@ output_path = publish(
 - `inspect_pipeline(source, *, explain=None, final=False, config=None, profile=None, overrides=None, output=None, input=None, skip_hooks=())` previews the tree after `post-parse` by default. With `final=True` it also runs `pre-render`, Transform and `defer`. Plugins can have side effects. `plan["transforms"]` counts actual calls. `plan["sections"]` lists the [`ctx.section.mark()` requests](/builtins/section) retained on the final tree. `plan["rules"]` plans Write and Layout. Supply `explain` to follow the same node between `plan["explain_post_parse"]` and `plan["explain"]`. See [inspection fields](./cli#inspect-final).
 - **`inspect_extensions(kind=None, *, name=None, config=None, builtins=False, lang="en")`** — queries registered extension metadata and packaged help. Use `inspect_extensions("renderer")["renderer"]` to list declarations across all three stages. When you pass `name`, see `detail["stage"]` for the stage. Pass a full identifier such as `name="write::keep-together"` or an unambiguous short name. The result always includes `detail["identifier"]` for a Renderer. See [lookup rules](./cli#renderer-identifiers).
 
+### Read a pipeline inspection {#inspection-diagnostics}
+
+A successful `inspect_pipeline()` returns a plan. Its `warnings` list contains diagnostic dictionaries for possible conflicts. Use `final=True` to check the actual selections. The [coverage lists](./cli#inspection-diagnostics) separate completed steps from planned ones. A completed queue may have no callbacks.
+
+On failure, catch the first `DiagnosticError`. Its `related` tuple contains additional independent errors and `warnings` holds any preview warnings. Each item is a `DiagnosticError`. Use `as_dict()` on each item separately. During inspection, `error.coverage` describes the steps completed before failure. It can be `None` if setup failed before execution.
+
+```python
+from typeast import DiagnosticError
+from typeast.workspace import inspect_pipeline
+
+try:
+    plan = inspect_pipeline("manuscript/main.md", explain="Table")
+except DiagnosticError as error:
+    for issue in (error, *error.related):
+        print(issue.code, issue.path, issue.field)
+    for warning in error.warnings:
+        print(warning.code, warning.match)
+    raise
+else:
+    print(plan["coverage"]["executed"], plan["coverage"]["planned"])
+    for warning in plan["warnings"]:
+        print(warning["code"], warning["match"])
+```
+
 ### Extension options and document inputs
 
 Pass `overrides={"params": {"hook": {"git-review": {"base": "HEAD~1"}}}}` to set a hook option. `input="git:HEAD"` selects the target. To omit the hook, use `skip_hooks={"git-review"}` and leave out its overrides. The input provider is independent of the publication queue. `inspect_extensions("inputs", name="git")` describes the provider.

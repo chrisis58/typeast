@@ -138,15 +138,10 @@ class WorkspaceEngine(RenderEngine):
 
     def _hook_queue(self, params, where, stage, *, field=None):
         field = field or stage
+        names = queue_names(params, where, field, self._diagnose)
         try:
-            names = queue_names(params, where, field)
-        except ValueError as error:
-            raise DiagnosticError('invalid_queue', str(error), field=f'build.{field}', path=where,
-                                  hint='Use a YAML list of hook names.') from error
-        try:
-            return tuple(self._require_hook(stage, name) for name in names)
+            return tuple(self._bind_hooks(stage, names, field=field))
         except DiagnosticError as error:
-            error.field = f'build.{field}'
             error.at(where)
             raise
 
@@ -178,7 +173,7 @@ class WorkspaceEngine(RenderEngine):
     def _workspace_options(self, source):
         """Resolve output settings and queue names without scheduling any work."""
         where = str(source.path)
-        options = build_options(source.params, where)
+        options = build_options(source.params, where, report=self._diagnose)
         options['post-render'] = self._hook_queue(source.params, where, 'post-render')
         # Isolated byte renders can read a historical input whose publication
         # extensions are no longer installed in the host workspace.

@@ -23,6 +23,6 @@ To implement a different policy, register `@renderer.write("Table.results", key=
 typeast inspect pipeline manuscript/main.md --final --explain "Table" --json
 ```
 
-Query `Table` to see the table before and after a rule sets `custom-style`. Compare `explain_post_parse` with `explain` to check whether `table-header` won and read its `reason`. The `--final` option runs AST callbacks and stops after planning Write and Layout.
+Query `Table` to compare the same table before and after a rule sets `custom-style`. In `explain_post_parse` and `explain`, look for the `selected` flag and the `reason` for each candidate. A preview tie gives each leading candidate `reason: equal_priority` with no winner for that key. Check `warnings` in the default preview. With `--final`, a tie on the final tree appears in `diagnostics`. Run `render` to test the actual Word table header.
 
 Editing attributes on the original Table keeps its `ctx.local` available to Write. Returning `deepcopy(ctx.node)` copies the attributes, so the same rule can match the new table with empty local state. Check `post_parse_index` for object continuity. It is `null` for a new object.

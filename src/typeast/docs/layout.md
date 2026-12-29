@@ -83,7 +83,7 @@ A pure function can compute `writes` from the local parameters. Preview and rend
 
 On one scope chain, matching paths or parent and child paths trigger `layout_conflict`. For example, `header` conflicts with `header.style`, while `header.content` and `header.style` can coexist. Sibling scopes are independent. Depending on settings, `page-layout` declares `header.content`, `header.style`, `footer` and `page-numbering`. Undeclared writes bypass static checks. Declarations do not restrict native object access.
 
-Use `typeast inspect renderer layout::page-layout` to see declared paths or `dynamic`. Run `typeast inspect pipeline entry.md --explain .page-layout --json` to preview matches and layout targets.
+Run `typeast inspect renderer layout::page-layout` to see declared paths or `dynamic`. Use `typeast inspect pipeline entry.md --explain .page-layout --json` to preview the matched scopes. A preview `layout_conflict` appears in `warnings` and both declarations stay visible. Invalid Layout parameters go into `diagnostics` and fail the inspection. With `--final`, an overlap on the transformed tree also fails. Check `coverage.planned` before assuming any native Layout code ran.
 
 ## Sections and page breaks
 

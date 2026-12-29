@@ -23,6 +23,6 @@ docx:
 typeast inspect pipeline manuscript/main.md --final --explain "Table" --json
 ```
 
-选择 `Table` 可以看到规则加上 `custom-style` 前后的同一张表。对照 `explain_post_parse` 和 `explain`，查看 `table-header` 是否入选以及 `reason`。`--final` 会执行 AST 回调，止于 Write 和 Layout 规划。
+查询 `Table` 可以对照设置 `custom-style` 前后的同一张表。在 `explain_post_parse` 和 `explain` 中查看候选的 `selected` 和 `reason`。预览中若最高优先级并列，相应候选会标为 `reason: equal_priority`，这个键没有胜出者。默认预览请查看 `warnings`。加上 `--final` 后，最终 AST 上的并列冲突记入 `diagnostics`。要验证实际的 Word 表头效果，请运行 `render`。
 
 在原 Table 上修改属性，后续 Write 还能读取该表的 `ctx.local`。返回 `deepcopy(ctx.node)` 后，新表可凭复制的属性命中同一规则，但局部状态为空。用 `post_parse_index` 检查是否保留了原对象，新对象的值为 `null`。

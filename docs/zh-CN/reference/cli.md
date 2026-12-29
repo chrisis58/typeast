@@ -111,7 +111,7 @@ typeast parse manuscript/main.md --json
 
 `inspect pipeline` 在匹配规则时还可能报告 Layout 声明回调的错误。运行 `render` 或 `publish` 时，`defer` 表示延迟回调或最终 AST 校验失败，`invalid_docx` 表示 [DOCX 包校验](../extending/word-and-postprocess#docx-integrity)失败。Python 调用方可捕获 `typeast.DiagnosticError`，通过 `as_dict()` 读取诊断字段，通过 `__cause__` 查看原始异常。
 
-使用 `--input git:HEAD~1` 时，结合[输入版本标识](./build-report#input-diagnostics)和工作区相对路径定位文件。Plain 与 Rich 都会显示版本。`parse --json` 和 `inspect pipeline --json` 将来源写入 `diagnostics[].input`。发布时，`baseline` 标记表示出错的是 `git-review` 使用的审阅基线。
+使用 `--input git:HEAD~1` 时，结合[输入标识](./build-report#input-diagnostics)和工作区相对路径定位。Plain 与 Rich 诊断会显示版本。在 JSON 中查看 `diagnostics[].input`，管线预览还可查看 `warnings[].input`。发布时，`baseline` 标明错误来自 `git-review` 打开的审阅基线。
 
 ## 构建进度
 
@@ -220,6 +220,37 @@ typeast inspect pipeline manuscript/main.md --profile draft --json
 
 选择器在两棵树上独立查询。先看 `explain_post_parse` 的 `final_index`，再看 `explain` 的 `post_parse_index`。索引指向另一棵树里的同一对象，即使其类名已经变化、无法再命中查询。`null` 表示该对象被移除或为新建。不能用相同序号或 ID 推断[局部状态](../extending/renderer#node-lifetime)是否延续。实际的 DOCX 回调见[构建报告](./build-report)。
 
+### 如何判断管线检查结果 {#inspection-diagnostics}
+
+运行 `typeast inspect pipeline manuscript/main.md --json` 检查入口并预览规则匹配。若要在构建实际使用的 AST 上核实警告，保持输入、profile 和覆盖参数不变，运行 `typeast inspect pipeline manuscript/main.md --final --json`。需要变换后的 AST 时，可以直接使用 `--final`。
+
+| 检查项 | 默认预览 | `--final` |
+| --- | --- | --- |
+| 同一规则键的最高优先级并列（`rule_conflict`） | 警告。该键没有胜出者，其他键照常匹配 | `pre-render` 后选择 Transform，或 `defer` 后选择 Write 和 Layout 时若有冲突，报错 |
+| Layout 写入目标重叠（`layout_conflict`） | 警告。`layouts` 保留双方声明 | 最终 AST 上的写入目标重叠时报错 |
+| 队列或来源参数无效、Write 目标不受支持、Layout 校验器报错 | 错误 | 错误 |
+| 互斥分节标记重叠、Layout 只覆盖节的一部分 | 尚未执行分节标记 | 检查最终 AST 中保留的分节标记和可见内容范围 |
+
+Transform 可能移除引起冲突的 class，也可能添加 class 引入新冲突。回调主动抛出的诊断始终视为错误，即使用了同名的冲突代码。`--explain` 只筛选匹配解释，检查仍覆盖整个入口。
+
+加上 `--json` 时，结合退出码读取 stdout 中的一个 JSON 对象。Plain 和 Rich 格式把警告和错误写到 stderr。
+
+- **0** 表示 `ok: true`。即使 `diagnostics` 为空，也要查看 `warnings`。
+- **1** 表示 `ok: false`。逐项查看 `diagnostics` 和已有的 `warnings`。相互独立的队列项、来源参数和节点匹配问题会一起报告。例如，Write 规则并列时，仍可检查另一节点是否覆盖完整的节。若分节边界本身无效，则跳过依赖该边界的检查。Parser 或 AST 回调失败时，依赖它的步骤停止执行，不会重试。
+- **2** 表示 `invalid_arguments`。先修正命令行，此时检查尚未开始。
+
+下面是默认预览成功时的 `coverage` 对象。
+
+```json
+{
+  "executed": ["init", "load", "pre-parse", "parse", "post-parse"],
+  "planned": ["pre-render", "transform", "defer", "docx", "write", "layout",
+              "post-render", "pre-publish", "publish", "post-publish"]
+}
+```
+
+`executed` 按顺序列出已完成的步骤，包括已经过的空队列。其中 `parse` 表示解析器和首次 AST 扫描。已安排的回调见 `queues`，Transform 实际调用次数见 `transforms`。加上 `--final` 后，`pre-render`、`transform`、`defer` 移至 `executed`，仅规划的步骤从 `docx` 开始。退出码为 1 时，`executed` 截止到最后一个已完成的步骤。此时无法给出可用计划，`planned` 为空。检查成功仍需通过实际构建验证 DOCX 原生操作和 Word 自动化。
+
 ### 如何阅读 Rich 视图
 
 `inspect hooks` 按阶段列出已注册的 Hook。Word 列的 **Yes** 表示该 Hook 声明需要桌面 Word。窄终端中，摘要会移到名称下方。按名称查询时，终端会渲染包内 Markdown 帮助并高亮代码示例。
@@ -234,6 +265,8 @@ typeast inspect pipeline manuscript/main.md --profile draft --json
 
 | 字段 | 含义 |
 | --- | --- |
+| `coverage.executed`、`coverage.planned` | 已完成的步骤和发布计划中尚未执行的步骤 |
+| `warnings`、`diagnostics` | 预览冲突和阻断错误。优先级并列时查看 `match.key`，Transform 冲突还可查看 `match.when`。 |
 | `config`、`source`、`profile`、`plugins`、`pandoc` | 配置文件、入口路径、选中 profile、插件工厂与 Pandoc 版本 |
 | `requested_parser`、`parser`、`classes` | 显式选择的解析器、实际解析器及入口类名 |
 | `queues` | 入口合并后的六个阶段有效队列 |

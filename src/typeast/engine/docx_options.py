@@ -60,23 +60,21 @@ def check_keys(options, path, extra_keys):
                               hint='Check the spelling and the installed layout rules.')
 
 
-def check_docx_parameters(options, path, extra_keys):
-    """Read only cheap values. Do not convert style trees or open a reference document."""
-    check_keys(options, path, extra_keys)
-    for key, value in options.items():
-        field = 'docx.' + key
-        try:
-            if key in ('styles', 'defaults', 'grid', 'typography'):
-                metadata_mapping(value, field)
-            elif key == 'page-size':
-                page_size(to_meta(value))
-            elif key == 'compress-images':
-                compress_images(to_meta(value))
-            elif key == 'margin-cm':
-                positive(to_meta(value), field)
-            elif key in ('header-distance-cm', 'footer-distance-cm'):
-                numeric(to_meta(value), field, zero=True)
-            elif key == 'reference-doc':
-                text_value(to_meta(value), field)
-        except ValueError as error:
-            raise DiagnosticError('invalid_docx_option', str(error), path=path, field=field) from error
+def check_docx_option(key, value, path):
+    """Read one cheap value without converting styles or opening a reference document."""
+    field = 'docx.' + key
+    try:
+        if key in ('styles', 'defaults', 'grid', 'typography'):
+            metadata_mapping(value, field)
+        elif key == 'page-size':
+            page_size(to_meta(value))
+        elif key == 'compress-images':
+            compress_images(to_meta(value))
+        elif key == 'margin-cm':
+            positive(to_meta(value), field)
+        elif key in ('header-distance-cm', 'footer-distance-cm'):
+            numeric(to_meta(value), field, zero=True)
+        elif key == 'reference-doc':
+            text_value(to_meta(value), field)
+    except ValueError as error:
+        raise DiagnosticError('invalid_docx_option', str(error), path=path, field=field) from error

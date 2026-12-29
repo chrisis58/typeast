@@ -66,6 +66,30 @@ output_path = publish(
 - `inspect_pipeline(source, *, explain=None, final=False, config=None, profile=None, overrides=None, output=None, input=None, skip_hooks=())` 默认预览 `post-parse` 后的匹配。`final=True` 还会执行 `pre-render`、Transform 和 `defer`，插件可能有副作用。`plan["transforms"]` 汇总实际调用，`plan["sections"]` 列出最终树上保留的 [`ctx.section.mark()` 请求](/zh-CN/builtins/section)，`plan["rules"]` 是最终 Write 和 Layout 计划。指定 `explain` 后，比较 `plan["explain_post_parse"]` 和 `plan["explain"]` 即可追踪同一节点。详见[查询字段](./cli#inspect-final)。
 - **`inspect_extensions(kind=None, *, name=None, config=None, builtins=False, lang="en")`** — 查询扩展目录和包内帮助。用 `inspect_extensions("renderer")["renderer"]` 列出三个阶段的声明。指定 `name` 后，`detail["stage"]` 给出所属阶段。可以传入 `name="write::keep-together"` 等完整标识，也可使用无歧义的短名。查询 Renderer 时，`detail["identifier"]` 始终返回完整标识。详见[查询规则](./cli#renderer-identifiers)。
 
+### 读取管线检查结果 {#inspection-diagnostics}
+
+`inspect_pipeline()` 成功时返回计划。`warnings` 列表以字典形式给出可能的冲突。要核实实际匹配，传入 `final=True`。[阶段记录](./cli#inspection-diagnostics)区分已完成与仅规划的步骤，已完成的队列可以为空。
+
+失败时捕获第一个 `DiagnosticError`。它的 `related` 元组保存其他相互独立的错误，`warnings` 保存已有的预览警告。每一项都是 `DiagnosticError`，可分别调用 `as_dict()`。`error.coverage` 记录检查失败前已完成的步骤。如果在执行前的准备工作中失败，它可能为 `None`。
+
+```python
+from typeast import DiagnosticError
+from typeast.workspace import inspect_pipeline
+
+try:
+    plan = inspect_pipeline("manuscript/main.md", explain="Table")
+except DiagnosticError as error:
+    for issue in (error, *error.related):
+        print(issue.code, issue.path, issue.field)
+    for warning in error.warnings:
+        print(warning.code, warning.match)
+    raise
+else:
+    print(plan["coverage"]["executed"], plan["coverage"]["planned"])
+    for warning in plan["warnings"]:
+        print(warning["code"], warning["match"])
+```
+
 ### 扩展参数与文档输入
 
 用 `overrides={"params": {"hook": {"git-review": {"base": "HEAD~1"}}}}` 设置 Hook 参数，用 `input="git:HEAD"` 选择目标版本。若要跳过该 Hook，使用 `skip_hooks={"git-review"}` 并省略相应的参数覆盖。选择输入与发布队列彼此独立。`inspect_extensions("inputs", name="git")` 可查询输入提供器。

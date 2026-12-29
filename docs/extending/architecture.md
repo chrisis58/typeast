@@ -18,7 +18,7 @@ The unboxed symbols represent data. Solid borders mark the pipeline stages. The 
 | **RENDER** | Run `pre-render`, check changed parameters, execute Transform and deferred callbacks. Match Write and Layout on the final AST. Pandoc processes citations and generates the DOCX. Apply styles, run Write, establish sections, run Layout, then `post-render`. | `typeast render` writes an intermediate DOCX. |
 | **PUBLISH** | Run `pre-publish`, publish the DOCX and report under the output lock, then run `post-publish` with real paths. | `typeast publish` completes publication. |
 
-`inspect pipeline` adds a rule preview after `post-parse`. [`inspect pipeline --final`](../reference/cli#inspect-final) runs the AST callbacks and plans Write and Layout on the final tree. Neither query writes a DOCX. A Transform can change a match, so the build never uses a preview as a required step.
+`inspect pipeline` reuses the steps through `post-parse`, then previews rule matches. [`--final`](../reference/cli#inspection-diagnostics) continues through the AST callbacks and plans Write and Layout. Both modes record completed steps in `coverage.executed` and leave DOCX work in `coverage.planned`. Only a preview can treat a potential selection conflict as a warning. Inspection collects independent findings until the next step would require invalid input. A build selects rules on the tree it actually uses and stops on its first error.
 
 The template loader recognizes opening YAML directly. The [built-in parser](/builtins/composable-markdown) handles the Markdown dialect, HTML conversion and joint parsing of multiple files. A workspace checks Pandoc availability at INIT and uses Pandoc to write DOCX.
 

@@ -111,7 +111,7 @@ For a rule or deferred callback failure, [`origin`](./build-report#rule-origin) 
 
 `inspect pipeline` can report errors in Layout declarations while planning matches. During `render` or `publish`, the `defer` stage identifies deferred work or final AST validation. `invalid_docx` indicates a failed [DOCX package check](../extending/word-and-postprocess#docx-integrity). In Python, catch `typeast.DiagnosticError`, use `as_dict()` for the diagnostic and inspect `__cause__` for the original exception.
 
-For `--input git:HEAD~1`, pair the [input identity](./build-report#input-diagnostics) with the workspace-relative path. Plain and Rich errors display the revision. In `parse --json` or `inspect pipeline --json`, read `diagnostics[].input`. During `publish`, `baseline` identifies errors in the revision opened by `git-review`.
+For `--input git:HEAD~1`, pair the [input identity](./build-report#input-diagnostics) with the workspace-relative path. Plain and Rich diagnostics display the revision. In JSON, read `diagnostics[].input` and, for a pipeline preview, `warnings[].input`. During `publish`, `baseline` identifies errors in the revision opened by `git-review`.
 
 ## Build progress
 
@@ -220,6 +220,37 @@ By default, `inspect pipeline` previews rules after `post-parse`. If a Transform
 
 The selector runs independently on each tree. Read `final_index` in `explain_post_parse` and `post_parse_index` in `explain`. Each points to the same object in the other tree, even if it changed classes and no longer matches the query. A `null` indicates a removed or new object. Matching IDs or positions alone cannot establish [state continuity](../extending/renderer#node-lifetime). See the [build report](./build-report) for actual DOCX calls.
 
+### Interpret inspection results {#inspection-diagnostics}
+
+Run `typeast inspect pipeline manuscript/main.md --json` to check the entry and preview rule matches. To check a warning against the tree the build uses, run `typeast inspect pipeline manuscript/main.md --final --json` with the same input, profile and overrides. You can go straight to `--final` when you need the transformed tree.
+
+| Finding | Default preview | `--final` |
+| --- | --- | --- |
+| Equal priority for one rule key (`rule_conflict`) | Warning. No winner for that key. Other keys still resolve. | Error when selecting Transform after `pre-render` or Write and Layout after `defer` |
+| Overlapping Layout write targets (`layout_conflict`) | Warning. Both declarations remain in `layouts`. | Error if the writes overlap on the final tree |
+| Invalid queue, source parameters, unsupported Write target or failed Layout validator | Error | Error |
+| Overlapping exclusive section marks or a Layout cutting through a section | No Transform marks yet | Checks the surviving marks and visible ranges in the final AST |
+
+A Transform might remove a class that caused a tie, or add one that creates a tie. A callback that raises a diagnostic always fails inspection, even if it uses a conflict code. `--explain` filters the match explanation. Inspection still checks the entire entry.
+
+With `--json`, check the exit code and read one object from stdout. In plain and Rich output, warnings and errors go to stderr.
+
+- **0** — `ok: true`. Read `warnings` even when `diagnostics` is empty.
+- **1** — `ok: false`. Read **all** `diagnostics` and any `warnings`. Typeast checks independent queue entries, source parameters and node matches together. For example, a Write tie does not prevent checking another node’s section coverage. An invalid section boundary makes that check unreliable. A failing parser or AST callback stops dependent work without a retry.
+- **2** — `invalid_arguments`. Correct the invocation first. No inspection has started.
+
+The `coverage` object below comes from a successful default preview.
+
+```json
+{
+  "executed": ["init", "load", "pre-parse", "parse", "post-parse"],
+  "planned": ["pre-render", "transform", "defer", "docx", "write", "layout",
+              "post-render", "pre-publish", "publish", "post-publish"]
+}
+```
+
+`executed` lists completed steps in order, including empty queues. In this list, `parse` means the parser and initial AST scan. See `queues` for scheduled callbacks and `transforms` for actual Transform counts. With `--final`, `pre-render`, `transform` and `defer` move into `executed`. `docx` starts the remaining plan. On exit 1, `executed` ends at the last completed step and `planned` is empty because there is no usable plan. A successful inspection cannot verify native DOCX operations or Word automation.
+
 ### Reading the Rich views
 
 `inspect hooks` groups registered hooks by stage. A **Yes** in the Word column means the hook declares a desktop Word requirement. Narrow terminals stack summaries under the names. Select a name to read the bundled Markdown help with highlighted examples.
@@ -234,6 +265,8 @@ The selector runs independently on each tree. Read `final_index` in `explain_pos
 
 | Field | Meaning |
 | --- | --- |
+| `coverage.executed`, `coverage.planned` | Completed steps and steps that remain in the publication plan |
+| `warnings`, `diagnostics` | Preview conflicts and blocking errors. For selector ties, read `match.key` and, for Transform, `match.when`. |
 | `config`, `source`, `profile`, `plugins`, `pandoc` | Configuration path, entry path, active profile, plugin factories, Pandoc version |
 | `requested_parser`, `parser`, `classes` | Explicit parser if any, resolved parser and entry classes |
 | `queues` | Effective entry queues for all six hook stages |

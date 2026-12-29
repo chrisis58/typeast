@@ -20,6 +20,8 @@ Use Python 3.10+ and `{{ cookiecutter._typeast_requirement }}`. If you ran `init
 
 For scripts, add `--json` to `init`, `parse` or `inspect`. Read the single JSON object on stdout even when the command fails. Exit code `2` with `invalid_arguments` means you need to correct the command line.
 
+{% if cookiecutter.starter == 'plugin' %}In a consuming workspace, run `typeast inspect pipeline entry.md --json` with its actual entry path.{% else %}To check the plan, run `uv run typeast inspect pipeline manuscript/main.md --json`.{% endif %} Read `coverage.executed` and `coverage.planned` to see how far inspection went. Preview conflicts in `warnings` can change after Transform. Add `--final` to check them on the transformed tree. This runs AST callbacks and leaves DOCX creation to the build. If inspection fails, review all `diagnostics` together.
+
 ### uv (recommended)
 
 ```sh

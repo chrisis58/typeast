@@ -62,12 +62,14 @@ def _format_argument(command, *, inherit=False):
                          help='Display results using Rich on terminals or plain text when redirected by default')
 
 
-def _error(args, error):
+def _error(args, error, *, warning=False):
     if use_rich(args.format, sys.stderr):
         from ._rich_output import print_error
-        print_error(console_for(sys.stderr), error, title=args.command.capitalize() + ' failed')
+        title = 'Preview warning' if warning else args.command.capitalize() + ' failed'
+        print_error(console_for(sys.stderr), error, title=title, warning=warning)
     else:
-        print(f'Error: {error}', file=sys.stderr)
+        label = f'Preview warning [{error.code}]' if warning else 'Error'
+        print(f'{label}: {error}', file=sys.stderr)
         if isinstance(error, DiagnosticError) and (error.match or error.origin) and error.hint:
             print(f'Hint: {error.hint}', file=sys.stderr)
 
@@ -118,11 +120,13 @@ def _query(args):
         return dict(source=str(path), profile=profile)
     from .inspection import _pipeline_plan, inspect_extensions
     if args.kind == 'pipeline':
-        plan, word_steps = _pipeline_plan(args.source, config=args.config, profile=args.profile,
-                                          output=args.output, explain=args.explain, final=args.final,
-                                          **_runtime_options(args))
+        plan, word_steps, warnings = _pipeline_plan(
+            args.source, config=args.config, profile=args.profile, output=args.output,
+            explain=args.explain, final=args.final, **_runtime_options(args))
         if not args.json:
             plan['word_steps'] = word_steps
+            for warning in warnings:
+                _error(args, warning, warning=True)
         return plan
     return inspect_extensions(args.kind, name=getattr(args, 'name', None),
                               config=args.config, builtins=args.builtins, compact=args.json, lang=args.lang)
@@ -133,8 +137,12 @@ def _query_name(command, kind):
 
 
 def _write_json(command, *, result=None, error=None):
-    payload = dict(schema_version=CLI_SCHEMA_VERSION, command=command, ok=error is None,
-                   diagnostics=[error.as_dict()] if error is not None else [])
+    payload = dict(schema_version=CLI_SCHEMA_VERSION, command=command, ok=error is None, diagnostics=[])
+    if error is not None:
+        payload['diagnostics'] = [item.as_dict() for item in (error, *error.related)]
+        if error.coverage is not None:
+            payload['coverage'] = error.coverage
+            payload['warnings'] = [item.as_dict() for item in error.warnings]
     if result is not None:
         payload.update(result)
     text = json.dumps(payload, ensure_ascii=False) + '\n'
@@ -165,10 +173,15 @@ def _run_query(args):
             code = 'io_error' if isinstance(error, OSError) else 'validation_error'
             error = DiagnosticError(code, str(error) or type(error).__name__, path=path,
                                     hint='Check workspace settings, template metadata and plugin declarations.')
+        if command == 'inspect pipeline' and error.coverage is None:
+            error.coverage = dict(executed=[], planned=[])
         if args.json:
             _write_json(command, error=error)
         else:
-            _error(args, error)
+            for item in (error, *error.related):
+                _error(args, item)
+            for warning in error.warnings:
+                _error(args, warning, warning=True)
         raise SystemExit(1) from None
     if args.json:
         _write_json(command, result=result)
@@ -266,11 +279,13 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
         catalog.add_argument('--builtins', action='store_true', default=argparse.SUPPRESS, help='Skip workspace plugins')
         catalog.add_argument('--lang', choices=languages, default=argparse.SUPPRESS, help=language_help)
         catalog.add_argument('--json', action='store_true', default=argparse.SUPPRESS)
-    plan = kinds.add_parser('pipeline', help='Inspect a publication plan after post-parse or on the final AST')
+    plan = kinds.add_parser('pipeline', help='Preview a publication plan after post-parse or inspect the final AST',
+                            description='Preview rule matches and report independent diagnostics. '
+                                        'Preview conflicts are warnings. Use --final to confirm them before DOCX writing.')
     _format_argument(plan, inherit=True)
     _document_arguments(plan, config_default=argparse.SUPPRESS)
     plan.add_argument('--final', action='store_true',
-                      help='Run pre-render, Transform and defer to plan Write and Layout without creating a DOCX')
+                      help='Run pre-render, Transform and defer, then check Write and Layout matches without creating a DOCX')
     plan.add_argument('--explain', metavar='SELECTOR',
                       help='Explain matching and overridden rules. With --final, compare post-parse and final nodes')
     plan.add_argument('--json', action='store_true', default=argparse.SUPPRESS)

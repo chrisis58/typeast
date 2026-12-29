@@ -52,7 +52,9 @@ tree = WorkspaceEngine(Path.cwd(), source).parse(source)
 
 选择一条构建命令即可。每次调用都只执行一次前面的阶段。`typeast parse` 不生成 DOCX，也不预览规则。
 
-用 `typeast inspect pipeline manuscript/main.md --explain "Div.example"` 预览 `post-parse` 后的匹配。加上 `--final --json` 后，查询还会执行 `pre-render`、Transform 和延迟回调，插件可能产生副作用。`explain_post_parse` 保留预览，`explain` 显示最终 AST 上的 Write 和 Layout 候选。查询不生成 DOCX。
+用 `typeast inspect pipeline manuscript/main.md --explain "Div.example" --json` 预览 `post-parse` 后的匹配。`coverage.executed` 列出已完成的步骤，`coverage.planned` 列出仅做规划的步骤。同一规则键的优先级冲突（`rule_conflict`）和 Layout 写入范围重叠（`layout_conflict`）可能随 AST 变化而消失。预览把这两类冲突列在 `warnings` 中，仅有警告时命令成功。
+
+加上 `--final` 会执行 `pre-render`、Transform 和延迟回调，插件可能产生副作用。成功时可对照 `explain_post_parse` 与 `explain` 中最终 AST 上的 Write 和 Layout 候选。两种模式都不生成 DOCX，也不执行原生回调。失败时请逐项查看 `diagnostics`。Typeast 会汇总相互独立的错误，在依赖无效输入的步骤前停止。
 
 ## Frontmatter 与文档字段
 
