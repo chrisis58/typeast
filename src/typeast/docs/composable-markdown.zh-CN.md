@@ -247,6 +247,33 @@ blocks
 
 静态检查接口 `typeast.read_source_parameters(source)` 和构建管线共用参数加载器。两者都先处理外层 Div，再进入子节点。嵌套的 `typeast.context.source` 相对于上层来源文件解析。内层 Div 重复声明参数时，`invalid_params` 会指向该来源文件。离开 Div 后，同级节点恢复使用上层来源。`.compose` 链接仍相对于实际写有链接的 Markdown 文件解析。
 
+### 构建前检查资源来源
+
+将以下示例保存为 `main.md`。第一个链接位于 `parts/intro.md` 的作用域内。离开 Div 后，第二个链接的来源恢复为 `main.md`。
+
+```markdown
+::: {.example label="draft"}
+~~~typeast-params
+typeast: {context: {source: parts/intro.md}}
+~~~
+
+[数据](data.csv)
+
+:::
+
+[概览](overview.md)
+```
+
+```python
+from typeast import read_source
+
+view = read_source("main.md")
+for hit in view.select("Image, Link"):
+    print(hit.path.name, hit.node["c"][2][0], hit.meta.get("label"))
+```
+
+依次输出 `intro.md data.csv draft` 和 `main.md overview.md None`。链接目标保留原文。`view.parameters` 返回入口和局部声明，重复查询同一视图会复用已读取的树和作用域。用 `hit.meta.inject(...)` 读取继承值，或用 `hit.meta_for("transform", "note").param("level")` 在不执行规则的情况下检查规则参数。
+
 ## HTML 与资源路径
 
 独立成段的 HTML 图片会转换为包含 `Image` 的段落。下面的图片在 AST 中宽度为 `6cm`，HTML 预览仍可使用 `320` 像素。
@@ -266,6 +293,7 @@ blocks
 | 任务 | API |
 | --- | --- |
 | 读取一段 Markdown 字符串 | `typeast.builtins.parse_markdown(text, directory)` 返回 Pandoc 文档，并转换支持的 HTML。它不会加载模板，所以 `.compose` 链接仍是 `Link`。 |
+| 查找节点的作用域 | `typeast.read_source(source, tree).select("Image, Link")` 为每个匹配项提供 `node`、`path` 和 `meta`。省略 `tree` 时只读取一次 Markdown 正文，提供已有树时完全跳过 Pandoc。 |
 | 读取单个源文件的参数 | `typeast.read_source_parameters(source)` 按顺序返回文件和局部 Div 的 `(路径, 参数字典)`。默认调用内置 Markdown 读取器。已有正文的 AST 时，用 `read_source_parameters(source, tree)` 即可跳过 Pandoc 调用。读取时保留参数块和组合链接，不创建渲染索引，也不运行构建回调。 |
 | 解析整份原稿 | 用 `engine.parse(source)` 加载入口并调用选中的解析器，查看组合后的块。 |
 | 在自定义解析器里解析一个子模板 | 先调用 `child = ctx.load_template("parts/method.md")`，再调用 `ctx.parse(child)`。子模板使用自己的解析器，自己的构建队列不会执行。 |

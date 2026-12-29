@@ -145,6 +145,31 @@ with output.open("xb") as stream:
 - **`engine.active_style_sets`** — 样式解析后实际激活的样式集名称集合。
 - `engine.parse(source)` 返回执行 AST Hook 前的组合 AST。`engine.render(source)` 返回执行 Transform 后的 AST。调用 `render_docx(...)` 时才执行原生 Write 和 Layout 回调。
 
+### 查找节点及其来源文件 {#read-source}
+
+检查图片、链接等节点时，用 `read_source(source, tree=None, *, engine=None, profile=None, overrides=None)` 同时读取 AST 和作用域。该函数一次解析[源文件参数](#source-parameters)，返回 `SourceView`。在同一个视图上多次查询，无需重新加载 YAML 或再次启动 Pandoc。
+
+```python
+from typeast import read_source
+
+view = read_source("manuscript/main.md")
+for hit in view.select("Image, Link"):
+    target = hit.node["c"][2][0]
+    print(hit.path, target, hit.meta.get("label"))
+
+entry, *local = view.parameters
+```
+
+- `view.tree` 是 Pandoc 文档。传入已有的树即可完全跳过 Pandoc。入口字段取自模板，读取过程保留模板和 AST 原样。
+- `view.select(selector)` 按文档顺序返回 `SourceMatch` 列表，与 `typeast.select(view.tree, selector)` 共用[选择器语法](../extending/rules)。`:root` 匹配文档，`*` 匹配其内容节点。一个节点命中多个分支时只返回一次。
+- `hit.node` 是原节点。`hit.path` 是当前作用域的绝对来源路径，已处理局部 `typeast.context.source`。只有 ID 或类名的普通 Div 沿用外层作用域。请将查询中的树视为只读，修改后重新读取。
+- `hit.meta` 提供普通字段，`hit.meta.inject("theme.ink", default=None)` 读取继承值。检查具体规则时，`hit.meta_for("transform", "note").param("level")` 按该规则的命名空间默认值和局部覆盖规则取值。查询不检查注册情况，也不判断规则是否会执行。
+- `view.parameters` 与 `read_source_parameters(...)` 返回相同的独立声明对。视图只在树之外保留入口和局部参数作用域，无需创建渲染节点索引。
+
+只传 Markdown 文件时，查询针对原始正文。开头的 `typeast-params` 块仍是 `CodeBlock`，前置元数据中的 `classes` 不会额外生成容器。`.compose` 保留为链接。即使 `typeast.context.source` 改变了 `hit.path`，组合目标仍相对于实际写有链接的文件解析。
+
+要检查组合结果，可在相同配置下把 `engine.parse(source)` 返回的内存对象作为 `tree` 传入。源文件 Hook 和组合只在显式调用 `parse()` 时执行。同一文件的每次插入都有独立作用域。手工构造 AST 时，重复插入带参数的 Div 要用 `deepcopy` 复制节点，复用同一个对象会触发 `ambiguous_node`。
+
 ### 不执行构建，直接读取源文件参数 {#source-parameters}
 
 逐文件检查 Markdown 时，使用 `read_source_parameters(source, tree=None, *, engine=None, profile=None, overrides=None)`。例如，按每份来源文件所在的目录解析参考文献库路径。
@@ -218,8 +243,8 @@ headers = select(tree, "Header")
 
 - **装饰器** `input_provider`、`parser`、`transform`、`write`、`layout`、`pre_parse`、`post_parse`、`pre_render`、`post_render`、`pre_publish`、`post_publish`
 - **选项与样式** `CliOption`、`Metadata`、`BuildInput`、`StyleSpec`、`StyleSet`、`LayoutTarget`
-- **上下文与结果** `Template`、`ParserContext`、`TransformContext`、`WriteContext`、`LayoutContext`、`PreParseContext`、`PostParseContext`、`PreRenderContext`、`PostRenderContext`、`PrePublishContext`、`PostPublishContext`、`PostPublishResult`、`DiagnosticError`、`ProgressEvent`
-- **引擎与辅助函数** `RenderEngine`、`RenderPipeline`、`render_docx`、`read_source_parameters`、`select`、`plain`、`resource_path`、`image_target`
+- **上下文与结果** `Template`、`SourceView`、`SourceMatch`、`ParserContext`、`TransformContext`、`WriteContext`、`LayoutContext`、`PreParseContext`、`PostParseContext`、`PreRenderContext`、`PostRenderContext`、`PrePublishContext`、`PostPublishContext`、`PostPublishResult`、`DiagnosticError`、`ProgressEvent`
+- **引擎与辅助函数** `RenderEngine`、`RenderPipeline`、`render_docx`、`read_source`、`read_source_parameters`、`select`、`plain`、`resource_path`、`image_target`
 - **组合辅助**（`typeast.builtins`）：`assemble(ctx, children)`
 - **Word 排版辅助**（`typeast.workspace.word`）：`AppliedWordLayout(data)`
 - **DOCX XML 差异对比**（`typeast.builtins.hooks.docx_diff`）：`compare_docx(baseline_bytes, target_bytes, base_label="baseline", deletions="comments")`

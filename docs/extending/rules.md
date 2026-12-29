@@ -145,6 +145,8 @@ Transform, Write and Layout share the following rule API. The two RENDER Hooks r
 
 `ctx.root` is the document scope and `ctx.root.node` is the document. The standalone `typeast.select(tree, selector)` also considers the supplied root. Results contain the original mutable nodes.
 
+For a static check, [`read_source(source, tree).select(selector)`](../reference/python-api#read-source) pairs each selected node with its source path and metadata without running rules.
+
 For a private option, Typeast starts with the entry’s defaults, including runtime overrides. It merges outer `params` from the outside in, then the current source’s or Div’s shorthand fields, then its own `params.<stage>.<name>`. A nested `label="Local"` wins over a parent’s default label. Unchanged settings such as `size` still come from the parent.
 
 ### Replacing and copying nodes {#node-lifetime}

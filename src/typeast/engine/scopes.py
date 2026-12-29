@@ -74,9 +74,7 @@ class Scopes:
         # Previous frames keep the original objects alive. Only object identity carries state.
         key = id(node)
         if key in self.frames:
-            raise DiagnosticError('ambiguous_node', 'A node occurs twice. Use deepcopy for another occurrence.',
-                                  path=fields.path, field='blocks',
-                                  hint='Each occurrence needs its own node objects and starts with empty local state.')
+            raise DiagnosticError.ambiguous_node(fields.path)
         old = previous.frames.get(key) if previous else None
         frame = NodeScope(node, parent, fields, len(self.frames), old)
         self.frames[key] = frame

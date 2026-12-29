@@ -187,8 +187,16 @@ class Cursor:
 
     def select(self, selector):
         """Return a snapshot of descendant nodes, preserving the outer ancestry."""
+        return [frame.node for frame in self.matching(selector)]
+
+    def matching(self, selector, *, include_self=False):
+        """Keep the ancestor chain available to callers that need the match's context."""
         pattern = compile_selector(selector)
-        return [frame.node for frame in self.descendants() if pattern.score(frame) is not None]
+        if include_self and pattern.score(self) is not None:
+            yield self
+        for frame in self.descendants():
+            if pattern.score(frame) is not None:
+                yield frame
 
     def descendants(self):
         for node in children(self.contents):
@@ -200,7 +208,4 @@ class Cursor:
 def select(value, selector):
     """Query a Pandoc document, list of blocks or individual node, including the supplied root."""
     root = Cursor(value if isinstance(value, dict) and 'blocks' in value else {'blocks': value})
-    result = root.select(selector)
-    if root.matches(selector) and value is root.node:
-        result.insert(0, value)
-    return result
+    return [frame.node for frame in root.matching(selector, include_self=value is root.node)]

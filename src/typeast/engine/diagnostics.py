@@ -26,6 +26,12 @@ class DiagnosticError(ValueError):
         super().__init__(message)
 
     @classmethod
+    def ambiguous_node(cls, path):
+        return cls('ambiguous_node', 'A node occurs twice. Use deepcopy for another occurrence.',
+                   path=path, field='blocks',
+                   hint='Each occurrence needs its own node objects and starts with empty local state.')
+
+    @classmethod
     def template_cycle(cls, paths):
         chain = ' -> '.join(map(str, paths))
         error = cls('template_cycle', f'Circular template reference: {chain}', path=paths[-1],

@@ -83,7 +83,7 @@ import sys
 
 sys.modules["typeast.builtins"] = None
 sys.modules["pypandoc"] = None
-from typeast import RenderPipeline, Template, parser, read_source_parameters
+from typeast import RenderPipeline, Template, parser, read_source, read_source_parameters
 
 @parser("literal")
 def literal(ctx):
@@ -95,6 +95,9 @@ original = path.read_text(encoding="utf-8")
 assert Template.load(path).body == original
 tree = RenderPipeline(literal).parse(path)
 assert read_source_parameters(path, tree) == ((path, {}),)
+view = read_source(Template.load(path), tree)
+assert view.select(':root')[0].node is tree
+assert view.parameters == ((path, {}),)
 assert "typeast.workspace" not in sys.modules
 '''
         with TemporaryDirectory() as directory:

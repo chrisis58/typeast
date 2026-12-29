@@ -8,9 +8,9 @@ from pathlib import Path
 from .diagnostics import DiagnosticError
 from .template import Template
 from .metadata import ProfileSelector, local_parameters, resolve_profile
-from .parameters import namespaces, view
+from .parameters import Metadata, namespaces, view
 from .providers import Scope, overlay, provided
-from .selectors import child_slots
+from .selectors import Cursor, child_slots
 from .sources import LocalDiv, SourceDiv, classes, div_parameters, has_parameters, take_source
 from .validation import validate_document
 
@@ -68,15 +68,17 @@ class ParameterLoader:
             if tree is None:
                 tree = read_body(template.body, template.path.parent)
             validate_document(tree)
-            result = []
-
-            def collect(_, fields):
-                result.append((fields.path, deepcopy(fields.values)))
-
             root = Fields.entry(origin, template.params)
-            collect(None, root)
+            scopes = {id(tree): root}
+
+            def collect(node, fields):
+                key = id(node)
+                if key in scopes:
+                    raise DiagnosticError.ambiguous_node(fields.path)
+                scopes[key] = fields
+
             walk_parameters(tree['blocks'], root, selected, declare=collect)
-            return tuple(result)
+            return SourceView(tree, scopes)
 
 
 @dataclass(eq=False)
@@ -129,6 +131,49 @@ class Fields:
         if key not in self.cache:
             self.cache[key] = view(self.values, stage, name, self.providers, entry=self.defaults, local=self.local)
         return self.cache[key]
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class SourceMatch:
+    """A selected Pandoc node and the lexical fields visible at this occurrence."""
+    node: dict
+    _fields: Fields = field(repr=False)
+
+    @property
+    def path(self) -> Path:
+        return self._fields.path
+
+    @property
+    def meta(self) -> Metadata:
+        """Ordinary fields and inherited providers, without selecting an extension."""
+        return self._fields.metadata()
+
+    def meta_for(self, stage: str, name: str) -> Metadata:
+        """View an extension's options without registering or invoking it."""
+        return self._fields.metadata(stage, name)
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class SourceView:
+    """One unmodified Pandoc tree. Only the root and declaring Divs retain fields."""
+    tree: dict
+    _scopes: dict[int, Fields] = field(repr=False)
+
+    @property
+    def parameters(self) -> tuple[tuple[Path, dict], ...]:
+        """Return independent declarations, starting with the source entry."""
+        return tuple((fields.path, deepcopy(fields.values)) for fields in self._scopes.values())
+
+    def select(self, selector: str) -> list[SourceMatch]:
+        """Select in document order, including the document itself for :root."""
+        result = []
+        for match in Cursor(self.tree).matching(selector, include_self=True):
+            owner = match
+            # A match can itself be a declaration. The document always owns a scope.
+            while (fields := self._scopes.get(id(owner.node))) is None:
+                owner = owner.parent
+            result.append(SourceMatch(match.node, fields))
+        return result
 
 
 def walk_parameters(items, inherited, profile, *, declare=None, bind=None, parent=None):

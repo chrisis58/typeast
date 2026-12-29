@@ -145,6 +145,31 @@ Workspace plugins are declared in [`pyproject.toml`](../guide/workspace-and-conf
 - **`engine.active_style_sets`** — set of active style set names after resolution.
 - `engine.parse(source)` returns the assembled Pandoc AST before AST hooks. `engine.render(source)` returns the transformed AST. Call `render_docx(...)` to execute native Write and Layout callbacks.
 
+### Find nodes and their source files {#read-source}
+
+Use `read_source(source, tree=None, *, engine=None, profile=None, overrides=None)` when a checker needs both the AST and the scope of each match. A single read resolves the [source parameters](#source-parameters). You can query the resulting `SourceView` repeatedly without reloading YAML or invoking Pandoc again.
+
+```python
+from typeast import read_source
+
+view = read_source("manuscript/main.md")
+for hit in view.select("Image, Link"):
+    target = hit.node["c"][2][0]
+    print(hit.path, target, hit.meta.get("label"))
+
+entry, *local = view.parameters
+```
+
+- `view.tree` is the Pandoc document. Pass an existing tree to skip Pandoc entirely. The reader uses the template for entry fields and leaves both inputs untouched.
+- `view.select(selector)` returns a list of `SourceMatch` objects in document order. It uses the [same selectors](../extending/rules) as `typeast.select(view.tree, selector)`. `:root` matches the document. `*` matches its content nodes. A node matching multiple branches appears once.
+- `hit.node` is the original node. `hit.path` is the absolute source path for its scope, including a local `typeast.context.source`. An ordinary Div with only an ID or classes keeps the enclosing scope. Treat the tree as read-only and read it again after edits.
+- `hit.meta` exposes ordinary fields and `hit.meta.inject("theme.ink", default=None)` reads inherited values. For a specific rule, `hit.meta_for("transform", "note").param("level")` applies the same namespace defaults and local overrides as the rule. This lookup neither checks registration nor predicts whether a rule will run.
+- `view.parameters` returns the same independent declaration pairs as `read_source_parameters(...)`. Reading the view retains only the entry and local parameter scopes alongside the tree. It creates no render index.
+
+With a Markdown file alone, queries see the body as written. A leading `typeast-params` block remains a `CodeBlock` and front matter `classes` do not add a wrapper. A `.compose` link stays a link. Its target is relative to the file containing the link, even if `typeast.context.source` changes `hit.path`.
+
+To inspect a composed document, pass the in-memory result of `engine.parse(source)` as `tree` with the same configuration. Only that explicit parse runs source hooks and composition. Each insertion has its own scope. When building an AST by hand, use `deepcopy` for a second occurrence of a Div that declares parameters. Reusing the same object raises `ambiguous_node`.
+
 ### Read source parameters without a build {#source-parameters}
 
 Use `read_source_parameters(source, tree=None, *, engine=None, profile=None, overrides=None)` in a linter that visits one Markdown file at a time. For example, resolve each declared bibliography relative to its own source.
@@ -218,8 +243,8 @@ Import extension building blocks directly from top-level `typeast`:
 
 - **Decorators** `input_provider`, `parser`, `transform`, `write`, `layout`, `pre_parse`, `post_parse`, `pre_render`, `post_render`, `pre_publish`, `post_publish`
 - **Options and styles** `CliOption`, `Metadata`, `BuildInput`, `StyleSpec`, `StyleSet`, `LayoutTarget`
-- **Contexts and results** `Template`, `ParserContext`, `TransformContext`, `WriteContext`, `LayoutContext`, `PreParseContext`, `PostParseContext`, `PreRenderContext`, `PostRenderContext`, `PrePublishContext`, `PostPublishContext`, `PostPublishResult`, `DiagnosticError`, `ProgressEvent`
-- **Engine and helpers** `RenderEngine`, `RenderPipeline`, `render_docx`, `read_source_parameters`, `select`, `plain`, `resource_path`, `image_target`
+- **Contexts and results** `Template`, `SourceView`, `SourceMatch`, `ParserContext`, `TransformContext`, `WriteContext`, `LayoutContext`, `PreParseContext`, `PostParseContext`, `PreRenderContext`, `PostRenderContext`, `PrePublishContext`, `PostPublishContext`, `PostPublishResult`, `DiagnosticError`, `ProgressEvent`
+- **Engine and helpers** `RenderEngine`, `RenderPipeline`, `render_docx`, `read_source`, `read_source_parameters`, `select`, `plain`, `resource_path`, `image_target`
 - **Composition helper** (`typeast.builtins`): `assemble(ctx, children)`
 - **Word layout helper** (`typeast.workspace.word`): `AppliedWordLayout(data)`
 - **DOCX XML diff helper** (`typeast.builtins.hooks.docx_diff`): `compare_docx(baseline_bytes, target_bytes, base_label="baseline", deletions="comments")`

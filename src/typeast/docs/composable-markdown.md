@@ -246,6 +246,33 @@ The node keeps its ID, class and string attribute. A rule such as `@transform("D
 
 Static checks with `typeast.read_source_parameters(source)` and builds use the same parameter loader. Both visit a Div before its children and resolve a nested `typeast.context.source` relative to the enclosing source. A duplicate parameter in a nested Div reports `invalid_params` at that source. The next sibling uses its own enclosing source. A `.compose` link still resolves relative to the Markdown file containing it.
 
+### Check resource origins before a build
+
+Save this example as `main.md`. The first link belongs to `parts/intro.md`. After the Div, the next link belongs to `main.md` again.
+
+```markdown
+::: {.example label="draft"}
+~~~typeast-params
+typeast: {context: {source: parts/intro.md}}
+~~~
+
+[Data](data.csv)
+
+:::
+
+[Overview](overview.md)
+```
+
+```python
+from typeast import read_source
+
+view = read_source("main.md")
+for hit in view.select("Image, Link"):
+    print(hit.path.name, hit.node["c"][2][0], hit.meta.get("label"))
+```
+
+The output is `intro.md data.csv draft` followed by `main.md overview.md None`. The target strings stay as written. `view.parameters` returns the entry and local declarations. Repeating a query on `view` reuses the same tree and scopes. Use `hit.meta.inject(...)` for inherited values or `hit.meta_for("transform", "note").param("level")` to inspect a rule's options without running it.
+
 ## HTML and resource paths
 
 A standalone HTML image becomes a paragraph with an `Image`. Here the width in the AST is `6cm`. The HTML preview can still use `320` pixels.
@@ -265,6 +292,7 @@ Choose the entry point by how much of the document you have.
 | Task | API |
 | --- | --- |
 | Read a Markdown string | `typeast.builtins.parse_markdown(text, directory)` returns a Pandoc document and processes supported HTML. A `.compose` link stays a `Link` because the fragment reader does not load templates. |
+| Find the scope of each node | `typeast.read_source(source, tree).select("Image, Link")` returns matches with `node`, `path` and `meta`. Omit `tree` to read the Markdown body once. Supply it to skip Pandoc. |
 | Read parameters for a single file | `typeast.read_source_parameters(source)` returns the file and local Div declarations as `(path, fields)` pairs. It uses the built-in Markdown reader by default. With the body’s AST, `read_source_parameters(source, tree)` skips Pandoc entirely. The reader preserves parameter blocks and composition links. It creates no render index and runs no build callbacks. |
 | Parse a complete manuscript | Use `engine.parse(source)` to load the entry, apply the selected parser and inspect the assembled blocks. |
 | Parse one child in a custom parser | Call `child = ctx.load_template("parts/method.md")` and `ctx.parse(child)`. The child runs its selected parser. Its own build queues stay inactive. |

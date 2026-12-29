@@ -2,6 +2,8 @@
 import json
 from pathlib import Path
 import re
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 
@@ -113,6 +115,18 @@ class MarkdownReferenceTests(unittest.TestCase):
                 self.assertEqual(plain(blocks[1]), sample.splitlines()[2])
                 self.assertIn('typeast.builtins.parse_markdown(text, directory)', page)
                 self.assertIn('read_source_parameters(source, tree)', page)
+
+    def test_static_source_example_in_both_help_pages(self):
+        for lang, page in self.pages.items():
+            with self.subTest(lang=lang):
+                example, = [s for s in fences(page, 'markdown') if 'source: parts/intro.md' in s]
+                query, = [s for s in fences(page, 'python') if 'view = read_source(' in s]
+                self.source.write_text(example, encoding='utf-8')
+                result = subprocess.check_output([sys.executable, '-I', '-B', '-c', query],
+                                                 cwd=self.source.parent, text=True, timeout=30)
+                self.assertEqual(result.splitlines(), ['intro.md data.csv draft', 'main.md overview.md None'])
+                for line in result.splitlines():
+                    self.assertIn(line, page)
 
     def test_title_blocks_and_selector_attributes_at_the_documented_stages(self):
         for lang, page in self.pages.items():

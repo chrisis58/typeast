@@ -5,8 +5,8 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from typeast import (DiagnosticError, RenderEngine, RenderPipeline, Template, parser, post_parse,
-                     read_source_parameters, transform)
+from typeast import (DiagnosticError, RenderEngine, RenderPipeline, SourceMatch, SourceView,
+                     Template, parser, post_parse, read_source, read_source_parameters, select, transform)
 from typeast.engine import parse_markdown
 from typeast.workspace import WorkspaceEngine, init_workspace
 
@@ -22,6 +22,134 @@ class SourceParameterTests(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding='utf-8')
         return path
+
+    def test_scoped_queries_use_the_original_nodes_and_restore_the_enclosing_source(self):
+        source = self.write('main.md', """---
+typeast: {context: {source: book/main.md}}
+title: Entry
+---
+::::: {#chapter .part level="outer"}
+~~~typeast-params
+typeast: {context: {source: chapters/one.md}}
+provide: {theme: {ink: blue}}
+~~~
+
+:::: {.transparent}
+
+> [First](one.txt)
+
+::: {.inner}
+~~~typeast-params
+typeast: {context: {source: images/list.md}}
+level: 0
+~~~
+
+See ![inside](icon.png).
+
+:::
+
+::::
+
+[Back](two.txt)
+
+:::::
+
+[Outside](end.txt)
+""")
+        view = read_source(str(source))
+        self.assertIsInstance(view, SourceView)
+        root, = view.select(':root')
+        self.assertIsInstance(root, SourceMatch)
+        self.assertIs(root.node, view.tree)
+        book = self.root / 'book/main.md'
+        chapter = book.parent / 'chapters/one.md'
+        self.assertEqual((root.path, root.meta['title']), (book, 'Entry'))
+        self.assertEqual(view.parameters, read_source_parameters(source))
+        self.assertEqual(len(view.parameters), 3)
+        found = view.select('Link, Image, Div.part Link')
+        self.assertEqual([hit.path for hit in found],
+                         [chapter, chapter.parent / 'images/list.md', chapter, book])
+        self.assertEqual([hit.meta.get('level') for hit in found], ['outer', 0, 'outer', None])
+        self.assertEqual([hit.meta.inject('theme.ink', default=None) for hit in found],
+                         ['blue', 'blue', 'blue', None])
+        self.assertEqual([hit.node['c'][2][0] for hit in found], ['one.txt', 'icon.png', 'two.txt', 'end.txt'])
+        for query in ('*', 'Document, Image', ':root > Div#chapter.part[level=outer] .inner Image',
+                      'Div.transparent > BlockQuote Link', 'Link, Image, Div.part Link', '.absent'):
+            self.assertEqual([id(item.node) for item in view.select(query)],
+                             [id(node) for node in select(view.tree, query)])
+        with self.assertRaises(DiagnosticError) as caught:
+            view.select('Div + Image')
+        self.assertEqual((caught.exception.code, caught.exception.field), ('invalid_selector', 'selector'))
+
+    def test_reused_div_cannot_silently_replace_an_earlier_scope(self):
+        template = Template(self.root / 'main.md', {}, '')
+        tree = parse_markdown('::: {.box level="1"}\nText\n:::', self.root)
+        first, = tree['blocks']
+        tree['blocks'].append(first)
+        with self.assertRaises(DiagnosticError) as error:
+            read_source(template, tree)
+        self.assertEqual((error.exception.code, error.exception.path, error.exception.field),
+                         ('ambiguous_node', str(template.path), 'blocks'))
+        tree['blocks'][1] = deepcopy(first)
+        view = read_source(template, tree)
+        self.assertEqual(len(view.parameters), 3)
+        self.assertEqual([m.meta['level'] for m in view.select('Para')], ['1', '1'])
+
+    def test_queries_in_table_cells_and_notes_keep_lexical_fields(self):
+        source = self.write('main.md', """::: {.region label="example"}
+~~~typeast-params
+typeast: {context: {source: part/content.md}}
+~~~
+
+| Site |
+| ---- |
+| [Table](cell.txt) |
+
+Text.[^item]
+
+:::
+
+[^item]: [Note](note.txt)
+""")
+        view = read_source(source)
+        matches = view.select('Div.region > Table > Plain > Link, Note Link')
+        self.assertEqual([(m.path, m.meta['label'], m.node['c'][2][0]) for m in matches],
+                         [(self.root / 'part/content.md', 'example', target)
+                          for target in ('cell.txt', 'note.txt')])
+
+    def test_select_reuses_the_body_and_scopes_without_a_build_or_consuming_fences(self):
+        from typeast.builtins import parse_markdown as read_body
+        from typeast.engine.sources import div_parameters
+
+        source = self.write('main.md', """---
+parser: unavailable
+build: {post-parse: [unavailable]}
+---
+::: {.box}
+~~~typeast-params
+labels: [one, two]
+~~~
+
+[Missing](absent.md){.compose}
+
+:::
+""")
+        with (patch('typeast.builtins.parse_markdown', wraps=read_body) as reader,
+              patch('typeast.engine.source_parameters.div_parameters', wraps=div_parameters) as local,
+              patch.object(RenderPipeline, '__init__', side_effect=AssertionError('created a pipeline')),
+              patch('typeast.engine.scopes.NodeScope', side_effect=AssertionError('created a render frame'))):
+            view = read_source(source)
+            before = deepcopy(view.tree)
+            link, = view.select('Link.compose')
+            fence, = view.select('CodeBlock.typeast-params')
+            self.assertEqual(link.node['c'][2][0], 'absent.md')
+            self.assertIs(fence.meta, link.meta)
+            link.meta['labels'].clear()
+            view.parameters[1][1]['labels'].clear()
+            self.assertEqual(view.parameters[1][1]['labels'], ['one', 'two'])
+            self.assertEqual(view.select('Div.box')[0].meta['labels'], ['one', 'two'])
+            self.assertEqual(view.tree, before)
+            self.assertEqual((reader.call_count, local.call_count), (1, 1))
 
     def test_standalone_file_is_not_a_build_or_a_composition(self):
         self.write('settings.yml', 'database: [a.json, b.json]\ntitle: Shared\n')
@@ -127,7 +255,15 @@ Example
         before = deepcopy((template, tree))
         with (patch('typeast.engine.parse_markdown', side_effect=AssertionError),
               patch.object(Template, 'load', side_effect=AssertionError)):
-            values = read_source_parameters(template, tree, overrides={'title': 'Proof'})
+            view = read_source(template, tree, overrides={'title': 'Proof'})
+            match, = view.select('Div.box > Para')
+            options = match.meta_for('write', 'borders')
+            self.assertIs(options.param('enabled'), False)
+            self.assertIsNone(options.param('color', 'green'))
+            self.assertEqual(options.param('level'), 0)
+            self.assertEqual(match.meta_for('write', 'other').param('color', 'green'), 'green')
+            self.assertEqual(match.meta.inject('ink', default=None), 'blue')
+            values = view.parameters
             self.assertEqual(values[0][1]['title'], 'Proof')
             inner = values[1][1]
             self.assertEqual(inner['level'], 0)
@@ -218,13 +354,20 @@ After
                            ctx.meta.inject('ink', default=None)))
 
         options = {'profile': 'proof', 'overrides': {'filters': ['override']}}
-        fields = read_source_parameters(source, **options)
+        source_view = read_source(source, **options)
+        fields = source_view.parameters
         root = self.root / 'book/root.md'
         self.assertEqual([(path, d['filters']) for path, d in fields], [
             (root, ['override']), (self.root / 'book/chapters/body.md', [False, None, 0]),
             (self.root / 'book/tail.md', ['inner']), (root, 'end'),
         ])
+        expected = []
+        for hit in source_view.select(':root, Div.part'):
+            meta = hit.meta_for('transform', 'collect')
+            expected.append((hit.path, hit.meta['filters'], meta.param('weight'),
+                             hit.meta.inject('ink', default=None)))
         RenderEngine(collect).render(source, **options)
+        self.assertEqual(visits, expected)
         self.assertEqual([(p, value) for p, value, _, _ in visits], [(p, d['filters']) for p, d in fields])
         self.assertEqual([(weight, ink) for _, _, weight, ink in visits],
                          [(1, 'gray'), (0, 'blue'), (0, 'blue'), (1, 'gray')])
@@ -249,12 +392,13 @@ After
 
     def assert_same_diagnostic(self, source, engine, code, path, field, **options):
         diagnostics = []
-        for read in (read_source_parameters, engine.parse, engine.render):
+        for read in (read_source, read_source_parameters, engine.parse, engine.render):
             with self.assertRaises(DiagnosticError) as caught:
                 read(source, **options)
             diagnostics.append(caught.exception.as_dict())
-        self.assertEqual(diagnostics[1:], diagnostics[:1] * 2)
         error = diagnostics[0]
+        for other in diagnostics[1:]:
+            self.assertEqual(other, error)
         self.assertEqual((error['code'], error['path'], error['field']), (code, str(path), field))
 
     def test_duplicate_fields_and_invalid_providers_use_the_enclosing_source(self):
@@ -475,7 +619,8 @@ profiles: {draft: {enabled: false}}
 ''')
         other = self.write('other.md', '---\ninclude: notes::common.yml::language\n---\nOther')
         engine = WorkspaceEngine(self.root, entry)
-        root, local = read_source_parameters(entry, engine=engine)
+        view = read_source(entry, engine=engine)
+        root, local = view.parameters
         self.assertEqual(root, (entry, {'language': 'fr', 'title': 'Draft', 'build': {}}))
         self.assertEqual(local, (entry, {'enabled': False}))
         self.assertEqual(read_source_parameters(other, engine=engine), ((other, {'language': 'en'}),))
@@ -492,6 +637,7 @@ profiles: {draft: {enabled: false}}
         engine.render(entry)
         self.assertEqual(engine.effective_profile, 'draft')
         self.assertEqual(visits, [(entry, {'title': root[1]['title'], 'language': root[1]['language']}), local])
+        self.assertEqual(visits, [(hit.path, dict(hit.meta)) for hit in view.select(':root, Div.note')])
 
     def test_moved_div_resolves_its_relative_source_again_without_consuming_a_second_fence(self):
         entry = self.write('main.md', '''---
@@ -546,7 +692,13 @@ Body
 ''')
         entry = self.write('main.md', '[A](child.md){.compose}\n\n[B](child.md){.compose}')
         tree = RenderEngine().parse(entry)
-        results = read_source_parameters(entry, tree)
+        view = read_source(entry, tree)
+        self.assertIs(view.tree, tree)
+        hits = view.select('Div.note > Para')
+        self.assertEqual([(m.path, m.meta['database']) for m in hits], [(child, ['part.json'])] * 2)
+        self.assertIsNot(hits[0].node, hits[1].node)
+        self.assertEqual(view.select('CodeBlock.typeast-params'), [])
+        results = view.parameters
         self.assertEqual(results[0], (entry, {}))
         self.assertEqual(results[1:3], results[3:])
         self.assertEqual(results[1:3], ((child, {'database': ['child.json']}),

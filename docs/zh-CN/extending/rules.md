@@ -145,6 +145,8 @@ Transform、Write、Layout 共享下列规则接口。两个 RENDER Hook 各自�
 
 `ctx.root` 是文档作用域，`ctx.root.node` 是文档对象。独立函数 `typeast.select(tree, selector)` 还会考虑传入的根节点。返回值包含原始的可变节点。
 
+在静态检查中，用 [`read_source(source, tree).select(selector)`](../reference/python-api#read-source) 获取每个匹配节点的来源路径和元数据，无需运行规则。
+
 规则的专用参数从入口默认值开始，包括本次运行的覆盖值。先由外向内合并祖先的 `params`，再读取当前文稿或 Div 的简写字段，最后应用本级 `params.<阶段>.<名称>`。例如内层 `label="局部"` 优先于父级的默认标签，未覆盖的 `size` 仍沿用父级设置。
 
 ### 替换、复制与局部状态 {#node-lifetime}

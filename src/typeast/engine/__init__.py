@@ -18,7 +18,7 @@ from .parameters import Metadata
 from .pandoc_io import nodes, pandoc, pandoc_executable
 from .template import FRONT_MATTER, Template
 from .pipeline import ParserContext, PostParseContext, PreParseContext, PreRenderContext, RenderPipeline
-from .source_parameters import ParameterLoader as _ParameterLoader
+from .source_parameters import ParameterLoader as _ParameterLoader, SourceMatch, SourceView
 from .postpublish import PostPublishContext, PostPublishResult
 from .rules import TransformContext, WriteContext
 from .selectors import select
@@ -33,17 +33,22 @@ def parse_markdown(text, directory, *, fail_on_warnings=True):
     return read(text, directory, fail_on_warnings=fail_on_warnings)
 
 
-def read_source_parameters(source: str | Path | Template, tree: dict | None = None, *,
-                           engine=None, profile=None, overrides=None) -> tuple[tuple[Path, dict], ...]:
-    """Read one source without composing files or running build callbacks.
+def read_source(source: str | Path | Template, tree: dict | None = None, *,
+                engine=None, profile=None, overrides=None) -> SourceView:
+    """Read one source for scoped queries without composition or build callbacks.
 
-    Pass a path or a loaded Template. Supply a Pandoc document to reuse its
-    blocks without starting Pandoc. Otherwise the built-in Markdown reader
-    parses the body. The first pair holds the effective source path and entry
-    fields. Later pairs describe local parameter scopes in document order.
+    Supply a Pandoc document to reuse it without starting Pandoc. Otherwise
+    the built-in Markdown reader parses the body once. Treat the returned
+    tree and its nodes as read-only while using the view.
     """
     loader = engine._parameter_loader() if engine is not None else _ParameterLoader()
     return loader.read(source, tree, read_body=parse_markdown, profile=profile, overrides=overrides)
+
+
+def read_source_parameters(source: str | Path | Template, tree: dict | None = None, *,
+                           engine=None, profile=None, overrides=None) -> tuple[tuple[Path, dict], ...]:
+    """Return the entry and local declarations from read_source() in document order."""
+    return read_source(source, tree, engine=engine, profile=profile, overrides=overrides).parameters
 
 
 class RenderEngine(RenderPipeline):
