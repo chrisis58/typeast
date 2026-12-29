@@ -1,9 +1,9 @@
 # Build Report & Diagnostics
 
-Typeast emits two structured JSON formats designed for CI pipelines, scripts, and AI coding agents:
+Typeast versions its two JSON formats independently. Check `schema_version` before reading either one.
 
-1. **`.build.json`** written beside every published DOCX by `typeast publish`.
-2. **`--json` stdout payloads** emitted by `typeast init . --json`, `typeast check manuscript/main.md --json`, and `typeast inspect ... --json`.
+1. **Build reports (schema 1)** are written beside the DOCX as `.build.json` by `typeast publish`.
+2. **CLI queries (schema 2)** write one object to stdout on success or failure. This applies to `init --json`, `check --json` and all `inspect --json` queries.
 
 ## Build report (`.build.json`)
 
@@ -20,6 +20,7 @@ Each snapshot starts with the build summary, followed by output information, pub
 #### Build summary
 
 - `status` is `running` while post-publication actions are pending, then `completed` or `failed`. With an empty queue the first report is final.
+- `schema_version` identifies the report format. `typeast_version` is the installed Typeast version, including any local build suffix, or `"unknown"` when distribution metadata is unavailable.
 - `source` is the entry path relative to the source root. `output` is the actual path of the published DOCX.
 - `build_profile` names the effective profile, or `null` when no profile was selected.
 - `elapsed_seconds` measures the build from input selection through the last attempted action, including PDF export. The CLI uses this value for the final publish duration. `generated_utc` dates the report snapshot.
@@ -77,6 +78,8 @@ For [SVG rasterization](../builtins/svg-rasterize), inspect `svg-rasterize.repor
 ```json
 {
   "status": "completed",
+  "schema_version": 1,
+  "typeast_version": "0.2.0a7",
   "source": "intro.md",
   "output": "/project/output/intro.docx",
   "build_profile": null,
@@ -116,6 +119,7 @@ For [SVG rasterization](../builtins/svg-rasterize), inspect `svg-rasterize.repor
         "node": "Document",
         "index": 0,
         "id": "",
+        "identifier": "transform::running-title",
         "stage": "transform",
         "name": "running-title",
         "selector": ":root",
@@ -129,13 +133,15 @@ For [SVG rasterization](../builtins/svg-rasterize), inspect `svg-rasterize.repor
     ],
     "write": [],
     "layout": [
-      {"reading-header": {"source": "intro.md", "sections": [0], "elapsed_seconds": 0.000523, "report": {}, "section_ids": {"0": 1}}}
+      {"layout::reading-header": {"source": "intro.md", "sections": [0], "elapsed_seconds": 0.000523, "report": {}, "section_ids": {"0": 1}}}
     ]
   }
 }
 ```
 
 ### Read Renderer execution records
+
+Transform and Write records include the full `identifier`, such as `write::keep-together`. `name` is the short name and `plugin` identifies its provider. Each Layout scope uses the full identifier as its key, such as `layout::reading-header`. Use these identifiers to join execution records to the [Renderer catalog](./cli#renderer-identifiers).
 
 When a Transform requests a section, its `renderer.transform[]` record includes `section_mark` with `exclusive` and `page_break`. To see which marks survived node replacement and deferred edits, read `sections` in [`inspect pipeline --final --json`](./cli#inspect-final). In the build report, `renderer.layout` lists the physical sections each Layout actually formatted.
 
@@ -144,10 +150,10 @@ All three arrays are present, even when a stage has no calls. A Transform record
 ```python
 for stage in ("transform", "write"):
     for call in data["renderer"][stage]:
-        print(stage, call["name"], call["source"], call["node"], call["elapsed_seconds"])
+        print(stage, call["identifier"], call["source"], call["node"], call["elapsed_seconds"])
 for scope in data["renderer"]["layout"]:
-    for name, record in scope.items():
-        print("layout", name, record["source"], record["sections"])
+    for identifier, record in scope.items():
+        print("layout", identifier, record["source"], record["sections"])
 ```
 
 ### Reading `renderer.layout` records
@@ -165,7 +171,7 @@ for scope in data["renderer"]["layout"]:
 
 ```json
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "command": "check",
   "ok": false,
   "diagnostics": [
@@ -182,13 +188,15 @@ for scope in data["renderer"]["layout"]:
 
 `path` identifies a file or package resource. `field` names the setting within it. For example, a misspelled build option in an entry profile gives `path` = `manuscript/main.md` and `field` = `profiles.preview.build.typo`. YAML syntax errors name the actual defaults file, nested include or `package::path`. A bad reference points to its declaring file and a field such as `include` or `include[1]`. Checks that require the merged values use the current source as their location.
 
+Plugin failures have `stage: "plugin"` and identify the factory in `extension`. A failed import or lookup reports `plugin_load_error` at `plugins[i].factory`. A factory or `install()` failure reports `plugin_init_error` at `plugins[i]`. For Python syntax errors, `path` points to the source file and `line` and `column` give the position when available. The CLI also shows the cause during dynamic `--help`. In Python, inspect `error.__cause__` for the original exception. A plugin's own `DiagnosticError` keeps its code and location.
+
 When planning a node fails with `rule_conflict`, `unsupported_write_target` or an invalid layout, inspect `diagnostics[].match`. Its `ast_stage` identifies preview (`post-parse`), Transform selection (`pre-render`) or final Write and Layout selection (`final`). Locate the node using `index`, `node`, `id`, `classes` and `ancestors`. Compare selectors by `key` in `candidates`. Tied candidates have `reason: "equal_priority"` and none is selected. Python exposes the same data in `DiagnosticError.match`.
 
 ### Locate a rule or deferred callback {#rule-origin}
 
-When a Transform, Write or Layout callback fails, the engine adds `origin` to the diagnostic. For a [deferred callback](../extending/lifecycle-and-hooks#rule-origin), `stage` is `"defer"` and `extension` names the Transform that registered it. Its `origin.stage` is `"transform"`. The top-level `path` defaults to the matched source. An explicit `DiagnosticError(path=...)` takes precedence and uses the same input mapping, even when the plugin reports a value from another file.
+When a Transform, Write or Layout callback fails, the engine adds `origin` to the diagnostic. For a [deferred callback](../extending/lifecycle-and-hooks#rule-origin), `stage` is `"defer"` and `extension` holds the full identifier of the registering Transform, such as `transform::collect`. Its `origin.stage` is `"transform"`. The top-level `path` defaults to the matched source. An explicit `DiagnosticError(path=...)` takes precedence and uses the same input mapping, even when the plugin reports a value from another file.
 
-`origin` records `stage`, `name`, `plugin`, `selector`, `node`, `index` and `id` at rule entry. Transform indices refer to the traversal after `pre-render`. Write and Layout indices refer to the final AST. An index distinguishes repeated occurrences within one pass. The object omits document text, custom attributes and plugin state. Python exposes `DiagnosticError.origin` as a dictionary or `None`.
+`origin` records `identifier`, `stage`, `name`, `plugin`, `selector`, `node`, `index` and `id` at rule entry. Transform indices refer to the traversal after `pre-render`. Write and Layout indices refer to the final AST. An index distinguishes repeated occurrences within one pass. The object omits document text, custom attributes and plugin state. Python exposes `DiagnosticError.origin` as a dictionary or `None`.
 
 If final validation fails after several matches scheduled work, the engine reports `stage="defer"` without choosing an `extension` or an `origin`. A single registering match can be identified. Planning failures use `match` as described above.
 
@@ -235,11 +243,12 @@ The same fields appear on `diagnostics[]` from `check` and `inspect pipeline`, o
 | `invalid_build_option`, `invalid_docx_option` | Inspect `field` for an invalid workspace output setting, unrecognized DOCX key or malformed value |
 | `unknown_option`, `invalid_option` | `init` option or declared extension CLI flag, type, and allowed choices |
 | `unknown_input`, `invalid_input`, `missing_source` | Input provider name, selector, and entry file path |
-| `unknown_parser`, `unknown_transform`, `unknown_write`, `unknown_layout`, `unknown_rule`, `unknown_hook` | Verify the extension catalog and parameter namespace for this workspace |
+| `unknown_parser`, `unknown_transform`, `unknown_write`, `unknown_layout`, `unknown_hook` | Verify the extension catalog and parameter namespace for this workspace |
 | `wrong_hook_stage`, `inactive_hook` | Check the hook queue, profile and `--skip-hook` |
 | `missing_parser` | Select a parser or set `default_parser` on the pipeline |
 | `duplicate_rule` | Two rules in one stage claim the same parameter path. Rename one and use a shared `key` for alternatives. |
-| `invalid_selector`, `ambiguous_rule`, `rule_conflict` | Check selector syntax, rule identifiers, keys and priorities |
+| `ambiguous_rule`, `unknown_rule` | Choose a listed `type::name` from `typeast inspect renderer --json` |
+| `invalid_selector`, `rule_conflict` | Check selector syntax, keys and priorities |
 | `unknown_profile`, `invalid_profile`, `unknown_build_option`, `invalid_queue`, `invalid_override` | Profile name (no nested `build.profile`), `build` keys/list types, `--set` path/YAML value, or API `overrides` |
 | `frozen_entry_config` | A callback mutated a reserved entry setting (`build`, `profiles`, `include`) after load—check callback and `field` |
 | `template_cycle` | Circular `.compose` or YAML `include` reference |

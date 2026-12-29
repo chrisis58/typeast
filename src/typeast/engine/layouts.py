@@ -47,10 +47,6 @@ class LayoutScope:
     index: int
     writes: tuple
 
-    @property
-    def name(self):
-        return self.rule.declaration.name
-
 
 @dataclass(eq=False)
 class Region:
@@ -124,11 +120,11 @@ class LayoutPlan:
         region = self.initial
         if frame.parent is not None:
             if frame.kind != 'Div' or any(p.kind != 'Div' for p in _ancestors(frame) if p.parent):
-                layout_name = rules[0].declaration.name if rules else None
+                layout_id = rules[0].identifier if rules else None
                 raise DiagnosticError('invalid_section_boundary', 'Sections and layouts require a document-level Div or :root',
                                       path=frame.path, field='section' if mark else 'selector',
                                       stage='transform' if mark else 'layout',
-                                      extension=mark.transform if mark else layout_name)
+                                      extension=mark.transform if mark else layout_id)
             outer = self.owner(frame.parent)
             region = Region(frame, outer, outer.scopes, options or outer.options, outer.data)
             if mark:
@@ -148,7 +144,7 @@ class LayoutPlan:
                                       page_break=mark.page_break))
         for rule in rules:
             d = rule.declaration
-            with extension_boundary('layout', d.name, frame.path):
+            with extension_boundary('layout', rule.identifier, frame.path):
                 params = frame.fields.metadata('layout', d.name)._layout_options()
                 if d.docx_keys:
                     params['docx'] = {k: v for k, v in self.docx.items() if k in d.docx_keys}
@@ -159,13 +155,14 @@ class LayoutPlan:
                         for second in scope.writes:
                             if first == second or first.startswith(second + '.') or second.startswith(first + '.'):
                                 raise DiagnosticError('layout_conflict',
-                                    f'Layouts {ancestor.name!r} and {d.name!r} both write {first!r} / {second!r}',
+                                    f'Layouts {ancestor.rule.identifier!r} and {rule.identifier!r} '
+                                    f'both write {first!r} / {second!r}',
                                     field='writes')
                 self.scopes.append(scope)
                 region.scopes += (scope,)
 
     def describe(self):
-        return [dict(layout=s.name, path=str(s.frame.path), selector=s.rule.declaration.selector,
+        return [dict(layout=s.rule.identifier, path=str(s.frame.path), selector=s.rule.declaration.selector,
                      scope_index=s.index, writes=list(s.writes))
                 for s in self.scopes]
 
@@ -189,7 +186,7 @@ class LayoutPlan:
         frame = previous.frame if cursor is current else current.frame
         rules = frame.rules.get('layout', ())
         error = DiagnosticError('partial_section', 'A layout must cover complete sections',
-                                stage='layout', extension=rules[0].declaration.name if rules else None,
+                                stage='layout', extension=rules[0].identifier if rules else None,
                                 path=frame.path, field='selector' if rules else 'docx',
                                 hint='Mark the range with ctx.section.mark() in a Transform or select whole sections.')
         error.match = dict(ast_stage='final', **self.engine._index.explain(frame, ('write', 'layout')))
@@ -239,10 +236,11 @@ def dispatch_layouts(doc, sections, plan):
         targets = tuple(t for scope in current.scopes for t in scope.writes)
         for scope in current.scopes:
             rule, frame = scope.rule, scope.frame
-            with (plan.engine.trace.layout(scope.name, scope_index=scope.index,
+            record = rule_record(rule, frame)
+            with (plan.engine.trace.layout(record, scope_index=scope.index,
                                            source=source_name(frame.path, plan.source_dir),
                                            section_index=index, section_id=current.data.section_id) as run,
-                  extension_boundary('layout', scope.name, frame.path, rule=rule_record(rule, frame))):
+                  extension_boundary('layout', rule.identifier, frame.path, rule=record)):
                 context = LayoutContext(
                     **context_fields(plan.engine, rule, frame, run), document=doc, section=section,
                     is_first=scope not in seen, section_index=index, _exports=exports, docx=plan.docx,

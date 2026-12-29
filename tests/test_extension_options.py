@@ -457,7 +457,7 @@ profiles: {proof: {provide: {theme: {ink: purple}}}}
             publish(self.entry, input='edition:latest')
         error = caught.exception
         self.assertEqual((error.code, error.path, error.stage, error.extension, error.field),
-                         ('bad_section', 'part.md', 'transform', 'broken', 'mode'))
+                         ('bad_section', 'part.md', 'transform', 'transform::broken', 'mode'))
         self.assertEqual(error.input, {'provider': 'edition', 'identity': 'resolved-v1', 'role': 'reference'})
         self.assertEqual(error.hint, f'Check part.md and {self.config}')
         self.assertIn('reference', str(error))
@@ -580,7 +580,7 @@ profiles: {proof: {provide: {theme: {ink: purple}}}}
                 self.assertIsInstance(error.__cause__, KeyError)
         with self.assertRaises(DiagnosticError) as caught:
             render_bytes(self.entry, input='temp:valid', overrides={'classes': ['bad']})
-        self.assertEqual((caught.exception.stage, caught.exception.extension), ('transform', 'bad'))
+        self.assertEqual((caught.exception.stage, caught.exception.extension), ('transform', 'transform::bad'))
 
     def test_plugin_initialization_and_parameter_checks_identify_the_callback(self):
         with patch('typeast.workspace.pipeline.load_callable', return_value=lambda root, options: 1/0):
@@ -588,6 +588,7 @@ profiles: {proof: {provide: {theme: {ink: purple}}}}
                 check(self.entry)
         error = caught.exception
         self.assertEqual((error.stage, error.extension, error.path), ('plugin', 'sample::Plugin', str(self.config)))
+        self.assertEqual((error.code, error.field), ('plugin_init_error', 'plugins[0]'))
         self.assertIsInstance(error.__cause__, ZeroDivisionError)
 
         def validate(classes, params, path):

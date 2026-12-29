@@ -2,7 +2,7 @@
 
 **English** · [简体中文](keep-together.zh-CN.md)
 
-The `keep-together` Write rule matches `Div.keep-together`. Put related paragraphs in one fenced Div. No plugin registration or build queue entry is needed.
+The `write::keep-together` Write rule matches `Div.keep-together`. Put related paragraphs in one fenced Div. No plugin registration or build queue entry is needed.
 
 ```markdown
 ::: keep-together

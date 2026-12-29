@@ -23,6 +23,8 @@
 
 ---
 
+> **Typeast 目前处于 Alpha 阶段。** 部分 API 可能发生破坏性变更。文档默认只维护最新版本。如需协助，请通过 [GitHub Issues](https://github.com/chrisis58/typeast/issues) 联系维护者。
+
 ![Markdown 经 Pandoc AST 转为 DOCX。Transform 添加提示语，Write 设置样式，Layout 设置页眉。解析前后和渲染前后都可以接入 Hook。](docs/public/images/markdown-to-docx.zh-CN.svg)
 
 读书卡片的正文只有 `**沙丘**`。Transform 规则加上“本周共读”，Write 规则设置提示语样式，Layout 规则将“读书会”写入页眉。

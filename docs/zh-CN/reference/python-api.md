@@ -41,7 +41,7 @@ plan = inspect_pipeline(source, explain="Div.keep-together")
 final_plan = inspect_pipeline(source, final=True, explain="Div.keep-together")
 
 # 查询扩展元数据与包内双语帮助
-detail = inspect_extensions("renderer", name="keep-together", lang="zh-CN", config=config)
+detail = inspect_extensions("renderer", name="write::keep-together", lang="zh-CN", config=config)
 
 # 在内存中渲染到 post-render（不写文件与报告）
 docx_bytes = render_bytes(source)
@@ -63,7 +63,7 @@ output_path = publish(
 - **`render_bytes(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=(), progress=None)`** — 在内存中返回 `post-render` 后的 DOCX `bytes`，不写入文件或报告，也不解析发布队列。
 - `check(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=())` 执行至 `post-parse`，校验规则计划并返回入口路径。
 - `inspect_pipeline(source, *, explain=None, final=False, config=None, profile=None, overrides=None, output=None, input=None, skip_hooks=())` 默认预览 `post-parse` 后的匹配。`final=True` 还会执行 `pre-render`、Transform 和 `defer`，插件可能有副作用。`plan["transforms"]` 汇总实际调用，`plan["sections"]` 列出最终树上保留的 [`ctx.section.mark()` 请求](/zh-CN/builtins/section)，`plan["rules"]` 是最终 Write 和 Layout 计划。指定 `explain` 后，比较 `plan["explain_post_parse"]` 和 `plan["explain"]` 即可追踪同一节点。详见[查询字段](./cli#inspect-final)。
-- **`inspect_extensions(kind=None, *, name=None, config=None, builtins=False, lang="en")`** — 查询扩展目录和包内帮助。用 `inspect_extensions("renderer")["renderer"]` 列出三个阶段的声明。指定 `name` 后，`detail["stage"]` 给出所属阶段。
+- **`inspect_extensions(kind=None, *, name=None, config=None, builtins=False, lang="en")`** — 查询扩展目录和包内帮助。用 `inspect_extensions("renderer")["renderer"]` 列出三个阶段的声明。指定 `name` 后，`detail["stage"]` 给出所属阶段。可以传入 `name="write::keep-together"` 等完整标识，也可使用无歧义的短名。查询 Renderer 时，`detail["identifier"]` 始终返回完整标识。详见[查询规则](./cli#renderer-identifiers)。
 
 ### 扩展参数与文档输入
 
@@ -88,7 +88,7 @@ except DiagnosticError as error:
     raise
 ```
 
-捕获 `publish()` 的错误时，`source.get("role") == "baseline"` 表示 Git 审阅基线出错。继续查看 `error.stage`、`error.extension` 和 `error.match` 可定位实际失败的操作。
+捕获 `publish()` 的错误时，`source.get("role") == "baseline"` 表示 Git 审阅基线出错。继续查看 `error.stage`、`error.extension` 和 `error.match` 可定位实际失败的操作。Renderer 回调出错时，`error.extension` 是完整标识。插件加载或初始化失败时，可从 `error.__cause__` 读取原始异常。Python 语法错误可通过 `error.path`、`error.line` 和 `error.column` 定位。
 
 ### 使用工作区配置解析入口 {#workspace-parse}
 

@@ -24,6 +24,7 @@ from typeast.engine.execution import emit_progress
 from typeast.engine.options import OptionValues
 from typeast.engine.pandoc_io import pandoc_executable
 
+from ._versions import BUILD_REPORT_SCHEMA_VERSION, typeast_version
 from .inputs import InputProgress, describe_input_error, input_diagnostic, input_origin, open_input
 from .locking import publish_lock, writing_outputs
 from .config import (
@@ -39,6 +40,35 @@ def configure_pandoc():
     if version < (3, 7):
         raise ValueError('Pandoc 3.7+ required; install a compatible pypandoc-binary version')
     return line
+
+
+@contextmanager
+def _plugin_step(spec, path, index, *, initialize=False, directory=None, namespace=None):
+    """Locate plugin failures at their declaration or the offending Python source."""
+    with extension_boundary('plugin', spec, path):
+        try:
+            yield
+        except DiagnosticError:
+            raise
+        except Exception as error:
+            field = f'plugins[{index}]'
+            if initialize:
+                code, action = 'plugin_init_error', 'initialize'
+                hint = 'Check the plugin factory signature, options and install method.'
+            else:
+                code, action = 'plugin_load_error', 'load'
+                field += '.factory'
+                hint = (f'Check the package and its relative imports under {directory}.' if directory else
+                        'Check the module::callable and install the plugin in this environment.')
+            detail = str(error) or type(error).__name__
+            if namespace:
+                detail = detail.replace(namespace + '.', '')
+            line = column = None
+            if isinstance(error, SyntaxError):
+                path = error.filename or path
+                line, column = error.lineno, error.offset
+            raise DiagnosticError(code, f'Cannot {action} plugin: {detail}', path=path, field=field,
+                                  line=line, column=column, hint=hint) from error
 
 
 class WorkspaceEngine(RenderEngine):
@@ -72,40 +102,31 @@ class WorkspaceEngine(RenderEngine):
         self.register(*workspace_extensions())
         for index, declaration in enumerate(self.config.get('plugins', [])):
             spec = declaration['factory']
-            namespace = None
+            directory = namespace = None
             if 'path' in declaration:
                 base = plugin_root or self.root
                 directory = (base / declaration['path']).resolve()
                 if not directory.is_relative_to(base) or not directory.is_dir():
                     raise DiagnosticError('plugin_load_error', 'Invalid local plugin directory: ' + str(directory),
-                                          path=self.config_path, field=f'plugins[{index}].path',
+                                          stage='plugin', extension=spec, path=self.config_path,
+                                          field=f'plugins[{index}].path',
                                           hint='Choose an existing import directory inside the workspace.')
                 namespace = local_namespace(directory)
                 package = spec.partition('::')[0].partition('.')[0]
                 self.local_packages[package] = namespace
-            try:
+            with _plugin_step(spec, self.config_path, index, directory=directory, namespace=namespace):
                 factory = load_callable(spec, namespace=namespace) if namespace else load_callable(spec)
-            except ValueError as error:
-                hint = (f'Check the package and its relative imports under {directory}.' if namespace else
-                        'Check the module::callable and install the plugin in this environment.')
-                raise DiagnosticError('plugin_load_error', str(error), path=self.config_path,
-                                      field=f'plugins[{index}].factory', hint=hint) from error
-            for name, module in plugin_packages(spec, namespace):
-                # Two local roots may expose the same name. Only an include using
-                # that name is ambiguous, not the existing plugin registrations.
-                if packages.setdefault(name, module) is not module:
-                    packages[name] = None
-            with extension_boundary('plugin', spec, self.config_path):
-                try:
-                    plugin = factory(self.root, declaration.get('options', {}))
-                    install = getattr(plugin, 'install', None)
-                    if install is not None:
-                        with self.plugin(spec, index + 1):
-                            install(self)
-                except (KeyError, TypeError, AttributeError) as error:
-                    raise DiagnosticError('plugin_init_error', f'Cannot initialize {spec}: {error}',
-                                          path=self.config_path, field=f'plugins[{index}]',
-                                          hint='Check the plugin factory signature and options.') from error
+                for name, module in plugin_packages(spec, namespace):
+                    # Two local roots may expose the same name. Only an include using
+                    # that name is ambiguous, not the existing plugin registrations.
+                    if packages.setdefault(name, module) is not module:
+                        packages[name] = None
+            with _plugin_step(spec, self.config_path, index, initialize=True, namespace=namespace):
+                plugin = factory(self.root, declaration.get('options', {}))
+                install = getattr(plugin, 'install', None)
+                if install is not None:
+                    with self.plugin(spec, index + 1):
+                        install(self)
             self.plugins.append(plugin)
         self._validate_extensions()
 
@@ -554,7 +575,8 @@ def _record_post_publish(report, records):
 def _report_bytes(report):
     """Keep the outcome above long execution records in every publication snapshot."""
     order = (
-        'status', 'source', 'output', 'build_profile', 'elapsed_seconds', 'generated_utc',
+        'status', 'schema_version', 'typeast_version', 'source', 'output', 'build_profile',
+        'elapsed_seconds', 'generated_utc',
         'bytes', 'output_read_only', 'word_toc_update', 'word_navigation', 'stage_timings_seconds',
         'input', 'intermediate_output', 'output_sha256', 'pandoc',
         'post_publish', 'warnings', 'timings_seconds', 'word_export', 'style_sets',
@@ -715,7 +737,8 @@ def _build_document(selected, project, *, stages, output, profile, overrides, sk
     # Snapshot extension data before replacing the final publication. This
     # also prevents later mutation of a plugin-owned nested value.
     try:
-        payload = dict(hooks=engine.trace.hooks, parsers=engine.trace.parsers,
+        payload = dict(schema_version=BUILD_REPORT_SCHEMA_VERSION, typeast_version=typeast_version(),
+                       hooks=engine.trace.hooks, parsers=engine.trace.parsers,
                        renderer=engine.trace.renderer_report(), style_sets=engine.active_style_sets)
         if engine.trace.warnings:
             payload['warnings'] = [input_diagnostic(selected, item) for item in engine.trace.warnings]

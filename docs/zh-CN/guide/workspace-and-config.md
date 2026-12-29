@@ -20,7 +20,7 @@ Typeast 将排版样式、构建队列与章节正文彻底分离：在根目录
 - **独立插件**：不生成原稿目录，用以下命令检查注册并运行隔离测试：
 
 ```sh
-typeast inspect renderer reading-note
+typeast inspect renderer transform::reading-note
 python -m unittest discover -s tests -v
 ```
 

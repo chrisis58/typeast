@@ -38,7 +38,7 @@ class SectionMarkTests(unittest.TestCase):
         self.assertEqual({item['node'] for item in plan['explain']}, {'Header', 'Span', 'Div'})
         mark, = plan['sections']
         div, = [item for item in plan['explain'] if item['node'] == 'Div']
-        self.assertEqual((mark['transform'], mark['index']), ('section', div['index']))
+        self.assertEqual((mark['transform'], mark['index']), ('transform::section', div['index']))
         self.assertEqual([s.start_type for s in self.doc(text).sections[1:]], [WD_SECTION.CONTINUOUS] * 2)
 
     def test_old_class_is_inert_and_old_rule_name_is_unknown(self):
@@ -55,7 +55,7 @@ class SectionMarkTests(unittest.TestCase):
             inspect_pipeline(self.entry, final=True)
         error = caught.exception
         self.assertEqual((error.code, error.stage, error.extension),
-                         ('invalid_section_boundary', 'transform', 'section'))
+                         ('invalid_section_boundary', 'transform', 'transform::section'))
         self.assertEqual(error.match['node'], 'Div')
 
     def test_section_parameters_only_apply_under_the_current_transform_name(self):
@@ -64,7 +64,7 @@ class SectionMarkTests(unittest.TestCase):
                 text = f'---\nclasses: [section]\nparams:\n  transform:\n    {name}: {{page-break: all}}\n---\nText'
                 mark, = inspect_pipeline(self.source(text), final=True)['sections']
                 self.assertEqual((mark['transform'], mark['page_break'], mark['exclusive']),
-                                 ('section', expected, True))
+                                 ('transform::section', expected, True))
 
     def test_section_is_a_transform_and_write_runs_before_layout(self):
         seen = []
@@ -204,7 +204,7 @@ class SectionMarkTests(unittest.TestCase):
             with self.subTest(text=text), self.assertRaises(DiagnosticError) as error:
                 RenderEngine(title).render(self.source(text))
             exc = error.exception
-            self.assertEqual((exc.code, exc.stage, exc.extension), ('partial_section', 'layout', 'title'))
+            self.assertEqual((exc.code, exc.stage, exc.extension), ('partial_section', 'layout', 'layout::title'))
             self.assertEqual(exc.match['ast_stage'], 'final')
         self.assertEqual(calls, [])
         self.assertEqual(len(self.doc(block, title).sections), 1)
@@ -235,7 +235,8 @@ class SectionMarkTests(unittest.TestCase):
                 with self.subTest(text=text), self.assertRaises(DiagnosticError) as caught:
                     action()
                 error = caught.exception
-                self.assertEqual((error.code, error.stage, error.extension), ('section_overlap', 'transform', 'section'))
+                self.assertEqual((error.code, error.stage, error.extension),
+                                 ('section_overlap', 'transform', 'transform::section'))
                 self.assertEqual(error.path, str(child))
                 self.assertEqual(error.match['ast_stage'], 'final')
                 self.assertIn('section', error.match['classes'])
@@ -335,14 +336,15 @@ class SectionMarkTests(unittest.TestCase):
 
             with self.subTest(kwargs=kwargs), self.assertRaises(DiagnosticError) as bad:
                 self.doc('Text', invalid)
-            self.assertEqual((bad.exception.code, bad.exception.extension), ('invalid_section_mark', 'invalid'))
+            self.assertEqual((bad.exception.code, bad.exception.extension),
+                             ('invalid_section_mark', 'transform::invalid'))
 
     def test_section_inspection_exposes_final_requests_without_export_values(self):
         text = '---\nparams:\n  transform:\n    section: {page-break: before}\n---\n'
         self.source(text + '::: section\nA\n:::\n\n::: {.section page-break="after"}\nB\n:::')
         result = inspect_pipeline(self.entry, final=True)
         self.assertEqual([s['page_break'] for s in result['sections']], ['before', 'after'])
-        self.assertTrue(all(s['exclusive'] and s['transform'] == 'section' for s in result['sections']))
+        self.assertTrue(all(s['exclusive'] and s['transform'] == 'transform::section' for s in result['sections']))
         self.assertTrue(all(s['path'] == str(self.entry) for s in result['sections']))
         self.assertEqual(len({s['section_id'] for s in result['sections']}), 2)
         self.assertEqual(result['layouts'], [])

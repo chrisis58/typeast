@@ -8,7 +8,9 @@ This package provides three reading rules. Edit [renderer.py](src/{{ cookiecutte
 Write chapters in [manuscript/chapters](manuscript/chapters/), order them in [main.md](manuscript/main.md) and adjust shared styles in [defaults.yml](manuscript/defaults.yml). The sample runs without desktop Word.
 {% endif %}
 {% if cookiecutter.starter != 'manuscript' -%}
-`reading-note` inserts the label, `note-body` indents note paragraphs and `reading-header` sets the header for `.reading-page`. The reading preset adds this class to the entry. Use `typeast inspect renderer` to list selectors.
+`transform::reading-note` adds a label, `write::note-body` indents paragraphs and `layout::reading-header` sets the header for `.reading-page`. The reading preset adds this class to the entry.
+
+Run `typeast inspect renderer transform::reading-note --json` to see the selector and CLI flags. If only one type uses the name, `typeast inspect renderer reading-note` works too. Scripts should use `detail.identifier`, which always includes the type.
 {% endif %}
 ## Get started
 
@@ -18,7 +20,7 @@ Choose one environment and run its commands from the project root with Python 3.
 
 ```sh
 {% if cookiecutter.starter != 'manuscript' -%}
-uv run typeast inspect renderer reading-note
+uv run typeast inspect renderer transform::reading-note
 uv run python -m unittest discover -s tests -v
 {% endif -%}
 {% if cookiecutter.starter != 'plugin' -%}
@@ -35,7 +37,7 @@ Reuse the active environment. In a fresh environment, {% if cookiecutter.starter
 
 ```sh
 {% if cookiecutter.starter != 'manuscript' -%}
-typeast inspect renderer reading-note
+typeast inspect renderer transform::reading-note
 python -m unittest discover -s tests -v
 {% endif -%}
 {% if cookiecutter.starter != 'plugin' -%}
@@ -49,7 +51,7 @@ typeast publish manuscript/main.md
 ```sh
 poetry install --no-root
 {% if cookiecutter.starter != 'manuscript' -%}
-poetry run typeast inspect renderer reading-note
+poetry run typeast inspect renderer transform::reading-note
 poetry run python -m unittest discover -s tests -v
 {% endif -%}
 {% if cookiecutter.starter != 'plugin' -%}
@@ -64,7 +66,7 @@ In the remaining examples, replace `uv run` with `poetry run` for Poetry or omit
 
 ## Add a chapter
 
-Open `output/main.docx` to see the result. The report in `output/main.build.json` groups calls under `renderer.transform`, `renderer.write` and `renderer.layout`.
+Open `output/main.docx` to see the result. The report in `output/main.build.json` groups calls under `renderer.transform`, `renderer.write` and `renderer.layout`. Check `schema_version` before reading the report. `typeast_version` identifies the engine that produced it.
 
 Create `manuscript/chapters/results.md` and add `[Results](chapters/results.md){.compose}` as a separate paragraph in [main.md](manuscript/main.md). Run `uv run typeast publish manuscript/chapters/results.md` to publish just that chapter.
 {% endif -%}

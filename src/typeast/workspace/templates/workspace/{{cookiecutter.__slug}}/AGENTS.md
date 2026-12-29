@@ -2,6 +2,8 @@
 # {{ cookiecutter.__slug }} workspace guidelines
 
 Run commands from the project root. Read `[tool.typeast]` in `pyproject.toml` first. Keep the existing environment manager, dependencies and build settings.
+
+For automation, check `schema_version` before reading JSON. CLI queries use version 2. Build reports use version 1. Use the full Renderer `identifier` when matching records.
 {% if cookiecutter.starter != 'plugin' %}
 ## Manuscripts
 
@@ -14,9 +16,9 @@ Run commands from the project root. Read `[tool.typeast]` in `pyproject.toml` fi
 
 - Use `from typeast import hook, renderer`. Match nodes with `@renderer.transform`, `@renderer.write` or `@renderer.layout`. Queue document callbacks such as `@hook.post_render` by their declared name. Use `typeast.builtins` for Markdown helpers and `typeast.workspace` for publication.
 - Ship `src/{{ cookiecutter.__module }}/presets/reading.yml` with the plugin. Test its `include` from the consumer workspace.
-- Keep runtime values in `params.<kind>.<name>`. Rule names must be unique within each stage across plugins. Check declared CLI flags with `typeast inspect renderer reading-note`.
+- Keep runtime values in `params.<kind>.<name>`. Rule names must be unique within each stage across plugins. Check declared CLI flags with `typeast inspect renderer transform::reading-note`.
 - Read `src/AGENTS.md` before editing `src/{{ cookiecutter.__module }}/` or `tests/`. Register extensions in `__init__.py`.
-- Run `uv run typeast inspect renderer reading-note` and `uv run python -m unittest discover -s tests -v`. Use synthetic inputs.
+- Run `uv run typeast inspect renderer transform::reading-note` and `uv run python -m unittest discover -s tests -v`. Use synthetic inputs.
 {% endif %}
 ## Environment and handoff
 
@@ -25,6 +27,8 @@ With uv, use `uv sync --locked` for a checked-in lockfile. With Poetry, run `poe
 # {{ cookiecutter.__slug }} 工作区协作约定
 
 在项目根目录运行命令。先阅读 `pyproject.toml` 的 `[tool.typeast]`，保留已有的环境管理工具、依赖和构建配置。
+
+自动化脚本读取 JSON 前先核对 `schema_version`。CLI 查询使用版本 2，构建报告使用版本 1。匹配 Renderer 记录时使用完整的 `identifier`。
 {% if cookiecutter.starter != 'plugin' %}
 ## 原稿
 
@@ -37,9 +41,9 @@ With uv, use `uv sync --locked` for a checked-in lockfile. With Poetry, run `poe
 
 - 用 `from typeast import hook, renderer` 导入装饰器。选择器规则用 `@renderer.transform`、`@renderer.write` 或 `@renderer.layout` 声明。文档回调用 `@hook.post_render` 等装饰器声明，按名称加入队列。从 `typeast.builtins` 导入 Markdown 辅助函数，用 `typeast.workspace` 发布文档。
 - 随插件分发 `src/{{ cookiecutter.__module }}/presets/reading.yml`，在使用插件的工作区验证 `include` 引用。
-- 扩展参数放在 `params.<类别>.<名称>` 下。同一阶段的规则名在所有插件中必须唯一。通过 `typeast inspect renderer reading-note` 核对声明的命令行选项。
+- 扩展参数放在 `params.<类别>.<名称>` 下。同一阶段的规则名在所有插件中必须唯一。通过 `typeast inspect renderer transform::reading-note` 核对声明的命令行选项。
 - 编辑 `src/{{ cookiecutter.__module }}/` 或 `tests/` 前阅读 `src/AGENTS.md`。在 `__init__.py` 注册扩展。
-- 运行 `uv run typeast inspect renderer reading-note` 和 `uv run python -m unittest discover -s tests -v`，测试使用虚构语料。
+- 运行 `uv run typeast inspect renderer transform::reading-note` 和 `uv run python -m unittest discover -s tests -v`，测试使用虚构语料。
 {% endif %}
 ## 环境与交接
 

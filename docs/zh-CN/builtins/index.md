@@ -9,13 +9,14 @@ Typeast 的 wheel 内含解析器、选择器规则、生命周期 Hook 和中�
 ## 命令行离线查询
 
 ```sh
-typeast inspect                                           # 浏览全部已注册扩展
-typeast inspect --builtins                                # 仅查看内置扩展（忽略当前工作区插件）
-typeast inspect parsers composable-markdown --lang zh-CN  # 原稿语法、组合与 AST
-typeast inspect renderer running-title --lang zh-CN       # 页眉标题与章节导出
-typeast inspect renderer section    --lang zh-CN          # 独立分节与分页方式
-typeast inspect renderer keep-together --lang zh-CN       # Word 同页组
-typeast inspect hooks word-update --json                  # 获取 JSON 结构化详情
+typeast inspect                                              # 浏览全部已注册扩展
+typeast inspect --builtins                                   # 仅查看内置扩展（忽略当前工作区插件）
+typeast inspect parsers composable-markdown --lang zh-CN     # 原稿语法、组合与 AST
+typeast inspect renderer transform::running-title --lang zh-CN# 页眉标题与章节导出
+typeast inspect renderer transform::section --lang zh-CN     # 独立分节与分页方式
+typeast inspect renderer write::keep-together --lang zh-CN   # Word 同页组
+typeast inspect renderer layout::page-layout --lang zh-CN    # 页眉与页码
+typeast inspect hooks word-update --json                     # 获取 JSON 结构化详情
 ```
 
 ## 解析器与渲染器

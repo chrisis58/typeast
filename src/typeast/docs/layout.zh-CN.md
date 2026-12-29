@@ -2,7 +2,7 @@
 
 [English](layout.md) · **简体中文**
 
-`page-layout` 规则匹配 `.page-layout`。在前置元数据里添加类名即可应用于整个文件。通过[组合链接](compose.zh-CN.md)插入这个文件时，选择器仍然匹配。
+`layout::page-layout` 规则匹配 `.page-layout`。在前置元数据里添加类名即可应用于整个文件。通过[组合链接](compose.zh-CN.md)插入这个文件时，选择器仍然匹配。
 
 ```markdown
 ---
@@ -56,7 +56,7 @@ Transform、Write 或 Layout 回调失败时，Typeast 自动在诊断的 `origi
 
 `header.style` 可以搭配一种内容模式。`text` 指定固定文字，`heading` 使用 1–9 级 Word STYLEREF 域，`left` 和 `right` 用制表位对齐左右内容，需要设置纸张宽度和左右页边距。任一侧可以写 `{title: true}`，规则先读取 `ctx.exports["header-title"]`，再回退到[文档标题](running-title.zh-CN.md)。
 
-`page-numbering` 的 `format` 可取 `decimal`、`upperRoman` 或 `lowerRoman`。可选的正整数 `start` 在首次进入作用域时生效，后续物理节连续编号。`page-defaults` 规则匹配 `:root` 并读取 `docx` 下的文档默认值。被组合文稿可用局部 `docx.header-style` 和 `docx.page-numbering` 覆盖对应设置。
+`page-numbering` 的 `format` 可取 `decimal`、`upperRoman` 或 `lowerRoman`。可选的正整数 `start` 在首次进入作用域时生效，后续物理节连续编号。`layout::page-defaults` 规则匹配 `:root` 并读取 `docx` 下的文档默认值。被组合文稿可用局部 `docx.header-style` 和 `docx.page-numbering` 覆盖对应设置。
 
 同一份组合稿可以覆盖多个已标记的节。其 `docx.page-numbering.start` 在每次引用时只生效一次。某章单独指定页码起始值后，后续章节从该章继续编号。再次引用整组章节时，重新应用整组的起始值。
 
@@ -83,7 +83,7 @@ Transform、Write 或 Layout 回调失败时，Typeast 自动在诊断的 `origi
 
 同一作用域链中，写入相同区域或其父子路径会触发 `layout_conflict`。例如 `header` 与 `header.style` 冲突，`header.content` 与 `header.style` 可以组合。兄弟作用域互不影响。`page-layout` 按配置声明 `header.content`、`header.style`、`footer` 和 `page-numbering`。不声明 `writes` 的回调无法参与静态冲突检查。这个约定不限制原生对象的访问权限。
 
-`typeast inspect renderer page-layout` 显示声明的写入路径或 `dynamic`。用 `typeast inspect pipeline entry.md --explain .page-layout --json` 检查预检命中情况和布局写入目标。
+`typeast inspect renderer layout::page-layout` 显示声明的写入路径或 `dynamic`。用 `typeast inspect pipeline entry.md --explain .page-layout --json` 检查预检命中情况和布局写入目标。
 
 ## 分节与分页
 
@@ -122,6 +122,6 @@ def chapter_header(ctx: LayoutContext) -> None:
 
 ## 构建报告
 
-构建报告用 `renderer.transform` 和 `renderer.write` 分别记录 Transform 和 Write 调用。`renderer.layout` 按匹配的作用域汇总 Layout 调用。记录包含来源文件、物理节序号、回调总耗时和非空的逐节报告。物理节 `i` 对应的逻辑节 ID 用 `record.get("section_ids", {}).get(str(i), i)` 读取。失败记录还包含 `failed_section` 和 `error`。
+构建报告用 `renderer.transform` 和 `renderer.write` 分别记录 Transform 和 Write 调用。`renderer.layout` 按匹配的作用域汇总 Layout 调用。记录包含来源文件、物理节序号、回调总耗时和非空的逐节报告。物理节 `i` 对应的逻辑节 ID 用 `record.get("section_ids", {}).get(str(i), i)` 读取。失败记录还包含 `failed_section` 和 `error`。通过完整标识读取作用域，例如 `scope["layout::page-layout"]`。Transform 和 Write 的完整标识位于每条记录的 `identifier`。报告的 `schema_version` 为 `1`，`typeast_version` 记录引擎版本。
 
 如果 Transform 调整了容器或类名，用 `typeast inspect pipeline entry.md --final --explain .page-layout --json` 检查最终 AST。查询会执行 AST 回调和布局参数检查，`sections` 列出保留的分节标记，`layouts` 列出布局作用域及写入目标。实际物理节在生成 DOCX 后确定。Layout 可以读取同一节点上 Transform 和 Write 留下的 `ctx.local`。同一节点上的 Layout 跨物理节调用时共用这个字典。移动节点后，祖先与所属节按新位置确定。

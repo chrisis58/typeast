@@ -2,7 +2,7 @@
 
 [English](section.md) · **简体中文**
 
-内置 Transform 规则 `section` 只匹配 `Div.section`。用 `::: section` 包住一个章节或一组正文，即可让它独占一个 Word 节。Writer 默认在两侧连续分节。
+内置 Transform 规则 `transform::section` 只匹配 `Div.section`。用 `::: section` 包住一个章节或一组正文，即可让它独占一个 Word 节。Writer 默认在两侧连续分节。
 
 ```markdown
 ::: section
@@ -77,12 +77,12 @@ def chapter(ctx: TransformContext) -> None:
 
 自定义 Transform 可以在 `:root` 或文档级 Div 上调用一次 `ctx.section.mark()`，默认参数为 `exclusive=False` 和 `page_break="none"`。自定义标记仅在双方都允许嵌套时才可包含彼此。内置规则固定使用 `exclusive=True`。与 `ctx.local` 和节导出数据一样，标记跟随移动后的原对象。删除或替换对象会丢弃原标记，副本从未标记状态开始。请在 Transform 回调内提交标记，进入 `defer` 后不能再提交。
 
-Transform 或通过 `ctx.defer(callback)` 登记的回调失败时，Typeast 自动在诊断的 `origin` 中记录规则匹配，`path` 默认指向匹配节点的源文件。延迟回调失败时 `stage="defer"`。如果一个回调汇总多章标签，收集时将每个标签与 `ctx.path` 一起保存，报错时用 `raise DiagnosticError("duplicate_label", "标签重复", path=path, field="label")` 指出具体文件。
+Transform 或通过 `ctx.defer(callback)` 登记的回调失败时，Typeast 自动在诊断的 `origin` 中记录规则匹配，`path` 默认指向匹配节点的源文件。延迟回调失败时 `stage="defer"`。如果一个回调汇总多章标签，收集时将每个标签与 `ctx.path` 一起保存，报错时用 `raise DiagnosticError("duplicate_label", "标签重复", path=path, field="label")` 指出具体文件。`origin.identifier` 记录完整的 Renderer 标识。对于这条内置规则，`inspect pipeline --final --json` 的 `sections[].transform` 为 `transform::section`。
 
 ## 检查结果
 
 ```sh
-typeast inspect renderer section --builtins --lang zh-CN
+typeast inspect renderer transform::section --builtins --lang zh-CN
 typeast inspect pipeline manuscript/main.md --final --explain Div.section --json
 ```
 

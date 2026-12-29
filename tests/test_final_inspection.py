@@ -124,11 +124,19 @@ class FinalInspectionTests(unittest.TestCase):
         self.assertEqual(result['queues']['pre-publish'], ['publish-step'])
         self.assertEqual([r['name'] for r in result['rules'] if r['stage'] == 'write'], ['mark'])
         self.assertTrue(all(r['stage'] in ('write', 'layout') for r in result['rules']))
-        self.assertIn('chapter', [item['layout'] for item in result['layouts']])
+        self.assertIn('layout::chapter', [item['layout'] for item in result['layouts']])
         mark, = result['sections']
-        self.assertEqual((mark['transform'], mark['page_break'], mark['exclusive']), ('decorate', 'all', False))
+        self.assertEqual((mark['transform'], mark['page_break'], mark['exclusive']),
+                         ('transform::decorate', 'all', False))
         self.assertNotIn('section', result['layouts'][0])
         transform_run, = [r for r in result['transforms'] if r['plugin'] == 'example::Plugin']
+        self.assertEqual(transform_run['identifier'], 'transform::decorate')
+        for rule in result['rules']:
+            self.assertEqual(rule['identifier'], f"{rule['stage']}::{rule['name']}")
+        for group in ('explain', 'explain_post_parse'):
+            for match in result[group]:
+                for rule in match['candidates']:
+                    self.assertEqual(rule['identifier'], f"{rule['stage']}::{rule['name']}")
         self.assertEqual((transform_run['name'], transform_run['calls'], transform_run['deferred']), ('decorate', 1, 1))
         before, = result['explain_post_parse']
         after, = result['explain']
@@ -313,7 +321,7 @@ class FinalInspectionTests(unittest.TestCase):
         self.assertFalse(calls)
         with self.assertRaises(DiagnosticError) as late:
             inspect_pipeline(self.entry, final=True)
-        self.assertEqual((late.exception.stage, late.exception.extension), ('defer', 'failure'))
+        self.assertEqual((late.exception.stage, late.exception.extension), ('defer', 'transform::failure'))
         self.assertEqual(calls, ['run'])
 
     def test_defer_distinguishes_registration_from_explicit_data_path_in_all_outputs(self):
@@ -350,17 +358,18 @@ class FinalInspectionTests(unittest.TestCase):
         detail, = json.loads(output)['diagnostics']
         self.assertEqual(detail['path'], 'two.md')
         self.assertEqual(detail['input'], {'provider': 'draft', 'identity': 'v1'})
-        self.assertEqual((detail['stage'], detail['extension']), ('defer', 'resolve'))
+        self.assertEqual((detail['stage'], detail['extension']), ('defer', 'transform::resolve'))
         origin = detail['origin']
         self.assertIsInstance(origin.pop('index'), int)
-        self.assertEqual(origin, dict(stage='transform', name='resolve', plugin='example::Plugin',
+        self.assertEqual(origin, dict(identifier='transform::resolve',
+                                      stage='transform', name='resolve', plugin='example::Plugin',
                                       selector='.start', node='Div', id='job'))
         self.assertNotIn('hidden', output)
         self.assertNotIn('Private text', output)
         self.assertNotIn(str(roots[-1]), json.dumps(detail, ensure_ascii=False).replace('\\\\', '\\'))
         for mode in ('plain', 'rich'):
             _, text = self.cli(*args, '--format', mode, error=True)
-            for expected in ('two.md', 'defer', 'resolve', 'transform resolve', 'Div#job', 'Check the database.'):
+            for expected in ('two.md', 'defer', 'resolve', 'transform::resolve', 'Div#job', 'Check the database.'):
                 self.assertIn(expected, text)
             self.assertNotIn(str(roots[-1]), text)
 

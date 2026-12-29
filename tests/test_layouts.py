@@ -87,7 +87,7 @@ class LayoutTests(unittest.TestCase):
             (1, 'parent', False, 'B'), (1, 'child', False, 'B'),
             (2, 'parent', False, 'C'), (2, 'child', True, 'C')])
         self.assertEqual([s.header.paragraphs[0].text for s in Document(BytesIO(data)).sections], list('ABC'))
-        records = [r['label'] for r in engine.trace.layouts if 'label' in r]
+        records = [r['layout::label'] for r in engine.trace.layouts if 'layout::label' in r]
         self.assertEqual([r['sections'] for r in records], [[0, 1, 2], [0, 1], [2]])
         for record in records:
             self.assertEqual(set(record) - {'section_ids'}, {'source', 'sections', 'elapsed_seconds', 'report'})
@@ -96,17 +96,18 @@ class LayoutTests(unittest.TestCase):
 
     def test_layout_trace_orders_bindings_and_keeps_only_exceptions(self):
         trace = ExecutionTrace(None)
+        rule = dict(identifier='layout::label', name='label')
         with patch('typeast.engine.execution.perf_counter', side_effect=[1, 1.125, 2, 2.25, 3, 3.5]):
             for scope, index, logical in [(3, 0, 0), (1, 1, 0), (3, 2, None)]:
-                with trace.layout('label', scope_index=scope, source='entry.md',
+                with trace.layout(rule, scope_index=scope, source='entry.md',
                                   section_index=index, section_id=logical) as run:
                     self.assertEqual(run.report, {})
                     if index == 0:
                         run.report['ok'] = False
         self.assertEqual(trace.layouts, [
-            {'label': {'source': 'entry.md', 'sections': [1], 'section_ids': {'1': 0},
+            {'layout::label': {'source': 'entry.md', 'sections': [1], 'section_ids': {'1': 0},
                        'elapsed_seconds': 0.25, 'report': {}}},
-            {'label': {'source': 'entry.md', 'sections': [0, 2], 'section_ids': {'2': None},
+            {'layout::label': {'source': 'entry.md', 'sections': [0, 2], 'section_ids': {'2': None},
                        'elapsed_seconds': 0.625, 'report': {'0': {'ok': False}}}}])
 
     def test_failure_records_the_attempted_section_and_partial_reports(self):
@@ -123,14 +124,14 @@ class LayoutTests(unittest.TestCase):
         engine = RenderEngine(chapter, guard, chapter_section)
         with self.assertRaisesRegex(ValueError, 'second section'):
             render_docx(entry, engine=engine)
-        record, = [r['guard'] for r in engine.trace.layouts if 'guard' in r]
+        record, = [r['layout::guard'] for r in engine.trace.layouts if 'layout::guard' in r]
         self.assertEqual(record['sections'], [0, 1])
         self.assertEqual(record['report'], {'0': {'checked': 0}, '1': {'checked': 1}})
         self.assertEqual(record['status'], 'failed')
         self.assertEqual(record['failed_section'], 1)
         self.assertIn('second section', record['error'])
         render_docx(self.root / 'a.md', engine=engine)
-        self.assertFalse(any('guard' in r for r in engine.trace.layouts))
+        self.assertFalse(any('layout::guard' in r for r in engine.trace.layouts))
 
     def test_published_report_uses_relative_source_and_preserves_inspection(self):
         config = self.write('pyproject.toml', '[tool.typeast]\nsource-root = "."\noutput-dir = "out"\n')
@@ -145,7 +146,8 @@ class LayoutTests(unittest.TestCase):
         self.assertIn('page-numbering', binding['writes'])
         out = publish(entry, config=config, skip_hooks={'git-review'})
         row, = json.loads(out.with_suffix('.build.json').read_bytes())['renderer']['layout']
-        record = row['page-layout']
+        self.assertEqual(binding['layout'], 'layout::page-layout')
+        record = row['layout::page-layout']
         self.assertGreaterEqual(record.pop('elapsed_seconds'), 0)
         self.assertEqual(record, {'source': 'parts/contents.md', 'sections': [0], 'report': {}})
 
@@ -210,7 +212,7 @@ profiles:
         engine = RenderEngine(bad)
         with self.assertRaisesRegex(ValueError, 'return None'):
             render_docx(entry, engine=engine)
-        self.assertEqual(engine.trace.layouts[0]['bad']['status'], 'failed')
+        self.assertEqual(engine.trace.layouts[0]['layout::bad']['status'], 'failed')
 
     def test_same_node_reads_shared_local_params_and_preserves_layout_in_composed_templates(self):
         seen = []
@@ -308,7 +310,7 @@ profiles:
         engine = RenderEngine(bad)
         with self.assertRaisesRegex(ValueError, 'order of Word sections'):
             render_docx(self.write('doc.md', '---\nclasses: [bad]\n---\nText'), engine=engine)
-        self.assertEqual(engine.trace.layouts[0]['bad']['status'], 'failed')
+        self.assertEqual(engine.trace.layouts[0]['layout::bad']['status'], 'failed')
 
     def test_explicit_style_dependency_and_styleref_cache(self):
         group = StyleSet('demo.heading', (StyleSpec('Demo Header', 'paragraph'),))

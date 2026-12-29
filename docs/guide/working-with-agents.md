@@ -63,7 +63,8 @@ For a local edit, [check](../reference/cli#preflight) the chapter if it is a val
 **Streams and exit codes:**
 
 - Exit codes: `0` = success, `1` = command failure or lookup miss, `2` = CLI argument/usage error.
-- For `init --json`, `inspect --json`, and `check --json`: stdout is always a single UTF-8 JSON object (`schema_version: 1`), even on failure; plugin `print()` calls and warnings go to stderr.
+- `init --json`, `inspect --json` and `check --json` emit one UTF-8 JSON object with `schema_version: 2` on success and failure. Plugin output and warnings go to stderr.
+- Match Renderers by their full `identifier`, such as `write::table-header`. A [build report](../reference/build-report) has its own `schema_version: 1` and records the installed `typeast_version`.
 - For `render` and `publish`: progress and warnings go to stderr; when stdout is redirected or `--progress plain` / `--quiet` is used, stdout prints `DOCX: <path>` on success.
 
 ### 3. Triaging diagnostics, warnings & build reports

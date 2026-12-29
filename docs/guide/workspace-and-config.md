@@ -20,7 +20,7 @@ The Plugin and Combined starters use [selector rules](../reference/python-api#de
 - **Plugin**: no manuscript is generated; verify registration and run isolated tests with:
 
 ```sh
-typeast inspect renderer reading-note
+typeast inspect renderer transform::reading-note
 python -m unittest discover -s tests -v
 ```
 

@@ -73,7 +73,7 @@ def _parser(engine, name, *, detail=False):
 
 def _rule(rule, *, detail=False):
     declaration = rule.declaration
-    result = dict(**rule.describe(), identifier=rule.identifier)
+    result = dict(kind='renderer', **rule.describe())
     result.update(_metadata(declaration, rule.callback, detail=detail))
     result.update(_implementation(rule.callback))
     result['styles'] = [style.name for style in declaration.styles]
@@ -98,7 +98,7 @@ def _style_value(value):
 
 def _style_set(engine, name, *, detail=False):
     group, scope = engine._styles.groups[name]
-    consumers = sorted(r.declaration.name for r in engine.rules
+    consumers = sorted(r.identifier for r in engine.rules
                        if name in engine._styles.by_rule.get(r.identifier, ()))
     size = len(group.styles)
     summary = f"{size} style{'s' if size != 1 else ''}  " + (', '.join(consumers) if scope else 'global')
@@ -123,9 +123,11 @@ def _detail(engine, kind, name):
         matches = [r for r in engine.rules if name in (r.declaration.name, r.identifier)]
         if len(matches) > 1:
             ids = ', '.join(r.identifier for r in matches)
-            raise DiagnosticError('ambiguous_rule', f'Use a qualified rule name: {ids}', field='rule')
+            raise DiagnosticError('ambiguous_rule', f'Ambiguous renderer {name!r}. Choose one of {ids}.',
+                                  field='rule', path=engine.config_path,
+                                  hint='Pass the full identifier to typeast inspect renderer.')
         if matches:
-            return dict(kind='renderer', **_rule(matches[0], detail=True))
+            return _rule(matches[0], detail=True)
     if kind == 'hooks' and name in engine._hooks:
         return dict(kind='hook', **_hook(engine, engine._hooks[name], detail=True))
     if kind == 'styles' and name in engine._styles.groups:
@@ -191,9 +193,9 @@ def inspect_extensions(kind=None, *, name=None, config=None, builtins=False, com
     if kind in (None, 'styles'):
         result['styles'] = [_style_set(engine, key) for key in sorted(engine._styles.groups)]
     if kind is None and compact:
+        fields = ('kind', 'identifier', 'name', 'summary', 'stage', 'selector', 'key', 'plugin')
         for group in ('inputs', 'parsers', 'renderer', 'hooks', 'styles'):
-            result[group] = [{key: item[key] for key in ('name', 'summary', 'stage', 'selector', 'key', 'plugin', 'identifier') if key in item}
-                             for item in result[group]]
+            result[group] = [{key: item[key] for key in fields if key in item} for item in result[group]]
     return result
 
 
@@ -276,9 +278,9 @@ def _transform_counts(records):
     # declaration data and counts of callbacks that actually ran.
     counts = {}
     for record in records:
-        key = record['plugin'], record['name']
+        key = record['identifier']
         if key not in counts:
-            counts[key] = {k: record[k] for k in ('name', 'plugin', 'selector', 'key', 'when')}
+            counts[key] = {k: record[k] for k in ('identifier', 'name', 'plugin', 'selector', 'key', 'when')}
             counts[key].update(calls=0, deferred=0)
         counts[key]['calls'] += 1
         counts[key]['deferred'] += record.get('deferred', {}).get('count', 0)
@@ -361,6 +363,8 @@ def _inspect_plan(engine, source_root, version, selected, output, overrides, fin
 
 
 def _detail_fields(item):
+    if 'identifier' in item:
+        yield 'Identifier', item['identifier']
     yield 'Source', item['source'] + (item.get('signature') or '')
     for flag, option in item.get('cli', {}).items():
         values = ', '.join(map(str, option['choices'])) or option['type']

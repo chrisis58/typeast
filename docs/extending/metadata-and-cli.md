@@ -57,7 +57,7 @@ With this entry, the first note displays **Review** by default—or **Discussion
 ```sh
 typeast publish manuscript/main.md --note-label Discussion
 typeast publish manuscript/main.md --set params.transform.reading-note.label=Discussion
-typeast inspect renderer reading-note --json
+typeast inspect renderer transform::reading-note --json
 ```
 
 From Python, pass the same structure in `overrides`:
@@ -77,6 +77,7 @@ publish(
 
 - Use `params.parser.NAME`, `params.transform.NAME`, `params.write.NAME`, `params.layout.NAME` or `params.hook.NAME`. Each rule stage has its own namespace. The six hook stages share one.
 - A rule defaults to its function name. Two plugins using the same `name` in one stage trigger `duplicate_rule` even with different CLI flags. Choose a distinct name such as `name="guide-note"`.
+- `transform::reading-note` identifies the Renderer in queries and JSON. Keep `name="reading-note"` on the decorator and `params.transform.reading-note.label` in YAML and `--set`.
 - **Merge order**: Entry config follows [workspace precedence](../guide/workspace-and-config#configuration-precedence). Repeated `--set` and extension flags apply in command-line order (last leaf wins; omitted flags write nothing).
 - **Local overrides** apply to the current occurrence. Child metadata and Div attributes override entry defaults. Local `params.<kind>.<name>` takes precedence over shorthand. Use a leading [`.typeast-params` block](../builtins/composable-markdown) for typed values.
 

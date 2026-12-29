@@ -177,8 +177,8 @@ Check that attachment links open.
 Run these commands in `note-demo`. With Poetry, install dependencies using `poetry install --no-root` and replace `uv run` with `poetry run` below. Omit `uv run` in an active Conda or venv environment with the dependencies installed.
 
 ```sh
-uv run typeast inspect renderer guide-note
-uv run typeast inspect renderer guide-body
+uv run typeast inspect renderer transform::guide-note
+uv run typeast inspect renderer write::guide-body
 uv run typeast inspect styles guide.notes
 uv run typeast inspect hooks guide-check
 uv run typeast inspect pipeline manuscript/chapters/checklist.md --explain "Div.guide-note > Para" --json
@@ -334,7 +334,7 @@ Inspect and publish:
 
 ```sh
 uv run typeast inspect parsers guide-digest
-uv run typeast inspect renderer guide-header
+uv run typeast inspect renderer layout::guide-header
 uv run typeast inspect pipeline manuscript/main.md --json
 uv run typeast publish manuscript/main.md
 ```
@@ -355,7 +355,8 @@ uv run typeast publish manuscript/main.md
 
 | Symptom | First checks |
 | --- | --- |
-| `plugin_load_error` | Check `path = "src"`, `src/demo_notes/__init__.py` and the `::` separator in `factory`. Run `uv run typeast inspect renderer` to see what the workspace loads. |
+| `plugin_load_error` | Verify `path = "src"`, the package imports and the `module::callable` factory. For syntax errors, open the reported Python file at `line` and `column`. |
+| `plugin_init_error` | The import succeeded. Check the factory arguments, options and `install(engine)`. Use `typeast inspect renderer --json` to retry without building the document. |
 | Listed hook never runs | Inspect `queues` with `uv run typeast inspect pipeline ... --profile ...`. Confirm the hook is declared on the entry (not only on a child) and not cleared by a profile. |
 | `check` passes but `publish` fails | Run `uv run typeast render manuscript/chapters/checklist.md -o preview.docx` to an unused path to separate rendering errors from `pre-publish` steps. |
 | `layout_conflict` | Check whether `writes` declarations in one chain overlap. |

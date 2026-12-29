@@ -226,11 +226,7 @@ def plugin_packages(spec, namespace):
 def load_callable(spec, *, namespace=None):
     module, name = _callable_parts(spec)
     prefix = f'{namespace}.' if namespace else ''
-    try:
-        callback = getattr(import_module(prefix + module), name)
-    except (ImportError, AttributeError, TypeError) as error:
-        detail = str(error).replace(prefix, '') if prefix else str(error)
-        raise ValueError(f'Cannot load {spec}: {detail}') from error
+    callback = getattr(import_module(prefix + module), name)
     if not callable(callback):
         raise ValueError('Not callable: ' + spec)
     return callback

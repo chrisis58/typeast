@@ -1,6 +1,5 @@
 """Live terminal view for the workspace CLI. Imported only in Rich mode."""
 from dataclasses import dataclass, field
-from importlib.metadata import version
 from pathlib import Path
 from threading import Lock
 from time import monotonic
@@ -17,6 +16,7 @@ from rich.text import Text
 
 from ._rich_output import ACCENT, print_error
 from ._terminal import console_for, supports_symbols, waiting_hint
+from ._versions import typeast_version
 
 
 _STAGES = {
@@ -53,7 +53,7 @@ class RichDisplay:
         self.ascii = not supports_symbols(self.console)
         self.spinner = Spinner('line' if self.ascii else 'dots', style=ACCENT)
         self.heading = Text('Typeast ', style='bold #2563eb')
-        self.heading.append(version('typeast').partition('+')[0], style='dim')
+        self.heading.append(typeast_version().partition('+')[0], style='dim')
         self.heading.append(f'  {command}', style='bold')
         self.source_label = f'  {_short(source)}' if source else ''
         self.heading.no_wrap = True

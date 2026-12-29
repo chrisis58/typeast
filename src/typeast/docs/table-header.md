@@ -2,7 +2,7 @@
 
 **English** · [简体中文](table-header.zh-CN.md)
 
-The `table-header` Write rule matches `Table[custom-style]`. It reads `header-border-bottom-pt` from the table style named by the Pandoc attribute. Without that option it leaves the table alone.
+The `write::table-header` Write rule matches `Table[custom-style]`. It reads `header-border-bottom-pt` from the table style named by the Pandoc attribute. Without that option it leaves the table alone.
 
 ```yaml
 docx:

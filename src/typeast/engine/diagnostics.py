@@ -15,10 +15,13 @@ def match_trail(match):
 
 class DiagnosticError(ValueError):
     def __init__(self, code: str, message: str, *, path: str | Path | None = None, field: str | None = None,
-                 hint: str | None = None, stage: str | None = None, extension: str | None = None) -> None:
+                 hint: str | None = None, stage: str | None = None, extension: str | None = None,
+                 line: int | None = None, column: int | None = None) -> None:
         self.code = code
         self.message = message
         self.path = str(path) if path is not None else None
+        self.line = line
+        self.column = column
         self.field = field
         self.hint = hint
         self.stage = stage
@@ -51,7 +54,7 @@ class DiagnosticError(ValueError):
         match = self.match
         location = f"{match['ast_stage']} AST, node {match['index']} ({match_trail(match)})"
         for rule in match['candidates']:
-            if rule['selected'] and rule['stage'] == self.stage and rule['name'] == self.extension:
+            if rule['selected'] and rule['identifier'] == self.extension:
                 return f"{location}, selector {rule['selector']!r}"
         return location
 
@@ -63,7 +66,7 @@ class DiagnosticError(ValueError):
         label = origin['node'] + ('#' + origin['id'] if origin['id'] else '')
         location = f"node {origin['index']} ({label}), selector {origin['selector']!r}"
         if self.stage == 'defer':
-            return f"registered by {origin['stage']} {origin['name']} at {location}"
+            return f"registered by {origin['identifier']} at {location}"
         return location
 
     @property
@@ -85,7 +88,9 @@ class DiagnosticError(ValueError):
             message = f'{self.path}: {message}'
         if self.input and self.input.get('role'):
             message = f"[{self.input['role']}] {message}"
-        label = f'{self.stage} {self.extension}' if self.extension else self.stage
+        label = self.stage
+        if self.extension:
+            label = self.extension if self.extension.startswith(f'{self.stage}::') else f'{self.stage} {self.extension}'
         return f'[{label}] {message}' if label else message
 
     def at(self, path: str | Path) -> 'DiagnosticError':
@@ -96,6 +101,10 @@ class DiagnosticError(ValueError):
     def as_dict(self) -> dict[str, Any]:
         result: dict[str, Any] = dict(code=self.code, message=self.message, path=self.path,
                                       field=self.field, hint=self.hint)
+        if self.line is not None:
+            result['line'] = self.line
+        if self.column is not None:
+            result['column'] = self.column
         if self.input:
             result['input'] = dict(self.input)
         if self.origin:
@@ -124,7 +133,7 @@ def source_errors(path, *, field=None):
 def _rule_origin(record):
     # Project only the execution identity, never the report, exports or input path.
     if record is not None:
-        return {k: record[k] for k in ('stage', 'name', 'plugin', 'selector', 'node', 'index', 'id')}
+        return {k: record[k] for k in ('identifier', 'stage', 'name', 'plugin', 'selector', 'node', 'index', 'id')}
 
 
 @contextmanager

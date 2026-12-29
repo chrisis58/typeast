@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 from zipfile import is_zipfile
 
-from typeast import StyleSet, StyleSpec, Template, hook, parser, renderer
+from typeast import DiagnosticError, StyleSet, StyleSpec, Template, hook, parser, renderer
 from typeast.builtins import assemble
 from typeast.workspace import configure_pandoc, inspect_extensions
 from typeast.workspace.cli import main
@@ -48,7 +48,7 @@ class InspectionTests(unittest.TestCase):
                 self.assertEqual(exit_error.exception.code, 1)
         self.assertNotIn('Traceback', stderr.getvalue())
         result = json.loads(stdout.getvalue())
-        self.assertEqual(result['schema_version'], 1)
+        self.assertEqual(result['schema_version'], 2)
         self.assertEqual(result['ok'], ok)
         if ok:
             self.assertEqual(result['diagnostics'], [])
@@ -115,7 +115,12 @@ class InspectionTests(unittest.TestCase):
         for kind in ('parsers', 'renderer', 'hooks'):
             for item in inspect_extensions(kind, builtins=True)[kind]:
                 with self.subTest(kind=kind, name=item['name']):
-                    detail = inspect_extensions(kind, name=item['name'], builtins=True, lang='zh-CN')['detail']
+                    lookup = item['identifier'] if kind == 'renderer' else item['name']
+                    detail = inspect_extensions(kind, name=lookup, builtins=True, lang='zh-CN')['detail']
+                    if kind == 'renderer':
+                        self.assertIn(lookup, detail['documentation'])
+                        english = inspect_extensions(kind, name=lookup, builtins=True)['detail']
+                        self.assertIn(lookup, english['documentation'])
                     self.assertEqual(detail['docs'], item['docs'][:-3] + '.zh-CN.md')
                     self.assertIn('[English](', detail['documentation'])
 
@@ -184,8 +189,14 @@ class InspectionTests(unittest.TestCase):
             result = self.query('inspect', *group, '--builtins')
             self.assertNotIn('rules', result)
             self.assertEqual({r['stage'] for r in result['renderer']}, {'transform', 'write', 'layout'})
-        for name in ('section', 'keep-together', 'page-layout'):
+            for item in result['renderer']:
+                self.assertEqual(item['kind'], 'renderer')
+                self.assertEqual(item['identifier'], f"{item['stage']}::{item['name']}")
+        for identifier in ('transform::section', 'write::keep-together', 'layout::page-layout'):
+            name = identifier.split('::')[1]
             result = self.query('inspect', 'renderer', name, '--builtins')
+            self.assertEqual(result, self.query('inspect', 'renderer', identifier, '--builtins'))
+            self.assertEqual(result['detail']['identifier'], identifier)
             self.assertEqual(result['command'], 'inspect renderer')
             self.assertEqual(result['detail']['kind'], 'renderer')
             self.assertTrue(result['detail']['source'].startswith('typeast.builtins.renderer.'))
@@ -207,7 +218,7 @@ class InspectionTests(unittest.TestCase):
         result = self.query('inspect', '--builtins')
         self.assertEqual(result['command'], 'inspect')
         markdown = next(i for i in result['renderer'] if i['name'] == 'running-title')
-        self.assertEqual(set(markdown), {'name', 'summary', 'selector', 'stage', 'key', 'plugin', 'identifier'})
+        self.assertEqual(set(markdown), {'kind', 'name', 'summary', 'selector', 'stage', 'key', 'plugin', 'identifier'})
         self.assertTrue(markdown['summary'])
         self.assertTrue(all(item['summary'] for item in result['hooks']))
         self.assertNotIn('aliases', result)
@@ -416,7 +427,7 @@ class InspectionTests(unittest.TestCase):
         self.assertEqual(body['styles'], ['sample.body', 'sample.shared'])
         detail = self.query('inspect', 'styles', 'sample.body', *config)['detail']
         self.assertFalse(detail['global_scope'])
-        self.assertTrue({'sample-body', 'sample-note'} <= set(detail['rules']))
+        self.assertEqual(detail['rules'], ['layout::sample-layout', 'transform::sample-body', 'transform::sample-note'])
         self.assertEqual(detail['styles']['Sample Body']['options']['size-pt'], 12)
         self.assertTrue(self.query('inspect', 'styles', 'sample.shared', *config)['detail']['global_scope'])
         diagnostic = self.query('inspect', 'styles', 'absent', *config, ok=False)
@@ -424,6 +435,42 @@ class InspectionTests(unittest.TestCase):
         with redirect_stdout(StringIO()) as out:
             main(['inspect', 'styles', 'sample.body', *config])
         self.assertIn('Sample Body', out.getvalue())
+
+    def test_qualified_renderer_queries_disambiguate_style_consumers(self):
+        style = StyleSet('notes', (StyleSpec('Note'),))
+
+        @renderer.transform('Para', name='note', styles=(style,))
+        def change(ctx):
+            pass
+
+        @renderer.write('Para', name='note', styles=(style,))
+        def write(ctx):
+            pass
+
+        @renderer.layout(':root', name='note', styles=(style,))
+        def layout(ctx):
+            pass
+
+        plugin = SimpleNamespace(install=lambda engine: engine.register(change, write, layout))
+        config = ['--config', self.config]
+        ids = ['layout::note', 'transform::note', 'write::note']
+        with patch('typeast.workspace.pipeline.load_callable', return_value=lambda *_: plugin):
+            error = self.query('inspect', 'renderer', 'note', *config, ok=False)
+            self.assertEqual(error['code'], 'ambiguous_rule')
+            self.assertNotIn('sample::plugin', error['message'])
+            for identifier in ids:
+                self.assertIn(identifier, error['message'])
+                detail = self.query('inspect', 'renderer', identifier, *config)['detail']
+                self.assertEqual((detail['identifier'], detail['name'], detail['plugin']),
+                                 (identifier, 'note', 'sample::plugin'))
+            self.assertEqual(self.query('inspect', 'styles', 'notes', *config)['detail']['rules'], ids)
+            group, = self.query('inspect', 'styles', *config)['styles']
+            self.assertEqual(group['rules'], ids)
+            for invalid in ('sample::plugin:transform:note', 'typeast.builtins:write:keep-together',
+                            'transform::keep-together', 'render::note', 'write:note', '::note', 'write::'):
+                with self.subTest(invalid=invalid):
+                    error = self.query('inspect', 'renderer', invalid, *config, ok=False)
+                    self.assertEqual(error['code'], 'unknown_rule')
 
     def test_rule_style_dependencies_survive_global_registration_and_failed_batches(self):
         early = StyleSet('early', (StyleSpec('Early'),))
@@ -445,7 +492,8 @@ class InspectionTests(unittest.TestCase):
             detail = self.query('inspect', 'renderer', 'note', *config)['detail']
             self.assertEqual(detail['styles'], ['early', 'late'])
             groups = self.query('inspect', 'styles', *config)['styles']
-            self.assertEqual({g['name']: g['rules'] for g in groups}, {'early': ['note'], 'late': ['note']})
+            self.assertEqual({g['name']: g['rules'] for g in groups},
+                             {'early': ['write::note'], 'late': ['write::note']})
 
     def test_summary_uses_only_first_line_of_callback_documentation(self):
         @renderer.transform('.note', name='note')
@@ -628,6 +676,70 @@ class InspectionTests(unittest.TestCase):
                 self.config.write_text('[tool.typeast]\n' + text, encoding='utf-8')
                 error = self.query('check', self.source, ok=False)
                 self.assertEqual((error['code'], error['field'], error['path']), (code, field, str(self.config)))
+
+    def test_plugin_load_and_init_errors_are_consistent_across_commands(self):
+        cases = [
+            ('bad_syntax', '\ndef broken(ctx)\n    pass\n', SyntaxError, 'plugin_load_error'),
+            ('bad_import', 'raise RuntimeError("import failed")', RuntimeError, 'plugin_load_error'),
+            ('bad_factory', 'def Plugin(*args):\n    raise RuntimeError("factory failed")',
+             RuntimeError, 'plugin_init_error'),
+            ('bad_install', 'class Plugin:\n    def __init__(self, *args): pass\n'
+                            '    def install(self, engine): raise LookupError("install failed")',
+             LookupError, 'plugin_init_error'),
+        ]
+        for package, body, cause, code in cases:
+            with self.subTest(package=package):
+                directory = self.root / 'src' / package
+                directory.mkdir(parents=True)
+                spec = package + '::Plugin'
+                self.config.write_text(f'[[tool.typeast.plugins]]\npath = "src"\nfactory = "{spec}"\n',
+                                       encoding='utf8')
+                (directory / '__init__.py').write_text('from .renderer import Plugin\n', encoding='utf8')
+                module = directory / 'renderer.py'
+                module.write_text(body, encoding='utf8')
+                with self.assertRaises(DiagnosticError) as caught:
+                    inspect_extensions('renderer', config=self.config)
+                error = caught.exception
+                self.assertIsInstance(error.__cause__, cause)
+                self.assertEqual((error.code, error.stage, error.extension), (code, 'plugin', spec))
+                self.assertEqual(error.field, 'plugins[0].factory' if code == 'plugin_load_error' else 'plugins[0]')
+                detail = error.as_dict()
+                if cause is SyntaxError:
+                    self.assertEqual((detail['path'], detail['line']), (str(module), 2))
+                    self.assertEqual(detail['column'], error.__cause__.offset)
+                    self.assertIn(error.__cause__.msg, detail['message'])
+                else:
+                    self.assertEqual(error.path, str(self.config))
+                    self.assertNotIn('line', detail)
+                    self.assertNotIn('column', detail)
+                    self.assertIn(str(error.__cause__), error.message)
+                for query in [('check', self.source), ('inspect', 'renderer', '--config', self.config),
+                              ('inspect', 'pipeline', self.source)]:
+                    self.assertEqual(self.query(*query, ok=False), detail)
+                for cmd in (['publish'], ['render'], ['check'], ['inspect', 'pipeline']):
+                    args = [*cmd, '--config', str(self.config), '--help']
+                    runs = [(args, 2)]
+                    if cmd[0] in ('publish', 'render'):
+                        runs.append(([*cmd, str(self.source), '--quiet'], 1))
+                    for argv, status in runs:
+                        with redirect_stderr(StringIO()) as stderr, self.assertRaises(SystemExit) as exit_error:
+                            main(argv)
+                        self.assertEqual(exit_error.exception.code, status)
+                        self.assertIn(str(error), stderr.getvalue())
+                        self.assertNotIn('Traceback', stderr.getvalue())
+                self.assertFalse((self.root / 'output').exists())
+
+    def test_plugin_boundary_preserves_explicit_diagnostics_and_control_exceptions(self):
+        for error in (DiagnosticError('plugin_config', 'Missing option', field='options.size'),
+                      KeyboardInterrupt(), SystemExit(23)):
+            with self.subTest(error=type(error).__name__), patch(
+                    'typeast.workspace.pipeline.load_callable', side_effect=error):
+                with self.assertRaises(type(error)) as caught:
+                    inspect_extensions('renderer', config=self.config)
+                self.assertIs(caught.exception, error)
+                if isinstance(error, DiagnosticError):
+                    self.assertEqual((error.code, error.field), ('plugin_config', 'options.size'))
+                    self.assertEqual((error.stage, error.extension), ('plugin', 'sample::plugin'))
 
     def test_engine_api_finds_bundled_pandoc_without_path_changes(self):
         before = os.environ.get('PATH')

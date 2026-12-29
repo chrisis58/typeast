@@ -63,7 +63,8 @@ typeast inspect pipeline manuscript/main.md --profile <name> --json
 **输出流与退出码约定：**
 
 - 退出码：`0` = 成功，`1` = 命令失败或查询未命中，`2` = 命令行参数或用法错误。
-- `init --json`、`inspect --json`、`check --json`：无论成功还是失败，stdout 均为单个 UTF-8 JSON 对象（`schema_version: 1`）；插件自身的 `print()` 与警告输出到 stderr。
+- `init --json`、`inspect --json`、`check --json` 在成功和失败时均向 stdout 写出一个 UTF-8 JSON 对象，`schema_version` 为 `2`。插件打印和警告写入 stderr。
+- 按完整的 `identifier` 匹配 Renderer，如 `write::table-header`。[构建报告](../reference/build-report)独立维护格式版本，`schema_version` 为 `1`，另用 `typeast_version` 记录引擎版本。
 - `render` 与 `publish`：进度与警告写入 stderr；重定向 stdout 或使用 `--progress plain` / `--quiet` 时，成功后 stdout 打印一行 `DOCX: <path>`。
 
 ### 3. 诊断失败、警告与解读 `.build.json`

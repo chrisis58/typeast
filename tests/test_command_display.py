@@ -194,7 +194,7 @@ class CommandDisplayTests(unittest.TestCase):
                     self.assertNotIn('word_steps', actual)
                     self.assertNotIn('\x1b', actual)
                     if 'pipeline' in args:
-                        expected = dict(schema_version=1, command='inspect pipeline', ok=True,
+                        expected = dict(schema_version=2, command='inspect pipeline', ok=True,
                                         diagnostics=[], **inspect_pipeline(self.source))
                         self.assertEqual(json.loads(actual), expected)
 

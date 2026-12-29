@@ -90,7 +90,7 @@ class HelpExampleTests(unittest.TestCase):
             for lang in ('', 'zh-CN'):
                 page = (DOCS / lang / 'reference/build-report.md').read_text(encoding='utf8')
                 sample = json.loads(snippets(page, 'json')[0])
-                self.assertEqual(list(sample)[:3], ['status', 'source', 'output'])
+                self.assertEqual(list(sample)[:5], ['status', 'schema_version', 'typeast_version', 'source', 'output'])
                 self.assertEqual(list(sample), [key for key in actual if key in sample])
                 reader = snippets(page, 'python')[0]
                 for data in (sample, actual):
@@ -103,7 +103,7 @@ class HelpExampleTests(unittest.TestCase):
                                          [stage for stage in ('transform', 'write', 'layout')
                                           for _ in data['renderer'][stage]])
                         if data is actual:
-                            self.assertIn(('write', 'keep-together'), [row[:2] for row in rows])
+                            self.assertIn(('write', 'write::keep-together'), [row[:2] for row in rows])
 
     def test_compare_files_without_a_git_repository_or_workspace(self):
         for suffix in ('', '.zh-CN'):
@@ -202,7 +202,7 @@ class DocumentationTests(unittest.TestCase):
                         scope['engine'].render(book)
                     error = caught.exception
                     self.assertEqual((error.code, error.path, error.field), ('unknown_citation', str(chapter), 'citationId'))
-                    self.assertEqual((error.stage, error.extension), ('defer', 'check_references'))
+                    self.assertEqual((error.stage, error.extension), ('defer', 'transform::check_references'))
                     self.assertEqual((error.origin['name'], error.origin['stage']), ('check_references', 'transform'))
                     self.assertEqual((error.origin['selector'], error.origin['node']), (selector, node))
                     chapter.write_text('See [@alpha].', encoding='utf8')
@@ -236,7 +236,7 @@ class DocumentationTests(unittest.TestCase):
                 self.assertEqual(len(Document(publish(chapter)).sections), 1)
                 plan = inspect_pipeline(source, final=True, explain='Div.chapter')
                 self.assertEqual(len(plan['explain']), 2)
-                self.assertEqual([s['transform'] for s in plan['sections']], ['section'])
+                self.assertEqual([s['transform'] for s in plan['sections']], ['transform::section'])
                 doc = Document(publish(source))
                 self.assertEqual([s.start_type for s in doc.sections[1:]], [WD_SECTION.NEW_PAGE])
                 self.assertEqual([p.text for p in doc.paragraphs].count('Content'), 2)

@@ -9,14 +9,15 @@ Every individual built-in page in this section is synced directly from `src/type
 ## Offline discovery via CLI
 
 ```sh
-typeast inspect                                           # Overview of all extensions
-typeast inspect --builtins                                # Built-ins only (ignore workspace plugins)
-typeast inspect parsers composable-markdown               # Source syntax, composition and AST examples
-typeast inspect renderer running-title                    # Title selection and chapter exports
-typeast inspect renderer section                          # Independent sections and page breaks
-typeast inspect renderer keep-together                    # Native Word paragraph grouping
-typeast inspect parsers composable-markdown --lang zh-CN  # Simplified Chinese parser reference
-typeast inspect hooks word-update --json                  # Machine-readable detail
+typeast inspect                                              # Overview of all extensions
+typeast inspect --builtins                                   # Built-ins only (ignore workspace plugins)
+typeast inspect parsers composable-markdown                  # Source syntax, composition and AST examples
+typeast inspect renderer transform::running-title            # Title selection and chapter exports
+typeast inspect renderer transform::section                  # Independent sections and page breaks
+typeast inspect renderer write::keep-together                # Native Word paragraph grouping
+typeast inspect renderer layout::page-layout                 # Running headers and page numbering
+typeast inspect parsers composable-markdown --lang zh-CN     # Simplified Chinese parser reference
+typeast inspect hooks word-update --json                     # Machine-readable detail
 ```
 
 ## Parser and Renderer

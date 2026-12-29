@@ -1,9 +1,9 @@
 # 构建报告与诊断码
 
-Typeast 提供两套面向脚本、CI 流水线和 AI Coding Agent 的结构化 JSON 输出：
+Typeast 的两种 JSON 格式独立维护版本。脚本读取前请先检查 `schema_version`。
 
-1. **`.build.json`**：由 `typeast publish` 写出在与实际成品 DOCX 同目录的同名报告。
-2. **`--json` 标准输出**：由 `typeast init . --json`、`typeast check manuscript/main.md --json` 与所有 `typeast inspect ... --json` 输出到 stdout。
+1. **构建报告使用格式版本 1**。`typeast publish` 在成品 DOCX 旁写出 `.build.json`。
+2. **CLI 查询使用格式版本 2**。`init --json`、`check --json` 和全部 `inspect --json` 查询无论成功或失败，都向 stdout 写出一个对象。
 
 ## 构建报告（`.build.json`）
 
@@ -20,6 +20,7 @@ Typeast 提供两套面向脚本、CI 流水线和 AI Coding Agent 的结构化 
 #### 构建摘要
 
 - `status` 在发布后队列执行期间为 `running`，结束时为 `completed` 或 `failed`。队列为空时，首次写出的就是最终报告。
+- `schema_version` 表示报告格式版本。`typeast_version` 记录已安装的 Typeast 版本，包含本地构建后缀。无法读取安装包元数据时为 `"unknown"`。
 - `source` 是入口相对于源码根目录的路径，`output` 是实际写出的 DOCX 路径。
 - `build_profile` 记录实际生效的 profile，未选择时为 `null`。
 - `elapsed_seconds` 从选择输入计时，直到最后一个实际执行的动作结束，包含 PDF 导出。CLI 发布摘要使用同一数值。`generated_utc` 记录当前报告的生成时间。
@@ -77,6 +78,8 @@ Typeast 提供两套面向脚本、CI 流水线和 AI Coding Agent 的结构化 
 ```json
 {
   "status": "completed",
+  "schema_version": 1,
+  "typeast_version": "0.2.0a7",
   "source": "intro.md",
   "output": "/project/output/intro.docx",
   "build_profile": null,
@@ -116,6 +119,7 @@ Typeast 提供两套面向脚本、CI 流水线和 AI Coding Agent 的结构化 
         "node": "Document",
         "index": 0,
         "id": "",
+        "identifier": "transform::running-title",
         "stage": "transform",
         "name": "running-title",
         "selector": ":root",
@@ -129,13 +133,15 @@ Typeast 提供两套面向脚本、CI 流水线和 AI Coding Agent 的结构化 
     ],
     "write": [],
     "layout": [
-      {"reading-header": {"source": "intro.md", "sections": [0], "elapsed_seconds": 0.000523, "report": {}, "section_ids": {"0": 1}}}
+      {"layout::reading-header": {"source": "intro.md", "sections": [0], "elapsed_seconds": 0.000523, "report": {}, "section_ids": {"0": 1}}}
     ]
   }
 }
 ```
 
 ### 查看 Renderer 执行记录
+
+Transform 和 Write 的每条记录都含完整的 `identifier`，如 `write::keep-together`。`name` 仍是短名，`plugin` 标明来源。每个 Layout 作用域以完整标识为键，如 `layout::reading-header`。使用这些标识将执行记录与 [Renderer 目录](./cli#renderer-identifiers)关联。
 
 Transform 请求分节时，对应的 `renderer.transform[]` 记录中会包含 `section_mark`，其中有 `exclusive` 和 `page_break`。要确认节点替换和延迟操作后还保留了哪些标记，查看 [`inspect pipeline --final --json`](./cli#inspect-final) 的 `sections`。构建报告中 `renderer.layout` 记录每条 Layout 实际处理的物理节。
 
@@ -144,10 +150,10 @@ Transform 请求分节时，对应的 `renderer.transform[]` 记录中会包含 
 ```python
 for stage in ("transform", "write"):
     for call in data["renderer"][stage]:
-        print(stage, call["name"], call["source"], call["node"], call["elapsed_seconds"])
+        print(stage, call["identifier"], call["source"], call["node"], call["elapsed_seconds"])
 for scope in data["renderer"]["layout"]:
-    for name, record in scope.items():
-        print("layout", name, record["source"], record["sections"])
+    for identifier, record in scope.items():
+        print("layout", identifier, record["source"], record["sections"])
 ```
 
 ### 读取 `renderer.layout` 记录
@@ -165,7 +171,7 @@ for scope in data["renderer"]["layout"]:
 
 ```json
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "command": "check",
   "ok": false,
   "diagnostics": [
@@ -182,13 +188,15 @@ for scope in data["renderer"]["layout"]:
 
 `path` 指向文件或包资源，`field` 单独标识配置项。例如，入口中某个 profile 写错了构建选项时，`path` 为 `manuscript/main.md`，`field` 为 `profiles.preview.build.typo`。YAML 语法错误指向实际读取的 `defaults.yml`、嵌套文件或 `包名::路径`。引用无效时，查看声明引用的文件及其 `include` 或 `include[1]` 等字段。合并后才能判断的值使用当前源文件作为诊断位置。
 
+插件故障的 `stage` 为 `"plugin"`，`extension` 标明工厂。导入模块或查找工厂失败时，`plugin_load_error` 指向 `plugins[i].factory`。调用工厂或 `install()` 失败时，`plugin_init_error` 指向 `plugins[i]`。Python 语法错误的 `path` 指向出错的源码文件，解释器提供位置时还会返回 `line` 与 `column`。动态加载 `--help` 时也会显示原因。Python 调用者可从 `error.__cause__` 获取原始异常。插件主动抛出的 `DiagnosticError` 保留自身的错误码和位置。
+
 在规划某个节点的规则时，若出现 `rule_conflict`、`unsupported_write_target` 或无效布局等错误，查看 `diagnostics[].match`。`ast_stage` 标明预检（`post-parse`）、Transform 匹配（`pre-render`）或最终 Write 与 Layout 匹配（`final`）。结合 `index`、`node`、`id`、`classes` 和 `ancestors` 定位节点。在 `candidates` 中按 `key` 比较选择器，`reason: "equal_priority"` 表示并列的候选都未选中。Python 中可读取 `DiagnosticError.match`。
 
 ### 定位规则或延迟回调 {#rule-origin}
 
-Transform、Write 或 Layout 回调失败时，引擎自动在诊断中补充 `origin`。[延迟回调](../extending/lifecycle-and-hooks#rule-origin)失败时，顶层 `stage` 为 `"defer"`，`extension` 是登记回调的 Transform 名称，`origin.stage` 为 `"transform"`。顶层 `path` 默认取匹配节点的来源路径。插件显式提供的 `DiagnosticError(path=...)` 优先，并沿用输入版本的路径映射，因此可以指向另一份文件中的数据。
+Transform、Write 或 Layout 回调失败时，引擎自动在诊断中补充 `origin`。[延迟回调](../extending/lifecycle-and-hooks#rule-origin)失败时，顶层 `stage` 为 `"defer"`，`extension` 是登记回调的 Transform 完整标识，如 `transform::collect`，`origin.stage` 为 `"transform"`。顶层 `path` 默认取匹配节点的来源路径。插件显式提供的 `DiagnosticError(path=...)` 优先，并沿用输入版本的路径映射，因此可以指向另一份文件中的数据。
 
-`origin` 记录进入规则时的 `stage`、`name`、`plugin`、`selector`、`node`、`index` 和 `id`。Transform 的序号来自 `pre-render` 之后的遍历，Write 与 Layout 的序号来自最终 AST。序号可以区分同一轮遍历中多次插入的节点。该对象不含正文、自定义属性或插件状态。Python 中的 `DiagnosticError.origin` 是字典或 `None`。
+`origin` 记录进入规则时的 `identifier`、`stage`、`name`、`plugin`、`selector`、`node`、`index` 和 `id`。Transform 的序号来自 `pre-render` 之后的遍历，Write 与 Layout 的序号来自最终 AST。序号可以区分同一轮遍历中多次插入的节点。该对象不含正文、自定义属性或插件状态。Python 中的 `DiagnosticError.origin` 是字典或 `None`。
 
 若多次匹配都登记了回调，直到队列执行完才发现最终 AST 有误，引擎仅报告 `stage="defer"`，不指定 `extension` 或 `origin`。若只有一次匹配登记了回调，则可以定位到该次匹配。规划阶段的错误使用上文的 `match`。
 
@@ -235,11 +243,12 @@ Transform、Write 或 Layout 回调失败时，引擎自动在诊断中补充 `o
 | `invalid_build_option`、`invalid_docx_option` | 根据 `field` 核对工作区输出设置、未识别的 DOCX 字段或取值 |
 | `unknown_option`、`invalid_option` | `init` 选项或扩展声明的 CLI 选项、类型与可选值 |
 | `unknown_input`、`invalid_input`、`missing_source` | 输入提供器名称、选择值与入口文件路径 |
-| `unknown_parser`、`unknown_transform`、`unknown_write`、`unknown_layout`、`unknown_rule`、`unknown_hook` | 核对当前工作区的扩展清单和参数命名空间 |
+| `unknown_parser`、`unknown_transform`、`unknown_write`、`unknown_layout`、`unknown_hook` | 核对当前工作区的扩展清单和参数命名空间 |
 | `wrong_hook_stage`、`inactive_hook` | 核对 Hook 队列、profile 和 `--skip-hook` |
 | `missing_parser` | 选择解析器或在管线中设置 `default_parser` |
 | `duplicate_rule` | 同一阶段有两条规则占用相同的参数路径。为其中一条改名，互斥操作用相同的 `key`。 |
-| `invalid_selector`、`ambiguous_rule`、`rule_conflict` | 检查选择器语法、规则标识符、键和优先级 |
+| `ambiguous_rule`、`unknown_rule` | 从 `typeast inspect renderer --json` 中选择完整的 `类型::名称` |
+| `invalid_selector`、`rule_conflict` | 检查选择器语法、操作键与优先级 |
 | `unknown_profile`、`invalid_profile`、`unknown_build_option`、`invalid_queue`、`invalid_override` | Profile 名称（禁止嵌套 `build.profile`）、`build` 键名与列表类型、`--set` 路径/YAML 值或 API `overrides` |
 | `frozen_entry_config` | 回调在加载后改写了入口保留字段（`build`、`profiles`、`include`），检查报错回调与 `field` |
 | `template_cycle` | `.compose` 组合或 YAML `include` 出现循环引用 |

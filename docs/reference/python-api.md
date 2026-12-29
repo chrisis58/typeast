@@ -41,7 +41,7 @@ plan = inspect_pipeline(source, explain="Div.keep-together")
 final_plan = inspect_pipeline(source, final=True, explain="Div.keep-together")
 
 # Catalog / packaged help inspection
-detail = inspect_extensions("renderer", name="keep-together", lang="zh-CN", config=config)
+detail = inspect_extensions("renderer", name="write::keep-together", lang="zh-CN", config=config)
 
 # Render post-render DOCX bytes in memory (no files or build report written)
 docx_bytes = render_bytes(source)
@@ -63,7 +63,7 @@ output_path = publish(
 - **`render_bytes(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=(), progress=None)`** — returns post-render DOCX `bytes` in memory without writing files or reports or resolving publication hooks.
 - `check(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=())` checks through `post-parse`, validates the rule plan and returns the entry path.
 - `inspect_pipeline(source, *, explain=None, final=False, config=None, profile=None, overrides=None, output=None, input=None, skip_hooks=())` previews the tree after `post-parse` by default. With `final=True` it also runs `pre-render`, Transform and `defer`. Plugins can have side effects. `plan["transforms"]` counts actual calls. `plan["sections"]` lists the [`ctx.section.mark()` requests](/builtins/section) retained on the final tree. `plan["rules"]` plans Write and Layout. Supply `explain` to follow the same node between `plan["explain_post_parse"]` and `plan["explain"]`. See [inspection fields](./cli#inspect-final).
-- **`inspect_extensions(kind=None, *, name=None, config=None, builtins=False, lang="en")`** — queries registered extension metadata and packaged help. Use `inspect_extensions("renderer")["renderer"]` to list declarations across all three stages. When you pass `name`, see `detail["stage"]` for the stage.
+- **`inspect_extensions(kind=None, *, name=None, config=None, builtins=False, lang="en")`** — queries registered extension metadata and packaged help. Use `inspect_extensions("renderer")["renderer"]` to list declarations across all three stages. When you pass `name`, see `detail["stage"]` for the stage. Pass a full identifier such as `name="write::keep-together"` or an unambiguous short name. The result always includes `detail["identifier"]` for a Renderer. See [lookup rules](./cli#renderer-identifiers).
 
 ### Extension options and document inputs
 
@@ -88,7 +88,7 @@ except DiagnosticError as error:
     raise
 ```
 
-For a failed `publish()`, `source.get("role") == "baseline"` identifies a Git review baseline. Use `error.stage`, `error.extension` and `error.match` to investigate the original failure.
+For a failed `publish()`, `source.get("role") == "baseline"` identifies a Git review baseline. Use `error.stage`, `error.extension` and `error.match` to investigate the original failure. For a Renderer failure, `error.extension` contains its full identifier. Plugin loading and initialization failures chain the original exception in `error.__cause__`. For a Python syntax error, inspect `error.path`, `error.line` and `error.column`.
 
 ### Parse an entry with workspace settings {#workspace-parse}
 

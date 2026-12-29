@@ -235,7 +235,7 @@ class Plugin:
             RenderEngine(broken).render(self.entry)
         error = caught.exception
         self.assertEqual((error.stage, error.extension, error.code, error.field),
-                         ('transform', 'broken', 'invalid_transform_result', 'blocks[0].c[0]'))
+                         ('transform', 'transform::broken', 'invalid_transform_result', 'blocks[0].c[0]'))
 
     def test_explicit_namespaces_require_an_owner_before_callbacks_but_presets_can_be_shared(self):
         @hook.pre_parse('observe')
@@ -440,10 +440,11 @@ class Plugin:
             engine.render(self.entry)
         error = caught.exception
         self.assertEqual((error.code, error.stage, error.extension, error.path),
-                         ('extension_failed', 'defer', 'resolve', str(child)))
+                         ('extension_failed', 'defer', 'transform::resolve', str(child)))
         self.assertIsInstance(error.__cause__, KeyError)
         record = engine.trace.rules[0]
-        self.assertEqual(error.origin, dict(stage='transform', name='resolve', plugin='python',
+        self.assertEqual(error.origin, dict(identifier='transform::resolve',
+                                            stage='transform', name='resolve', plugin='python',
                                             selector='.resolve', node='Div', index=record['index'], id=''))
         self.assertEqual(record['status'], 'failed')
         self.assertEqual(record['deferred']['status'], 'failed')
@@ -466,7 +467,7 @@ class Plugin:
                     action(self.entry)
                 error = caught.exception
                 self.assertEqual((error.code, error.stage, error.extension, error.field),
-                                 ('invalid_ast', 'defer', 'broken', 'blocks[0].c[1][0].t'))
+                                 ('invalid_ast', 'defer', 'transform::broken', 'blocks[0].c[1][0].t'))
                 self.assertEqual((error.origin['stage'], error.origin['name']), ('transform', 'broken'))
                 self.assertEqual(error.origin['index'], engine.trace.rules[0]['index'])
                 self.assertEqual(engine.trace.rules[0]['status'], 'failed')
@@ -506,7 +507,7 @@ class Plugin:
 
         with self.assertRaises(DiagnosticError) as caught:
             RenderEngine(recursive).render(self.entry, overrides={'classes': ['recursive']})
-        self.assertEqual((caught.exception.stage, caught.exception.extension), ('defer', 'recursive'))
+        self.assertEqual((caught.exception.stage, caught.exception.extension), ('defer', 'transform::recursive'))
 
     def test_bare_pipeline_needs_only_a_parser_and_uses_explicit_selectors(self):
         @parser('source')
@@ -564,7 +565,7 @@ class Plugin:
                 engine.render(self.entry)
                 with self.assertRaisesRegex(DiagnosticError, 'relative image') as caught:
                     RenderPipeline(text, broken).render(self.entry)
-                self.assertEqual(caught.exception.extension, name)
+                self.assertEqual(caught.exception.extension, f'transform::{name}')
 
     def test_layout_declaration_errors_identify_the_layout_even_during_a_hook(self):
         def fail(params):
@@ -586,7 +587,7 @@ class Plugin:
                         RenderEngine(frame, attach).render(self.entry)
                     error = caught.exception
                     self.assertEqual((error.code, error.stage, error.extension, error.path),
-                                     ('extension_failed', 'layout', 'frame', str(self.entry)))
+                                     ('extension_failed', 'layout', 'layout::frame', str(self.entry)))
                     self.assertIsInstance(error.__cause__, ZeroDivisionError)
 
     def test_nodes_yields_one_value_per_tag_including_nodes_without_content(self):
@@ -624,7 +625,7 @@ class plugin:
         self.write('main.md', '---\nclasses: [frame]\n---\nText')
         error = self.query_error('check', str(self.entry))
         self.assertEqual((error['stage'], error['extension'], error['code'], error['path']),
-                         ('layout', 'frame', 'extension_failed', str(self.entry)))
+                         ('layout', 'layout::frame', 'extension_failed', str(self.entry)))
 
     def test_matches_do_not_depend_on_the_registration_batch(self):
         @parser('source')
@@ -711,4 +712,4 @@ class plugin:
         with self.assertRaisesRegex(DiagnosticError, 'new.png') as caught:
             RenderEngine(delayed).render(self.entry)
         error = caught.exception
-        self.assertEqual((error.code, error.stage, error.extension), ('invalid_ast', 'defer', 'delayed'))
+        self.assertEqual((error.code, error.stage, error.extension), ('invalid_ast', 'defer', 'transform::delayed'))

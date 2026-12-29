@@ -2,7 +2,7 @@
 
 [English](keep-together.md) · **简体中文**
 
-`keep-together` 是匹配 `Div.keep-together` 的 Write 规则。把相关段落放在一个围栏 Div 中即可，无需注册插件或添加构建队列项。
+`write::keep-together` 是匹配 `Div.keep-together` 的 Write 规则。把相关段落放在一个围栏 Div 中即可，无需注册插件或添加构建队列项。
 
 ```markdown
 ::: keep-together

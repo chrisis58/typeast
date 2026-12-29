@@ -42,10 +42,11 @@ class RuleStateTests(unittest.TestCase):
                 with self.assertRaises(DiagnosticError) as caught:
                     self.render('::: {#before .card private="hidden"}\n\nText\n\n:::', engine)
                 error = caught.exception
-                self.assertEqual((error.stage, error.extension, error.code), (stage, 'apply', code))
+                self.assertEqual((error.stage, error.extension, error.code), (stage, f'{stage}::apply', code))
                 self.assertEqual(error.path, str(self.entry.resolve()))
                 self.assertIsInstance(error.origin['index'], int)
-                self.assertEqual(error.origin, dict(stage=stage, name='apply', plugin='python',
+                self.assertEqual(error.origin, dict(identifier=f'{stage}::apply',
+                                                    stage=stage, name='apply', plugin='python',
                                                     selector='Div.card', node='Div', id='before',
                                                     index=error.origin['index']))
                 self.assertNotIn('hidden', repr(error.as_dict()))
@@ -56,7 +57,7 @@ class RuleStateTests(unittest.TestCase):
                 else:
                     self.assertIs(error.__cause__, failure)
                 if stage == 'layout':
-                    trace = engine.trace.layouts[0]['apply']
+                    trace = engine.trace.layouts[0]['layout::apply']
                     self.assertEqual(trace['failed_section'], 0)
                 else:
                     trace, = (r for r in engine.trace.rules if r['name'] == 'apply')
@@ -84,9 +85,11 @@ class RuleStateTests(unittest.TestCase):
         error = caught.exception
         first, second = (r for r in engine.trace.rules if r['name'] == 'collect')
         self.assertNotEqual(first['index'], second['index'])
-        self.assertEqual((error.path, error.stage, error.extension), (str(child.resolve()), 'defer', 'collect'))
+        self.assertEqual((error.path, error.stage, error.extension),
+                         (str(child.resolve()), 'defer', 'transform::collect'))
         self.assertEqual((error.code, error.field, error.hint), ('missing_key', 'key', 'Check the index.'))
-        self.assertEqual(error.origin, dict(stage='transform', name='collect', plugin='python',
+        self.assertEqual(error.origin, dict(identifier='transform::collect',
+                                            stage='transform', name='collect', plugin='python',
                                             selector='Div.item', node='Div', index=second['index'], id='b'))
         self.assertEqual(first['deferred']['status'], 'completed')
         self.assertEqual(second['deferred']['status'], 'failed')
@@ -109,7 +112,8 @@ class RuleStateTests(unittest.TestCase):
         with self.assertRaises(DiagnosticError) as caught:
             self.render('Outer', RenderEngine(load))
         error = caught.exception
-        self.assertEqual((error.stage, error.extension, error.path), ('transform', 'validate', str(nested.resolve())))
+        self.assertEqual((error.stage, error.extension, error.path),
+                         ('transform', 'transform::validate', str(nested.resolve())))
         self.assertEqual((error.origin['selector'], error.origin['id']), ('Div.ref', 'inside'))
         self.assertIsInstance(error.__cause__, LookupError)
 

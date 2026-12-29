@@ -43,12 +43,14 @@ class LocalPluginTests(unittest.TestCase):
             labels = [p.text for p in doc.paragraphs if p.style.name == "Reading Note Label"]
             self.assertEqual(labels, ["Default", "Check"])
             report = json.loads(output.with_suffix(".build.json").read_bytes())
+            self.assertEqual(report["schema_version"], 1)
+            self.assertTrue(report["typeast_version"])
             self.assertIn("reading.notes", report["style_sets"])
             calls = report["renderer"]
             self.assertEqual([r["report"]["body_blocks"] for r in calls["transform"]
-                              if r["name"] == "reading-note"], [1, 1])
-            self.assertEqual([r["name"] for r in calls["write"]], ["note-body", "note-body"])
-            self.assertTrue(any("reading-header" in scope for scope in calls["layout"]))
+                              if r["identifier"] == "transform::reading-note"], [1, 1])
+            self.assertEqual([r["identifier"] for r in calls["write"]], ["write::note-body"] * 2)
+            self.assertTrue(any("layout::reading-header" in scope for scope in calls["layout"]))
 
 
 if __name__ == "__main__":

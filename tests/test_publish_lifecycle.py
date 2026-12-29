@@ -1,6 +1,7 @@
 """The published path and report are shared by all post-publish actions."""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stdout
+from importlib.metadata import version
 from io import BytesIO, StringIO
 import json
 import os
@@ -48,7 +49,10 @@ class PublishLifecycleTests(unittest.TestCase):
 
     def assert_report_order(self, report):
         keys = list(report)
-        summary = ['status', 'source', 'output', 'build_profile', 'elapsed_seconds', 'generated_utc',
+        self.assertEqual(report['schema_version'], 1)
+        self.assertEqual(report['typeast_version'], version('typeast'))
+        summary = ['status', 'schema_version', 'typeast_version', 'source', 'output', 'build_profile',
+                   'elapsed_seconds', 'generated_utc',
                    'bytes', 'output_read_only', 'word_toc_update', 'word_navigation', 'stage_timings_seconds']
         self.assertEqual(keys[:len(summary)], summary)
         self.assertEqual(keys[-6:], ['timings_seconds', 'word_export', 'style_sets', 'parsers', 'hooks', 'renderer'])

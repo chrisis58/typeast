@@ -314,7 +314,7 @@ for hit in view.select("Image, Link"):
 | 按清单组合多个章节 | 从 `typeast.builtins` 导入 `assemble`，在解析器里返回 `assemble(ctx, children)`。它保留子模板的局部作用域和资源路径。详见[自定义清单](compose.zh-CN.md#自定义清单)。 |
 | 检查或修改组合后的全部块 | 注册 `@hook.post_parse` Hook，通过 `ctx.ast["blocks"]` 访问全文。其他解析器生成的 AST 同样适用。 |
 
-自定义 `@parser` 应返回完整的 Pandoc 文档，元数据使用 Pandoc 的带类型标记的节点。`build`、`parser`、`classes` 等控制字段保留在模板上。运行 `typeast inspect renderer --builtins` 可以查看可用的内置规则。
+自定义 `@parser` 应返回完整的 Pandoc 文档，元数据使用 Pandoc 的带类型标记的节点。`build`、`parser`、`classes` 等控制字段保留在模板上。运行 `typeast inspect renderer --builtins` 可以查看可用的内置规则。使用 `typeast inspect renderer write::table-header --lang zh-CN` 查询表头规则。名称唯一时可省略类型，跨类型重名时 `ambiguous_rule` 会列出完整标识。
 
 ## 常见问题
 

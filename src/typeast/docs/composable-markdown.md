@@ -313,7 +313,7 @@ Choose the entry point by how much of the document you have.
 | Assemble a list of chapters | Return `assemble(ctx, children)` from your parser. Import `assemble` from `typeast.builtins`. It retains the children’s scopes, resources and layout. See [custom lists](compose.md#custom-lists). |
 | Inspect or edit all assembled blocks | Register a `@hook.post_parse` hook and use `ctx.ast["blocks"]`. This also works for input from other parsers. |
 
-A custom `@parser` returns a complete Pandoc document with tagged metadata. Keep `build`, `parser`, `classes` and other control fields on the template. Use `typeast inspect renderer --builtins` to see which rules can consume the result.
+A custom `@parser` returns a complete Pandoc document with tagged metadata. Keep `build`, `parser`, `classes` and other control fields on the template. Use `typeast inspect renderer --builtins` to see which rules can consume the result. For table headers, run `typeast inspect renderer write::table-header`. You can omit the prefix for a unique name. If several types share the name, `ambiguous_rule` lists the full identifiers.
 
 ## Troubleshooting
 

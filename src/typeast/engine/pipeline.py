@@ -193,7 +193,7 @@ class RenderPipeline:
         parsers, hooks = self.parsers.copy(), self._hooks.copy()
         inputs, rules, registry = self.input_providers.copy(), list(self.rules), self._styles.copy()
         # Parameters are addressed by stage and name, independent of plugin and selector.
-        owners = {(r.declaration.stage, r.declaration.name): r.source for r in rules}
+        owners = {r.identifier: r.source for r in rules}
         registry.add(styles)
         for handler in handlers:
             if isinstance(handler, StyleSet):
@@ -205,13 +205,13 @@ class RenderPipeline:
                     continue
                 rule = Registration(declaration, handler, self._plugin_source, self._plugin_order)
                 stage, name = declaration.stage, declaration.name
-                owner = owners.get((stage, name))
+                owner = owners.get(rule.identifier)
                 if owner is not None:
                     sources = owner if owner == rule.source else f'{owner} and {rule.source}'
-                    raise DiagnosticError('duplicate_rule', f'duplicate {stage} rule {name!r} in {sources}',
+                    raise DiagnosticError('duplicate_rule', f'Duplicate renderer {rule.identifier!r} in {sources}',
                                           field=f'params.{stage}.{name}',
                                           hint='Use distinct names within each stage. Share a key to override a rule.')
-                owners[stage, name] = rule.source
+                owners[rule.identifier] = rule.source
                 registry.add(declaration.styles, (rule.identifier,))
                 rules.append(rule)
                 continue

@@ -22,7 +22,7 @@ def validate_target(frame):
         return
     raise DiagnosticError('unsupported_write_target', f'Cannot map {frame.kind} here.',
                           path=frame.path, field='selector', stage='write', hint=hint,
-                          extension=frame.rules['write'][0].declaration.name)
+                          extension=frame.rules['write'][0].identifier)
 
 
 class Tracking:
@@ -85,7 +85,7 @@ class Tracking:
 
         def invalid(frame, text):
             raise DiagnosticError('docx_mapping_invalid', f'{text} for {frame.kind} at node {frame.index}',
-                                  field='selector', stage='write', extension=frame.rules['write'][0].declaration.name,
+                                  field='selector', stage='write', extension=frame.rules['write'][0].identifier,
                                   path=frame.path)
 
         starts, ends, pending = {}, {}, []
@@ -134,9 +134,8 @@ class Tracking:
         for number in ends:
             frame = self.markers[number]
             for rule in frame.rules['write']:
-                d = rule.declaration
                 with (trace_rule(self.engine, rule, frame) as (run, record),
-                      extension_boundary('write', d.name, frame.path, rule=record)):
+                      extension_boundary('write', rule.identifier, frame.path, rule=record)):
                     ctx = WriteContext(**context_fields(self.engine, rule, frame, run), elements=ranges[number])
                     if frame.kind in _SINGLE:
                         _ = ctx.native

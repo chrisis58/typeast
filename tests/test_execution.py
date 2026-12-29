@@ -91,13 +91,15 @@ class ExecutionTests(unittest.TestCase):
         self.assertEqual(set(calls), {'transform', 'write', 'layout'})
         for stage in ('transform', 'write'):
             self.assertTrue(all(c['stage'] == stage for c in calls[stage]))
+            for record in calls[stage]:
+                self.assertEqual(record['identifier'], f"{stage}::{record['name']}")
             notes = [c for c in calls[stage] if c['name'] == 'note']
             self.assertEqual([c['report']['text'] for c in notes], ['First', 'Second'])
             if stage == 'transform':
                 self.assertTrue(all(c['report']['ready'] and c['deferred']['count'] == 1 for c in notes))
         scope, = calls['layout']
-        self.assertEqual(scope['note']['sections'], [0])
-        self.assertEqual(scope['note']['report'], {'0': {'section': 0}})
+        self.assertEqual(scope['layout::note']['sections'], [0])
+        self.assertEqual(scope['layout::note']['report'], {'0': {'section': 0}})
 
     def test_nested_div_rules_match_recursively(self):
         source = self.write('doc.md', '''Intro

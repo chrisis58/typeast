@@ -177,8 +177,8 @@ profiles:
 在 `note-demo` 目录中执行以下命令。使用 Poetry 时，可以先执行 `poetry install --no-root` 安装依赖，后续将 `uv run` 换成 `poetry run`。在已激活且已安装依赖的 Conda 或 venv 环境中省略 `uv run`。
 
 ```sh
-uv run typeast inspect renderer guide-note
-uv run typeast inspect renderer guide-body
+uv run typeast inspect renderer transform::guide-note
+uv run typeast inspect renderer write::guide-body
 uv run typeast inspect styles guide.notes
 uv run typeast inspect hooks guide-check
 uv run typeast inspect pipeline manuscript/chapters/checklist.md --explain "Div.guide-note > Para" --json
@@ -334,7 +334,7 @@ short-title: 发布简报
 
 ```sh
 uv run typeast inspect parsers guide-digest
-uv run typeast inspect renderer guide-header
+uv run typeast inspect renderer layout::guide-header
 uv run typeast inspect pipeline manuscript/main.md --json
 uv run typeast publish manuscript/main.md
 ```
@@ -355,7 +355,8 @@ uv run typeast publish manuscript/main.md
 
 | 现象 | 优先检查 |
 | --- | --- |
-| `plugin_load_error` | 检查 `path = "src"`、`src/demo_notes/__init__.py` 和 `factory` 的双冒号。用 `uv run typeast inspect renderer` 检查工作区实际加载的扩展。 |
+| `plugin_load_error` | 核对 `path = "src"`、包内导入以及 `module::callable` 工厂写法。遇到语法错误，按 `line` 和 `column` 定位到报告中的 Python 源文件。 |
+| `plugin_init_error` | 插件已导入。检查工厂入参、选项与 `install(engine)` 实现。运行 `typeast inspect renderer --json` 即可重新检查，无需构建文档。 |
 | 配置了 Hook 但从未执行 | 用 `uv run typeast inspect pipeline ... --profile ...` 检查 `queues`，确认声明在入口而非子模板，且未被 profile 清空。 |
 | `check` 通过但 `publish` 失败 | 先运行 `uv run typeast render manuscript/chapters/checklist.md -o preview.docx` 到新路径，区分渲染期错误与 `pre-publish` 阶段错误。 |
 | `layout_conflict` | 检查同一作用域链上的 `writes` 声明是否指向相同区域或彼此包含的区域。 |

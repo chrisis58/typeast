@@ -121,10 +121,12 @@ def _rule(stage, selector, *, name, key, summary, docs, cli, styles, when=None, 
     def declare(handler):
         if not isfunction(handler) or _declared(handler):
             raise ValueError(f'{stage} expects an undecorated function or method')
-        identifier = handler.__name__ if name is None else name
-        extension_name(identifier, stage)
+        short_name = handler.__name__ if name is None else name
+        extension_name(short_name, stage)
+        # A str enum can format as "Kind.NOTE" while JSON writes its value "note".
+        short_name = str.__str__(short_name)
         handler.__typeast_rule__ = Rule(
-            identifier, stage, selector, key, when, _style_dependencies(identifier, styles),
+            short_name, stage, selector, key, when, _style_dependencies(short_name, styles),
             summary=summary, docs=docs, cli=cli, **options)
         return handler
 

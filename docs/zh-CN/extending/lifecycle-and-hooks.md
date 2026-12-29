@@ -252,4 +252,4 @@ def format_callout(ctx):
 my_plugin = ["docs/*.md", "presets/**/*.yml", "assets/*"]
 ```
 
-在独立环境安装插件 wheel，检查 `typeast inspect renderer callout --json` 的 `detail.documentation`，确认帮助文件已随包分发。
+在独立环境安装插件 wheel，检查 `typeast inspect renderer transform::callout --json` 的 `detail.documentation`，确认帮助文件已随包分发。

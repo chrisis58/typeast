@@ -1,4 +1,5 @@
 """Selector matching, rule precedence and build-local state at the public boundary."""
+from enum import Enum
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -392,7 +393,7 @@ class Plugin:
             render_docx(self.source('[A](part.md){.compose}'), engine=engine)
         error = caught.exception
         self.assertEqual((error.code, error.stage, error.extension, error.path),
-                         ('extension_failed', 'write', 'broken', str(part)))
+                         ('extension_failed', 'write', 'write::broken', str(part)))
         self.assertIsInstance(error.__cause__, LookupError)
         self.assertEqual(engine.trace.rules[-1]['status'], 'failed')
 
@@ -413,14 +414,36 @@ class Plugin:
             with self.subTest(selector=selector), self.assertRaises(DiagnosticError) as error:
                 RenderEngine(unsafe).render(self.source(text))
             self.assertEqual(error.exception.code, 'unsupported_write_target')
-            self.assertEqual(error.exception.extension, 'unsafe')
+            self.assertEqual(error.exception.extension, 'write::unsafe')
 
     def test_catalog_identifiers_are_cli_safe_and_builtin_details_are_addressable(self):
         entry = next(row for row in inspect_extensions('renderer', builtins=True)['renderer']
                      if row['name'] == 'keep-together')
-        self.assertEqual(entry['identifier'], 'typeast.builtins:write:keep-together')
+        self.assertEqual(entry['identifier'], 'write::keep-together')
         self.assertEqual(inspect_extensions('renderer', builtins=True, name=entry['identifier'])['detail']['name'],
                          entry['name'])
+
+    def test_string_enum_has_one_name_for_registration_cli_and_json(self):
+        class Kind(str, Enum):
+            NOTE = 'note'
+
+        @renderer.transform('Para', name=Kind.NOTE, cli={'--stamp': CliOption('value')})
+        def first(ctx):
+            pass
+
+        @renderer.transform('Div', name='note')
+        def second(ctx):
+            pass
+
+        engine = RenderEngine(first)
+        entry, = [r.describe() for r in engine.rules if r.callback is first]
+        self.assertEqual(entry['identifier'], 'transform::note')
+        self.assertIs(type(entry['name']), str)
+        self.assertEqual(engine.cli_options['--stamp'].path, 'params.transform.note.value')
+        with self.assertRaises(DiagnosticError) as duplicate:
+            engine.register(second)
+        self.assertEqual(duplicate.exception.code, 'duplicate_rule')
+        self.assertIn(entry['identifier'], duplicate.exception.message)
 
     def test_same_stage_name_cannot_share_a_parameter_address_across_plugins(self):
         @renderer.transform('Div.first', name='note', cli={'--level': CliOption('value', type=int)})
@@ -512,7 +535,8 @@ class Plugin:
         for rule in notes:
             found = inspect_extensions('renderer', name=rule['identifier'], config=self.project)['detail']
             self.assertEqual(rule['stage'], found['stage'])
-            self.assertEqual(found['identifier'], f"example::Plugin:{rule['stage']}:note")
+            self.assertEqual(found['identifier'], f"{rule['stage']}::note")
+            self.assertEqual(found['plugin'], 'example::Plugin')
             flag, field = ('--stamp', 'color') if rule['stage'] == 'write' else ('--level', 'level')
             self.assertEqual(list(found['cli']), [flag])
             self.assertEqual(found['cli'][flag]['path'], f"params.{rule['stage']}.note.{field}")

@@ -8,7 +8,9 @@
 在 [manuscript/chapters](manuscript/chapters/) 编写章节，在 [main.md](manuscript/main.md) 中安排顺序，在 [defaults.yml](manuscript/defaults.yml) 中调整共享样式。示例无需桌面 Word。
 {% endif %}
 {% if cookiecutter.starter != 'manuscript' -%}
-`reading-note` 在每条笔记前插入标签，`note-body` 缩进正文段落，`reading-header` 设置 `.reading-page` 的页眉。阅读预设为入口添加此类名。用 `typeast inspect renderer` 查看选择器。
+`transform::reading-note` 添加标签，`write::note-body` 缩进正文段落，`layout::reading-header` 设置 `.reading-page` 的页眉。阅读预设会为入口添加这个类名。
+
+运行 `typeast inspect renderer transform::reading-note --json` 查看选择器和命令行选项。只有一种类型使用该名称时，可以简写为 `typeast inspect renderer reading-note`。脚本请读取始终带类型的 `detail.identifier`。
 {% endif %}
 ## 开始使用
 
@@ -18,7 +20,7 @@
 
 ```sh
 {% if cookiecutter.starter != 'manuscript' -%}
-uv run typeast inspect renderer reading-note
+uv run typeast inspect renderer transform::reading-note
 uv run python -m unittest discover -s tests -v
 {% endif -%}
 {% if cookiecutter.starter != 'plugin' -%}
@@ -35,7 +37,7 @@ uv run typeast publish manuscript/main.md
 
 ```sh
 {% if cookiecutter.starter != 'manuscript' -%}
-typeast inspect renderer reading-note
+typeast inspect renderer transform::reading-note
 python -m unittest discover -s tests -v
 {% endif -%}
 {% if cookiecutter.starter != 'plugin' -%}
@@ -49,7 +51,7 @@ typeast publish manuscript/main.md
 ```sh
 poetry install --no-root
 {% if cookiecutter.starter != 'manuscript' -%}
-poetry run typeast inspect renderer reading-note
+poetry run typeast inspect renderer transform::reading-note
 poetry run python -m unittest discover -s tests -v
 {% endif -%}
 {% if cookiecutter.starter != 'plugin' -%}
@@ -64,7 +66,7 @@ poetry run typeast publish manuscript/main.md
 
 ## 添加章节
 
-打开 `output/main.docx` 查看成品。`output/main.build.json` 中的 `renderer.transform`、`renderer.write` 和 `renderer.layout` 分阶段记录实际调用。
+打开 `output/main.docx` 查看成品。`output/main.build.json` 中的 `renderer.transform`、`renderer.write` 和 `renderer.layout` 分阶段记录实际调用。读取报告前先核对格式版本 `schema_version`。`typeast_version` 记录构建时使用的引擎版本。
 
 新增 `manuscript/chapters/results.md` 后，在 [main.md](manuscript/main.md) 中加入独立成段的 `[结果](chapters/results.md){.compose}`。也可以用 `uv run typeast publish manuscript/chapters/results.md` 单独发布这一章。
 {% endif -%}

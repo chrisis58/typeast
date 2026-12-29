@@ -76,7 +76,7 @@ class SectionTreeReviewTests(unittest.TestCase):
                 with self.assertRaises(ValueError) as error:
                     self.engine.render(self.write(text))
                 self.assertEqual(error.exception.code, 'invalid_section_boundary')
-                self.assertEqual((error.exception.stage, error.exception.extension), ('transform', 'page'))
+                self.assertEqual((error.exception.stage, error.exception.extension), ('transform', 'transform::page'))
 
     def test_custom_heading_exports_survive_nested_compose(self):
         @renderer.transform('Header')

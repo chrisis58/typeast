@@ -47,7 +47,7 @@ Preflight stops before `pre-render`. It runs no Transform, `defer`, Write or Lay
 | `--explain SELECTOR` | `inspect pipeline` | Show matching nodes, candidate rules, specificity and selected rules |
 | `--final` | `inspect pipeline` | Run AST callbacks and inspect final matches. Pair with `--explain` to compare the two trees |
 | `--format {auto,rich,plain}` | `inspect`, `check`, `init`, `clean` | Choose how to display results and diagnostics |
-| `--json` | `init`, `inspect`, `check` | Emit a single UTF-8 JSON object (`schema_version: 1`) to stdout |
+| `--json` | `init`, `inspect`, `check` | Emit a single UTF-8 JSON object (`schema_version: 2`) to stdout |
 | `--progress {auto,rich,plain}` | `publish`, `render` | Choose how to display progress on stderr |
 | `--quiet` | `publish`, `render` | Hide progress even with `--progress rich`. Results and errors remain visible. |
 
@@ -58,7 +58,7 @@ typeast check manuscript/main.md --set build.read-only=false --json
 typeast inspect pipeline manuscript/main.md --set 'build.pre-publish=[]' --set build.output-filename=proof
 ```
 
-Extensions can [declare typed CLI flags](../extending/metadata-and-cli) for their own `params` namespace. Use `typeast publish --config pyproject.toml --help` to list available flags. Use `typeast inspect renderer reading-note --json` in a combined starter to see `detail.cli`. Flags and `--set` are applied in the order written. A local parameter can override the resulting default.
+Extensions can [declare typed CLI flags](../extending/metadata-and-cli) for their own `params` namespace. Use `typeast publish --config pyproject.toml --help` to list available flags. Use `typeast inspect renderer transform::reading-note --json` in a combined starter to see `detail.cli`. Flags and `--set` are applied in the order written. A local parameter can override the resulting default.
 
 ## Result formatting
 
@@ -164,9 +164,9 @@ You can also create a subdirectory with `typeast init my-report`. An existing di
 typeast inspect
 typeast inspect --builtins --json
 typeast inspect parsers composable-markdown
-typeast inspect renderer keep-together --lang zh-CN
-typeast inspect renderer section --builtins
-typeast inspect renderer page-layout --json
+typeast inspect renderer write::keep-together --lang zh-CN
+typeast inspect renderer transform::section --builtins
+typeast inspect renderer layout::page-layout --json
 typeast inspect pipeline manuscript/main.md --explain "Div.keep-together" --json
 typeast inspect pipeline manuscript/main.md --final --explain "Table" --json
 typeast inspect hooks word-update
@@ -174,7 +174,17 @@ typeast inspect styles
 typeast inspect pipeline manuscript/main.md --profile draft --json
 ```
 
-Use `inspect parsers composable-markdown` for [syntax and AST examples](/builtins/composable-markdown). Use `inspect renderer running-title` for [the title rule](/builtins/running-title). The Renderer catalog covers all three stages. If stages share a name, pass the `identifier` from the JSON catalog.
+Use `inspect parsers composable-markdown` for [syntax and AST examples](/builtins/composable-markdown). Use `inspect renderer running-title` for [the title rule](/builtins/running-title).
+
+### Renderer identifiers {#renderer-identifiers}
+
+Use `transform::name`, `write::name` or `layout::name`. You can omit the prefix if only one registered Renderer has that name. For example, `typeast inspect renderer section --builtins` and `typeast inspect renderer transform::section --builtins` open the same help.
+
+If `transform::note` and `write::note` are both registered, `inspect renderer note` returns `ambiguous_rule` and lists both choices. A qualified lookup checks only that type. A missing identifier returns `unknown_rule`.
+
+Scripts can pass `detail.identifier` directly to another query. JSON always uses the full identifier, even for a short lookup. The catalog keeps `name`, `stage` and `plugin` separate. A plugin factory such as `example::Plugin` describes where the Renderer was registered.
+
+### Query output
 
 `--explain` takes a [selector](../extending/renderer) and lists the candidates and priorities for each matching node.
 
@@ -194,7 +204,7 @@ In `--json` mode:
 - `inspect --json` lists `inputs`, `parsers`, `renderer`, `hooks` and `styles`.
 - Named queries return `detail` with `kind`, `docs` (resolved package reference or `null`), `cli` (declared flags, if any), and `documentation` (Markdown help, docstring, or `""`).
 - `inspect renderer --json` lists declarations from all three stages in `renderer`. For a named query, `detail.kind` is `renderer` and `detail.stage` is `transform`, `write` or `layout`. The pipeline preview lists matches in `rules`. See the [build report](./build-report) for actual calls.
-- `inspect styles NAME --json` returns the Word style type, display name, and Python default options by style key in `detail.styles`.
+- `inspect styles NAME --json` returns the Word style type, display name, and Python default options by style key in `detail.styles`. The `detail.rules` list contains full Renderer identifiers. The same identifiers appear in pipeline `rules`, `transforms` and `candidates` records, in `layouts[].layout` and in `sections[].transform`.
 
 ### Compare the two ASTs {#inspect-final}
 

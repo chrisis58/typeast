@@ -57,7 +57,7 @@ provide:
 ```sh
 typeast publish manuscript/main.md --note-label 讨论
 typeast publish manuscript/main.md --set params.transform.reading-note.label=讨论
-typeast inspect renderer reading-note --json
+typeast inspect renderer transform::reading-note --json
 ```
 
 在 Python API 中通过 `overrides` 传入相同结构：
@@ -77,6 +77,7 @@ publish(
 
 - 支持 `params.parser.NAME`、`params.transform.NAME`、`params.write.NAME`、`params.layout.NAME` 与 `params.hook.NAME`。三个规则阶段各有独立的命名空间，六个 Hook 阶段共享一个。
 - 规则名默认取函数名。不同插件在同一阶段使用相同的 `name` 会触发 `duplicate_rule`，即使它们声明了不同的 CLI 选项。用 `name="guide-note"` 等明确的名称避免冲突。
+- 在查询和 JSON 中，`transform::reading-note` 表示 Renderer 的完整标识。装饰器写 `name="reading-note"`，YAML 和 `--set` 仍使用 `params.transform.reading-note.label`。
 - **合并顺序**：入口遵循[工作区合并优先级](../guide/workspace-and-config#配置合并优先级)。命令行中的 `--set` 与扩展选项按书写顺序合并（同一叶子字段后者覆盖前者；未传选项不写入默认值）。
 - **局部覆盖**只影响当前实例。子文稿元数据和 Div 属性优先于入口默认值，局部 `params.<类别>.<名称>` 优先于简写。非字符串类型写在开头的 [`.typeast-params` 块](../builtins/composable-markdown)中。
 

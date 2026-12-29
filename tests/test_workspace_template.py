@@ -78,6 +78,9 @@ class WorkspaceTemplateTests(unittest.TestCase):
                         for stage in ("transform", "write", "layout"):
                             self.assertEqual(f"`renderer.{stage}`" in guide, writing)
                         self.assertNotIn("typeast inspect rules", guide)
+                        self.assertEqual("transform::reading-note" in guide, coding)
+                        if name == "AGENTS.md" or writing:
+                            self.assertIn("schema_version", guide)
                         self.assertNotIn("/rules.py", guide)
                         for decorator in ("@renderer.transform", "@renderer.write", "@renderer.layout", "@hook.post_render"):
                             self.assertEqual(decorator in guide, coding)
@@ -87,6 +90,7 @@ class WorkspaceTemplateTests(unittest.TestCase):
                     reference = f"{module}::presets/reading.yml"
                     self.assertEqual((root / "src" / module / "presets/reading.yml").is_file(), coding)
                     if writing:
+                        self.assertIn("write::table-header", (root / "manuscript/AGENTS.md").read_text("utf-8"))
                         defaults = (root / "manuscript/defaults.yml").read_text("utf-8")
                         self.assertEqual(reference in defaults, coding)
                         self.assertEqual(settings["defaults"], "manuscript/defaults.yml")
@@ -108,6 +112,7 @@ class WorkspaceTemplateTests(unittest.TestCase):
                             self.assertNotIn("typeast.engine", code)
                         for path in (root / "AGENTS.md", root / "src/AGENTS.md"):
                             guide = path.read_text("utf-8")
+                            self.assertIn("transform::reading-note", guide)
                             self.assertIn("@renderer.transform", guide)
                             self.assertIn("@hook.post_render", guide)
                         self.assertIn("from typeast.workspace import publish",
@@ -136,6 +141,7 @@ class WorkspaceTemplateTests(unittest.TestCase):
         parent = self.temp_dir()
         result = json.loads(self.run_cli(parent, "init", "My Plugin", "--starter", "plugin", "--json").stdout)
         root = parent / "my-plugin"
+        self.assertEqual(result["schema_version"], 2)
         self.assertEqual(result["starter"], "plugin")
         self.assertIsNone(result["entry"])
         self.assertIn("src/my_plugin/renderer.py", result["files"])
@@ -234,8 +240,10 @@ class WorkspaceTemplateTests(unittest.TestCase):
         self.assertIn("src/typeast_book_club_plugin/renderer.py", (root / "src/AGENTS.md").read_text("utf-8"))
 
         item = json.loads(
-            self.run_cli(root, "inspect", "renderer", "reading-note", "--json").stdout
+            self.run_cli(root, "inspect", "renderer", "transform::reading-note", "--json").stdout
         )
+        self.assertEqual(item["schema_version"], 2)
+        self.assertEqual(item["detail"]["identifier"], "transform::reading-note")
         self.assertEqual(item["detail"]["styles"], ["reading.notes"])
         self.assertEqual(item["detail"]["cli"]["--note-label"]["path"], "params.transform.reading-note.label")
         self.assertNotIn("_typeast_local_", json.dumps(item))
@@ -249,8 +257,8 @@ class WorkspaceTemplateTests(unittest.TestCase):
         report = json.loads((root / "output/main.build.json").read_bytes())
         self.assertIn("reading.notes", report["style_sets"])
         self.assertEqual(doc.sections[0].header.paragraphs[0].text, "读书会")
-        self.assertTrue(any(r["name"] == "note-body" for r in report["renderer"]["write"]))
-        self.assertTrue(any("reading-header" in scope for scope in report["renderer"]["layout"]))
+        self.assertTrue(any(r["identifier"] == "write::note-body" for r in report["renderer"]["write"]))
+        self.assertTrue(any("layout::reading-header" in scope for scope in report["renderer"]["layout"]))
         self.run_python(root, "-m", "unittest", "discover", "-s", "tests", "-v")
 
     def test_init_dot_preserves_environment_and_uses_the_current_directory(self):
@@ -400,6 +408,7 @@ class WorkspaceTemplateTests(unittest.TestCase):
 
         error = json.loads(self.run_cli(parent, "init", "demo", "--json", ok=False).stdout)
         self.assertFalse(error["ok"])
+        self.assertEqual(error["schema_version"], 2)
         self.assertEqual(error["diagnostics"][0]["code"], "output_exists")
 
         rerun = json.loads(self.run_cli(parent, "init", "demo", "--overwrite", "--json").stdout)

@@ -2,7 +2,7 @@
 
 **English** · [简体中文](layout.zh-CN.md)
 
-The `page-layout` rule applies to `.page-layout`. Use a class in front matter for an entire file. The same selector still matches when a parent inserts the file through a [composition link](compose.md).
+The `layout::page-layout` rule applies to `.page-layout`. Use a class in front matter for an entire file. The same selector still matches when a parent inserts the file through a [composition link](compose.md).
 
 ```markdown
 ---
@@ -56,7 +56,7 @@ When a Transform, Write or Layout callback fails, Typeast automatically reports 
 
 Use `header.style` with one content mode. Set `text` for a fixed label, `heading` for a Word STYLEREF field at levels 1–9, or `left` and `right` for tab-aligned content. The last mode needs page width and side margins. Either side accepts `{title: true}`. The rule reads `ctx.exports["header-title"]` first and falls back to the [document title](running-title.md).
 
-For `page-numbering` use `decimal`, `upperRoman` or `lowerRoman` as `format`. A positive `start` applies on first entering the scope. Subsequent physical sections continue the count. The `page-defaults` rule reads document defaults from `docx` on `:root`. Local `docx.header-style` and `docx.page-numbering` in composed sources can override the corresponding settings.
+For `page-numbering` use `decimal`, `upperRoman` or `lowerRoman` as `format`. A positive `start` applies on first entering the scope. Subsequent physical sections continue the count. The `layout::page-defaults` rule reads document defaults from `docx` on `:root`. Local `docx.header-style` and `docx.page-numbering` in composed sources can override the corresponding settings.
 
 A composed source can cover several marked sections. Its `docx.page-numbering.start` takes effect once per occurrence. If another chapter overrides the start, the rest of the group continues from that chapter. Composing the group a second time applies its start again.
 
@@ -83,7 +83,7 @@ A pure function can compute `writes` from the local parameters. Preview and rend
 
 On one scope chain, matching paths or parent and child paths trigger `layout_conflict`. For example, `header` conflicts with `header.style`, while `header.content` and `header.style` can coexist. Sibling scopes are independent. Depending on settings, `page-layout` declares `header.content`, `header.style`, `footer` and `page-numbering`. Undeclared writes bypass static checks. Declarations do not restrict native object access.
 
-Use `typeast inspect renderer page-layout` to see declared paths or `dynamic`. Run `typeast inspect pipeline entry.md --explain .page-layout --json` to see preflight matches and layout targets.
+Use `typeast inspect renderer layout::page-layout` to see declared paths or `dynamic`. Run `typeast inspect pipeline entry.md --explain .page-layout --json` to see preflight matches and layout targets.
 
 ## Sections and page breaks
 
@@ -122,6 +122,6 @@ Register both functions with `engine.register(label, chapter_header)` in a plugi
 
 ## Build report
 
-The build report lists Transform and Write calls in `renderer.transform` and `renderer.write`. The `renderer.layout` array groups Layout calls by matched scope. Each record lists the source, physical sections, total callback time and nonempty per-section reports. For a physical index `i`, read `record.get("section_ids", {}).get(str(i), i)` to find the logical scope ID. On failure the record also includes `failed_section` and `error`.
+The build report lists Transform and Write calls in `renderer.transform` and `renderer.write`. The `renderer.layout` array groups Layout calls by matched scope. Each record lists the source, physical sections, total callback time and nonempty per-section reports. For a physical index `i`, read `record.get("section_ids", {}).get(str(i), i)` to find the logical scope ID. On failure the record also includes `failed_section` and `error`. Look up a scope by its full identifier, such as `scope["layout::page-layout"]`. Read `identifier` from each Transform or Write call. The report uses `schema_version: 1` and records the engine in `typeast_version`.
 
 If a Transform changes a container or its classes, run `typeast inspect pipeline entry.md --final --explain .page-layout --json`. It runs AST callbacks and layout parameter checks. The `sections` list describes surviving marks. The `layouts` list describes planned scopes and write targets. Physical sections are determined after DOCX conversion. Layout can read `ctx.local` values set by Transform and Write on the same object. Layout calls on the same object share that dictionary across physical sections. After a move, the new position determines ancestry and section membership.

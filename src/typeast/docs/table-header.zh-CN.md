@@ -2,7 +2,7 @@
 
 [English](table-header.md) · **简体中文**
 
-`table-header` 是匹配 `Table[custom-style]` 的 Write 规则。它根据 Pandoc 属性指定的表格样式读取 `header-border-bottom-pt`。没有设置这个选项时，规则不改动表格。
+`write::table-header` 是匹配 `Table[custom-style]` 的 Write 规则。它根据 Pandoc 属性指定的表格样式读取 `header-border-bottom-pt`。没有设置这个选项时，规则不改动表格。
 
 ```yaml
 docx:

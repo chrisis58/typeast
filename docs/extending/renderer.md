@@ -188,9 +188,21 @@ def report_count(ctx: WriteContext) -> None:
         ctx.report["paragraphs"] = ctx.local["notes.count"]
 ```
 
+## Renderer identifiers {#identifiers}
+
+A Renderer’s type determines when it runs. The decorator supplies that type. Give `name` only the short name. For example, a plugin can use `name="note"` on three different callbacks.
+
+| Decorator | Full identifier | Parameter path |
+| --- | --- | --- |
+| `@renderer.transform` | `transform::note` | `params.transform.note` |
+| `@renderer.write` | `write::note` | `params.write.note` |
+| `@renderer.layout` | `layout::note` | `params.layout.note` |
+
+The full identifier stays the same when a callback moves between plugins. In the [catalog](../reference/cli#renderer-identifiers), `plugin` gives the provider. A unique short name works for interactive lookup. If several types share it, `ambiguous_rule` lists the valid identifiers. Scripts should read `identifier` from JSON.
+
 ## Resolve competing rules
 
-The rule’s `name` selects its [parameter namespace](./metadata-and-cli#rule-names). A name must be unique within its stage across all loaded plugins and built-ins, even for different selectors, `when` values or keys. Registering the same callback twice has no effect. Transform and Write may both use `note` because they read `params.transform.note` and `params.write.note`. Two different callbacks with the same name in one stage fail registration with `duplicate_rule`.
+A [parameter namespace](./metadata-and-cli#rule-names) belongs to one Renderer. Within a type, names must be unique across all plugins and built-ins. A second callback with the same name triggers `duplicate_rule` even if its selector, `when` or `key` differs. Registering the same callback twice has no effect.
 
 A rule with no explicit `key` is independent by default. To replace a built-in operation, use its key on a more appropriate selector. Resolution is per **node, stage, enter or leave event, and key**.
 
@@ -202,7 +214,7 @@ Distinct keys compose in registration order. Use a common key to express alterna
 
 ```sh
 typeast inspect renderer
-typeast inspect renderer keep-together
+typeast inspect renderer write::keep-together
 typeast inspect pipeline manuscript/main.md --explain "Div.keep-together" --json
 typeast inspect pipeline manuscript/main.md --final --explain "Div.note" --json
 ```

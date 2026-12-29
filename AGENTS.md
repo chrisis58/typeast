@@ -11,7 +11,7 @@
   - `src/typeast/builtins/` 中的内置扩展必须通过公开的 `engine.register(...)` 注册；注册不等于调度执行。
   - 遵循[公开 API 与依赖方向](docs/zh-CN/guide/what-is-typeast.md#public-api)的四条原则。通用插件接口从 `typeast` 导出，专用能力分别从 `typeast.builtins` 和 `typeast.workspace` 导出。用 `__all__` 声明公开名称，文档、离线帮助和模板中每个名称只使用一条导入路径。
   - 规则使用 `@renderer.transform`、`@renderer.write` 和 `@renderer.layout`，生命周期回调使用 `@hook.pre_parse` 等装饰器。从 `typeast` 导入 `renderer` 和 `hook`。解析器、输入提供器继续使用 `@parser` 和 `@input_provider`。命名空间只组织装饰器，注册状态属于管线。同一阶段内各插件的规则名称必须唯一，通过 `key` 指定可相互覆盖的操作。
-  - 用 `typeast inspect renderer` 查看渲染目录。`inspect pipeline` 的 `rules` 是选择器匹配计划。构建报告的 `renderer.transform`、`renderer.write` 和 `renderer.layout` 分别记录执行结果。通用 Pandoc 调用从 `typeast` 导入 `pandoc`。
+  - 用 `typeast inspect renderer` 查看渲染目录。Renderer 的规范标识为 `类型::名称`，查询时只在无歧义时可省略类型。JSON 中的 `identifier` 和单独引用始终使用完整标识，`name` 保留短名。`inspect pipeline` 的 `rules` 是选择器匹配计划。构建报告的 `renderer.transform`、`renderer.write` 和 `renderer.layout` 分别记录执行结果。通用 Pandoc 调用从 `typeast` 导入 `pandoc`。
   - `src/typeast/__init__.py` 只负责导出。默认装配放在 `src/typeast/_api.py`，Writer 使用显式传入的管线。用安装后的 wheel 验证隔离导入和自定义管线。
   - 核心渲染与基础 DOCX 导出不得依赖 Windows 或桌面 Word；Word 自动化逻辑隔离在 `requires_word=True` / `typeast[word]` 路径内。
 
@@ -45,7 +45,7 @@ uv run --project ../typeast --no-sync typeast inspect pipeline manuscript/main.m
 uv run --project ../typeast --no-sync typeast publish manuscript/main.md
 ```
 
-检查 `output/main.docx` 和 `output/main.build.json`。完成后回到仓库根目录。不要在引擎仓库根目录运行 `typeast init .`。
+检查 `output/main.docx` 和 `output/main.build.json`。CLI JSON 与构建报告的 `schema_version` 独立维护，当前分别为 2 和 1。报告同时记录 `typeast_version`。完成后回到仓库根目录。不要在引擎仓库根目录运行 `typeast init .`。
 
 ## 3. 内置帮助与 VitePress 文档站（SSOT）
 
@@ -54,7 +54,7 @@ uv run --project ../typeast --no-sync typeast publish manuscript/main.md
 
 ```sh
 uv run --no-sync typeast inspect --builtins
-uv run --no-sync typeast inspect renderer running-title --builtins --lang zh-CN
+uv run --no-sync typeast inspect renderer transform::running-title --builtins --lang zh-CN
 ```
 
 - **文档站独立构建**：`docs/` 仅用于 VitePress 站点（自带 `docs/package.json`），**不得打入 Python wheel**。修改文档或 `src/typeast/docs/` 后运行 `pnpm --dir docs run build` 确认同步成功且无死链；推送到 `main` 由 `.github/workflows/docs.yml` 自动部署到 GitHub Pages。
@@ -67,7 +67,7 @@ uv run --no-sync typeast inspect renderer running-title --builtins --lang zh-CN
 | Starter | 生成内容 | 验收 |
 | --- | --- | --- |
 | `manuscript`（默认） | 原稿和共享样式，无本地源码、测试和打包后端 | 对 `manuscript/main.md` 执行 `check` 和 `publish` |
-| `plugin` | 独立 Python 插件包与隔离测试，无原稿目录 | 检查 `inspect renderer reading-note`、`tests/test_plugin.py` 与插件 wheel |
+| `plugin` | 独立 Python 插件包与隔离测试，无原稿目录 | 检查 `inspect renderer transform::reading-note`、`tests/test_plugin.py` 与插件 wheel |
 | `combined` | 原稿、本地插件与隔离测试，示例原稿匹配本地规则 | 同时检查原稿构建和插件测试 |
 
 在安装新 wheel 后运行 `uv run --no-sync python -m unittest discover -s tests -p test_workspace_template.py -v`，覆盖 `en` 和 `zh-CN` 共六种组合。检查 `init .` 保留已有项目配置，预览只列出实际写入的文件。插件模板的 `init --json` 返回 `entry: null`，其他两种返回示例原稿路径。所有文档命令都要显式传入模板路径。

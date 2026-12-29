@@ -114,12 +114,13 @@ class ExecutionTrace:
         return result
 
     @contextmanager
-    def layout(self, name, *, scope_index, source, section_index, section_id):
+    def layout(self, rule, *, scope_index, source, section_index, section_id):
         """Time a single callback and collect only its scope's section-specific data."""
+        identifier = rule['identifier']
         if scope_index not in self._layout_records:
             self._layout_records[scope_index] = {
-                name: dict(source=source, sections=[], elapsed_seconds=0.0, report={})}
-        record = self._layout_records[scope_index][name]
+                identifier: dict(source=source, sections=[], elapsed_seconds=0.0, report={})}
+        record = self._layout_records[scope_index][identifier]
         record['sections'].append(section_index)
         key = str(section_index)
         if section_id != section_index:
@@ -127,7 +128,7 @@ class ExecutionTrace:
 
         call = {}
         try:
-            with self._measure('layout', name, call) as run:
+            with self._measure('layout', rule['name'], call) as run:
                 yield run
         finally:
             record['elapsed_seconds'] = round(record['elapsed_seconds'] + call['elapsed_seconds'], 6)

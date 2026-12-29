@@ -2,9 +2,11 @@
 
 [English](running-title.md) · **简体中文**
 
-`running-title` 是一条在离开 `:root` 时执行的 Transform 规则。它依次查找 `header-title`、`title`、首个一级标题。没有一级标题时使用首个标题，再回退到去掉扩展名的入口文件名。结构化元数据保持原样，默认标题保存在本次构建的 `ctx.state["typeast.title"]`。
+`transform::running-title` 是一条在离开 `:root` 时执行的 Transform 规则。它依次查找 `header-title`、`title`、首个一级标题。没有一级标题时使用首个标题，再回退到去掉扩展名的入口文件名。结构化元数据保持原样，默认标题保存在本次构建的 `ctx.state["typeast.title"]`。
 
 内置规则使用 `when="leave"`，可读取遍历标题时所做的修改。`defer` 登记的修改执行得更晚。自定义规则默认使用 `when="enter"`，在访问子节点前运行。类型检查器可从装饰器的 `Literal` 标注读取这两个选项。
+
+执行 `typeast inspect renderer transform::running-title --json` 查看已注册的选择器与插件来源。名称唯一时可省略类型前缀。CLI JSON 的 `schema_version` 为 `2`，`detail.identifier` 始终包含类型前缀。
 
 ```markdown
 ---

@@ -188,9 +188,21 @@ def report_count(ctx: WriteContext) -> None:
         ctx.report["paragraphs"] = ctx.local["notes.count"]
 ```
 
+## Renderer 标识 {#identifiers}
+
+Renderer 的类型决定其执行阶段，由装饰器指定。`name` 只写短名。例如，同一个插件可以给三个不同类型的回调都声明 `name="note"`。
+
+| 装饰器 | 完整标识 | 参数路径 |
+| --- | --- | --- |
+| `@renderer.transform` | `transform::note` | `params.transform.note` |
+| `@renderer.write` | `write::note` | `params.write.note` |
+| `@renderer.layout` | `layout::note` | `params.layout.note` |
+
+回调移到其他插件后，完整标识保持不变。[扩展目录](../reference/cli#renderer-identifiers)用 `plugin` 记录来源。交互查询时，名称唯一即可省略类型。多个类型同名时，`ambiguous_rule` 会列出可用的完整标识。脚本请直接读取 JSON 的 `identifier`。
+
 ## 优先级与去重
 
-`name` 决定规则的[参数路径](./metadata-and-cli#rule-names)。同一阶段的名称在所有已加载插件和内置规则间必须唯一，即使选择器、`when` 或 `key` 不同。重复注册同一个回调只生效一次。Transform 与 Write 可以同时使用 `note`，分别读取 `params.transform.note` 和 `params.write.note`。同阶段重名会在注册时触发 `duplicate_rule`。
+每个 Renderer 对应一个[参数命名空间](./metadata-and-cli#rule-names)。同一类型的名称在所有插件与内置扩展之间必须唯一。即使选择器、`when` 或 `key` 不同，注册第二个同名回调也会触发 `duplicate_rule`。重复注册同一个回调只生效一次。
 
 省略 `key` 时，每条规则默认独立执行。若想替换某项内置操作，在自己的选择器上复用它的键。引擎在**同一节点、阶段、进入或离开事件、操作键**的范围内比较候选。
 
@@ -202,7 +214,7 @@ def report_count(ctx: WriteContext) -> None:
 
 ```sh
 typeast inspect renderer
-typeast inspect renderer keep-together
+typeast inspect renderer write::keep-together
 typeast inspect pipeline manuscript/main.md --explain "Div.keep-together" --json
 typeast inspect pipeline manuscript/main.md --final --explain "Div.note" --json
 ```

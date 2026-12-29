@@ -38,14 +38,14 @@ class Registration:
     def key(self):
         return self.declaration.key or f'{self.source}:{self.declaration.name}'
 
-    @property
+    @cached_property
     def identifier(self):
-        return f'{self.source}:{self.declaration.stage}:{self.declaration.name}'
+        return f'{self.declaration.stage}::{self.declaration.name}'
 
     def describe(self):
         d = self.declaration
-        return dict(stage=d.stage, when=d.when, selector=d.selector, key=self.key,
-                    name=d.name, plugin=self.source)
+        return dict(identifier=self.identifier, stage=d.stage, name=d.name, plugin=self.source,
+                    when=d.when, selector=d.selector, key=self.key)
 
 
 class RuleIndex:
@@ -106,7 +106,7 @@ class RuleIndex:
             rank = max(score for score, _ in group.values())
             selected = [r for r, (score, _) in group.items() if score == rank]
             if len(selected) != 1 and not explain:
-                names = ', '.join(f'{r.declaration.name} ({r.declaration.selector})' for r in selected)
+                names = ', '.join(f'{r.identifier} ({r.declaration.selector})' for r in selected)
                 raise DiagnosticError('rule_conflict', f'{key!r} on {frame.kind} matches {names} at equal priority',
                                       path=frame.path, field='key', stage=selected[0].declaration.stage,
                                       hint='Use a more specific selector or give independent operations different keys.')
@@ -127,8 +127,8 @@ class RuleIndex:
                         reason = 'lower_specificity'
                     else:
                         reason = 'earlier_plugin'
-                    details.append(dict(**rule.describe(), identifier=rule.identifier,
-                                        selected=rule is winner, specificity=list(score[1]), reason=reason))
+                    details.append(dict(**rule.describe(), selected=rule is winner,
+                                        specificity=list(score[1]), reason=reason))
         if explain:
             return details
         for _, rule in sorted(winners):
@@ -246,14 +246,14 @@ class TransformPass:
         self._visit(root)
         for path, record, callbacks in self.pending:
             with (self.engine.trace.deferred(record, len(callbacks)),
-                  extension_boundary('defer', record['name'], path, rule=record)):
+                  extension_boundary('defer', record['identifier'], path, rule=record)):
                 for callback in callbacks:
                     callback()
         if self.pending:
             # A shared postcondition cannot be attributed to one of several matches.
             path, owner = self.pending[0][:2] if len(self.pending) == 1 else (root.path, None)
             try:
-                with extension_boundary('defer', owner['name'] if owner else None, path, rule=owner):
+                with extension_boundary('defer', owner['identifier'] if owner else None, path, rule=owner):
                     validate_document(root.node)
                     self.engine.check_images(root.node['blocks'])
             except DiagnosticError as error:
@@ -300,11 +300,11 @@ class TransformPass:
                     self._walk(frame.contents)
             replaced = False
             for rule in frame.rules.get(when, ()):
-                d = rule.declaration
                 with (trace_rule(self.engine, rule, frame) as (run, record),
-                      extension_boundary('transform', d.name, frame.path, rule=record)):
+                      extension_boundary('transform', rule.identifier, frame.path, rule=record)):
                     kind = frame.kind
-                    ctx = TransformContext(**context_fields(self.engine, rule, frame, run), section=SectionWriter(d.name))
+                    ctx = TransformContext(**context_fields(self.engine, rule, frame, run),
+                                           section=SectionWriter(rule.identifier))
                     callbacks = ctx._callbacks
                     if replaced:
                         raise DiagnosticError('rule_conflict', 'An earlier rule already replaced this node',
@@ -323,7 +323,7 @@ class TransformPass:
                         record['section_mark'] = dict(exclusive=mark.exclusive, page_break=mark.page_break)
                     if exports:
                         record['exports'] = exports
-                        frame.add_exports(d.name, exports)
+                        frame.add_exports(rule.identifier, exports)
                     if callbacks:
                         self.pending.append((frame.path, record, callbacks))
                     if not frame.parent:

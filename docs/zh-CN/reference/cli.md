@@ -47,7 +47,7 @@
 | `--final` | `inspect pipeline` | 执行 AST 回调，检查最终规则匹配。与 `--explain` 合用可对照两棵树 |
 | `--dry-run` | `clean` | 列出拟删除的文件、链接和子目录 |
 | `--format {auto,rich,plain}` | `inspect`、`check`、`init`、`clean` | 选择结果与诊断信息的显示方式 |
-| `--json` | `init`、`inspect`、`check` | 向 stdout 输出单个 UTF-8 JSON 对象（`schema_version: 1`） |
+| `--json` | `init`、`inspect`、`check` | 向 stdout 输出单个 UTF-8 JSON 对象（`schema_version: 2`） |
 | `--progress {auto,rich,plain}` | `publish`、`render` | 选择 stderr 上的进度显示方式 |
 | `--quiet` | `publish`、`render` | 隐藏进度，优先于 `--progress rich`，保留结果和错误信息 |
 
@@ -58,7 +58,7 @@ typeast check manuscript/main.md --set build.read-only=false --json
 typeast inspect pipeline manuscript/main.md --set 'build.pre-publish=[]' --set build.output-filename=proof
 ```
 
-扩展可为自己的 `params` 命名空间[声明有类型的命令行选项](../extending/metadata-and-cli)。通过 `typeast publish --config pyproject.toml --help` 列出可用选项。在组合模板中使用 `typeast inspect renderer reading-note --json` 查看 `detail.cli`。扩展选项与 `--set` 按书写顺序应用，局部参数仍可覆盖所得默认值。
+扩展可为自己的 `params` 命名空间[声明有类型的命令行选项](../extending/metadata-and-cli)。通过 `typeast publish --config pyproject.toml --help` 列出可用选项。在组合模板中使用 `typeast inspect renderer transform::reading-note --json` 查看 `detail.cli`。扩展选项与 `--set` 按书写顺序应用，局部参数仍可覆盖所得默认值。
 
 ## 结果展示
 
@@ -164,9 +164,9 @@ typeast init                                        # 可选，交互式选择
 typeast inspect
 typeast inspect --builtins --json
 typeast inspect parsers composable-markdown
-typeast inspect renderer keep-together --lang zh-CN
-typeast inspect renderer section --builtins --lang zh-CN
-typeast inspect renderer page-layout --json
+typeast inspect renderer write::keep-together --lang zh-CN
+typeast inspect renderer transform::section --builtins --lang zh-CN
+typeast inspect renderer layout::page-layout --json
 typeast inspect pipeline manuscript/main.md --explain "Div.keep-together" --json
 typeast inspect pipeline manuscript/main.md --final --explain "Table" --json
 typeast inspect hooks word-update
@@ -174,7 +174,17 @@ typeast inspect styles
 typeast inspect pipeline manuscript/main.md --profile draft --json
 ```
 
-用 `inspect parsers composable-markdown` 查阅[语法和 AST 示例](/zh-CN/builtins/composable-markdown)，用 `inspect renderer running-title` 查阅[页眉标题规则](/zh-CN/builtins/running-title)。Renderer 目录列出三个阶段的规则。跨阶段同名时，可传入 JSON 目录中的 `identifier`。
+用 `inspect parsers composable-markdown` 查阅[语法和 AST 示例](/zh-CN/builtins/composable-markdown)，用 `inspect renderer running-title` 查阅[页眉标题规则](/zh-CN/builtins/running-title)。
+
+### Renderer 标识 {#renderer-identifiers}
+
+完整标识为 `transform::名称`、`write::名称` 或 `layout::名称`。当已注册的 Renderer 中只有一个使用该名称时，可以省略类型前缀。例如，`typeast inspect renderer section --builtins` 和 `typeast inspect renderer transform::section --builtins` 打开同一份帮助。
+
+如果同时注册了 `transform::note` 和 `write::note`，执行 `inspect renderer note` 会返回 `ambiguous_rule`，并列出两个可选标识。指定类型后只在该类型中查找，找不到时返回 `unknown_rule`。
+
+脚本可以把 `detail.identifier` 直接传给下一次查询。即使输入短名，JSON 也始终返回完整标识。目录单独保留 `name`、`stage` 和 `plugin`。其中 `plugin` 说明注册来源，如 `example::Plugin`。
+
+### 查询结果
 
 `--explain` 接受[选择器](../extending/renderer)，列出选中节点的候选规则与优先级。
 
@@ -194,7 +204,7 @@ typeast inspect pipeline manuscript/main.md --profile draft --json
 - `inspect --json` 返回 `inputs`、`parsers`、`renderer`、`hooks` 和 `styles`。
 - 按名查询返回 `detail`，含 `kind`、`docs`（解析后的包内引用或 `null`）、`cli`（声明的选项，如有）和 `documentation`（Markdown 正文、文档字符串或空串）。
 - `inspect renderer --json` 的 `renderer` 数组列出三个阶段的声明。按名称查询时，`detail.kind` 为 `renderer`，`detail.stage` 为 `transform`、`write` 或 `layout`。管线预览的 `rules` 记录匹配计划，实际调用见[构建报告](./build-report)。
-- `inspect styles NAME --json` 在 `detail.styles` 中按样式键给出类型、显示名与 Python 默认属性。
+- `inspect styles NAME --json` 在 `detail.styles` 中按样式键给出类型、显示名与 Python 默认属性。`detail.rules` 列出引用该样式集的完整 Renderer 标识。管线中 `rules`、`transforms`、`candidates` 记录的 `identifier`，以及 `layouts[].layout` 和 `sections[].transform` 也使用同一格式。
 
 ### 对照解析后与最终 AST {#inspect-final}
 

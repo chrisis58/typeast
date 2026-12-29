@@ -2,7 +2,7 @@
 
 **English** · [简体中文](section.zh-CN.md)
 
-The built-in `section` Transform matches `Div.section`. Use `::: section` to give a chapter or a group of blocks its own Word section. By default the Writer places continuous section breaks at the edges.
+The built-in `transform::section` Transform matches `Div.section`. Use `::: section` to give a chapter or a group of blocks its own Word section. By default the Writer places continuous section breaks at the edges.
 
 ```markdown
 ::: section
@@ -77,12 +77,12 @@ def chapter(ctx: TransformContext) -> None:
 
 A custom Transform can call `ctx.section.mark()` once on `:root` or a document-level Div. The defaults are `exclusive=False` and `page_break="none"`. Custom marks may nest only when both allow nesting. The built-in rule sets `exclusive=True`. Like `ctx.local` and section exports, a mark follows the original object if it moves. Removing or replacing it drops its mark. A copy starts unmarked. Submit marks during Transform, before `defer`.
 
-If a Transform or its `ctx.defer(callback)` fails, Typeast adds the rule match to the diagnostic's `origin` and uses the matched source as the default `path`. A deferred failure has `stage="defer"`. For one callback checking many chapters, save each label with `ctx.path`. Report the offending file with `raise DiagnosticError("duplicate_label", "Repeated label", path=path, field="label")`.
+If a Transform or its `ctx.defer(callback)` fails, Typeast adds the rule match to the diagnostic's `origin` and uses the matched source as the default `path`. A deferred failure has `stage="defer"`. For one callback checking many chapters, save each label with `ctx.path`. Report the offending file with `raise DiagnosticError("duplicate_label", "Repeated label", path=path, field="label")`. Read `origin.identifier` for the full Renderer identifier. For the built-in rule, `sections[].transform` in `inspect pipeline --final --json` is `transform::section`.
 
 ## Inspect the result
 
 ```sh
-typeast inspect renderer section --builtins
+typeast inspect renderer transform::section --builtins
 typeast inspect pipeline manuscript/main.md --final --explain Div.section --json
 ```
 

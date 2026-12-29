@@ -7,6 +7,7 @@ import sys
 from typeast import DiagnosticError
 from typeast.engine.arguments import add_assignments
 from ._terminal import console_for, interactive, output_stream, use_rich
+from ._versions import CLI_SCHEMA_VERSION
 from .scaffold import STARTERS, _create_workspace
 
 
@@ -143,7 +144,7 @@ def _run_query(args):
     command = args.command
     if command == 'inspect' and args.kind:
         command += ' ' + args.kind
-    envelope = dict(schema_version=1, command=command, ok=True, diagnostics=[])
+    envelope = dict(schema_version=CLI_SCHEMA_VERSION, command=command, ok=True, diagnostics=[])
     try:
         # Keep ordinary plugin print() output away from the machine-readable stream.
         with redirect_stdout(sys.stderr if args.json else sys.stdout):
@@ -239,7 +240,9 @@ def main(argv=None):
         label = 'Renderer rules' if kind == 'renderer' else kind
         catalog = kinds.add_parser(kind, help=f'List registered {label} or show one by name')
         _format_argument(catalog, inherit=True)
-        catalog.add_argument('name', nargs='?', help='Show one extension or style set')
+        name_help = ('Use transform::NAME, write::NAME or layout::NAME. A unique NAME also works.'
+                     if kind == 'renderer' else 'Show one extension or style set')
+        catalog.add_argument('name', nargs='?', help=name_help)
         catalog.add_argument('--config', type=Path, default=argparse.SUPPRESS, help=CONFIG_HELP)
         catalog.add_argument('--builtins', action='store_true', default=argparse.SUPPRESS, help='Skip workspace plugins')
         catalog.add_argument('--lang', choices=languages, default=argparse.SUPPRESS, help=language_help)

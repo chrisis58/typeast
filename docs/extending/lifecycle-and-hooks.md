@@ -252,4 +252,4 @@ def format_callout(ctx):
 my_plugin = ["docs/*.md", "presets/**/*.yml", "assets/*"]
 ```
 
-Build and install the wheel in an isolated environment. Check `detail.documentation` in `typeast inspect renderer callout --json` to catch missing package data.
+Build and install the wheel in an isolated environment. Check `detail.documentation` in `typeast inspect renderer transform::callout --json` to catch missing package data.
