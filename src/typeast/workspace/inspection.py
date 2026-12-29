@@ -11,7 +11,7 @@ from typeast.engine.diagnostics import match_trail
 from typeast.engine.extensions import HOOK_KINDS
 from typeast.engine.selectors import compile_selector
 from .config import resolve_workspace
-from .inputs import describe_input_error, input_origin, open_input
+from .inputs import describe_input_error, input_origin, open_input, original_path
 from .pipeline import WorkspaceEngine, initialize_workspace
 
 
@@ -381,13 +381,6 @@ def inspect_pipeline(source, *, explain=None, final=False, config=None, profile=
     return plan
 
 
-def _original_path(selected, path):
-    path = Path(path)
-    if path.is_relative_to(selected.root):
-        return str(selected.original.root / path.relative_to(selected.root))
-    return str(path)
-
-
 def _pipeline_plan(source, *, explain=None, final=False, config, profile, output, input=None,
                    skip_hooks=(), overrides=None):
     """Collect per-hook Word requirements in the same pass, outside the public plan."""
@@ -442,10 +435,10 @@ def _inspect_plan(engine, version, selected, overrides, final):
         for group in ('templates', 'layouts', 'sections', 'parts', 'explain', 'explain_post_parse'):
             for item in plan.get(group, ()):
                 if 'path' in item:
-                    item['path'] = _original_path(selected, item['path'])
+                    item['path'] = str(original_path(selected, item['path']))
         for steps in plan['ast_schedule'].values():
             for step in steps:
-                step['paths'] = [_original_path(selected, path) for path in step['paths']]
+                step['paths'] = [str(original_path(selected, path)) for path in step['paths']]
     return plan, word_steps
 
 

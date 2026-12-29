@@ -14,7 +14,7 @@ The unboxed symbols represent data. Solid borders mark the pipeline stages. The 
 | --- | --- | --- |
 | **INIT** | Read `[tool.typeast]`, locate the entry, check Pandoc and load built-ins followed by the declared plugins in order. | All three commands continue. |
 | **LOAD** | Merge workspace defaults, YAML includes, front matter, profile and overrides. Resolve output settings and check queue names and phases. | All three commands continue. |
-| **PARSE** | Run `pre-parse`, parse the entry and its children, then run `post-parse` on the combined tree. Check AST structure and source parameters. | `typeast parse` finishes here without creating files or previewing Renderer matches. |
+| **PARSE** | Run `pre-parse`, parse the entry and its children, then run `post-parse` on the combined tree. Check AST structure and source parameters. | `typeast parse` stops before rule matching. It writes a [Pandoc JSON file](../reference/cli#parse-output) only with `-o`. |
 | **RENDER** | Run `pre-render`, check changed parameters, execute Transform and deferred callbacks. Match Write and Layout on the final AST. Pandoc processes citations and generates the DOCX. Apply styles, run Write, establish sections, run Layout, then `post-render`. | `typeast render` writes an intermediate DOCX. |
 | **PUBLISH** | Run `pre-publish`, publish the DOCX and report under the output lock, then run `post-publish` with real paths. | `typeast publish` completes publication. |
 
@@ -78,7 +78,7 @@ tree = RenderEngine().parse("card.md")
 print(tree["blocks"])
 ```
 
-`RenderEngine.parse()` returns the tree before `post-parse`. For workspace defaults and local plugins use [`WorkspaceEngine.parse()`](../reference/python-api#workspace-parse). The separate function `typeast.workspace.parse()` runs the entire PARSE phase and returns the entry path.
+`RenderEngine.parse()` returns the tree before `post-parse`. For workspace defaults and local plugins use [`WorkspaceEngine.parse()`](../reference/python-api#workspace-parse). [`typeast.workspace.parse()`](../reference/python-api#parsed-tree) runs the entire PARSE phase and returns the live tree with source scopes. The CLI encodes this tree for Pandoc only when requested.
 
 ## Package architecture {#package-architecture}
 

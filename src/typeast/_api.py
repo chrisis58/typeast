@@ -8,6 +8,7 @@ from .engine.diagnostics import DiagnosticError
 from .engine.metadata import ProfileSelector
 from .engine.pipeline import RenderPipeline
 from .engine.source_parameters import LoadedSource, ParameterLoader, SourceView
+from .engine.sources import SourceMeta
 from .engine.styles import StyleSet
 from .engine.template import Template
 
@@ -80,8 +81,15 @@ def read_source(source: str | Path | Template | LoadedSource, tree: dict | None 
     """Read one source for scoped queries without composition or build callbacks.
 
     A LoadedSource already has its configuration. Supply a Pandoc document to
-    skip body parsing too. Treat the tree as read-only while using the view.
+    skip body parsing too. For a workspace parse of the same entry, reuse its
+    resolved root scope unless explicit loading options are supplied.
+    Treat the tree as read-only while using the view.
     """
+    meta = tree.get('meta') if isinstance(tree, dict) else None
+    if (isinstance(meta, SourceMeta) and isinstance(source, (str, Path))
+            and engine is None and profile is None and overrides is None
+            and Path(source).resolve() == meta.entry):
+        return SourceView._from_tree(tree, meta.source_path, meta, meta.profile)
     if isinstance(source, LoadedSource):
         if engine is not None or profile is not None or overrides is not None:
             raise DiagnosticError('invalid_source', 'A LoadedSource already has resolved parameters.',

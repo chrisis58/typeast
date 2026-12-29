@@ -69,7 +69,7 @@ typeast render manuscript/main.md
 typeast publish manuscript/main.md
 ```
 
-Verify that `parse` leaves no output files and `render` creates only `output/intermediate/main.docx`. After `publish`, open `output/main.docx` and check the build report in `output/main.build.json`. For a full application, see [typeast-examples](https://github.com/chrisis58/typeast-examples).
+Verify that `parse` creates no file by default. In the same environment, run `typeast parse manuscript/main.md -o output/main.ast.json --json` with an unused path. Check that stdout reports `output` and that `pandoc -f json -t plain output/main.ast.json` reads the exported document. Verify that `render` creates only `output/intermediate/main.docx`. After `publish`, open `output/main.docx` and check the build report in `output/main.build.json`. For a full application, see [typeast-examples](https://github.com/chrisis58/typeast-examples).
 
 ### Test the workspace starters
 

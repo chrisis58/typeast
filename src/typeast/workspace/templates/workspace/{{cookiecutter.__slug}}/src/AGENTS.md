@@ -9,6 +9,7 @@
 - 用 `toolkit.text(value, "reading-note.label", nonempty=True)` 校验标签。用 `toolkit.plain(node)` 提取 Pandoc 文本，`toolkit.resource_path(ctx.path, value)` 解析原稿资源。
 - 通过装饰器的 `cli={"--note-label": CliOption("label")}` 声明选项。测试局部 Div 值优先于命令行传入的默认值。检查 `--json` 诊断时，区分命令行用法错误 `invalid_arguments` 和扩展选项值错误 `invalid_option`。
 - `parse` 执行至 `post-parse` 并校验来源参数。在使用插件的工作区用 `typeast inspect pipeline entry.md --json` 预览匹配，用 `--final` 核实 `warnings` 中的冲突，并逐项查看 `diagnostics`。`coverage.planned` 中的 Write 和 Layout 原生回调需用 `render` 或 `publish` 验证。
+- 从 `typeast.workspace` 导入 `parse`，用 `tree = parse(source)` 获取内存 AST。从 `typeast` 导入 `read_source`，用 `read_source(source, tree)` 查询来源和局部参数。CLI 的 `-o` 仅导出标准 Pandoc JSON。
 - 在 `tests/test_plugin.py` 中使用临时目录和虚构内容。运行 `uv run python -m unittest discover -s tests -v`。
 {% if cookiecutter.starter == 'combined' -%}
 - 同时检查 `manuscript/chapters/next-steps.md` 中的示例和全文成品。
@@ -26,6 +27,7 @@
 - Validate labels with `toolkit.text(value, "reading-note.label", nonempty=True)`. Use `toolkit.plain(node)` for Pandoc text and `toolkit.resource_path(ctx.path, value)` for manuscript assets.
 - Declare flags on the decorator with `cli={"--note-label": CliOption("label")}`. Test that a local Div value wins over a command-line default. In `--json` diagnostics, distinguish CLI usage errors (`invalid_arguments`) from invalid extension values (`invalid_option`).
 - `parse` runs through `post-parse` and checks source parameters. In a consuming workspace run `typeast inspect pipeline entry.md --json`, confirm conflicts from `warnings` with `--final` and review all `diagnostics`. Test native Write and Layout callbacks listed in `coverage.planned` with `render` or `publish`.
+- Import `parse` from `typeast.workspace` and use `tree = parse(source)` for the in-memory AST. Import `read_source` from `typeast` and use `read_source(source, tree)` for source paths and local parameters. CLI `-o` exports only standard Pandoc JSON.
 - Use temporary directories and synthetic inputs in `tests/test_plugin.py`. Run `uv run python -m unittest discover -s tests -v`.
 {% if cookiecutter.starter == 'combined' -%}
 - Also verify the example in `manuscript/chapters/next-steps.md` and the full document.

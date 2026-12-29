@@ -169,6 +169,8 @@ for scope in data["renderer"]["layout"]:
 
 `typeast init . --json`, `typeast parse manuscript/main.md --json` and `typeast inspect ... --json` each write one UTF-8 JSON object to stdout. Plugin `print()` calls go to stderr.
 
+A successful `parse --json` response includes `source` and `profile`. Only a successful [`parse -o` export](./cli#parse-output) adds `output`, the absolute path of the new file. The file uses Pandoc’s own JSON format. The CLI schema version applies to stdout only. A parse creates no `.build.json` report.
+
 [Exit codes](./cli) `1` and `2` both set `ok` to `false`. For an argument error, `command` identifies the recognized command, such as `inspect pipeline`. Read each item in `diagnostics` and branch on its `code`. The wording of `message` can vary by Python version. Here `parse` found a Hook in the wrong stage.
 
 ```json

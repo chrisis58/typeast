@@ -44,13 +44,32 @@ tree = WorkspaceEngine(Path.cwd(), source).parse(source)
 | Operation | Where it stops |
 | --- | --- |
 | `engine.parse(source)` | Returns the parsed and assembled Pandoc tree with resolved IDs and resource paths, before AST hooks or rules. |
-| `typeast parse manuscript/main.md` | Runs `pre-parse`, the parser and `post-parse`, validates the AST and source parameters, then stops before `pre-render`. Reports the entry path. Add `--json` to read the effective profile. |
-| `typeast.workspace.parse(source)` | Runs the same phases and returns the original entry path. Use `engine.parse(source)` above for the Pandoc tree. |
+| `typeast parse manuscript/main.md` | Runs `pre-parse`, the parser and `post-parse`, validates the AST and source parameters, then stops before `pre-render`. By default it writes no file. |
+| `typeast.workspace.parse(source)` | Returns the in-memory AST at the same point, with Python metadata, source paths and local scopes. |
 | `engine.render(source)` | Runs through `pre-render`, Transform rules and deferred edits. Returns the final Pandoc tree without invoking Write or Layout. |
 | `typeast render manuscript/main.md` | Continues through DOCX writing and `post-render`. Writes an intermediate DOCX to an unused path. |
 | `typeast publish manuscript/main.md` | Continues through `post-publish`. Publishes the DOCX and build report. |
 
-Select one build command. Each runs the earlier phases once. `typeast parse` generates no DOCX and skips rule planning.
+Each command runs the earlier phases once. `typeast parse` skips rule planning and DOCX writing. To inspect the assembled tree after hooks, choose an unused `.json` path.
+
+```sh
+typeast parse manuscript/main.md -o output/main.ast.json --json
+pandoc -f json -t plain output/main.ast.json
+```
+
+`-o` writes standard Pandoc JSON. `--json` sends diagnostics, the entry path, the effective profile and, on export, the output path to stdout. Resource paths are still relative to the entry directory. The file includes document metadata, IDs and classes. Typeast control fields and in-memory scope data stay out of the file.
+
+To find the source of each image, keep the tree in Python. The workspace call below also runs `post-parse`, so it includes edits such as filled reference labels.
+
+```python
+from typeast import read_source
+from typeast.workspace import parse
+
+source = "manuscript/main.md"
+tree = parse(source)
+for image in read_source(source, tree).select("Image"):
+    print(image.path, image.node["c"][2][0])
+```
 
 Use `typeast inspect pipeline manuscript/main.md --explain "Div.example" --json` to preview matches after `post-parse`. The JSON lists completed steps in `coverage.executed` and the remaining plan in `coverage.planned`. A tie for one rule key (`rule_conflict`) or overlapping Layout writes (`layout_conflict`) can disappear when the tree changes. Preview reports these in `warnings`. With only warnings the command succeeds.
 

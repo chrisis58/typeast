@@ -58,7 +58,7 @@ class PackageIncludeTests(unittest.TestCase):
                     'params: {hook: {annotate: {label: Packaged}}}\n'
                     'profiles: {draft: {build: {post-parse: []}}}\n')
         self.write('defaults.yml', 'include: notes::presets/book.yml\n')
-        self.assertEqual(parse(self.entry), self.entry)
+        self.assertEqual(toolkit.plain(parse(self.entry)['blocks'][-1]), 'Packaged')
         plan = inspect_pipeline(self.entry)
         self.assertEqual(plan['queues']['post-parse'], ['annotate'])
         self.assertFalse(plan['output_read_only'])
@@ -131,7 +131,7 @@ class PackageIncludeTests(unittest.TestCase):
         self.write('extra/notes/__init__.py', 'def Plugin(root, options): pass\n')
         self.write('pyproject.toml', '[tool.typeast]\nplugins = ['
                    '{factory="notes.plugin::Plugin", path="src"}, {factory="notes::Plugin", path="extra"}]\n')
-        self.assertEqual(parse(self.entry), self.entry)
+        self.assertEqual(toolkit.plain(parse(self.entry)['blocks']), 'Notes')
         with self.assertRaisesRegex(ValueError, 'Ambiguous plugin package'):
             parse(self.entry, overrides={'include': 'notes::a.yml'})
 

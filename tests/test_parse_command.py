@@ -1,14 +1,15 @@
-"""The PARSE endpoint shares build configuration without generating output."""
+"""The PARSE endpoint returns a scoped tree and optionally exports a Pandoc document."""
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from typeast.builtins import assemble
-from typeast import hook, parser, renderer, workspace
+from typeast import hook, nodes, pandoc, parser, read_source, renderer, toolkit, workspace
+from typeast.builtins import assemble, parse_markdown
 from typeast.workspace.cli import main
 from typeast.workspace import parse
 
@@ -22,6 +23,7 @@ class ParseCommandTests(unittest.TestCase):
 
     def write(self, name, content):
         path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding='utf-8')
         return path
 
@@ -39,6 +41,8 @@ class ParseCommandTests(unittest.TestCase):
         self.assertEqual(help_exit.exception.code, 0)
         self.assertIn('post-parse', output.getvalue())
         self.assertIn('pre-render', output.getvalue())
+        self.assertIn('--output', output.getvalue())
+        self.assertIn('Pandoc JSON', output.getvalue())
 
     def test_parse_uses_profile_plugins_includes_and_dynamic_children(self):
         config = self.write('custom.toml', '[tool.typeast]\n'
@@ -90,6 +94,146 @@ class ParseCommandTests(unittest.TestCase):
         word.assert_not_called()
         self.assertFalse((self.root / 'output').exists())
         self.assertFalse(list(self.root.glob('*.docx')))
+
+    def test_live_tree_keeps_root_child_and_local_scopes_without_rereading_the_entry(self):
+        source = self.write('main.md', """---
+title: Initial
+profiles: {draft: {provide: {ink: blue}}}
+params: {transform: {note: {size: 10}}}
+---
+[First](parts/one.md){.compose #first}
+
+[Second](parts/one.md){.compose #second}
+""")
+        child = self.write('parts/one.md', """---
+classes: [chapter]
+label: Chapter
+---
+::: {.note}
+~~~typeast-params
+typeast: {context: {source: detail.md}}
+params: {transform: {note: {size: 12}}}
+~~~
+
+Details
+
+:::
+""")
+        tree = parse(source, profile='draft', overrides={'title': 'Runtime'})
+        self.assertEqual(tree['meta']['title'], 'Runtime')
+        self.assertEqual(tree['meta']['provide'], {'ink': 'blue'})
+        with patch('typeast.ParameterLoader.load', side_effect=AssertionError('Unexpected second load')):
+            view = read_source(source, tree)
+        self.assertIs(view.tree, tree)
+        root, = view.select(':root')
+        self.assertEqual((root.path, root.meta['title']), (source, 'Runtime'))
+        chapters = view.select('Div.chapter')
+        self.assertEqual([part.path for part in chapters], [child, child])
+        self.assertEqual([part.meta['label'] for part in chapters], ['Chapter', 'Chapter'])
+        self.assertIsNot(chapters[0].node, chapters[1].node)
+        self.assertEqual(chapters[0].meta_for('transform', 'note').param('size'), 10)
+        notes = view.select('Div.note > Para')
+        self.assertEqual([n.path for n in notes], [child.with_name('detail.md')] * 2)
+        self.assertEqual([n.meta_for('transform', 'note').param('size') for n in notes], [12, 12])
+        self.assertEqual(notes[0].meta.inject('ink', default=None), 'blue')
+        self.assertFalse(view.select('CodeBlock.typeast-params'))
+        explicit = read_source(source, tree, overrides={'title': 'Static'})
+        self.assertEqual(explicit.select(':root')[0].meta['title'], 'Static')
+        self.assertEqual(tree['meta']['title'], 'Runtime')
+        self.assertFalse((self.root / 'output').exists())
+
+    def test_export_is_a_pandoc_document_after_post_parse_without_scope_data(self):
+        source = self.write('main.md', """---
+classes: [book]
+title: Test
+build: {post-parse: [numbered-references], pre-publish: [git-review]}
+provide: {ink: private}
+params: {transform: {note: {size: 10}}}
+docx: {}
+article: {flags: [true, false]}
+---
+[Main](parts/method.md){.compose #main}
+
+[Appendix](parts/method.md){.compose #appendix}
+""")
+        self.write('parts/method.md', """---
+classes: [chapter]
+local: private
+---
+See [](#energy).
+
+<div id="energy">
+
+$$
+E = mc^2
+$$
+
+</div>
+
+::: {.note}
+~~~typeast-params
+value: private
+~~~
+
+![Image](sample.png)
+
+:::
+""")
+        destination = self.root / 'output/文档.ast.json'
+        with redirect_stdout(StringIO()) as stdout:
+            main(['parse', str(source), '-o', str(destination), '--json', '--set', 'title=文档'])
+        self.assertEqual(json.loads(stdout.getvalue()),
+                         dict(schema_version=2, command='parse', ok=True, diagnostics=[],
+                              source=str(source), profile=None, output=str(destination)))
+        data = destination.read_bytes()
+        self.assertIn('文档', data.decode('utf-8'))
+        self.assertNotIn(b'private', data)
+        self.assertNotIn(b'typeast-params', data)
+        tree = json.loads(data)
+        self.assertEqual(set(tree), {'pandoc-api-version', 'meta', 'blocks'})
+        self.assertEqual(set(tree['meta']), {'title', 'article'})
+        self.assertEqual(tree['meta']['title'], {'t': 'MetaString', 'c': '文档'})
+        self.assertEqual(tree['meta']['article']['c']['flags']['c'],
+                         [{'t': 'MetaBool', 'c': True}, {'t': 'MetaBool', 'c': False}])
+        self.assertEqual(tree['blocks'][0]['c'][0][1], ['book'])
+        self.assertEqual([(p[2][0], toolkit.plain(p[1])) for p in nodes(tree['blocks'], 'Link')],
+                         [('#energy', 'Equation 1'), ('#appendix--energy', 'Equation 2')])
+        self.assertEqual([p[2][0] for p in nodes(tree['blocks'], 'Image')], ['parts/sample.png'] * 2)
+        self.assertEqual(json.loads(pandoc(['-f', 'json', '-t', 'json'], source.parent, data)), tree)
+        self.assertEqual(list(destination.parent.iterdir()), [destination])
+
+    def test_export_retains_native_markup_and_encodes_hook_edits_without_mutating_the_ast(self):
+        source = self.write('entry.md', '---\nparser: native\nbuild: {post-parse: [edit]}\n---\nText')
+        self.write('pyproject.toml', '[tool.typeast]\nplugins = [{ factory = "sample::plugin" }]\n')
+        native = dict(t='MetaInlines', c=[dict(t='Emph', c=[dict(t='Str', c='Original')])])
+        parsed = []
+
+        @parser('native')
+        def native_parser(ctx):
+            tree = parse_markdown(ctx.template.body, ctx.template.path.parent)
+            tree['meta'] = {'title': native, 'changed': native}
+            return tree
+
+        @hook.post_parse('edit')
+        def edit(ctx):
+            ctx.ast['meta']['changed'] = 'Updated'
+            ctx.ast['blocks'].append({'t': 'Para', 'c': [{'t': 'Str', 'c': 'After'}]})
+            parsed.append(ctx.ast)
+
+        plugin = SimpleNamespace(install=lambda engine: engine.register(native_parser, edit))
+        output = self.root / 'result.json'
+        with patch('typeast.workspace.pipeline.load_callable', return_value=lambda *_: plugin):
+            tree = parse(source)
+            self.assertIs(tree, parsed[0])
+            self.assertEqual(read_source(source, tree).select(':root')[0].meta['changed'], 'Updated')
+            with redirect_stdout(StringIO()):
+                main(['parse', str(source), '--output', str(output)])
+        self.assertEqual(len(parsed), 2)
+        self.assertEqual(parsed[1], tree)
+        exported = json.loads(output.read_bytes())
+        self.assertEqual(exported['meta'], {'title': native, 'changed': dict(t='MetaString', c='Updated')})
+        self.assertEqual(exported['blocks'], tree['blocks'])
+        self.assertEqual(toolkit.plain(exported['blocks'][-1]), 'After')
 
     def test_detects_invalid_template_assembly_and_effective_queues(self):
         child = self.root / 'child.md'

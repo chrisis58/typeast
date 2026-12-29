@@ -27,6 +27,16 @@ def classes(params, path):
     return list(dict.fromkeys(names))
 
 
+class SourceMeta(dict):
+    """Keep the resolved root scope outside the document's serializable fields."""
+
+    def __init__(self, values: dict, *, entry: Path, source_path: Path, profile: str | None) -> None:
+        super().__init__(values)
+        self.entry = entry
+        self.source_path = source_path
+        self.profile = profile
+
+
 class LocalDiv(dict):
     """Keep typed options outside the JSON tree after consuming a parameter block."""
 

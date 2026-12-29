@@ -54,6 +54,7 @@ Every document command (`inspect pipeline`, `parse`, `render`, `publish`) requir
 | Inspect effective queues & rules | `typeast inspect pipeline <entry.md> --explain "Table" --json` | Shows `queues`, `parts`, `rules`, `explain`, `requires_word` after `post-parse` |
 | Trace final matches | `typeast inspect pipeline <entry.md> --final --explain "Table" --json` | Runs AST callbacks, which can have side effects. Compare `explain_post_parse` and `explain`. |
 | Parse an edit | `typeast parse <entry.md> --json` | Runs through `post-parse` and checks AST structure and source parameters |
+| Check composed IDs or reference text | `typeast parse <entry.md> -o output/review.json --json` | Choose an unused path. Check `ok`, then read the [Pandoc AST](../reference/cli#parse-output) at `output` |
 | Fast DOCX render (no publish hooks) | `typeast render <entry.md> -o <new.docx> --progress plain` | Runs through `post-render`; target path must not exist yet |
 | Draft publication (skip Word/diff) | `typeast publish <entry.md> --profile draft --progress plain` | Use when workspace defines a `draft` profile |
 | Full publication | `typeast publish <entry.md> --progress plain` | Writes DOCX + `.build.json`; use `--skip-hook git-review` for a clean copy |

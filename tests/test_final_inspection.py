@@ -225,7 +225,7 @@ class FinalInspectionTests(unittest.TestCase):
 
         self.entry.write_text('::: {.original #item role="example"}\n\nText\n\n:::', encoding='utf8')
         self.rules.extend([rename, by_class, by_role])
-        self.assertEqual(parse(self.entry), self.entry)
+        self.assertEqual(parse(self.entry)['blocks'][0]['c'][0][0], 'item')
         preview = inspect_pipeline(self.entry, explain='#item')
         warning, = preview['warnings']
         self.assertEqual((warning['code'], warning['match']['ast_stage']), ('rule_conflict', 'post-parse'))

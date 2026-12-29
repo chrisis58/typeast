@@ -63,6 +63,11 @@ class WorkspaceTemplateTests(unittest.TestCase):
                     self.assertNotIn("uv.lock", (root / ".gitignore").read_text("utf-8"))
                     for path in root.rglob("*.md"):
                         self.assertNotIn("cookiecutter.", path.read_text("utf-8"), path.relative_to(root))
+                    if writing:
+                        self.assertIn("-o output/main.ast.json --json",
+                                      (root / "manuscript/AGENTS.md").read_text("utf-8"))
+                    if coding:
+                        self.assertIn("read_source(source, tree)", (root / "src/AGENTS.md").read_text("utf-8"))
                     heading = "工作区协作约定" if lang == "zh-CN" else "workspace guidelines"
                     self.assertTrue((root / "AGENTS.md").read_text("utf-8").startswith(f"# sample {heading}"))
                     for name in ("README.md", "README.zh-CN.md", "AGENTS.md"):
@@ -71,6 +76,10 @@ class WorkspaceTemplateTests(unittest.TestCase):
                             self.assertIn(command, guide)
                         self.assertNotIn("pipx", guide)
                         self.assertIn("invalid_arguments", guide)
+                        self.assertIn("-o output/main.ast.json", guide)
+                        self.assertIn("Pandoc JSON", guide)
+                        if name != "AGENTS.md":
+                            self.assertEqual("read_source(source, tree)" in guide, coding)
                         for term in ("coverage.executed", "coverage.planned", "`warnings`", "`diagnostics`", "--final"):
                             self.assertIn(term, guide)
                         if name != "AGENTS.md":

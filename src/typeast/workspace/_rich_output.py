@@ -89,6 +89,8 @@ def print_workspace(console, result):
 def print_parse(console, result):
     _success(console, 'Template parsed', result['source'])
     console.print(Text(f"  Through post-parse  /  profile {result['profile'] or 'default'}", style='dim'))
+    if 'output' in result:
+        console.print(Text('  AST  ' + display_path(result['output']), style=ACCENT))
 
 
 def print_cleanup(console, output, count, *, preview=None):

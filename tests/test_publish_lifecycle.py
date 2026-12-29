@@ -597,7 +597,7 @@ class PublishLifecycleTests(unittest.TestCase):
             with self.subTest(queue=queue, name=name), self.install(edit_docx, seal_docx, inspect_docx):
                 self.write_template(f'build: {{{queue}: [{name}]}}')
                 if expected is None:
-                    self.assertEqual(parse(self.source), self.source)
+                    self.assertIn('blocks', parse(self.source))
                 else:
                     with self.assertRaisesRegex(ValueError, rf"{name!r} belongs in build[.]{expected}"):
                         parse(self.source)
@@ -749,7 +749,8 @@ class PublishLifecycleTests(unittest.TestCase):
                 patch('typeast.builtins.hooks.git_review.default_base', side_effect=find_base) as git, \
                 patch('typeast.workspace.word.update_with_word', side_effect=update_word) as word:
             with patch('typeast.workspace.pipeline.writing_outputs', side_effect=AssertionError('output lock')):
-                self.assertEqual(parse(self.source, progress=progress), self.source)
+                tree = parse(self.source, progress=progress)
+                self.assertTrue(tree['blocks'])
             through(progress, 'PARSE')
             self.assertEqual(calls, parsed)
             self.assertFalse(raw.exists())

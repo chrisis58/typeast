@@ -14,6 +14,7 @@ import stat
 import warnings
 from tempfile import NamedTemporaryFile
 from time import perf_counter
+from typing import Any
 
 from typeast import (
     DiagnosticError, ParameterLoader, PostPublishContext, PostPublishResult, PostRenderContext,
@@ -22,11 +23,14 @@ from typeast import (
 from typeast.engine.diagnostics import extension_boundary
 from typeast.engine.docx_validation import validate_docx
 from typeast.engine.execution import emit_progress
+from typeast.engine.metadata import to_meta
 from typeast.engine.options import OptionValues
 from typeast.engine.pandoc_io import pandoc_executable
+from typeast.engine.parameters import CONTROL_FIELDS
+from typeast.engine.sources import SourceMeta
 
 from ._versions import BUILD_REPORT_SCHEMA_VERSION, typeast_version
-from .inputs import InputProgress, describe_input_error, input_diagnostic, input_origin, open_input
+from .inputs import InputProgress, describe_input_error, input_diagnostic, input_origin, open_input, original_path
 from .locking import publish_lock, writing_outputs
 from .config import (
     PROJECT_FILE, WorkspaceConfig, build_options, default_output_path, load_callable,
@@ -490,16 +494,44 @@ class _Phase(Enum):
     PUBLISH = auto()
 
 
+def _ast_exists(destination):
+    return DiagnosticError('output_exists', 'AST output already exists', path=destination,
+                           field='output', hint='Choose an unused JSON path.')
+
+
+def _write_ast(destination, tree, native_meta):
+    """Write standard Pandoc JSON without changing the live AST or exporting workspace controls."""
+    fields = {key: value for key, value in tree['meta'].items() if key not in CONTROL_FIELDS}
+    try:
+        document = {'pandoc-api-version': tree['pandoc-api-version'],
+                    'meta': to_meta(fields, native=native_meta)['c'], 'blocks': tree['blocks']}
+        data = json.dumps(document, ensure_ascii=False, allow_nan=False, separators=(',', ':')) + '\n'
+        atomic_write(destination, data.encode('utf-8'), replace=False)
+    except OSError as error:
+        if isinstance(error, FileExistsError) and (destination.exists() or destination.is_symlink()):
+            raise _ast_exists(destination) from error
+        raise DiagnosticError('io_error', str(error), path=destination, field='output',
+                              hint='Choose a writable directory for the AST.') from error
+    except (TypeError, ValueError, RecursionError) as error:
+        raise DiagnosticError('invalid_ast', f'Cannot encode Pandoc JSON: {error}', path=destination,
+                              field='output', hint='Check the parser and post-parse callbacks.') from error
+
+
+def parse(source, *, config=None, progress=None, profile=None, overrides=None, input=None,
+          skip_hooks=()) -> dict[str, Any]:
+    """Return the live AST after post-parse and parameter validation, before pre-render.
+
+    Metadata uses Python values. Keep the tree in memory for lexical source and
+    parameter queries. CLI --output separately encodes a standard Pandoc document.
+    """
+    return _build(source, until=_Phase.PARSE, config=config, progress=progress, profile=profile,
+                  overrides=overrides, input=input, skip_hooks=skip_hooks)
+
+
 def _parse_entry(source, **options):
-    """Return the original source and effective profile from a single build."""
-    return _build(source, until=_Phase.PARSE, **options)
-
-
-def parse(source, *, config=None, progress=None, profile=None, overrides=None, input=None, skip_hooks=()) -> Path:
-    """Run through post-parse and static parameter validation. Return the original entry path."""
-    entry, _ = _parse_entry(source, config=config, progress=progress, profile=profile, overrides=overrides,
-                            input=input, skip_hooks=skip_hooks)
-    return entry
+    """Report the effective input of the same parse that optionally wrote the file."""
+    tree = _build(source, until=_Phase.PARSE, **options)
+    return tree['meta'].entry, tree['meta'].profile
 
 
 def render(source, *, output=None, config=None, profile=None, overrides=None, progress=None,
@@ -626,7 +658,7 @@ def _build(source, *, until: _Phase, output=None, config=None, progress=None, pr
            input=None, skip_hooks=(), keep_intermediate=False, in_memory=False, _providers=None):
     if until not in (_Phase.PARSE, _Phase.RENDER, _Phase.PUBLISH):
         raise ValueError('A build must end at PARSE, RENDER or PUBLISH')
-    writes_files = until is not _Phase.PARSE and not in_memory
+    writes_files = not in_memory and (until is not _Phase.PARSE or output is not None)
     stages = _BuildStages(progress)
     status = 'failed'
     try:
@@ -660,7 +692,10 @@ def _build_document(selected, project, *, stages, output, profile, overrides, sk
         return result
 
     destination = Path(output).resolve() if output else None
-    if destination is not None:
+    if destination is not None and until is _Phase.PARSE:
+        if destination.exists() or Path(output).is_symlink():
+            raise _ast_exists(destination)
+    elif destination is not None:
         if destination.suffix.lower() != '.docx':
             raise ValueError('output must use .docx')
         if until is _Phase.RENDER and destination.exists():
@@ -680,7 +715,17 @@ def _build_document(selected, project, *, stages, output, profile, overrides, sk
     stages.enter(_Phase.PARSE)
     parsed, pre_render = measure('Parse document', lambda: engine._parse_loaded_template(*loaded))
     if until is _Phase.PARSE:
-        return selected.original.source, engine.effective_profile
+        _, tree, scopes = parsed
+        if destination is not None:
+            _write_ast(destination, tree, engine._native_meta)
+            emit_progress(progress, 'output', 'AST', path=destination)
+        if selected.provider:
+            for part in scopes.sources:
+                part.source_path = original_path(selected, part.source_path)
+        tree['meta'] = SourceMeta(tree['meta'], entry=selected.original.source,
+                                  source_path=original_path(selected, scopes.root.path),
+                                  profile=engine.effective_profile)
+        return tree
 
     stages.enter(_Phase.RENDER)
     from typeast.engine.docx_writer import _render_docx_from_ast, rebase_docx_links

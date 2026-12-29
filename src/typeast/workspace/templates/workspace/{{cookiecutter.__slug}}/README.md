@@ -7,7 +7,7 @@ This package provides three reading rules. Edit [renderer.py](src/{{ cookiecutte
 {% else -%}
 Write chapters in [manuscript/chapters](manuscript/chapters/), order them in [main.md](manuscript/main.md) and adjust shared styles in [defaults.yml](manuscript/defaults.yml). The sample runs without desktop Word.
 
-Choose one command per build. `parse` runs through `post-parse` and checks source parameters without creating files. `render` writes an intermediate DOCX after `post-render`. `publish` runs through `post-publish` and writes the final DOCX and report. Each command includes the earlier phases. The default draft path `output/intermediate/main.docx` must be unused. To keep a previous draft, choose another path with `-o`.
+Choose one command per build. `parse` runs through `post-parse` and checks source parameters. By default it writes no file. `render` writes an intermediate DOCX after `post-render`. `publish` runs through `post-publish` and writes the final DOCX and report. Each command includes the earlier phases. The default draft path `output/intermediate/main.docx` must be unused. To keep a previous draft, choose another path with `-o`.
 {% endif %}
 {% if cookiecutter.starter != 'manuscript' -%}
 `transform::reading-note` adds a label, `write::note-body` indents paragraphs and `layout::reading-header` sets the header for `.reading-page`. The reading preset adds this class to the entry.
@@ -19,6 +19,8 @@ Run `typeast inspect renderer transform::reading-note --json` to see the selecto
 Use Python 3.10+ and `{{ cookiecutter._typeast_requirement }}`. If you ran `init .` in an existing Python project, check its dependencies. Typeast preserves them. Run the commands for one environment from the project root.
 
 For scripts, add `--json` to `init`, `parse` or `inspect`. Read the single JSON object on stdout even when the command fails. Exit code `2` with `invalid_arguments` means you need to correct the command line.
+
+{% if cookiecutter.starter == 'plugin' %}In a consuming workspace, run `typeast parse entry.md -o output/main.ast.json --json` with its actual entry path.{% else %}To inspect the assembled AST, run `uv run typeast parse manuscript/main.md -o output/main.ast.json --json`.{% endif %} `-o` writes standard Pandoc JSON to a new file. Choose another path for a second export. `--json` sends diagnostics and paths to stdout.
 
 {% if cookiecutter.starter == 'plugin' %}In a consuming workspace, run `typeast inspect pipeline entry.md --json` with its actual entry path.{% else %}To check the plan, run `uv run typeast inspect pipeline manuscript/main.md --json`.{% endif %} Read `coverage.executed` and `coverage.planned` to see how far inspection went. Preview conflicts in `warnings` can change after Transform. Add `--final` to check them on the transformed tree. This runs AST callbacks and leaves DOCX creation to the build. If inspection fails, review all `diagnostics` together.
 
@@ -94,6 +96,8 @@ Register the decorated functions on the pipeline passed to `Plugin.install(engin
 The note rule reads the effective label through `ctx.meta.param("label", fallback)` and checks it with `toolkit.text(..., nonempty=True)`. Strings and numbers work as labels. A blank string or boolean raises an error naming `reading-note.label`. Use `toolkit.plain(node)` to extract text from a Pandoc node.
 
 Use `from typeast.builtins import parse_markdown` for a Markdown fragment. For other Pandoc formats use `from typeast import pandoc`. The [plugin test](tests/test_plugin.py) uses `from typeast.workspace import publish` to render a temporary workspace.
+
+To inspect the in-memory AST after `post-parse`, import `parse` from `typeast.workspace` and call `tree = parse(source)`. Import `read_source` from `typeast` and query `read_source(source, tree)` for source paths and local parameters.
 {% endif -%}
 {% if cookiecutter.starter == 'combined' %}
 ## Customize the local plugin

@@ -231,7 +231,11 @@ from typeast.workspace import AppliedWordLayout, parse
 assert AppliedWordLayout(b'data').data == b'data'
 assert 'typeast.builtins' not in sys.modules
 source = Path('note.md').resolve()
-assert parse(source) == source
+assert parse(source)['blocks'][0]['t'] == 'Header'
+assert not Path('output').exists()
+from typeast.workspace.cli import main
+main(['parse', str(source), '-o', 'tree.json'])
+assert Path('tree.json').is_file()
 assert not {'typeast.engine.docx_writer', 'typeast.workspace.word', 'lxml', 'docx',
             'PIL', 'resvg_py'} & sys.modules.keys()
 assert not Path('output').exists()

@@ -169,6 +169,8 @@ for scope in data["renderer"]["layout"]:
 
 `typeast init . --json`、`typeast parse manuscript/main.md --json` 和 `typeast inspect ... --json` 均向 stdout 输出单个 UTF-8 JSON 对象。插件自身的 `print()` 会重定向到 stderr。
 
+`parse --json` 成功时包含 `source` 和 `profile`。只有通过 [`parse -o`](./cli#parse-output) 成功导出后，才会多出 `output` 字段，表示新文件的绝对路径。该文件使用 Pandoc 自身的 JSON 格式。CLI 的 schema 版本只适用于标准输出。解析不会生成 `.build.json` 构建报告。
+
 [退出码](./cli)为 `1` 或 `2` 时，`ok` 都是 `false`。参数解析失败时，`command` 标明已识别的命令，如 `inspect pipeline`。脚本应遍历 `diagnostics`，根据每一项的 `code` 处理。`message` 的措辞可能随 Python 版本变化。下例中，`parse` 发现 Hook 登记在错误的阶段。
 
 ```json

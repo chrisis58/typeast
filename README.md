@@ -40,7 +40,7 @@ uvx typeast init .
 uv run typeast publish manuscript/main.md
 ```
 
-Open `output/main.docx`. Edit `manuscript/chapters/overview.md` and rerun the second command to update the document. To stop the same build earlier, replace `publish` with `parse` for quick feedback or `render` for an intermediate DOCX.
+Open `output/main.docx`. Edit `manuscript/chapters/overview.md` and rerun the second command to update the document. To stop the same build earlier, replace `publish` with [`parse`](https://chrisis58.github.io/typeast/reference/cli#parse) for quick feedback and optional Pandoc JSON export, or `render` for an intermediate DOCX.
 
 [Conda, venv and Poetry instructions](https://chrisis58.github.io/typeast/guide/getting-started) · [Choose a workspace template](https://chrisis58.github.io/typeast/guide/workspace-and-config#starters)
 

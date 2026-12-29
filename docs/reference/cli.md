@@ -7,7 +7,7 @@
 | Command | Pipeline scope | Result |
 | --- | --- | --- |
 | `typeast init [PROJECT_SLUG]` | Bundled workspace starter | Creates a new workspace interactively or with explicit flags |
-| `typeast parse entry.md` | [Through `post-parse`](#parse) | Assembles the AST, validates source parameters and reports the entry path |
+| `typeast parse entry.md` | [Through `post-parse`](#parse) | Assembles and validates the AST and source parameters. Optionally exports Pandoc JSON |
 | `typeast render entry.md` | Through `post-render` | Intermediate DOCX (requires an unused path) |
 | `typeast publish entry.md` | Full pipeline (`pre-publish` + `post-publish`) | Final DOCX, matching `.build.json`, and post-publish actions |
 | `typeast inspect` | Registered extensions | Input providers, parsers, rules, hooks and style sets |
@@ -25,11 +25,31 @@ For a single `entry.md`, add an empty `[tool.typeast]` table to `pyproject.toml`
 
 Choose one command per build. All three start at `INIT`. During `LOAD` Typeast resolves the profile, overrides and configured hook queues, including the names and phases of publication hooks. An unknown hook fails here even when it would run later. During `PARSE` Typeast runs `pre-parse`, the parser and `post-parse`, checks the AST and validates the source parameters. Keep plugin callbacks in these phases inexpensive.
 
-Use `typeast parse manuscript/main.md --json` after an edit. Success reports the original source path and effective profile. The assembled AST stays in memory. Typeast writes no output files, runs no Renderer and starts no Word session.
+After an edit, run `typeast parse manuscript/main.md --json`. By default Typeast creates no file. It stops before `pre-render` and skips Renderer callbacks and Word automation.
 
 `render` continues into `pre-render` and writes the intermediate DOCX after `post-render`. `publish` continues through `post-publish`. Neither requires an earlier command. A successful parse says nothing about later rule matches or DOCX output.
 
 Use `inspect pipeline` to preview rule matches on the parsed AST and [`--final`](#inspect-final) to inspect the transformed tree. For loaded configuration alone, call [`engine.validate_parameters(source)`](./python-api#validate-parameters) without parsing Markdown.
+
+#### Export the assembled AST {#parse-output}
+
+```sh
+typeast parse manuscript/main.md -o output/main.ast.json --json
+pandoc -f json -t plain output/main.ast.json
+```
+
+The two options work independently.
+
+| Option | Destination | Contents |
+| --- | --- | --- |
+| `-o FILE.json` or `--output FILE.json` | New UTF-8 file | A standard Pandoc document with `pandoc-api-version`, `meta` and `blocks` after `post-parse` and parameter validation |
+| `--json` | stdout | One [diagnostic object](./build-report) with `source` and the effective `profile` on success. A successful export adds the absolute `output` path. The AST stays out of stdout. |
+
+Relative output paths start at the current working directory. Typeast creates missing parent directories. Choose a new `.json` filename for each export. An existing path gives `output_exists` and exit code `1`. A different suffix or `-o -` gives `invalid_arguments` and exit code `2`. With `--json`, check `ok` before opening `output`.
+
+The file includes post-parse edits such as numbered reference labels. It preserves Pandoc IDs, classes, attributes and document metadata. Resource paths still use the entry directory as their base. For conversions that read local images, run Pandoc with `--resource-path=manuscript` in this example.
+
+Typeast omits control fields such as `build`, `params` and `provide` and the in-memory links to source scopes. To query local parameters or find which file a node came from, use [`typeast.workspace.parse()` and `read_source()`](./python-api#parsed-tree).
 
 ### Exit codes
 
@@ -48,6 +68,7 @@ For `init`, `parse` and `inspect`, pass `--json` to read one UTF-8 JSON object f
 | `--set KEY=VALUE` | `inspect pipeline`, `parse`, `render`, `publish` | Override a dotted entry field with a YAML value. Repeat for multiple fields |
 | `--input PROVIDER:SELECTOR` | `inspect pipeline`, `parse`, `render`, `publish` | Choose an input, such as `git:HEAD`. Defaults to working files |
 | `--skip-hook NAME` | `inspect pipeline`, `parse`, `render`, `publish` | Remove a hook from this run, including appended entries. Repeat for more names |
+| `-o, --output file.json` | `parse` | [Write the post-parse AST](#parse-output) to a new Pandoc JSON file |
 | `-o, --output file.docx` | `inspect pipeline`, `render`, `publish` | Override final output path |
 | `--dry-run` | `clean` | List every file, link and subdirectory that would be removed |
 | `--explain SELECTOR` | `inspect pipeline` | Show matching nodes, candidate rules, specificity and selected rules |
@@ -86,7 +107,7 @@ Use `--format` for command results and `--progress` for live builds. For `inspec
 Set `NO_COLOR` to keep the layout without colors. Redirected `inspect` output uses UTF-8 in all formats. `--json` takes precedence over `--format` and uses [CLI JSON schema 2](./build-report). `--help` still displays text help.
 
 - `init` lists the files written. Rich adds a directory tree and next steps for the selected starter. `--format` alone keeps interactive prompts.
-- `parse` prints the source path on success. Rich and JSON also show the effective profile. Failures include a diagnostic code, source, field and hint when available. Rich displays circular references as a path tree.
+- `parse` prints the source path on success and the AST path when exported. Rich and JSON also show the effective profile. Failures include a diagnostic code, source, field and hint when available. Rich displays circular references as a path tree.
 - `clean` reports the item count and output directory. The preview lists each path on stdout. Warnings and errors go to stderr in every format.
 
 ### Extension diagnostics {#extension-diagnostics}

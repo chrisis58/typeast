@@ -33,7 +33,8 @@ source = workspace_dir / "manuscript/main.md"
 config = workspace_dir / "pyproject.toml"
 
 # Run the build through post-parse and parameter validation
-entry_path = parse(source)
+tree = parse(source)
+print(len(tree["blocks"]))
 
 # Pipeline plan without rendering
 plan = inspect_pipeline(source, explain="Div.keep-together")
@@ -59,7 +60,7 @@ output_path = publish(
 `init_workspace(".")` creates a workspace in the current directory or in `output_dir` and returns its path. Document operations require a `source` such as `workspace_dir / "manuscript/main.md"`. Use `config` to select a TOML file. `inspect_extensions` queries the registry without a template.
 
 - **`init_workspace(project_slug=None, *, output_dir=".", starter=None, lang=None, no_input=None, overwrite=False)`** — initializes a workspace from the bundled Cookiecutter starter and returns its resolved `Path`. With `"."` it appends `[tool.typeast]` to an existing `pyproject.toml`, preserving prior settings. An existing Typeast table raises an error even with `overwrite=True`. Choose `"manuscript"` (default), `"plugin"` or `"combined"` for `starter`. A standalone plugin has no manuscript. Use `inspect_extensions` to check registration.
-- **`parse(source, *, config=None, progress=None, profile=None, overrides=None, input=None, skip_hooks=())`** — runs the build through `post-parse` and parameter validation. Returns the original absolute entry `Path`, including for `input="git:HEAD"`. Does not plan Renderer matches or write output files.
+- **`parse(source, *, config=None, progress=None, profile=None, overrides=None, input=None, skip_hooks=())`** returns the [in-memory AST](#parsed-tree) as a `dict` after `post-parse` and parameter validation. It stops before rule planning and writes no files.
 - **`render(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=(), output=None, progress=None)`** — runs through `post-render` and writes an intermediate DOCX to an unused path.
 - **`render_bytes(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=(), progress=None)`** — returns post-render DOCX `bytes` in memory without writing files or reports or resolving publication hooks.
 - **`publish(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=(), output=None, progress=None, ...)`** — runs the complete publication pipeline, writes the DOCX and `.build.json`, runs `post-publish` hooks, and returns the actual output `Path`.
@@ -115,9 +116,32 @@ except DiagnosticError as error:
 
 For a failed `publish()`, `source.get("role") == "baseline"` identifies a Git review baseline. Use `error.stage`, `error.extension` and `error.match` to investigate the original failure. For a Renderer failure, `error.extension` contains its full identifier. Plugin loading and initialization failures chain the original exception in `error.__cause__`. For a Python syntax error, inspect `error.path`, `error.line` and `error.column`.
 
+### Query the post-parse tree {#parsed-tree}
+
+Use `typeast.workspace.parse()` to inspect exactly what the next stage receives. For example, run this in a generated manuscript workspace to find each heading’s source file.
+
+```python
+from typeast import read_source, toolkit
+from typeast.workspace import parse
+
+source = "manuscript/main.md"
+tree = parse(source, overrides={"title": "Review"})
+view = read_source(source, tree)
+
+print(tree["meta"]["title"])
+for heading in view.select("Header"):
+    print(heading.path, toolkit.plain(heading.node["c"][2]))
+```
+
+- `tree["blocks"]` contains the assembled Pandoc nodes, including edits by `post-parse` hooks. `tree["pandoc-api-version"]` identifies the AST version. `tree["meta"]` holds Python values, so an ordinary title is a string.
+- For the same entry path, `read_source(source, tree)` reuses the resolved root scope, including workspace defaults, the selected profile, overrides and hook edits. It reads neither the source file nor the YAML again. Each composed occurrence retains its source and local parameters. With `input="git:HEAD"`, paths refer to locations in the original workspace after the temporary snapshot closes.
+- A `LoadedSource` or explicit `engine=`, `profile=` or `overrides=` selects a separate root configuration for a static query. See [source parameters](#source-parameters) for scoped lookups.
+
+Use [`typeast parse -o`](./cli#parse-output) when another tool needs a standard Pandoc document. It encodes document metadata as Pandoc `Meta*` values and omits Typeast controls and scope information. Direct `json.dumps(tree)` skips this conversion and loses in-memory associations.
+
 ### Parse an entry with workspace settings {#workspace-parse}
 
-Run this example at the root of a workspace with a `draft` profile. `WorkspaceEngine.parse()` returns Pandoc JSON before AST hooks. The workspace function `typeast.workspace.parse()` also runs `post-parse` and parameter checks and returns a path. `inspect_pipeline()` additionally previews the rule matches and returns a plan.
+Run this example at the root of a workspace with a `draft` profile. `WorkspaceEngine.parse()` returns Pandoc JSON before AST hooks. The workspace function `typeast.workspace.parse()` returns the scoped tree after `post-parse` and parameter checks. `inspect_pipeline()` additionally previews the rule matches and returns a plan.
 
 ```python
 from pathlib import Path
@@ -272,7 +296,7 @@ entry, *local = view.parameters
 
 For a path or template, call `read_source(path_or_template, tree=None, *, engine=None, profile=None, overrides=None)`. Passing `engine` uses `engine.parameter_loader` without changing the build state or trace. When `tree` is omitted, the built-in Markdown reader parses the body once, including supported HTML, without dispatching registered parsers, hooks or rules. A leading `typeast-params` block remains a `CodeBlock` and front matter `classes` do not add a wrapper. A `.compose` link stays a link. Its target is relative to the file containing the link, even if `typeast.context.source` changes `hit.path`.
 
-To inspect a composed document, call `engine.parse(source.path, ...)` with the same profile and overrides. Pass the in-memory tree to `read_source(source, tree)`. Only the first call runs source hooks and composition. Each insertion has its own scope. Serializing the tree to JSON drops those associations. In a hand-built AST, use `deepcopy` for a second occurrence of a Div that declares parameters. Reusing the same object raises `ambiguous_node`. Use `parse(source.path)` to check registrations and build queues.
+For a composed document, [query the post-parse tree](#parsed-tree). To inspect the tree before AST hooks, call `engine.parse(source.path, ...)` with the same profile and overrides, then pass the tree and the corresponding `LoadedSource` to `read_source(source, tree)`. Each insertion has its own scope. In a hand-built AST, use `deepcopy` for another occurrence of a Div that declares parameters. Reusing the same object raises `ambiguous_node`.
 
 A malformed declaration raises `DiagnosticError`. For example, if a Div in `main.md` sets `typeast.context.source` to `parts/one.md` and an inner Div repeats an attribute in its YAML block, both paths report `invalid_params` with `field="typeast-params"` and the absolute path to `parts/one.md`. A build can add the name and stage of the active extension. Parsers and hooks can also introduce or change declarations during a build.
 

@@ -33,7 +33,8 @@ source = workspace_dir / "manuscript/main.md"
 config = workspace_dir / "pyproject.toml"
 
 # 构建至 post-parse，并校验参数
-entry_path = parse(source)
+tree = parse(source)
+print(len(tree["blocks"]))
 
 # 获取管线执行计划（不生成 DOCX）
 plan = inspect_pipeline(source, explain="Div.keep-together")
@@ -59,7 +60,7 @@ output_path = publish(
 `init_workspace(".")` 在当前目录或指定的 `output_dir` 中创建工作区，返回工作区路径。处理文档的函数都要求传入 `source`，如 `workspace_dir / "manuscript/main.md"`。可用 `config` 指定 TOML 配置。`inspect_extensions` 只查询扩展，无需模板。
 
 - **`init_workspace(project_slug=None, *, output_dir=".", starter=None, lang=None, no_input=None, overwrite=False)`** — 使用随包分发的 Cookiecutter 模板初始化工作区，并返回绝对 `Path`。传入 `"."` 时，已有 `pyproject.toml` 会保留原配置并追加 `[tool.typeast]`。已有该表时即使指定 `overwrite=True` 也会报错。`starter` 可选 `"manuscript"`（默认）、`"plugin"` 和 `"combined"`。独立插件不生成原稿，可用 `inspect_extensions` 查看注册结果。
-- **`parse(source, *, config=None, progress=None, profile=None, overrides=None, input=None, skip_hooks=())`** — 构建至 `post-parse` 并校验参数，返回原始入口的绝对路径 `Path`。使用 `input="git:HEAD"` 时也返回原始入口路径。不预览 Renderer 匹配，不写出构建产物。
+- **`parse(source, *, config=None, progress=None, profile=None, overrides=None, input=None, skip_hooks=())`** 执行至 `post-parse` 并完成参数校验，直接返回 `dict` 形式的[内存 AST](#parsed-tree)。它在规则匹配前结束，不写出文件。
 - **`render(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=(), output=None, progress=None)`** — 执行到 `post-render`，写出中间稿 DOCX 到尚不存在的路径。
 - **`render_bytes(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=(), progress=None)`** — 在内存中返回 `post-render` 后的 DOCX `bytes`，不写入文件或报告，也不解析发布队列。
 - **`publish(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=(), output=None, progress=None, ...)`** — 执行完整发布管线，写出 DOCX 与 `.build.json`，运行 `post-publish` 动作，并返回实际输出的 `Path`。
@@ -115,9 +116,32 @@ except DiagnosticError as error:
 
 捕获 `publish()` 的错误时，`source.get("role") == "baseline"` 表示 Git 审阅基线出错。继续查看 `error.stage`、`error.extension` 和 `error.match` 可定位实际失败的操作。Renderer 回调出错时，`error.extension` 是完整标识。插件加载或初始化失败时，可从 `error.__cause__` 读取原始异常。Python 语法错误可通过 `error.path`、`error.line` 和 `error.column` 定位。
 
+### 查询 post-parse 后的树 {#parsed-tree}
+
+使用 `typeast.workspace.parse()` 查看下一阶段将接收的内容。在生成的原稿工作区运行以下示例，可以定位每个标题来自哪个文件。
+
+```python
+from typeast import read_source, toolkit
+from typeast.workspace import parse
+
+source = "manuscript/main.md"
+tree = parse(source, overrides={"title": "Review"})
+view = read_source(source, tree)
+
+print(tree["meta"]["title"])
+for heading in view.select("Header"):
+    print(heading.path, toolkit.plain(heading.node["c"][2]))
+```
+
+- `tree["blocks"]` 包含组合后的 Pandoc 节点和 `post-parse` Hook 所做的改动。`tree["pandoc-api-version"]` 表示 AST 版本。`tree["meta"]` 保存 Python 值，例如普通标题是字符串。
+- 对同一入口调用 `read_source(source, tree)` 时，直接复用已解析的根作用域，包括工作区默认配置、生效的 profile、运行时覆盖和 Hook 所做的修改，无需重新读取入口或 YAML。每次组合插入都保留自己的来源和局部参数。使用 `input="git:HEAD"` 时，临时快照关闭后，来源路径指向原工作区中的对应位置。
+- 传入 `LoadedSource` 或显式指定 `engine=`、`profile=`、`overrides=` 时，静态查询使用单独指定的根配置。局部参数的查询方式见[来源参数](#source-parameters)。
+
+其他工具需要标准 Pandoc 文档时，使用 [`typeast parse -o`](./cli#parse-output)。导出时会把文档元数据编码为 Pandoc 的 `Meta*` 值，省去 Typeast 控制字段和作用域信息。直接调用 `json.dumps(tree)` 会跳过元数据转换，并丢失内存中的关联。
+
 ### 使用工作区配置解析入口 {#workspace-parse}
 
-在定义了 `draft` 的工作区根目录运行此示例。`WorkspaceEngine.parse()` 返回 AST Hook 执行前的 Pandoc JSON。工作区函数 `typeast.workspace.parse()` 还会执行 `post-parse` 和参数校验，返回入口路径。`inspect_pipeline()` 进一步预览规则匹配，返回构建计划。
+在定义了 `draft` 的工作区根目录运行此示例。`WorkspaceEngine.parse()` 返回 AST Hook 执行前的 Pandoc JSON。工作区函数 `typeast.workspace.parse()` 返回 `post-parse` 和参数校验后的内存树，保留作用域。`inspect_pipeline()` 进一步预览规则匹配，返回构建计划。
 
 ```python
 from pathlib import Path
@@ -272,7 +296,7 @@ entry, *local = view.parameters
 
 也可直接调用 `read_source(path_or_template, tree=None, *, engine=None, profile=None, overrides=None)`。传入 `engine` 时使用 `engine.parameter_loader`，保留当前构建状态和执行记录。省略 `tree` 时，内置 Markdown 读取器只解析一次该文件的正文并转换支持的 HTML，不调度注册的解析器、Hook 或规则。开头的 `typeast-params` 块仍是 `CodeBlock`，前置元数据中的 `classes` 不会额外生成容器。`.compose` 保留为链接。即使 `typeast.context.source` 改变了 `hit.path`，组合目标仍相对于实际写有链接的文件解析。
 
-要检查组合结果，在相同 profile 和覆盖参数下调用 `engine.parse(source.path, ...)`，把返回的内存树传给 `read_source(source, tree)`。只有前一步会执行源文件 Hook 和文稿组合。每次插入都保留独立的作用域，序列化为 JSON 会丢失这些关联。手工构造 AST 时，重复插入带参数的 Div 要用 `deepcopy` 复制节点，复用同一个对象会触发 `ambiguous_node`。如需检查扩展注册与构建队列，请调用 `parse(source.path)`。
+要检查组合结果，可以[查询 post-parse 后的树](#parsed-tree)。查看 AST Hook 执行前的树时，在相同 profile 和覆盖参数下调用 `engine.parse(source.path, ...)`，把返回的内存树和对应的 `LoadedSource` 传给 `read_source(source, tree)`。每次插入都保留独立的作用域。手工构造 AST 时，重复插入带参数的 Div 要用 `deepcopy` 复制节点，复用同一个对象会触发 `ambiguous_node`。
 
 参数声明有误时，接口抛出 `DiagnosticError`。例如，`main.md` 中的外层 Div 将 `typeast.context.source` 设为 `parts/one.md`，内层 Div 在 YAML 参数块里重复声明了已有属性。静态读取和构建都会报告 `invalid_params`，`field` 为 `typeast-params`，`path` 指向 `parts/one.md` 的绝对路径。构建时还可能附带正在执行的扩展名和阶段。解析器和 Hook 也可能在构建时新增或修改声明。
 

@@ -28,6 +28,14 @@ def input_origin(selected):
     return {'provider': selected.provider, 'identity': selected.identity}
 
 
+def original_path(selected, path):
+    """Keep source locations meaningful after a temporary input has been released."""
+    path = Path(path)
+    if path.is_relative_to(selected.root):
+        return selected.original.root / path.relative_to(selected.root)
+    return path
+
+
 def _relative_path(root, path):
     location = Path(path)
     if location.is_relative_to(root):

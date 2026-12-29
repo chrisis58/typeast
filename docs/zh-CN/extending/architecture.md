@@ -14,7 +14,7 @@ Typeast 将 **Markdown** 解析成 **Pandoc 抽象语法树（AST）**，再生�
 | --- | --- | --- |
 | **INIT** | 读取 `[tool.typeast]`、定位入口、检查 Pandoc，加载内置扩展，再按声明顺序加载插件。 | 三个命令均继续。 |
 | **LOAD** | 合并工作区默认配置、YAML 引用、前置元数据、profile 和覆盖值。确定输出设置，核对队列中 Hook 的名称和所属阶段。 | 三个命令均继续。 |
-| **PARSE** | 执行 `pre-parse`，解析入口及其子文稿，对完整 AST 执行 `post-parse`，检查 AST 结构并校验来源参数。 | `typeast parse` 在此结束，不写出文件，不预览 Renderer 匹配。 |
+| **PARSE** | 执行 `pre-parse`，解析入口及其子文稿，对完整 AST 执行 `post-parse`，检查 AST 结构并校验来源参数。 | `typeast parse` 在匹配规则前结束。仅在指定 `-o` 时写出 [Pandoc JSON 文件](../reference/cli#parse-output)。 |
 | **RENDER** | 执行 `pre-render`、校验变更的参数，执行 Transform 和延迟回调。根据最终 AST 匹配 Write 与 Layout。Pandoc 处理引文并生成 DOCX。应用样式、执行 Write、建立物理节、执行 Layout，最后调用 `post-render`。 | `typeast render` 写出中间 DOCX。 |
 | **PUBLISH** | 执行 `pre-publish`，在输出锁保护下发布 DOCX 和报告，再把实际路径传给 `post-publish`。 | `typeast publish` 完成发布。 |
 
@@ -78,7 +78,7 @@ tree = RenderEngine().parse("card.md")
 print(tree["blocks"])
 ```
 
-`RenderEngine.parse()` 返回 `post-parse` 之前的树。需要工作区默认配置和本地插件时，使用 [`WorkspaceEngine.parse()`](../reference/python-api#workspace-parse)。工作区函数 `typeast.workspace.parse()` 执行完整的 PARSE 阶段并返回入口路径。
+`RenderEngine.parse()` 返回 `post-parse` 之前的树。需要工作区默认配置和本地插件时，使用 [`WorkspaceEngine.parse()`](../reference/python-api#workspace-parse)。[`typeast.workspace.parse()`](../reference/python-api#parsed-tree) 执行完整的 PARSE 阶段，返回带来源和作用域的内存 AST。CLI 仅在请求导出时将其编码为 Pandoc JSON。
 
 ## 子包分层 {#package-architecture}
 

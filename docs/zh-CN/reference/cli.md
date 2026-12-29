@@ -7,7 +7,7 @@
 | 命令 | 管线覆盖范围 | 结果 |
 | --- | --- | --- |
 | `typeast init [目录名]` | 包内工作区脚手架 | 交互式或通过参数直接创建新工作区 |
-| `typeast parse entry.md` | [执行到 `post-parse`](#parse) | 组装 AST、校验来源参数，显示入口路径 |
+| `typeast parse entry.md` | [执行到 `post-parse`](#parse) | 组装 AST，校验结构和来源参数，可选导出 Pandoc JSON |
 | `typeast render entry.md` | 至 `post-render` | 中间稿 DOCX（要求目标路径尚不存在） |
 | `typeast publish entry.md` | 全流程（含 `pre-publish` 与 `post-publish`） | 成品 DOCX、配套 `.build.json` 与发布后动作 |
 | `typeast inspect` | 已注册扩展 | 输入提供器、解析器、规则、Hook 和样式集总览 |
@@ -25,11 +25,31 @@
 
 每次构建只需选一条命令。三个命令都从 `INIT` 开始。`LOAD` 阶段解析 profile、覆盖参数和配置的 Hook 队列，包括发布 Hook 的名称和所属阶段。未注册的 Hook 即使要到后面才执行，也会在这里报错。`PARSE` 阶段执行 `pre-parse`、Parser 和 `post-parse`，检查 AST 结构并校验各来源的参数。请让这些阶段的插件回调保持轻量。
 
-修改原稿后可运行 `typeast parse manuscript/main.md --json`。成功时返回原始入口路径和生效的 profile。组装好的 AST 保留在内存中。Typeast 不写出构建产物，不执行 Renderer，也不启动 Word。
+修改原稿后，可运行 `typeast parse manuscript/main.md --json`。Typeast 默认不生成文件，在 `pre-render` 之前结束，跳过 Renderer 回调和 Word 自动化。
 
 `render` 接着执行 `pre-render`，在 `post-render` 结束后写出中间 DOCX。`publish` 继续执行至 `post-publish`。两者都能直接运行。解析成功无法保证后续规则匹配或 DOCX 输出成功。
 
 用 `inspect pipeline` 预览解析后 AST 上的规则匹配，用 [`--final`](#inspect-final) 查看转换后的结果。只需检查已加载的配置时，可以调用 [`engine.validate_parameters(source)`](./python-api#validate-parameters)，无需解析 Markdown。
+
+#### 导出组合后的 AST {#parse-output}
+
+```sh
+typeast parse manuscript/main.md -o output/main.ast.json --json
+pandoc -f json -t plain output/main.ast.json
+```
+
+两个选项可以单独使用，也可以同时使用。
+
+| 选项 | 输出位置 | 内容 |
+| --- | --- | --- |
+| `-o FILE.json` 或 `--output FILE.json` | 新建的 UTF-8 文件 | 执行 `post-parse` 并通过参数校验后的标准 Pandoc 文档，包含 `pandoc-api-version`、`meta` 和 `blocks` |
+| `--json` | 标准输出 | 单个[诊断对象](./build-report)。成功时包含 `source` 和生效的 `profile`。成功导出后增加绝对路径 `output`。标准输出中没有 AST。 |
+
+相对输出路径从当前工作目录解析。Typeast 会创建缺失的父目录。每次导出请选用新的 `.json` 文件名。路径已存在时返回 `output_exists`，退出码为 `1`。使用其他后缀或 `-o -` 时返回 `invalid_arguments`，退出码为 `2`。使用 `--json` 的脚本应先检查 `ok`，再打开 `output` 指定的文件。
+
+文件保留 `post-parse` 补写的引用编号等改动，以及 Pandoc 的 ID、class、属性和文档元数据。资源路径仍相对于入口文件所在目录。按本例转换包含本地图片的文档时，可以给 Pandoc 加上 `--resource-path=manuscript`。
+
+导出时省去 `build`、`params`、`provide` 等控制字段和内存中的来源、作用域关联。需要查询局部参数或定位节点所在的源文件时，使用 [`typeast.workspace.parse()` 和 `read_source()`](./python-api#parsed-tree)。
 
 ### 退出码
 
@@ -48,6 +68,7 @@
 | `--set KEY=VALUE` | `inspect pipeline`、`parse`、`render`、`publish` | 用 YAML 值覆盖点号分隔的入口字段，可重复传入 |
 | `--input PROVIDER:SELECTOR` | `inspect pipeline`、`parse`、`render`、`publish` | 选择输入，例如 `git:HEAD`。默认读取当前工作树 |
 | `--skip-hook NAME` | `inspect pipeline`、`parse`、`render`、`publish` | 本次跳过指定 Hook，包括追加队列中的同名项。可多次传入 |
+| `-o, --output file.json` | `parse` | 将 [`post-parse` 后的 AST](#parse-output) 写入新的 Pandoc JSON 文件 |
 | `-o, --output file.docx` | `inspect pipeline`、`render`、`publish` | 覆盖最终输出路径 |
 | `--explain SELECTOR` | `inspect pipeline` | 列出匹配的节点、候选规则、选择器优先级与选中结果 |
 | `--final` | `inspect pipeline` | 执行 AST 回调，检查最终规则匹配。与 `--explain` 合用可对照两棵树 |
@@ -86,7 +107,7 @@ typeast parse manuscript/main.md --json
 设置 `NO_COLOR` 可关闭颜色并保留布局。重定向时，`inspect` 的所有输出格式均使用 UTF-8。`--json` 优先于 `--format`，使用 [CLI JSON 格式版本 2](./build-report)。`--help` 仍显示文本帮助。
 
 - `init` 列出本次写入的文件。Rich 视图还会按生成内容显示目录树和适用的后续命令。单独指定 `--format` 时保留交互提问。
-- `parse` 成功时显示入口路径，Rich 和 JSON 还会给出生效的 profile。失败时尽量给出诊断码、来源、字段和处理建议。Rich 用路径树显示循环引用。
+- `parse` 成功时显示入口路径，导出时也显示 AST 路径。Rich 和 JSON 还会给出生效的 profile。失败时尽量给出诊断码、来源、字段和处理建议。Rich 用路径树显示循环引用。
 - `clean` 显示条目数量和输出目录，预览时在 stdout 逐项列出路径。所有显示模式都将警告与错误写到 stderr。
 
 ### 扩展诊断 {#extension-diagnostics}

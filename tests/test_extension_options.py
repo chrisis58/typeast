@@ -11,7 +11,7 @@ from unittest.mock import patch
 from docx import Document
 from typeast import (
     BuildInput, CliOption, DiagnosticError, Metadata, RenderEngine, hook, input_provider, parser,
-    render_docx, renderer,
+    render_docx, renderer, toolkit,
 )
 from typeast.builtins import parse_markdown
 from typeast.workspace import parse, inspect_extensions, inspect_pipeline, publish, render, render_bytes
@@ -427,7 +427,7 @@ profiles: {proof: {provide: {theme: {ink: purple}}}}
         self.assertEqual(Document(output).paragraphs[0].text, 'A-new')
         report = json.loads(output.with_suffix('.build.json').read_bytes())
         self.assertEqual(report['input'], {'provider': 'draft', 'identity': 'new'})
-        self.assertEqual(parse(self.entry, input='draft:test'), self.entry)
+        self.assertEqual(toolkit.plain(parse(self.entry, input='draft:test')['blocks']), 'test')
         plan = inspect_pipeline(self.entry, input='draft:test')
         self.assertEqual((plan['source'], plan['config']), (str(self.entry), str(self.config)))
         self.assertEqual(plan['output'], str(output))

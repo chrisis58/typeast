@@ -44,13 +44,32 @@ tree = WorkspaceEngine(Path.cwd(), source).parse(source)
 | 操作 | 执行到哪一步 |
 | --- | --- |
 | `engine.parse(source)` | 返回解析与组合后的 Pandoc 树。此时 ID 和资源路径已解析，尚未执行 AST Hook 或规则。 |
-| `typeast parse manuscript/main.md` | 执行 `pre-parse`、Parser 和 `post-parse`，检查 AST 结构和来源参数，在 `pre-render` 之前结束。显示入口路径。加 `--json` 可读取生效的 profile。 |
-| `typeast.workspace.parse(source)` | 执行相同阶段，返回原始入口路径。需要 Pandoc 树时用上面的 `engine.parse(source)`。 |
+| `typeast parse manuscript/main.md` | 执行 `pre-parse`、Parser 和 `post-parse`，检查 AST 结构和来源参数，在 `pre-render` 之前结束。默认不写出文件。 |
+| `typeast.workspace.parse(source)` | 返回同一阶段结束时的内存 AST，保留 Python 元数据、来源路径和局部作用域。 |
 | `engine.render(source)` | 继续执行 `pre-render`、Transform 规则和延迟回调，返回最终 Pandoc 树。此时尚未调用 Write 和 Layout。 |
 | `typeast render manuscript/main.md` | 继续写入 DOCX 并执行 `post-render`，将中间稿写到未占用的路径。 |
 | `typeast publish manuscript/main.md` | 继续执行至 `post-publish`，发布 DOCX 和构建报告。 |
 
-选择一条构建命令即可。每次调用都只执行一次前面的阶段。`typeast parse` 不生成 DOCX，也不预览规则。
+每次调用都只执行一次前面的阶段。`typeast parse` 跳过规则预览和 DOCX 写入。要检查 Hook 处理后的组合结果，可以指定尚不存在的 `.json` 文件。
+
+```sh
+typeast parse manuscript/main.md -o output/main.ast.json --json
+pandoc -f json -t plain output/main.ast.json
+```
+
+`-o` 写出标准 Pandoc JSON。`--json` 将诊断、入口路径、生效的 profile 和导出时的输出路径写到标准输出。资源路径仍相对于入口文件所在目录。文件保留文档元数据、ID 和 class，省去 Typeast 控制字段和内存作用域信息。
+
+要定位每张图片来自哪个源文件，可以直接查询 Python 内存中的树。下面的工作区调用执行到 `post-parse`，因此能看到 Hook 补写的引用文字等改动。
+
+```python
+from typeast import read_source
+from typeast.workspace import parse
+
+source = "manuscript/main.md"
+tree = parse(source)
+for image in read_source(source, tree).select("Image"):
+    print(image.path, image.node["c"][2][0])
+```
 
 用 `typeast inspect pipeline manuscript/main.md --explain "Div.example" --json` 预览 `post-parse` 后的匹配。`coverage.executed` 列出已完成的步骤，`coverage.planned` 列出仅做规划的步骤。同一规则键的优先级冲突（`rule_conflict`）和 Layout 写入范围重叠（`layout_conflict`）可能随 AST 变化而消失。预览把这两类冲突列在 `warnings` 中，仅有警告时命令成功。
 

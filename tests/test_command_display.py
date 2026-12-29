@@ -198,11 +198,80 @@ class CommandDisplayTests(unittest.TestCase):
                                         diagnostics=[], **inspect_pipeline(self.source))
                         self.assertEqual(json.loads(actual), expected)
 
+    def test_parse_json_is_a_diagnostic_summary_with_an_optional_output_path(self):
+        self.source.write_text('---\nprofiles: {draft: {title: Draft}}\n---\nExample\n', encoding='utf-8')
+        args = 'parse', self.source, '--json', '--profile', 'draft'
+        expected = dict(schema_version=2, command='parse', ok=True, diagnostics=[],
+                        source=str(self.source), profile='draft')
+        before = set(self.root.rglob('*'))
+        out, err = self.run_cli(*args)
+        self.assertEqual(err, '')
+        self.assertEqual(json.loads(out), expected)
+        self.assertEqual(set(self.root.rglob('*')), before)
+        target = self.root / 'new/tree.JSON'
+        out, err = self.run_cli(*args, '--output', target, '--format', 'rich', out=Terminal)
+        self.assertEqual(err, '')
+        self.assertEqual(json.loads(out), dict(expected, output=str(target)))
+        self.assertEqual(json.loads(target.read_bytes())['meta']['title']['c'], 'Draft')
+        for form in ('plain', 'rich'):
+            with self.subTest(form=form):
+                path = self.root / f'{form}.json'
+                out, err = self.run_cli('parse', self.source, '-o', path, '--format', form)
+                self.assertEqual(err, '')
+                self.assertIn('Template parsed', out)
+                self.assertIn('AST', out)
+                self.assertIn(path.name, out)
+                self.assertNotIn('pandoc-api-version', out)
+
+    def test_parse_export_does_not_replace_outputs_or_write_an_invalid_build(self):
+        path = self.root / 'unchanged.json'
+        path.write_text('keep', encoding='utf-8')
+        with patch('typeast.workspace.pipeline.initialize_workspace', side_effect=AssertionError):
+            out, _ = self.run_cli('parse', self.source, '-o', path, '--json', status=1)
+        error = json.loads(out)['diagnostics'][0]
+        self.assertEqual((error['code'], error['field'], error['path']), ('output_exists', 'output', str(path)))
+        self.assertEqual(path.read_bytes(), b'keep')
+        out, _ = self.run_cli('parse', self.source, '-o', path / 'tree.json', '--json', status=1)
+        self.assertEqual(json.loads(out)['diagnostics'][0]['code'], 'io_error')
+        self.assertEqual(path.read_bytes(), b'keep')
+        target = self.root / 'missing/tree.json'
+        self.source.write_text('---\nbuild: {post-parse: [typo]}\n---\nText', encoding='utf-8')
+        out, _ = self.run_cli('parse', self.source, '-o', target, '--json', status=1)
+        self.assertFalse(json.loads(out)['ok'])
+        self.assertNotIn('output', json.loads(out))
+        self.assertFalse(target.parent.exists())
+
+    def test_parse_handles_a_late_collision_and_unencodable_data_without_partial_files(self):
+        target = self.root / 'tree.json'
+        self.source.write_text('---\nbuild: {post-parse: [step]}\n---\nText', encoding='utf-8')
+
+        @hook.post_parse('step')
+        def step(ctx):
+            print('plugin log')
+            if case == 'output_exists':
+                target.write_bytes(b'concurrent output')
+            else:
+                ctx.ast['blocks'][0]['extra'] = object()
+
+        with self.plugin(step):
+            for case in ('invalid_ast', 'output_exists'):
+                with self.subTest(case=case):
+                    out, err = self.run_cli('parse', self.source, '-o', target, '--json', status=1)
+                    self.assertEqual(err.strip(), 'plugin log')
+                    diagnostic = json.loads(out)['diagnostics'][0]
+                    self.assertEqual((diagnostic['code'], diagnostic['path']), (case, str(target)))
+                    self.assertEqual(list(self.root.glob('*.tmp')), [])
+                    if case == 'output_exists':
+                        self.assertEqual(target.read_bytes(), b'concurrent output')
+                    else:
+                        self.assertFalse(target.exists())
+
     def test_json_argument_errors_report_the_selected_query_and_exit_two(self):
         cases = [
             (['init', '.', '--starter', 'unknown', '--json'], 'init', '--starter'),
             (['parse', '--json'], 'parse', 'source'),
             (['parse', self.source, '-o', 'out.docx', '--json'], 'parse', '-o'),
+            (['parse', self.source, '-o', '-', '--json'], 'parse', '-o'),
             (['parse', self.source, '--keep-intermediate', '--json'], 'parse', '--keep-intermediate'),
             (['parse', self.source, '--set', '--json'], 'parse', '--set'),
             (['parse', self.source, '--json', '--unknown'], 'parse', '--unknown'),

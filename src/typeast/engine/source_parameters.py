@@ -183,6 +183,11 @@ class SourceView:
             origin = take_source(params, source.path)
             if tree is None:
                 tree = read_body(source.body, source.path.parent)
+        return cls._from_tree(tree, origin, params, source.profile)
+
+    @classmethod
+    def _from_tree(cls, tree, origin, params, profile):
+        with source_errors(origin):
             validate_document(tree)
             root = Fields.entry(origin, params)
             scopes = {id(tree): root}
@@ -193,7 +198,7 @@ class SourceView:
                     raise DiagnosticError.ambiguous_node(fields.path)
                 scopes[key] = fields
 
-            walk_parameters(tree['blocks'], root, source.profile, declare=collect)
+            walk_parameters(tree['blocks'], root, profile, declare=collect)
             return cls(tree, scopes)
 
     @property

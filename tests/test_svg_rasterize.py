@@ -159,7 +159,8 @@ class SvgRasterizeTests(unittest.TestCase):
     def test_rasterization_failure_names_the_svg(self):
         self.write_svg('flow.svg', 'width="4294967296"')
         entry = self.write('body.md', f'---\n{QUEUE}---\n![Flow](flow.svg)\n')
-        self.assertEqual(parse(entry), entry)
+        image, = nodes(parse(entry), 'Image')
+        self.assertEqual(image[2][0], 'flow.svg')
         output = self.root / 'intermediate.docx'
         with self.assertRaisesRegex(ValueError, r'flow\.svg: cannot rasterize SVG'):
             render(entry, output=output)

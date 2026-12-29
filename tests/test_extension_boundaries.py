@@ -624,7 +624,7 @@ class plugin:
     def install(self, engine): engine.register(frame)
 ''')
         self.write('main.md', '---\nclasses: [frame]\n---\nText')
-        self.assertEqual(parse(self.entry), self.entry)
+        self.assertEqual(parse(self.entry)['blocks'][0]['c'][0][1], ['frame'])
         error = self.query_error('inspect', 'pipeline', str(self.entry))
         self.assertEqual((error['stage'], error['extension'], error['code'], error['path']),
                          ('layout', 'layout::frame', 'extension_failed', str(self.entry)))

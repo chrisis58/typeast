@@ -40,7 +40,7 @@ uvx typeast init . --lang zh-CN
 uv run typeast publish manuscript/main.md
 ```
 
-打开 `output/main.docx` 查看成品。修改 `manuscript/chapters/overview.md` 后，重新运行第二条命令即可更新文档。也可以把 `publish` 换成 `parse` 或 `render`，让同一次构建止于解析或生成中间 DOCX。
+打开 `output/main.docx` 查看成品。修改 `manuscript/chapters/overview.md` 后，重新运行第二条命令即可更新文档。也可以把 `publish` 换成 [`parse`](https://chrisis58.github.io/typeast/zh-CN/reference/cli#parse) 快速检查原稿或导出 Pandoc JSON，换成 `render` 则可生成中间 DOCX。
 
 [Conda、venv 和 Poetry 用法](https://chrisis58.github.io/typeast/zh-CN/guide/getting-started) · [选择工作区模板](https://chrisis58.github.io/typeast/zh-CN/guide/workspace-and-config#starters)
 

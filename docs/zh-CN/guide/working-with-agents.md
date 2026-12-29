@@ -54,6 +54,7 @@ typeast inspect pipeline manuscript/main.md --profile <name> --json
 | 查询队列和规则 | `typeast inspect pipeline <entry.md> --explain "Table" --json` | 查看 `post-parse` 后的 `queues`、`parts`、`rules`、`explain` 和 `requires_word` |
 | 核对最终匹配 | `typeast inspect pipeline <entry.md> --final --explain "Table" --json` | 执行 AST 回调，可能有副作用。比较 `explain_post_parse` 和 `explain` |
 | 快速解析改动 | `typeast parse <entry.md> --json` | 执行到 `post-parse`，检查 AST 结构和来源参数 |
+| 核对组合后的 ID 和引用文字 | `typeast parse <entry.md> -o output/review.json --json` | 选择尚不存在的路径，检查 `ok` 后从 `output` 指定的文件读取 [Pandoc AST](../reference/cli#parse-output) |
 | 快速生成中间 DOCX | `typeast render <entry.md> -o <new.docx> --progress plain` | 执行到 `post-render`；目标路径必须尚不存在 |
 | 草稿发布（跳过 Word/比对） | `typeast publish <entry.md> --profile draft --progress plain` | 适用于工作区已定义 `draft` profile 的情况 |
 | 完整发布 | `typeast publish <entry.md> --progress plain` | 写出 DOCX 与 `.build.json`；需要干净终稿时加 `--skip-hook git-review` |

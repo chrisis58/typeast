@@ -69,7 +69,7 @@ typeast render manuscript/main.md
 typeast publish manuscript/main.md
 ```
 
-确认 `parse` 不写出文件，`render` 只生成 `output/intermediate/main.docx`。执行 `publish` 后，打开 `output/main.docx` 查看成品，并核对构建报告 `output/main.build.json`。完整应用案例见 [typeast-examples](https://github.com/chrisis58/typeast-examples)。
+确认 `parse` 默认不写出文件。在同一环境下，选用尚不存在的路径执行 `typeast parse manuscript/main.md -o output/main.ast.json --json`。检查标准输出是否包含 `output`，用 `pandoc -f json -t plain output/main.ast.json` 验证导出的文档。确认 `render` 只生成 `output/intermediate/main.docx`。执行 `publish` 后，打开 `output/main.docx` 查看成品，并核对构建报告 `output/main.build.json`。完整应用案例见 [typeast-examples](https://github.com/chrisis58/typeast-examples)。
 
 ### 验证工作区模板
 

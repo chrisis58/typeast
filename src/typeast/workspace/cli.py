@@ -42,6 +42,13 @@ def _help_options(argv, parser_class):
     return engine.cli_options
 
 
+def _ast_path(value):
+    path = Path(value)
+    if path.suffix.lower() != '.json':
+        raise argparse.ArgumentTypeError('expected a .json file')
+    return path
+
+
 def _document_arguments(command, *, output=True, config_default=None):
     _source_argument(command)
     if output:
@@ -116,8 +123,11 @@ def _query(args):
     if args.command == 'parse':
         from .pipeline import _parse_entry
         path, profile = _parse_entry(args.source, config=args.config, profile=args.profile,
-                                     **_runtime_options(args))
-        return dict(source=str(path), profile=profile)
+                                     output=args.output, **_runtime_options(args))
+        result = dict(source=str(path), profile=profile)
+        if args.output is not None:
+            result['output'] = str(args.output.resolve())
+        return result
     from .inspection import _pipeline_plan, inspect_extensions
     if args.kind == 'pipeline':
         plan, word_steps, warnings = _pipeline_plan(
@@ -202,6 +212,8 @@ def _run_query(args):
             print('  ' + name)
     elif args.command == 'parse':
         print('Template parsed: ' + result['source'])
+        if 'output' in result:
+            print('AST: ' + result['output'])
     else:
         from .inspection import format_inspection
         with redirect_stdout(output_stream(sys.stdout)):
@@ -249,8 +261,10 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
         description='Load the workspace, assemble the document, run post-parse hooks and validate parameters. '
                     'Stops before pre-render. Use inspect pipeline to preview rule matches.')
     _document_arguments(parse, output=False)
+    parse.add_argument('-o', '--output', type=_ast_path, metavar='FILE.json',
+                       help='Export standard Pandoc JSON after post-parse to a new file. By default no file is written.')
     _format_argument(parse)
-    parse.add_argument('--json', action='store_true', help='Emit structured diagnostics')
+    parse.add_argument('--json', action='store_true', help='Emit structured diagnostics and paths on stdout')
     render = commands.add_parser('render', help='Run through post-render and write an intermediate DOCX')
     _document_arguments(render)
     _progress_arguments(render)

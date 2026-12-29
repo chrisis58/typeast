@@ -15,7 +15,7 @@ from docx.oxml.ns import qn
 from docx.shared import Inches
 from lxml import etree as ET
 
-from typeast import DiagnosticError
+from typeast import DiagnosticError, read_source, toolkit
 from typeast.builtins import compare_docx
 from typeast.builtins.hooks.docx_diff import NS
 from typeast.workspace import publish
@@ -418,7 +418,12 @@ class GitReviewTests(unittest.TestCase):
         self.write('manuscripts/body.md', 'Later edits.')
         opts = dict(input='git:HEAD', skip_hooks=('git-review',))
         with patch('typeast.builtins.hooks.git_review.default_base', side_effect=AssertionError('No comparison')):
-            self.assertEqual(parse(self.source, **opts), self.source.resolve())
+            tree = parse(self.source, **opts)
+            self.assertIn('旧模型', toolkit.plain(tree['blocks']))
+            self.assertNotIn('Later edits.', toolkit.plain(tree['blocks']))
+            scope = read_source(self.source, tree)
+            self.assertEqual(scope.select(':root')[0].path, self.source.resolve())
+            self.assertEqual(scope.select('Header')[0].path, (self.root / 'manuscripts/body.md').resolve())
             plan = inspect_pipeline(self.source, **opts)
             self.assertEqual(plan['input'], {'provider': 'git', 'identity': self.base})
             self.assertNotIn('typeast-git-', str(plan))

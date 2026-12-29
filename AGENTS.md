@@ -42,6 +42,8 @@ uv run --no-sync python -m unittest discover -s tests -v
 ```sh
 uv run --project ../typeast --no-sync typeast init . --lang zh-CN
 uv run --project ../typeast --no-sync typeast parse manuscript/main.md
+uv run --project ../typeast --no-sync typeast parse manuscript/main.md -o output/main.ast.json --json
+pandoc -f json -t plain output/main.ast.json
 uv run --project ../typeast --no-sync typeast inspect pipeline manuscript/main.md --json
 uv run --project ../typeast --no-sync typeast inspect pipeline manuscript/main.md --final --json
 uv run --project ../typeast --no-sync typeast render manuscript/main.md
@@ -50,7 +52,7 @@ uv run --project ../typeast --no-sync typeast publish manuscript/main.md
 
 核对两次检查的 `coverage.executed` 分别止于 `post-parse` 和 `defer`，`coverage.planned` 中的步骤尚未执行。检查 `warnings` 里的预览冲突，使用 `--final` 核实。检查失败时逐项读取 `diagnostics`，排查相互独立的错误。
 
-确认 `parse` 不生成产物，`render` 只生成 `output/intermediate/main.docx`，`publish` 生成 `output/main.docx` 和 `output/main.build.json`。CLI JSON 与构建报告的 `schema_version` 独立维护，当前分别为 2 和 1。报告同时记录 `typeast_version`。完成后回到仓库根目录。不要在引擎仓库根目录运行 `typeast init .`。
+确认 `parse` 默认不写出文件。带 `-o` 时只写入新建的标准 Pandoc JSON 文件，`--json` 仍向标准输出发送诊断和路径。确认 Pandoc 可以回读文件。`render` 只生成 `output/intermediate/main.docx`，`publish` 生成 `output/main.docx` 和 `output/main.build.json`。CLI JSON 与构建报告的 `schema_version` 独立维护，当前分别为 2 和 1。报告同时记录 `typeast_version`。完成后回到仓库根目录。不要在引擎仓库根目录运行 `typeast init .`。
 
 ## 3. 内置帮助与 VitePress 文档站（SSOT）
 

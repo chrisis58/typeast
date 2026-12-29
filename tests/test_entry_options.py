@@ -183,7 +183,10 @@ Text
         args = {'build': {'profile': 'final', 'read-only': False, 'post-render': []},
                 'classes': ['sample'], 'title': 'cli', 'article': {'items': [], 'ok': False, 'v': 0}}
         before = deepcopy(args)
-        self.assertEqual(parse(entry, overrides=args), entry)
+        tree = parse(entry, overrides=args)
+        self.assertEqual(tree['meta']['title'], 'cli')
+        self.assertEqual(tree['meta']['article']['shared'], 'final')
+        self.assertFalse(seen)
         self.assertEqual(inspect_pipeline(entry, profile='draft', overrides=args)['profile'], 'draft')
         self.assertTrue(render_bytes(entry, overrides=args).startswith(b'PK'))
         self.assertEqual(seen[0], {'title': 'local', 'tag': 'local'})

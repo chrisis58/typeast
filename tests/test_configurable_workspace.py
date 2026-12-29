@@ -46,7 +46,7 @@ class ConfigurableWorkspaceTests(unittest.TestCase):
         config = self.write('custom.toml', '[tool.typeast]\nsource-root = "pages"\noutput-dir = "results"\n')
         self.write('pages/pyproject.toml', '[tool.typeast]\nsource-root = "different"\n')
         entry = self.write('pages/draft.md', 'Draft\n')
-        self.assertEqual(parse(entry, config=config), entry)
+        self.assertEqual(parse(entry, config=config)['blocks'][0]['c'], [{'t': 'Str', 'c': 'Draft'}])
         self.assertEqual(inspect_pipeline(entry, config=config)['source'], str(entry))
         self.assertEqual(Document(BytesIO(render_bytes(entry, config=config))).paragraphs[0].text, 'Draft')
         self.assertEqual(render(entry, config=config), self.root / 'results/intermediate/draft.docx')

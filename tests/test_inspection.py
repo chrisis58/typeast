@@ -104,6 +104,8 @@ class InspectionTests(unittest.TestCase):
                                                      'from typeast import toolkit', 'toolkit.plain(',
                                                      'toolkit.to_meta(', 'toolkit.from_meta(',
                                                      'typeast parse manuscript/main.md', 'typeast.workspace.parse(source)',
+                                                     '-o output/main.ast.json --json', 'pandoc -f json -t plain',
+                                                     'from typeast.workspace import parse', 'read_source(source, tree)',
                                                      'coverage.executed', 'coverage.planned', 'rule_conflict',
                                                      'layout_conflict', '`warnings`', '`diagnostics`', '`--final`',
                                                      'typeast render manuscript/main.md', 'typeast publish manuscript/main.md')),
