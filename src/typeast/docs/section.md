@@ -82,7 +82,7 @@ If a Transform or its `ctx.defer(callback)` fails, Typeast adds the rule match t
 ## Inspect the result
 
 ```sh
-typeast inspect rules section --builtins
+typeast inspect renderer section --builtins
 typeast inspect pipeline manuscript/main.md --final --explain Div.section --json
 ```
 

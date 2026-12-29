@@ -48,7 +48,7 @@ typeast inspect pipeline manuscript/main.md --profile <name> --json
 
 | 任务 | 推荐命令 | 说明 |
 | --- | --- | --- |
-| 发现扩展和 CLI 参数 | `typeast inspect --json` | 列出 `inputs`、`parsers`、`rules`、`styles`、`hooks` |
+| 发现扩展和 CLI 参数 | `typeast inspect --json` | 列出 `inputs`、`parsers`、`renderer`、`styles`、`hooks` |
 | 查询单个扩展详情与参数 | `typeast inspect <kind> <name> --json` | 返回 `detail.documentation`、`detail.cli`、`detail.styles` |
 | 查询队列和规则 | `typeast inspect pipeline <entry.md> --explain "Table" --json` | 查看 `post-parse` 后的 `queues`、`parts`、`rules`、`explain` 和 `requires_word` |
 | 核对最终匹配 | `typeast inspect pipeline <entry.md> --final --explain "Table" --json` | 执行 AST 回调，可能有副作用。比较 `explain_post_parse` 和 `explain` |
@@ -115,7 +115,7 @@ Typeast 坚持**作者对内容负责**的设计原则。每次 `publish` 完成
 
 - 从 `typeast` 导入 `renderer` 和 `hook`。对照[装饰器参考](../reference/python-api#decorators)，按需选择匹配节点的规则或进入队列的 Hook。
 
-- **加载本地插件**。在 `[[tool.typeast.plugins]]` 中声明插件，包内使用相对导入，例如 `from .rules import add_label`，通过 `Plugin.install(engine)` 注册回调。
+- **加载本地插件**。在 `[[tool.typeast.plugins]]` 中声明插件，包内使用相对导入，例如 `from .renderer import add_label`，通过 `Plugin.install(engine)` 注册回调。
 - **统一元数据接口**：普通字段用 `ctx.meta.get(...)`，扩展专用参数用 `ctx.meta.param(...)`，共享继承值用 `ctx.meta.inject(..., default=...)`。命令行选项通过装饰器 `cli={"--flag": CliOption(...)}` 声明，同时对来自 YAML/Python 的参数执行同样的业务校验。
 - 在 `post-parse` 与 `pre-render` 中使用 `ctx.select(...)` 查询节点，原地修改 `ctx.ast` 并返回 `None`。通过 `resource_path(__file__, ...)` 或 `resource_path(ctx.path, ...)` 定位资源，用 `image_target(path)` 编码生成的 `Image` 目标。只读 Hook 应原样保留 `ctx.data`。
 - **打包与双语帮助**：在 `[tool.setuptools.package-data]` 中包含 `presets/**/*.yml`、`docs/*.md` 与 `assets/*`；使用 `docs="pkg::docs/topic.md"` 并同目录提供 `topic.zh-CN.md`。

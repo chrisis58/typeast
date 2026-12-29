@@ -7,6 +7,7 @@ Choose the import path by the work you want to do. Each package lists its public
 | Task | Example |
 | --- | --- |
 | Write a plugin, query an AST or render a file | `from typeast import RenderEngine, TransformContext, hook, nodes, renderer` |
+| [Call the same Pandoc as the engine](#pandoc) | `from typeast import pandoc` |
 | Use the built-in Markdown reader or compare DOCX files | `from typeast.builtins import parse_markdown, compare_docx` |
 | Load project settings or publish an entry | `from typeast.workspace import WorkspaceEngine, publish` |
 
@@ -40,7 +41,7 @@ plan = inspect_pipeline(source, explain="Div.keep-together")
 final_plan = inspect_pipeline(source, final=True, explain="Div.keep-together")
 
 # Catalog / packaged help inspection
-detail = inspect_extensions("rules", name="keep-together", lang="zh-CN", config=config)
+detail = inspect_extensions("renderer", name="keep-together", lang="zh-CN", config=config)
 
 # Render post-render DOCX bytes in memory (no files or build report written)
 docx_bytes = render_bytes(source)
@@ -62,7 +63,7 @@ output_path = publish(
 - **`render_bytes(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=(), progress=None)`** — returns post-render DOCX `bytes` in memory without writing files or reports or resolving publication hooks.
 - `check(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=())` checks through `post-parse`, validates the rule plan and returns the entry path.
 - `inspect_pipeline(source, *, explain=None, final=False, config=None, profile=None, overrides=None, output=None, input=None, skip_hooks=())` previews the tree after `post-parse` by default. With `final=True` it also runs `pre-render`, Transform and `defer`. Plugins can have side effects. `plan["transforms"]` counts actual calls. `plan["sections"]` lists the [`ctx.section.mark()` requests](/builtins/section) retained on the final tree. `plan["rules"]` plans Write and Layout. Supply `explain` to follow the same node between `plan["explain_post_parse"]` and `plan["explain"]`. See [inspection fields](./cli#inspect-final).
-- **`inspect_extensions(kind=None, *, name=None, config=None, builtins=False, lang="en")`** — queries registered extension metadata and packaged help.
+- **`inspect_extensions(kind=None, *, name=None, config=None, builtins=False, lang="en")`** — queries registered extension metadata and packaged help. Use `inspect_extensions("renderer")["renderer"]` to list declarations across all three stages. When you pass `name`, see `detail["stage"]` for the stage.
 
 ### Extension options and document inputs
 
@@ -151,11 +152,29 @@ Workspace plugins are declared in [`pyproject.toml`](../guide/workspace-and-conf
 - `RenderEngine(*handlers, progress=None, parameter_loader=None)` loads the built-in parser, rules and rendering hooks before registering your callbacks.
 - `RenderPipeline(*handlers, default_parser=None, progress=None, parameter_loader=None)` starts with an empty registry. Import either class from `typeast`.
 - **`render_docx(source, *, engine=None, output_dir=None, overrides=None, profile=None)`** — renders DOCX bytes and rebases local attachment links relative to `output_dir` (defaults to the entry directory).
-- `engine.trace` exposes `.parsers`, `.hooks`, `.rules` and `.layouts`. Rule records follow execution order. Layout records cover physical sections.
+- `engine.trace` exposes `.parsers`, `.hooks`, `.rules` and `.layouts`. Rule records follow execution order. Layout records cover physical sections. The [build report](./build-report) groups execution records into `renderer.transform`, `renderer.write` and `renderer.layout`.
 - **`engine.active_style_sets`** — set of active style set names after resolution.
 - `engine.parse(source)` returns the assembled Pandoc AST before AST hooks. `engine.render(source)` returns the transformed AST. Call `render_docx(...)` to execute native Write and Layout callbacks.
 
 If you omit `engine`, `render_docx()` creates a `RenderEngine`. If you supply a `RenderPipeline`, it uses exactly that pipeline, including its parser and registered rules. The Writer receives the parsed document and that pipeline. It never installs defaults.
+
+### Run Pandoc in a plugin {#pandoc}
+
+`pandoc(args, source_dir, data=None, *, fail_on_warnings=True) -> bytes` runs the same Pandoc executable as the engine. Pass each flag and file path as a separate argument. The process runs in `source_dir`, reads optional bytes from `data` on stdin and returns stdout as bytes. This example converts a BibLaTeX entry to CSL JSON.
+
+```python
+import json
+from pathlib import Path
+from typeast import pandoc
+
+bib = b"@article{sample, title={A sample}, author={Sample, Writer}, date={2020}}"
+references = json.loads(pandoc(["-f", "biblatex", "-t", "csljson"], Path.cwd(), bib))
+assert references[0]["id"] == "sample"
+```
+
+For citation processing, put `to_meta(references)` in the AST's `meta["references"]` and pass the UTF-8 encoded JSON document to Pandoc with `["-f", "json", "-t", "json", "--citeproc"]`. For a Markdown fragment, use `typeast.builtins.parse_markdown`.
+
+Pandoc warnings fail the command by default. Pass `fail_on_warnings=False` to allow warnings. A nonzero exit raises `ValueError` with Pandoc's stderr. A missing executable produces the `pandoc_unavailable` diagnostic.
 
 ### Load parameters without parsing the body {#source-parameters}
 
@@ -191,6 +210,7 @@ The example prints `False Preview`. A checker can forbid a field in the source f
 - For a batch check, `ParameterLoader()` uses each file's own configuration. With `defaults`, every independent entry gets those defaults unless `entry` restricts them to one path. There is no implicit first file.
 - `load_child(path_or_template, profile=source.profile)` applies only the matching local profile. It ignores entry defaults and the child's build queue. Pass the selected name or `None` for base values. A child never runs the profile selector again.
 - `packages` maps enabled package names to Python modules for [YAML presets](../guide/workspace-and-config#package-presets). The built-in `typeast` package is always available.
+- When reading `defaults.yml` or a nested include fails, `DiagnosticError.path` identifies the file or package resource. For a missing target, check the referring file and the `include` or `include[i]` field. Checks that run after merging report the current source file.
 - `Template.load(path)` reads front matter and expands includes. Pass that template to `load` to apply defaults, profiles and overrides without rereading its file. For a generated `Template`, its input fields and explicit parser form the declaration.
 
 ### Validate resolved parameters {#validate-parameters}
@@ -219,7 +239,7 @@ entry, *local = view.parameters
 ```
 
 - `view.tree` is the Pandoc document. Pass an existing tree to skip Pandoc entirely. The reader uses the template for entry fields and leaves both inputs untouched.
-- `view.select(selector)` returns a list of `SourceMatch` objects in document order. It uses the [same selectors](../extending/rules) as `typeast.select(view.tree, selector)`. `:root` matches the document. `*` matches its content nodes. A node matching multiple branches appears once.
+- `view.select(selector)` returns a list of `SourceMatch` objects in document order. It uses the [same selectors](../extending/renderer) as `typeast.select(view.tree, selector)`. `:root` matches the document. `*` matches its content nodes. A node matching multiple branches appears once.
 - `hit.node` is the original node. `hit.path` is the absolute source path for its scope, including a local `typeast.context.source`. An ordinary Div with only an ID or classes keeps the enclosing scope. Treat the tree as read-only and read it again after edits.
 - `hit.meta` exposes ordinary fields and `hit.meta.inject("theme.ink", default=None)` reads inherited values. For a specific rule, `hit.meta_for("transform", "note").param("level")` applies the same namespace defaults and local overrides as the rule. This lookup neither checks registration nor predicts whether a rule will run.
 - `view.parameters` returns a tuple of independent `(Path, dict)` pairs in document order. The entry comes first, followed by local declarations, including repeated insertions. Only the entry and declaring scopes are stored alongside the tree. Further queries reuse both without reloading YAML, parsing the body or creating a render index.
@@ -232,7 +252,7 @@ A malformed declaration raises `DiagnosticError`. For example, if a Div in `main
 
 ### Defaults for a standalone pipeline {#pipeline-defaults}
 
-`RenderEngine` defaults to `composable-markdown`. To use only this parser, import `composable_markdown` from `typeast.builtins` and construct `RenderPipeline(composable_markdown)`. The [selector rules](../extending/rules) are opt-in on a bare pipeline.
+`RenderEngine` defaults to `composable-markdown`. To use only this parser, import `composable_markdown` from `typeast.builtins` and construct `RenderPipeline(composable_markdown)`. The [selector rules](../extending/renderer) are opt-in on a bare pipeline.
 
 The next example uses the fragment reader in a custom parser, removes drafts and collects heading nodes and their payloads.
 
@@ -313,7 +333,7 @@ def finish_chapter(ctx: TransformContext) -> None:
     ctx.section.export("table-count", len(ctx.select("Table")))
 ```
 
-Save the example as `rules.py`. If mypy is installed in that environment, run `python -m mypy --strict rules.py`. For example, changing `"leave"` to `"exit"` produces a type error before a build. Python callers still receive the same runtime validation. `typeast check` checks the manuscript and its settings independently of Python type checking.
+Save the example as `renderer.py`. If mypy is installed in that environment, run `python -m mypy --strict renderer.py`. For example, changing `"leave"` to `"exit"` produces a type error before a build. Python callers still receive the same runtime validation. `typeast check` checks the manuscript and its settings independently of Python type checking.
 
 | Option | Values accepted by the type hint | Default |
 | --- | --- | --- |
@@ -323,7 +343,7 @@ Save the example as `rules.py`. If mypy is installed in that environment, run `p
 | `hit.meta_for(stage, name)` | `"parser"`, `"transform"`, `"write"`, `"layout"`, `"hook"` | Required |
 | `compare_docx(deletions=...)` | `"comments"`, `"strike"` | `"comments"` |
 
-These fixed strings use `Literal`. Keep using ordinary strings for [selectors and rule keys](../extending/rules#transform). Layouts can use `LayoutTarget` or custom dotted write targets. Values read from the Pandoc tree, metadata and plugin state can vary by document. Check their shape in the plugin before using them.
+These fixed strings use `Literal`. Keep using ordinary strings for [selectors and rule keys](../extending/renderer#transform). Layouts can use `LayoutTarget` or custom dotted write targets. Values read from the Pandoc tree, metadata and plugin state can vary by document. Check their shape in the plugin before using them.
 
 ## Metadata helpers (`typeast`)
 

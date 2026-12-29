@@ -10,7 +10,7 @@ Typeast 将 **Markdown** 解析成 **Pandoc 抽象语法树（AST）**，再生�
 
 | 阶段 | 处理过程 | 命令边界 |
 | --- | --- | --- |
-| **INIT** | 读取 `[tool.typeast]`、定位入口、检查 Pandoc，加载内置扩展，再按声明顺序加载插件。 | `typeast inspect rules` 可以直接查看规则清单，无需解析文稿。 |
+| **INIT** | 读取 `[tool.typeast]`、定位入口、检查 Pandoc，加载内置扩展，再按声明顺序加载插件。 | `typeast inspect renderer` 可以直接查看规则清单，无需解析文稿。 |
 | **LOAD** | 依次合并工作区默认配置、YAML 引用、前置元数据、profile 和显式覆盖值，确定输出设置与执行队列。 | 单文件与组合文稿均默认用 `composable-markdown`。 |
 | **PARSE** | 先执行 `pre-parse`，再解析入口及其子文稿，对完整 AST 执行 `post-parse`。 | `check` 和默认的 `inspect pipeline` 在这里预检规则。 |
 | **RENDER** | 执行 `pre-render`、Transform 和延迟回调。根据最终 AST 匹配 Write 与 Layout。Pandoc 处理引文并生成 DOCX。应用样式、执行 Write、建立物理节、执行 Layout，最后调用 `post-render`。 | [`inspect pipeline --final`](../reference/cli#inspect-final) 到最终 AST 规则规划为止。`typeast render` 继续写出草稿。 |
@@ -61,7 +61,7 @@ Path("card.docx").write_bytes(render_docx(source, engine=engine))
 
 Pandoc 将书名读成包含粗体文字的段落。第一条规则插入提示语，第二条规则在最终 AST 上匹配这个**新增的段落**，修改 Word 中的文字样式。最后一条规则设置页眉。书名保留原来的粗体格式。
 
-在工作区复用时，把这些函数放入[插件](./plugin-tutorial)，并在 `install(engine)` 中注册。作用域、优先级与去重规则见[选择器与规则](./rules)。
+在工作区复用时，把这些函数放入[插件](./plugin-tutorial)，并在 `install(engine)` 中注册。作用域、优先级与去重规则见[渲染器](./renderer)。
 
 ## Parser 输出 {#parser-output}
 

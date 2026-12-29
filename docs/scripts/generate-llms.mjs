@@ -50,7 +50,7 @@ const SECTIONS = [
     zh: '扩展开发',
     pages: [
       'extending/architecture',
-      'extending/rules',
+      'extending/renderer',
       'extending/plugin-tutorial',
       'extending/metadata-and-cli',
       'extending/lifecycle-and-hooks',

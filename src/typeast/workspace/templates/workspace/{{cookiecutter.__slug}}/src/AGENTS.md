@@ -3,8 +3,9 @@
 
 - 在 `{{ cookiecutter.__module }}/presets/reading.yml` 维护预设。检查 wheel 中是否有该文件，并在安装后验证 `include: {{ cookiecutter.__module }}::presets/reading.yml`。
 - 从 `typeast` 导入 `renderer`、`hook`、`RenderPipeline` 和上下文类型。整份文档的回调可用 `@hook.post_render` 声明，在 `build.post-render` 中按名称调度。直接向 `install(engine)` 接收的管线注册，沿用宿主的默认配置。只在需要具体辅助函数时导入 `typeast.builtins`，测试中的 `publish` 从 `typeast.workspace` 导入。
-- 在 `src/{{ cookiecutter.__module }}/rules.py` 维护 `@renderer.transform`、`@renderer.write` 和 `@renderer.layout` 三条规则。新扩展在同包的 `__init__.py` 中通过 `Plugin.install(engine)` 和 `engine.register(...)` 注册。
+- 在 `src/{{ cookiecutter.__module }}/renderer.py` 维护 `@renderer.transform`、`@renderer.write` 和 `@renderer.layout` 三条规则。新扩展在同包的 `__init__.py` 中通过 `Plugin.install(engine)` 和 `engine.register(...)` 注册。
 - 本地插件通过 `path = "src"` 加载，包内使用相对导入。用 `ctx.path` 定位资源。通过 `ctx.meta` 读取业务字段，`ctx.meta.param("label")` 读取本扩展的参数，`ctx.meta.inject("reading.label", default="提示")` 读取共享值。
+- 使用 `typeast inspect renderer` 核对同一阶段的规则名是否唯一。覆盖同类操作时使用相同的 `key`。用 `from typeast import pandoc` 调用引擎选定的 Pandoc。
 - 通过装饰器的 `cli={"--note-label": CliOption("label")}` 声明选项。测试局部 Div 值优先于命令行传入的默认值。
 - 在 `tests/test_plugin.py` 中使用临时目录和虚构内容。运行 `uv run python -m unittest discover -s tests -v`。
 {% if cookiecutter.starter == 'combined' -%}
@@ -17,8 +18,9 @@
 
 - Keep the preset at `{{ cookiecutter.__module }}/presets/reading.yml`. Verify the wheel contains it and `include: {{ cookiecutter.__module }}::presets/reading.yml` works after installation.
 - Import `renderer`, `hook`, `RenderPipeline` and context types from `typeast`. Declare whole-document callbacks with decorators such as `@hook.post_render` and schedule them in `build.post-render`. Register with the pipeline passed to `install(engine)` so the host keeps its defaults. Import specific helpers from `typeast.builtins` only when needed and `publish` from `typeast.workspace` in tests.
-- Use `@renderer.transform`, `@renderer.write` and `@renderer.layout` in `src/{{ cookiecutter.__module }}/rules.py`. Register extensions via `engine.register(...)` in `Plugin.install(engine)` in the adjacent `__init__.py`.
+- Use `@renderer.transform`, `@renderer.write` and `@renderer.layout` in `src/{{ cookiecutter.__module }}/renderer.py`. Register extensions via `engine.register(...)` in `Plugin.install(engine)` in the adjacent `__init__.py`.
 - Use relative imports with `path = "src"`. Use `ctx.path` for assets, `ctx.meta` for document fields, `ctx.meta.param("label")` for private options and `ctx.meta.inject("reading.label", default="Note")` for shared values.
+- Check name uniqueness within each stage with `typeast inspect renderer`. Use a shared `key` for competing rules. Import `pandoc` from `typeast` to use the engine’s Pandoc executable.
 - Declare flags on the decorator with `cli={"--note-label": CliOption("label")}`. Test that a local Div value wins over a command-line default.
 - Use temporary directories and synthetic inputs in `tests/test_plugin.py`. Run `uv run python -m unittest discover -s tests -v`.
 {% if cookiecutter.starter == 'combined' -%}

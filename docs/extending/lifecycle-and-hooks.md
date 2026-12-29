@@ -1,6 +1,6 @@
 # Lifecycle Hooks, Styles & Packaging
 
-This guide covers registration, parsers, lifecycle hooks, styles and help resources. See [Selectors and rules](./rules) for Transform, Write and Layout.
+This guide covers registration, parsers, lifecycle hooks, styles and help resources. See [Renderer](./renderer) for Transform, Write and Layout.
 
 Every callback context exposes `ctx.meta` (`get`, `param`, `inject`). See [Metadata & CLI Options](./metadata-and-cli) for CLI flags, providers and nested scopes.
 
@@ -14,7 +14,7 @@ engine.register(my_parser, my_transform, my_write, my_layout, my_hook)
 
 - Decorate a function or a bound method. Use the plugin constructor for shared settings.
 - [Type annotations](../reference/python-api#extension-typing) are optional. Annotate the first callback argument with the context for its phase, such as `ParserContext` or `PostParseContext`. For a method this argument follows `self`.
-- A registration error rolls back the batch. Avoid duplicate names within a plugin and conflicting style keys.
+- A registration error rolls back the batch. Give each rule a unique name within its stage across all plugins. Keep style keys unique.
 - Prefix extension names, `ctx.state` keys, and `StyleSet` names with your plugin namespace (e.g. `acme.body`, `acme-check`).
 - Keep imports, plugin constructors, and `pre-parse` / `post-parse` hooks fast and side-effect free—`typeast inspect` and `typeast check` invoke them.
 
@@ -103,7 +103,7 @@ Typeast checks the parser result, the AST after each AST hook, Transform replace
 In a Transform rule, schedule a zero-argument callback with `ctx.defer(callback)` for cross-chapter references. Callbacks run in registration order after traversal and before final AST validation and Write matching.
 
 - Registering a new callback inside a deferred callback is an error.
-- A callback still runs after its node is replaced. Its captured `ctx.local` belongs to the original node. See [node lifetime](./rules#node-lifetime) for moves, copies and removal.
+- A callback still runs after its node is replaced. Its captured `ctx.local` belongs to the original node. See [node lifetime](./renderer#node-lifetime) for moves, copies and removal.
 - A failure reports `stage="defer"` and the registering rule. The registration path is the fallback when the callback supplies no location. See `engine.trace.rules` and the [build report](../reference/build-report).
 
 #### Where a deferred error came from {#rule-origin}
@@ -252,4 +252,4 @@ def format_callout(ctx):
 my_plugin = ["docs/*.md", "presets/**/*.yml", "assets/*"]
 ```
 
-Build and install the wheel in an isolated environment. Check `detail.documentation` in `typeast inspect rules callout --json` to catch missing package data.
+Build and install the wheel in an isolated environment. Check `detail.documentation` in `typeast inspect renderer callout --json` to catch missing package data.

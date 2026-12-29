@@ -551,6 +551,21 @@ def _record_post_publish(report, records):
                                       if state in navigation), 'not-run')
 
 
+def _report_bytes(report):
+    """Keep the outcome above long execution records in every publication snapshot."""
+    order = (
+        'status', 'source', 'output', 'build_profile', 'elapsed_seconds', 'generated_utc',
+        'bytes', 'output_read_only', 'word_toc_update', 'word_navigation', 'stage_timings_seconds',
+        'input', 'intermediate_output', 'output_sha256', 'pandoc',
+        'post_publish', 'warnings', 'timings_seconds', 'word_export', 'style_sets',
+        'parsers', 'hooks', 'renderer',
+    )
+    ordered = {key: report[key] for key in order if key in report}
+    # Keep any new fields without reordering existing keys or nested plugin data.
+    ordered.update(report)
+    return json.dumps(ordered, ensure_ascii=False, indent=2).encode()
+
+
 class _BuildStages:
     """Use one clock for stage transitions, report snapshots and progress events."""
 
@@ -700,8 +715,8 @@ def _build_document(selected, project, *, stages, output, profile, overrides, sk
     # Snapshot extension data before replacing the final publication. This
     # also prevents later mutation of a plugin-owned nested value.
     try:
-        payload = dict(hooks=engine.trace.hooks, parsers=engine.trace.parsers, rules=engine.trace.rules,
-                       layouts=engine.trace.layouts, style_sets=engine.active_style_sets)
+        payload = dict(hooks=engine.trace.hooks, parsers=engine.trace.parsers,
+                       renderer=engine.trace.renderer_report(), style_sets=engine.active_style_sets)
         if engine.trace.warnings:
             payload['warnings'] = [input_diagnostic(selected, item) for item in engine.trace.warnings]
         if keep_intermediate:
@@ -713,7 +728,7 @@ def _build_document(selected, project, *, stages, output, profile, overrides, sk
     def save_report(path, status):
         now = perf_counter()
         report.update(status=status, **stages.snapshot(now), generated_utc=datetime.now(timezone.utc).isoformat())
-        atomic_write(path, json.dumps(report, ensure_ascii=False, indent=2).encode())
+        atomic_write(path, _report_bytes(report))
         # Commit the snapshot time only after a successful final write.
         if status != 'running':
             stages.finished = now

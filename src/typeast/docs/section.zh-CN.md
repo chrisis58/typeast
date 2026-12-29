@@ -82,7 +82,7 @@ Transform 或通过 `ctx.defer(callback)` 登记的回调失败时，Typeast 自
 ## 检查结果
 
 ```sh
-typeast inspect rules section --builtins --lang zh-CN
+typeast inspect renderer section --builtins --lang zh-CN
 typeast inspect pipeline manuscript/main.md --final --explain Div.section --json
 ```
 

@@ -34,6 +34,10 @@ def run_pandoc(args, source_dir, data=None, *, fail_on_warnings=True, check=True
 
 def pandoc(args: Iterable[str | Path], source_dir: str | Path, data: bytes | None = None, *,
            fail_on_warnings: bool = True) -> bytes:
+    """Run the engine's Pandoc in source_dir with optional stdin bytes and return stdout bytes.
+
+    Warnings are fatal by default. A nonzero exit raises ValueError with the decoded stderr.
+    """
     return run_pandoc(args, source_dir, data, fail_on_warnings=fail_on_warnings).stdout
 
 

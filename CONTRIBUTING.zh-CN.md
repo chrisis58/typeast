@@ -74,7 +74,7 @@ typeast publish manuscript/main.md
 | 初始化 | 验证 |
 | --- | --- |
 | `typeast init .` | 按上面的步骤检查 `manuscript/main.md`、查看管线并发布。 |
-| `typeast init . --starter plugin` | 运行 `typeast inspect rules reading-note` 和 `python -m unittest discover -s tests -v`。 |
+| `typeast init . --starter plugin` | 运行 `typeast inspect renderer reading-note` 和 `python -m unittest discover -s tests -v`。 |
 | `typeast init . --starter combined` | 同时执行原稿和插件的验证步骤。 |
 
 自动化测试在各自的临时目录中创建所需输入。验证模板生成时，调用 `init_workspace(".", output_dir=...)` 或 CLI。
@@ -112,7 +112,7 @@ pnpm --dir docs build  # 自动同步 src/typeast/docs/ 并检查死链
 
 ```sh
 uv run --no-sync typeast inspect --builtins
-uv run --no-sync typeast inspect rules running-title --builtins --lang zh-CN
+uv run --no-sync typeast inspect renderer running-title --builtins --lang zh-CN
 ```
 
 ## 架构边界

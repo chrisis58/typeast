@@ -65,7 +65,7 @@ from typeast import (
     CliOption, LayoutContext, LayoutTarget, ParserContext, PostRenderContext, PreRenderContext,
     RenderEngine, RenderPipeline, SourceMatch, StyleSet, StyleSpec, TransformContext, WriteContext,
     from_meta, hook, merge_metadata, metadata_bool, metadata_list, metadata_mapping, metadata_text,
-    nodes, parser, renderer, to_meta,
+    nodes, pandoc, parser, renderer, to_meta,
 )
 from typeast.builtins import assemble, compare_docx, composable_markdown, parse_markdown
 from typeast.workspace import AppliedWordLayout
@@ -140,6 +140,9 @@ def check(ctx: TransformContext, hit: SourceMatch) -> None:
         open_chapter, rules.close_chapter, table, apply, parse_one, images, measure,
     )
     list(nodes(pipeline.parse(ctx.path), "Table"))
+    output: bytes = pandoc(["-t", "json", ctx.path], ctx.path.parent, fail_on_warnings=True)
+    pandoc(["-t", "plain"], ".", output)
+    pandoc([], ".", "text")  # type: ignore[arg-type]
     fields = metadata_mapping(from_meta(to_meta({"title": "Introduction"})), "fields")
     metadata_text(merge_metadata(fields, {})["title"], "title")
     metadata_list([], "tags")
@@ -176,7 +179,7 @@ def check(ctx: TransformContext, hit: SourceMatch) -> None:
             # The standalone documentation site is intentionally absent from the sdist.
             if (docs / 'extending').is_dir():
                 base = docs / ('zh-CN' if suffix else '')
-                for topic in ('reference/python-api', 'extending/lifecycle-and-hooks', 'extending/rules'):
+                for topic in ('reference/python-api', 'extending/lifecycle-and-hooks', 'extending/renderer'):
                     page = (base / (topic + '.md')).read_text(encoding='utf8')
                     add_examples(lang, topic, page)
         self.check_types(samples)

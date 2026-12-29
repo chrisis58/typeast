@@ -1,6 +1,6 @@
-# 选择器与规则
+# 渲染器 Renderer
 
-一个插件可以注册多条规则。每条规则由选择器、执行阶段与 Python 函数组成。文档可以同时使用内置规则和多个工作区插件。普通段落即使没有匹配任何规则，Pandoc 也能照常写入 Word。
+Renderer 按 Transform、Write、Layout 三个阶段组织渲染。插件可以在每个阶段注册多条规则。每条规则把选择器与一个 Python 回调关联起来。即使没有规则匹配某个段落，Pandoc 也能照常将它写入 Word。
 
 用 `from typeast import renderer` 导入规则装饰器。`@renderer.transform` 操作 AST，`@renderer.write` 修改匹配的 Word 对象，`@renderer.layout` 设置完整节的版式。处理整份文档时可使用[生命周期 Hook](../reference/python-api#decorators)。
 
@@ -190,6 +190,8 @@ def report_count(ctx: WriteContext) -> None:
 
 ## 优先级与去重
 
+`name` 决定规则的[参数路径](./metadata-and-cli#rule-names)。同一阶段的名称在所有已加载插件和内置规则间必须唯一，即使选择器、`when` 或 `key` 不同。重复注册同一个回调只生效一次。Transform 与 Write 可以同时使用 `note`，分别读取 `params.transform.note` 和 `params.write.note`。同阶段重名会在注册时触发 `duplicate_rule`。
+
 省略 `key` 时，每条规则默认独立执行。若想替换某项内置操作，在自己的选择器上复用它的键。引擎在**同一节点、阶段、进入或离开事件、操作键**的范围内比较候选。
 
 1. 相同操作键下，工作区规则优先于内置规则。
@@ -199,8 +201,8 @@ def report_count(ctx: WriteContext) -> None:
 不同操作键的规则按注册顺序组合。互斥方案使用同一键，独立修改各用自己的键。Layout 还会检查嵌套作用域的写入目标。
 
 ```sh
-typeast inspect rules
-typeast inspect rules keep-together
+typeast inspect renderer
+typeast inspect renderer keep-together
 typeast inspect pipeline manuscript/main.md --explain "Div.keep-together" --json
 typeast inspect pipeline manuscript/main.md --final --explain "Div.note" --json
 ```

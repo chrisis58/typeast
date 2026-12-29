@@ -15,21 +15,34 @@ Typeast 提供两套面向脚本、CI 流水线和 AI Coding Agent 的结构化 
 
 ### 主要顶层字段
 
-- `build_profile` 记录实际生效的 profile，未选择时为 `null`。
+报告先列构建摘要，再列产物信息、发布结果和诊断，最后列执行明细。初始快照和最终快照采用相同的排列顺序。脚本应按字段名读取。
+
+#### 构建摘要
+
 - `status` 在发布后队列执行期间为 `running`，结束时为 `completed` 或 `failed`。队列为空时，首次写出的就是最终报告。
-- `warnings` 在核心 Writer 发出警告时出现，每条包含 `code`、`message`、`path`、`field` 和 `hint`。状态为 `completed` 时也可能有 [`invalid_image` 警告](./docx-options#picture-warnings)。可通过 `field` 定位 DOCX 媒体部件，来源可识别时会写入 `message`。Hook 自行记录的警告仍保留在对应 Hook 的报告中。
+- `source` 是入口相对于源码根目录的路径，`output` 是实际写出的 DOCX 路径。
+- `build_profile` 记录实际生效的 profile，未选择时为 `null`。
 - `elapsed_seconds` 从选择输入计时，直到最后一个实际执行的动作结束，包含 PDF 导出。CLI 发布摘要使用同一数值。`generated_utc` 记录当前报告的生成时间。
+- `bytes` 和 `output_read_only` 分别记录文件大小和只读设置。`word_toc_update` 和 `word_navigation` 分别记录目录更新和导航验收状态。
 - `stage_timings_seconds` 记录工作区连续执行的五个阶段。Rich 展示的已结束阶段耗时与这里一致。除舍入误差外，各阶段耗时之和等于 `elapsed_seconds`。
+
+#### 产物与发布结果
+
+- 显式选择输入后，报告包含 `input.provider` 和 `input.identity`。使用 `--input git:HEAD` 时，标识为解析后的完整提交哈希。直接构建当前工作树时没有这一字段。
+- 使用 `--keep-intermediate` 时，`intermediate_output` 给出保留的中间稿路径。
+- `output_sha256` 是成品 DOCX 的 SHA-256 摘要，`pandoc` 记录本次使用的 Pandoc 版本。
+- `post_publish` 记录发布后动作的状态和派生产物 `outputs`。失败的动作保留 `error` 文本和 `diagnostic` 结构化诊断。
+- `warnings` 在核心 Writer 发出警告时出现，每条包含 `code`、`message`、`path`、`field` 和 `hint`。状态为 `completed` 时也可能有 [`invalid_image` 警告](./docx-options#picture-warnings)。可通过 `field` 定位 DOCX 媒体部件，来源可识别时会写入 `message`。Hook 自行记录的警告仍保留在对应 Hook 的报告中。
+
+#### 执行明细
+
 - `timings_seconds` 按操作名称汇总耗时。例如多次调用 `export-pdf` 的耗时累加到 `Post-publish: export-pdf`，每次调用的明细见 `hooks`。嵌套操作的计时有重叠，直接求和会重复计算。
+- `word_export` 记录 Word 会话及分页检查结果。
 - `style_sets` 列出实际激活的样式集。`pre-render` 或 Transform 可能改变规则的匹配结果。
 - `parsers` — 按启动顺序记录解析器调用（`source`、`status`、`elapsed_seconds`、`report`）；联合读取记为一次 `composable-markdown`，叶模板出现次数记在 `report.sources`。
 - `hooks` — 按阶段分组记录实际执行的 Hook（重复步骤各自单独计时）。
-- `rules` 按执行顺序记录 Transform 和 Write 调用。
-- `layouts` 按作用域汇总各物理 Word 节上的 Layout 调用。
-- `post_publish` 记录发布后动作的状态和派生产物 `outputs`。失败的动作保留 `error` 文本和 `diagnostic` 结构化诊断。
-- `intermediate_output` — 启用 `--keep-intermediate` 时保留的中间稿路径。
-
-显式选择输入后，报告包含 `input.provider` 和 `input.identity`。使用 `--input git:HEAD` 时，标识为解析后的完整提交哈希。直接构建当前工作树时没有这一字段。
+- `renderer.transform` 和 `renderer.write` 分别按实际执行顺序记录每次调用。
+- `renderer.layout` 按匹配的作用域汇总 Layout 在各物理 Word 节上的调用。
 
 在 `hooks.pre-publish` 数组中，[Git 审阅](../builtins/git-review)的 `git-review.report` 用 `target_profile` 和 `base_profile` 记录两边实际采用的 profile。`null` 表示使用基础配置。基准缺少目标所选的 profile 时，报告会额外记录 `profile_fallback: missing-in-base`。
 
@@ -63,7 +76,16 @@ Typeast 提供两套面向脚本、CI 流水线和 AI Coding Agent 的结构化 
 
 ```json
 {
+  "status": "completed",
+  "source": "intro.md",
+  "output": "/project/output/intro.docx",
+  "build_profile": null,
   "elapsed_seconds": 2.4,
+  "generated_utc": "2026-01-15T09:30:00+00:00",
+  "bytes": 18432,
+  "output_read_only": false,
+  "word_toc_update": "not-applicable",
+  "word_navigation": "not-run",
   "stage_timings_seconds": {
     "INIT": 0.1,
     "LOAD": 0.05,
@@ -76,6 +98,8 @@ Typeast 提供两套面向脚本、CI 流水线和 AI Coding Agent 的结构化 
     "Render document": 1.3,
     "Post-render: format": 0.2
   },
+  "word_export": {"status": "not-applicable"},
+  "style_sets": [],
   "parsers": [
     {"composable-markdown": {"source": "intro.md", "elapsed_seconds": 0.02, "status": "completed", "report": {}}}
   ],
@@ -85,41 +109,48 @@ Typeast 提供两套面向脚本、CI 流水线和 AI Coding Agent 的结构化 
       {"expand-macros": {"elapsed_seconds": 0.35, "status": "completed", "report": {"expanded": 3}}}
     ]
   },
-  "rules": [
-    {
-      "source": "intro.md",
-      "node": "Document",
-      "index": 0,
-      "id": "",
-      "stage": "transform",
-      "name": "running-title",
-      "selector": ":root",
-      "key": "page.title",
-      "plugin": "typeast.builtins",
-      "when": "leave",
-      "report": {},
-      "status": "completed",
-      "elapsed_seconds": 0.000221
-    }
-  ],
-  "layouts": [
-    {"reading-header": {"source": "intro.md", "sections": [0], "elapsed_seconds": 0.000523, "report": {}, "section_ids": {"0": 1}}}
-  ]
+  "renderer": {
+    "transform": [
+      {
+        "source": "intro.md",
+        "node": "Document",
+        "index": 0,
+        "id": "",
+        "stage": "transform",
+        "name": "running-title",
+        "selector": ":root",
+        "key": "page.title",
+        "plugin": "typeast.builtins",
+        "when": "leave",
+        "report": {},
+        "status": "completed",
+        "elapsed_seconds": 0.000221
+      }
+    ],
+    "write": [],
+    "layout": [
+      {"reading-header": {"source": "intro.md", "sections": [0], "elapsed_seconds": 0.000523, "report": {}, "section_ids": {"0": 1}}}
+    ]
+  }
 }
 ```
 
-### 查看单次规则调用
+### 查看 Renderer 执行记录
 
-Transform 请求分节时，对应的 `rules[]` 记录中会包含 `section_mark`，其中有 `exclusive` 和 `page_break`。要确认节点替换和延迟操作后还保留了哪些标记，查看 [`inspect pipeline --final --json`](./cli#inspect-final) 的 `sections`。构建报告中 `layouts` 记录每条 Layout 实际处理的物理节。
+Transform 请求分节时，对应的 `renderer.transform[]` 记录中会包含 `section_mark`，其中有 `exclusive` 和 `page_break`。要确认节点替换和延迟操作后还保留了哪些标记，查看 [`inspect pipeline --final --json`](./cli#inspect-final) 的 `sections`。构建报告中 `renderer.layout` 记录每条 Layout 实际处理的物理节。
 
-`rules` 按实际调用顺序排列。Transform 的 `when` 为 `enter` 或 `leave`。Transform 的 `index` 来自 `pre-render` 后的树，Write 的序号来自最终 AST。两个序号相同也可能是不同对象。用 [`--final --explain`](./cli#inspect-final) 在一次查询中追踪对象。引擎不会自动记录 `ctx.local` 的内容。`elapsed_seconds` 记录回调本身的耗时。登记[延迟操作](../extending/lifecycle-and-hooks#deferred-rendering)时，`deferred` 单独记录数量、状态和耗时。
+报告始终包含这三个数组，没有执行的阶段对应空数组。Transform 的 `when` 为 `enter` 或 `leave`。Transform 的 `index` 来自 `pre-render` 后的树，Write 的序号来自最终 AST。两个序号相同也可能是不同对象。用 [`--final --explain`](./cli#inspect-final) 在一次查询中追踪对象。引擎不会自动记录 `ctx.local` 的内容。`elapsed_seconds` 记录回调本身的耗时。登记[延迟操作](../extending/lifecycle-and-hooks#deferred-rendering)时，`deferred` 单独记录数量、状态和耗时。
 
 ```python
-for call in data["rules"]:
-    print(call["stage"], call["name"], call["source"], call["node"], call["elapsed_seconds"])
+for stage in ("transform", "write"):
+    for call in data["renderer"][stage]:
+        print(stage, call["name"], call["source"], call["node"], call["elapsed_seconds"])
+for scope in data["renderer"]["layout"]:
+    for name, record in scope.items():
+        print("layout", name, record["source"], record["sections"])
 ```
 
-### 读取 `layouts` 记录
+### 读取 `renderer.layout` 记录
 
 - `sections` 按调用顺序列出从 0 开始的物理 Word 节序号（首项对应 `ctx.is_first`）。
 - `section_ids` 将十进制物理节序号字符串映射到不同的逻辑 `section_id`（无归属时为 `null`）。可用 `record.get("section_ids", {}).get(str(index), index)` 换算。
@@ -148,6 +179,8 @@ for call in data["rules"]:
   ]
 }
 ```
+
+`path` 指向文件或包资源，`field` 单独标识配置项。例如，入口中某个 profile 写错了构建选项时，`path` 为 `manuscript/main.md`，`field` 为 `profiles.preview.build.typo`。YAML 语法错误指向实际读取的 `defaults.yml`、嵌套文件或 `包名::路径`。引用无效时，查看声明引用的文件及其 `include` 或 `include[1]` 等字段。合并后才能判断的值使用当前源文件作为诊断位置。
 
 在规划某个节点的规则时，若出现 `rule_conflict`、`unsupported_write_target` 或无效布局等错误，查看 `diagnostics[].match`。`ast_stage` 标明预检（`post-parse`）、Transform 匹配（`pre-render`）或最终 Write 与 Layout 匹配（`final`）。结合 `index`、`node`、`id`、`classes` 和 `ancestors` 定位节点。在 `candidates` 中按 `key` 比较选择器，`reason: "equal_priority"` 表示并列的候选都未选中。Python 中可读取 `DiagnosticError.match`。
 
@@ -205,6 +238,7 @@ Transform、Write 或 Layout 回调失败时，引擎自动在诊断中补充 `o
 | `unknown_parser`、`unknown_transform`、`unknown_write`、`unknown_layout`、`unknown_rule`、`unknown_hook` | 核对当前工作区的扩展清单和参数命名空间 |
 | `wrong_hook_stage`、`inactive_hook` | 核对 Hook 队列、profile 和 `--skip-hook` |
 | `missing_parser` | 选择解析器或在管线中设置 `default_parser` |
+| `duplicate_rule` | 同一阶段有两条规则占用相同的参数路径。为其中一条改名，互斥操作用相同的 `key`。 |
 | `invalid_selector`、`ambiguous_rule`、`rule_conflict` | 检查选择器语法、规则标识符、键和优先级 |
 | `unknown_profile`、`invalid_profile`、`unknown_build_option`、`invalid_queue`、`invalid_override` | Profile 名称（禁止嵌套 `build.profile`）、`build` 键名与列表类型、`--set` 路径/YAML 值或 API `overrides` |
 | `frozen_entry_config` | 回调在加载后改写了入口保留字段（`build`、`profiles`、`include`），检查报错回调与 `field` |

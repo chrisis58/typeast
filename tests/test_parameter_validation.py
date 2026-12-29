@@ -142,6 +142,55 @@ docx: {watermark: sample}
                 self.assertEqual(workspace.exception.as_dict(), error.as_dict())
         self.assertFalse((self.root / 'output').exists())
 
+    def test_loader_and_cli_locate_bad_yaml_and_nested_include_declarations(self):
+        engine = WorkspaceEngine(self.root, self.entry)
+        defaults = self.entry.parent / 'defaults.yml'
+        shared = self.entry.parent / 'shared.yml'
+        nested = self.entry.parent / 'nested.yml'
+        nested.write_text('title: [broken', encoding='utf8')
+        self.source('title: Main')
+        for first, second, location, field in (
+            ('title: [broken', '', defaults, None),
+            ('include: shared.yml', 'include: nested.yml', nested, None),
+            ('include: shared.yml', 'include: absent.yml', shared, 'include'),
+            ('title: Demo', '', self.entry, 'include[1]'),
+        ):
+            with self.subTest(location=location, field=field):
+                defaults.write_text(first, encoding='utf8')
+                shared.write_text(second, encoding='utf8')
+                if location == self.entry:
+                    self.source('include: [shared.yml, shared.yml::missing]')
+                with self.assertRaises(DiagnosticError) as loaded:
+                    engine.parameter_loader.load(self.entry)
+                diagnostic = loaded.exception.as_dict()
+                self.assertEqual((diagnostic['path'], diagnostic['field']), (str(location), field))
+                self.assertEqual(diagnostic['code'], 'invalid_template')
+                self.assertNotIn(str(location) + ': ', diagnostic['message'])
+                with redirect_stdout(StringIO()) as stream, self.assertRaises(SystemExit):
+                    main(['check', str(self.entry), '--json'])
+                self.assertEqual(json.loads(stream.getvalue())['diagnostics'], [diagnostic])
+
+    def test_profile_fields_do_not_become_part_of_the_file_path(self):
+        loader = ParameterLoader()
+        for body, field in (('{build: {typo: true}}', 'profiles.preview.build.typo'),
+                            ('{build: false}', 'profiles.preview.build'),
+                            ('{build: {profile: preview}}', 'profiles.preview.build.profile'),
+                            ('{include: other.yml}', 'profiles.preview.include'),
+                            ('false', 'profiles.preview')):
+            self.source('profiles: {preview: ' + body + '}')
+            for run in (loader.load, loader.load_child, read_source, check):
+                with self.subTest(body=body, run=run), self.assertRaises(DiagnosticError) as error:
+                    run(self.entry)
+                self.assertEqual((error.exception.path, error.exception.field), (str(self.entry), field))
+        child = self.entry.with_name('other.md')
+        child.write_text('---\nprofiles: {preview: {build: {oops: true}}}\n---\nChild', encoding='utf8')
+        self.entry.write_text('[Child](other.md){.compose}', encoding='utf8')
+        with redirect_stdout(StringIO()) as stream, self.assertRaises(SystemExit):
+            main(['check', str(self.entry), '--json'])
+        error, = json.loads(stream.getvalue())['diagnostics']
+        self.assertEqual((error['code'], error['path'], error['field']),
+                         ('unknown_build_option', str(child), 'profiles.preview.build.oops'))
+
     def test_invalid_docx_values_have_the_same_diagnostic_without_writing(self):
         engine = WorkspaceEngine(self.root, self.entry)
         cases = [

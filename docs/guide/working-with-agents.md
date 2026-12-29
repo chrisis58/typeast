@@ -48,7 +48,7 @@ Every document command (`inspect pipeline`, `check`, `render`, `publish`) requir
 
 | Task | Recommended command | Notes |
 | --- | --- | --- |
-| Discover extensions & CLI flags | `typeast inspect --json` | Lists `inputs`, `parsers`, `rules`, `styles`, `hooks` |
+| Discover extensions & CLI flags | `typeast inspect --json` | Lists `inputs`, `parsers`, `renderer`, `styles`, `hooks` |
 | Read exact extension help | `typeast inspect <kind> <name> --json` | Returns `detail.documentation`, `detail.cli`, `detail.styles` |
 | Inspect effective queues & rules | `typeast inspect pipeline <entry.md> --explain "Table" --json` | Shows `queues`, `parts`, `rules`, `explain`, `requires_word` after `post-parse` |
 | Trace final matches | `typeast inspect pipeline <entry.md> --final --explain "Table" --json` | Runs AST callbacks, which can have side effects. Compare `explain_post_parse` and `explain`. |
@@ -115,7 +115,7 @@ When building or modifying plugins under `src/`:
 
 - Import `renderer` and `hook` from `typeast`. Use the [decorator reference](../reference/python-api#decorators) to choose a selector rule or a queued hook.
 
-- **Local loading**. Declare plugins under `[[tool.typeast.plugins]]`. Use relative imports such as `from .rules import add_label` and register callbacks in `Plugin.install(engine)`.
+- **Local loading**. Declare plugins under `[[tool.typeast.plugins]]`. Use relative imports such as `from .renderer import add_label` and register callbacks in `Plugin.install(engine)`.
 - **Metadata API**: Read ordinary fields via `ctx.meta.get(...)`, private options via `ctx.meta.param(...)`, and inherited values via `ctx.meta.inject(..., default=...)`. Declare typed CLI flags via `CliOption` on decorators and validate domain constraints for YAML/Python inputs too.
 - In `post-parse` and `pre-render`, use `ctx.select(...)`, edit `ctx.ast` in place and return `None`. Resolve assets with `resource_path(__file__, ...)` or `resource_path(ctx.path, ...)`. Encode generated `Image` targets with `image_target(path)`. A read-only hook must preserve `ctx.data`.
 - **Packaging**: Include `presets/**/*.yml`, `docs/*.md`, and `assets/*` in `[tool.setuptools.package-data]`. Provide bilingual help (`topic.md` + `topic.zh-CN.md`) with `docs="pkg::docs/topic.md"`.

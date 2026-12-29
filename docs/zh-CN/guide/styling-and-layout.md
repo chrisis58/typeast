@@ -107,4 +107,4 @@ docx:
 
 ## 进阶：自定义分节布局与插件样式集
 
-插件可通过 `StyleSet` 定义样式集。要让每章另起一页，在匹配 `Div.chapter` 的 Transform 中调用 `ctx.section.mark(page_break="before")`。详见[选择器与规则](/zh-CN/extending/rules)、[样式集](/zh-CN/extending/lifecycle-and-hooks)和[布局作用域](/zh-CN/builtins/layout)。
+插件可通过 `StyleSet` 定义样式集。要让每章另起一页，在匹配 `Div.chapter` 的 Transform 中调用 `ctx.section.mark(page_break="before")`。详见[渲染器](/zh-CN/extending/renderer)、[样式集](/zh-CN/extending/lifecycle-and-hooks)和[布局作用域](/zh-CN/builtins/layout)。

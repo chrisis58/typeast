@@ -7,7 +7,7 @@ from typing import Any
 
 import yaml
 
-from .diagnostics import DiagnosticError
+from .diagnostics import DiagnosticError, source_errors
 from .resources import PackagePath
 
 
@@ -145,28 +145,36 @@ def merge_metadata(defaults: dict[str, Any], overrides: Mapping[str, Any], *,
     return result
 
 
-def build_metadata(params, where):
+def _settings_mapping(value, where, field):
+    with source_errors(where, field=field):
+        return metadata_mapping(value, field)
+
+
+def build_metadata(params, where, *, prefix=''):
     for old, new in (('preprocess', 'pre-parse, build.post-parse or build.pre-render'), ('postprocess', 'post-render')):
         if old in params:
             raise DiagnosticError('unknown_build_option', f'move top-level {old} to build.{new}',
-                                  path=where, field=old)
-    build = metadata_mapping(params.get('build', {}), f'{where}: build')
+                                  path=where, field=prefix + old)
+    build = _settings_mapping(params.get('build', {}), where, prefix + 'build')
     unknown = build.keys() - {'pre-parse', 'post-parse', 'pre-render', 'post-render', 'pre-publish', 'post-publish',
                               'profile', 'pre-publish-append', 'output-subdir', 'output-filename', 'read-only'}
     if unknown:
-        raise DiagnosticError('unknown_build_option', f'build: unknown option {", ".join(sorted(unknown))}',
-                              path=where, field='build.' + sorted(unknown)[0], hint='Check the supported build keys.')
+        raise DiagnosticError('unknown_build_option', f'{prefix}build: unknown option {", ".join(sorted(unknown))}',
+                              path=where, field=prefix + 'build.' + sorted(unknown)[0],
+                              hint='Check the supported build keys.')
     return build
 
 
 def _check_profile(body, where, key):
-    location = f'{where}: profiles.{key}'
-    values = metadata_mapping(body, location)
-    if {'profiles', 'include'} & values.keys():
-        raise ValueError(f'{location}: profiles and include are not allowed inside a profile')
-    if 'profile' in build_metadata(values, location):
+    field = f'profiles.{key}'
+    values = _settings_mapping(body, where, field)
+    for nested in ('profiles', 'include'):
+        if nested in values:
+            raise DiagnosticError('invalid_profile', f'{field}: profiles and include are not allowed inside a profile',
+                                  path=where, field=f'{field}.{nested}')
+    if 'profile' in build_metadata(values, where, prefix=field + '.'):
         raise DiagnosticError('invalid_profile', 'A profile cannot select another profile',
-                              path=where, field=f'profiles.{key}.build.profile')
+                              path=where, field=f'{field}.build.profile')
 
 
 def _override_tree(value, field='overrides'):
@@ -197,9 +205,9 @@ def resolve_profile(params, where, requested: str | ProfileSelector | None = Non
         extra = resolve_metadata_includes(extra, where, packages=packages)
     build = build_metadata(params, where)
     override_build = build_metadata(extra, where)
-    profiles = metadata_mapping(params.get('profiles', {}), f'{where}: profiles')
+    profiles = _settings_mapping(params.get('profiles', {}), where, 'profiles')
     if 'profiles' in extra:
-        profiles = merge_metadata(profiles, metadata_mapping(extra.pop('profiles'), f'{where}: profiles'))
+        profiles = merge_metadata(profiles, _settings_mapping(extra.pop('profiles'), where, 'profiles'))
     for key, node in profiles.items():
         _check_profile(node, where, key)
     for layer in (build, override_build):
@@ -294,12 +302,13 @@ def yaml_mapping(text, owner):
 
 
 def parse_yaml_metadata(path, *, owner=None):
-    label = path if owner is None else owner
-    try:
-        text = path.read_text(encoding='utf-8-sig')
-    except UnicodeDecodeError as error:
-        raise ValueError(f'{label}: expected UTF-8 YAML') from error
-    return yaml_mapping(text, label)
+    label = str(path if owner is None else owner)
+    with source_errors(label):
+        try:
+            text = path.read_text(encoding='utf-8-sig')
+        except UnicodeDecodeError as error:
+            raise ValueError('expected UTF-8 YAML') from error
+        return yaml_mapping(text, label)
 
 
 def _select_include(values, path, reference, owner):
@@ -339,23 +348,24 @@ def resolve_metadata_includes(meta, owner, *, packages=None, chain=()):
         owner = Path(owner).resolve()
     chain = (*chain, owner)
     paths = meta.get('include', [])
-    if isinstance(paths, str):
-        paths = [paths]
-    if not isinstance(paths, list) or any(not isinstance(p, str) or not p.strip() for p in paths):
-        raise ValueError(f'{owner}: include must be a YAML path or a list of nonempty YAML paths')
+    sequence = isinstance(paths, list)
     merged = {}
-    for reference in paths:
-        target, selector = _include_target(owner, reference)
-        if target in chain:
-            raise ValueError('Circular YAML include: ' + ' -> '.join(map(str, (*chain, target))))
-        source = target.resource(packages) if isinstance(target, PackagePath) else target
-        if not source.is_file():
-            raise ValueError(f'{owner}: included YAML file does not exist: {target}')
-        values = parse_yaml_metadata(source, owner=target)
-        included = resolve_metadata_includes(values, target, packages=packages, chain=chain)
-        if selector is not None:
-            included = _select_include(included, selector, reference, owner)
-        merged = merge_metadata(merged, included)
+    for index, reference in enumerate(paths if sequence else [paths]):
+        field = f'include[{index}]' if sequence else 'include'
+        with source_errors(str(owner), field=field):
+            if not isinstance(reference, str) or not reference.strip():
+                raise ValueError('include must be a YAML path or a list of nonempty YAML paths')
+            target, selector = _include_target(owner, reference)
+            if target in chain:
+                raise ValueError('Circular YAML include: ' + ' -> '.join(map(str, (*chain, target))))
+            source = target.resource(packages) if isinstance(target, PackagePath) else target
+            if not source.is_file():
+                raise ValueError(f'included YAML file does not exist: {target}')
+            values = parse_yaml_metadata(source, owner=target)
+            included = resolve_metadata_includes(values, target, packages=packages, chain=chain)
+            if selector is not None:
+                included = _select_include(included, selector, reference, owner)
+            merged = merge_metadata(merged, included)
     local = {key: value for key, value in meta.items() if key != 'include'}
     return merge_metadata(merged, local)
 
@@ -364,12 +374,14 @@ def local_parameters(values, profile, path, *, div=False):
     """Apply only the selected local overlay. A child never schedules a build."""
     params = dict(values)
     params.pop('build', None)
-    profiles = metadata_mapping(params.pop('profiles', {}), f'{path}: profiles')
+    profiles = _settings_mapping(params.pop('profiles', {}), path, 'profiles')
     for key, overlay in profiles.items():
-        where = f'{path}: profiles.{key}'
         _check_profile(overlay, path, key)
-        if overlay.keys() & {'parser', 'renderer', 'layout'} or (div and 'classes' in overlay):
-            raise ValueError(f'{where}: local profiles cannot change the parser or native Div attributes')
+        for name in ('parser', 'renderer', 'layout', 'classes'):
+            if name in overlay and (div or name != 'classes'):
+                raise DiagnosticError('invalid_params' if div else 'invalid_profile',
+                                      f'profiles.{key}: local profiles cannot change the parser or native Div attributes',
+                                      path=path, field=f'profiles.{key}.{name}')
         if key == profile:
             params = merge_metadata(params, {k: v for k, v in overlay.items() if k != 'build'})
     return params

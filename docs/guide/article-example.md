@@ -14,7 +14,7 @@ Open page 4 to see three numbered equations, then page 5 to see the plot and res
 This is a new typesetting of a [JOSS paper](https://doi.org/10.21105/joss.07110) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The [credits and changes][notice] describe the adaptation and third-party assets. The preview pages come from a PDF exported by desktop Word.
 
 ::: info Reproducing the published article
-The preview uses the example repository’s `article-v0.1.0` tag with Typeast `0.2.0a2`. Keep its lockfile to reproduce the output. The notes below explain how to implement the same tasks with [current selector rules](../extending/rules).
+The preview uses the example repository’s `article-v0.1.0` tag with Typeast `0.2.0a2`. Keep its lockfile to reproduce the output. The notes below explain how to implement the same tasks with [current selector rules](../extending/renderer).
 :::
 
 ## Compose the manuscript

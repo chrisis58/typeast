@@ -86,7 +86,7 @@ def format_body(ctx):
     ctx.native.paragraph_format.left_indent = Pt(12)
 ```
 
-`ctx.node["c"][1]` 是当前 Div 的块列表。标题在另一个 Div 内，因此 `Div.guide-note > Para` 只缩进正文。详见[选择器与规则](./rules)。
+`ctx.node["c"][1]` 是当前 Div 的块列表。标题在另一个 Div 内，因此 `Div.guide-note > Para` 只缩进正文。详见[渲染器](./renderer)。
 
 - `when="leave"` 表示先处理子节点。
 - `TITLE.wrap([title])` 将标题段落包裹在指定 Word 样式的 Pandoc Div 中。
@@ -177,8 +177,8 @@ profiles:
 在 `note-demo` 目录中执行以下命令。使用 Poetry 时，可以先执行 `poetry install --no-root` 安装依赖，后续将 `uv run` 换成 `poetry run`。在已激活且已安装依赖的 Conda 或 venv 环境中省略 `uv run`。
 
 ```sh
-uv run typeast inspect rules guide-note
-uv run typeast inspect rules guide-body
+uv run typeast inspect renderer guide-note
+uv run typeast inspect renderer guide-body
 uv run typeast inspect styles guide.notes
 uv run typeast inspect hooks guide-check
 uv run typeast inspect pipeline manuscript/chapters/checklist.md --explain "Div.guide-note > Para" --json
@@ -334,7 +334,7 @@ short-title: 发布简报
 
 ```sh
 uv run typeast inspect parsers guide-digest
-uv run typeast inspect rules guide-header
+uv run typeast inspect renderer guide-header
 uv run typeast inspect pipeline manuscript/main.md --json
 uv run typeast publish manuscript/main.md
 ```
@@ -355,7 +355,7 @@ uv run typeast publish manuscript/main.md
 
 | 现象 | 优先检查 |
 | --- | --- |
-| `plugin_load_error` | 检查 `path = "src"`、`src/demo_notes/__init__.py` 和 `factory` 的双冒号。用 `uv run typeast inspect rules` 检查工作区实际加载的扩展。 |
+| `plugin_load_error` | 检查 `path = "src"`、`src/demo_notes/__init__.py` 和 `factory` 的双冒号。用 `uv run typeast inspect renderer` 检查工作区实际加载的扩展。 |
 | 配置了 Hook 但从未执行 | 用 `uv run typeast inspect pipeline ... --profile ...` 检查 `queues`，确认声明在入口而非子模板，且未被 profile 清空。 |
 | `check` 通过但 `publish` 失败 | 先运行 `uv run typeast render manuscript/chapters/checklist.md -o preview.docx` 到新路径，区分渲染期错误与 `pre-publish` 阶段错误。 |
 | `layout_conflict` | 检查同一作用域链上的 `writes` 声明是否指向相同区域或彼此包含的区域。 |

@@ -5,7 +5,7 @@ from pathlib import Path
 
 from typeast import RenderPipeline
 
-from .rules import add_label, format_body, reading_header
+from .renderer import add_label, format_body, reading_header
 
 
 class Plugin:

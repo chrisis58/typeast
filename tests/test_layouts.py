@@ -144,7 +144,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(binding['scope_index'], 0)
         self.assertIn('page-numbering', binding['writes'])
         out = publish(entry, config=config, skip_hooks={'git-review'})
-        row, = json.loads(out.with_suffix('.build.json').read_bytes())['layouts']
+        row, = json.loads(out.with_suffix('.build.json').read_bytes())['renderer']['layout']
         record = row['page-layout']
         self.assertGreaterEqual(record.pop('elapsed_seconds'), 0)
         self.assertEqual(record, {'source': 'parts/contents.md', 'sections': [0], 'report': {}})

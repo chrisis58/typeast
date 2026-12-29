@@ -107,4 +107,4 @@ Precedence from lowest to highest: document-level `docx.header-style` < enclosin
 
 ## Custom section layouts & plugin styles
 
-Plugins can define `StyleSet` bundles. To start a chapter on a new page, call `ctx.section.mark(page_break="before")` in a Transform on `Div.chapter`. See [Selectors and rules](/extending/rules), [Style sets](/extending/lifecycle-and-hooks) and [Layout scopes](/builtins/layout).
+Plugins can define `StyleSet` bundles. To start a chapter on a new page, call `ctx.section.mark(page_break="before")` in a Transform on `Div.chapter`. See [Renderer](/extending/renderer), [Style sets](/extending/lifecycle-and-hooks) and [Layout scopes](/builtins/layout).

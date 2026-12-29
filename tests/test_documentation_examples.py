@@ -72,6 +72,39 @@ class HelpExampleTests(unittest.TestCase):
                             for item in node.names:
                                 self.assertIn(item.name, exports[node.module])
 
+    def test_public_pandoc_example_converts_biblatex_to_csl_json(self):
+        for lang in ('', 'zh-CN'):
+            with self.subTest(lang=lang):
+                page = (DOCS / lang / 'reference/python-api.md').read_text(encoding='utf8')
+                example, = snippets(page.split('{#pandoc}')[1].split('\n### ')[0], 'python')
+                results = {}
+                exec(example, results)
+                self.assertEqual(results['references'][0]['id'], 'sample')
+
+    def test_renderer_report_reader_handles_the_excerpt_and_a_published_document(self):
+        with TemporaryDirectory() as tmp:
+            root = init_workspace('.', output_dir=tmp, lang='en')
+            entry = root / 'manuscript/main.md'
+            entry.write_text('::: keep-together\n\nFirst\n\nSecond\n\n:::\n', encoding='utf8')
+            actual = json.loads(publish(entry).with_suffix('.build.json').read_bytes())
+            for lang in ('', 'zh-CN'):
+                page = (DOCS / lang / 'reference/build-report.md').read_text(encoding='utf8')
+                sample = json.loads(snippets(page, 'json')[0])
+                self.assertEqual(list(sample)[:3], ['status', 'source', 'output'])
+                self.assertEqual(list(sample), [key for key in actual if key in sample])
+                reader = snippets(page, 'python')[0]
+                for data in (sample, actual):
+                    with self.subTest(lang=lang, published=data is actual):
+                        self.assertTrue({'rules', 'layouts'}.isdisjoint(data))
+                        self.assertEqual(set(data['renderer']), {'transform', 'write', 'layout'})
+                        rows = []
+                        exec(reader, {'data': data, 'print': lambda *row: rows.append(row)})
+                        self.assertEqual([row[0] for row in rows],
+                                         [stage for stage in ('transform', 'write', 'layout')
+                                          for _ in data['renderer'][stage]])
+                        if data is actual:
+                            self.assertIn(('write', 'keep-together'), [row[:2] for row in rows])
+
     def test_compare_files_without_a_git_repository_or_workspace(self):
         for suffix in ('', '.zh-CN'):
             with self.subTest(suffix=suffix), TemporaryDirectory() as temp:
@@ -110,7 +143,7 @@ class DocumentationTests(unittest.TestCase):
                 entry.write_text('::: note\n一 二\n\nA B\n:::\n\n::: note\nC D\n:::\n', encoding='utf8')
                 output = publish(entry)
                 report = json.loads(output.with_suffix('.build.json').read_bytes())
-                counts = [r['report']['paragraphs'] for r in report['rules'] if r['name'] == 'count-paragraphs']
+                counts = [r['report']['paragraphs'] for r in report['renderer']['transform'] if r['name'] == 'count-paragraphs']
                 self.assertEqual(counts, [2, 1])
                 self.assertFalse(report['hooks'].get('post-render'))
                 self.assertFalse(report['hooks'].get('post-parse'))
@@ -196,7 +229,7 @@ class DocumentationTests(unittest.TestCase):
                 source = root / 'manuscript/main.md'
                 chapter = source.with_name('chapter.md')
                 chapter.write_text('---\nclasses: [chapter]\n---\nContent', encoding='utf8')
-                page = (DOCS / lang / 'extending/rules.md').read_text(encoding='utf8')
+                page = (DOCS / lang / 'extending/renderer.md').read_text(encoding='utf8')
                 example = snippets(page.split('{#chapter-reuse}')[1], 'markdown')[0]
                 source.write_text(example, encoding='utf8')
 
@@ -263,7 +296,7 @@ class DocumentationTests(unittest.TestCase):
         for lang in ('', 'zh-CN'):
             with self.subTest(lang=lang), TemporaryDirectory() as temp:
                 root = Path(temp)
-                page = (DOCS / lang / 'extending/rules.md').read_text(encoding='utf8')
+                page = (DOCS / lang / 'extending/renderer.md').read_text(encoding='utf8')
                 source = root / 'main.md'
                 source.write_text(snippets(page, 'markdown')[0], encoding='utf8')
                 package = root / 'src/note_state'
@@ -283,7 +316,7 @@ class DocumentationTests(unittest.TestCase):
                 self.assertEqual(after['post_parse_index'], before['index'])
                 self.assertFalse(Path(plan['output']).exists())
                 report = json.loads(publish(source).with_suffix('.build.json').read_text(encoding='utf8'))
-                call, = [r for r in report['rules'] if r['selector'] == 'Div.note.counted']
+                call, = [r for r in report['renderer']['write'] if r['selector'] == 'Div.note.counted']
                 self.assertEqual(call['report'], {'paragraphs': 1})
 
     def test_plugin_from_scratch(self):

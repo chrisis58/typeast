@@ -101,11 +101,11 @@ class CommandDisplayTests(unittest.TestCase):
         with self.plugin(example):
             flags = ('--format', 'rich', '--config', self.config)
             overview, _ = self.run_cli('inspect', *flags)
-            for part in ('PARSERS', 'HOOKS', 'RULES', 'STYLE SETS',
+            for part in ('PARSERS', 'HOOKS', 'RENDERER', 'STYLE SETS',
                          '中文', '.note', '[red]literal[/red]', 'sample.body', 'svg-rasterize'):
                 self.assertIn(part, overview)
             self.assertNotIn('…', overview)
-            detail, _ = self.run_cli('inspect', *flags, 'rules', '中文')
+            detail, _ = self.run_cli('inspect', *flags, 'renderer', '中文')
             self.assertIn('Selector', detail)
             self.assertIn('中文', detail)
             details, _ = self.run_cli('inspect', *flags, 'styles', 'sample.body')
@@ -260,7 +260,7 @@ class CommandDisplayTests(unittest.TestCase):
         out, err = self.run_cli(*args, '--format', 'rich')
         self.assertEqual(err, '')
         for part in ('Workspace created', 'book-club', 'pyproject.toml', '[tool.typeast]', 'manuscript/', 'defaults.yml',
-                     'src/', 'typeast_book_club_plugin/', 'rules.py', 'AGENTS.md', 'tests/', 'test_plugin.py',
+                     'src/', 'typeast_book_club_plugin/', 'renderer.py', 'AGENTS.md', 'tests/', 'test_plugin.py',
                      'typeast check manuscript/main.md', 'typeast publish manuscript/main.md'):
             self.assertIn(part, out)
         _, err = self.run_cli(*args, '--format', 'rich', status=1)
@@ -280,12 +280,12 @@ class CommandDisplayTests(unittest.TestCase):
                 out, _ = self.run_cli('init', '.', *args, '--format', 'rich')
                 for part in ('manuscript/', 'main.md', 'defaults.yml', 'typeast publish manuscript/main.md'):
                     self.assertEqual(part in out, starter != 'plugin')
-                for part in ('src/', 'rules.py', 'tests/', 'test_plugin.py', 'python -m unittest'):
+                for part in ('src/', 'renderer.py', 'tests/', 'test_plugin.py', 'python -m unittest'):
                     self.assertEqual(part in out, starter != 'manuscript')
                 for part in ('cd "', 'uv ', 'pip ', 'conda ', 'private.txt'):
                     self.assertNotIn(part, out)
         plain, _ = self.run_cli('init', 'my-plugin', '--starter', 'plugin', '--format', 'plain')
-        self.assertIn('src/my_plugin/rules.py', plain)
+        self.assertIn('src/my_plugin/renderer.py', plain)
         self.assertNotIn('manuscript/', plain)
 
     def test_clean_reports_skipped_publications_on_stderr(self):
@@ -319,7 +319,7 @@ class CommandDisplayTests(unittest.TestCase):
         for mode, encoding in (('plain', 'cp1252'), ('auto', 'gbk'), ('rich', 'ascii')):
             with self.subTest(mode=mode):
                 result = subprocess.run(
-                    [sys.executable, '-m', 'typeast', 'inspect', 'rules', 'running-title',
+                    [sys.executable, '-m', 'typeast', 'inspect', 'renderer', 'running-title',
                      '--builtins', '--lang', 'zh-CN', '--format', mode],
                     cwd=self.root, capture_output=True, env=dict(os.environ, PYTHONIOENCODING=encoding),
                     timeout=30)

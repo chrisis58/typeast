@@ -44,9 +44,11 @@ class LocalPluginTests(unittest.TestCase):
             self.assertEqual(labels, ["Default", "Check"])
             report = json.loads(output.with_suffix(".build.json").read_bytes())
             self.assertIn("reading.notes", report["style_sets"])
-            self.assertEqual([r["name"] for r in report["rules"] if r["stage"] == "write"],
-                             ["note-body", "note-body"])
-            self.assertTrue(any("reading-header" in scope for scope in report["layouts"]))
+            calls = report["renderer"]
+            self.assertEqual([r["report"]["body_blocks"] for r in calls["transform"]
+                              if r["name"] == "reading-note"], [1, 1])
+            self.assertEqual([r["name"] for r in calls["write"]], ["note-body", "note-body"])
+            self.assertTrue(any("reading-header" in scope for scope in calls["layout"]))
 
 
 if __name__ == "__main__":

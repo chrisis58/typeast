@@ -380,7 +380,7 @@ After
     def test_entry_load_failures_share_structured_diagnostics(self):
         engine = RenderEngine()
         for yaml, options, code, field in [
-            ('include: absent.yml', {}, 'invalid_template', None),
+            ('include: absent.yml', {}, 'invalid_template', 'include'),
             ('provide: {bad.key: true}', {}, 'invalid_params', 'provide'),
             ('params: {layout: {toc: []}}', {}, 'invalid_params', 'params.layout.toc'),
             ('typeast: []', {}, 'invalid_source', 'typeast'),

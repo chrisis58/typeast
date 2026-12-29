@@ -3,7 +3,8 @@ import json
 from pathlib import Path
 from typing import Any
 
-from typeast.engine.pandoc_io import pandoc, run_pandoc
+from typeast import pandoc
+from typeast.engine.pandoc_io import run_pandoc
 
 from .html_blocks import normalize_col_tags, normalize_html_blocks
 from .html_images import normalize_html_images

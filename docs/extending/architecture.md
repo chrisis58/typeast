@@ -10,7 +10,7 @@ The unboxed symbols represent data. Solid borders mark the pipeline stages. The 
 
 | Stage | Work | Stopping point |
 | --- | --- | --- |
-| **INIT** | Read `[tool.typeast]`, locate the entry, check Pandoc and load built-ins followed by the declared plugins in order. | `typeast inspect rules` can show the catalog without parsing a document. |
+| **INIT** | Read `[tool.typeast]`, locate the entry, check Pandoc and load built-ins followed by the declared plugins in order. | `typeast inspect renderer` can show the catalog without parsing a document. |
 | **LOAD** | Merge workspace defaults, YAML includes, front matter, profile and explicit overrides. Resolve output settings and queues. | A file and a composition both default to `composable-markdown`. |
 | **PARSE** | Run `pre-parse`, parse the entry and its children, then run `post-parse` on the combined tree. | `check` and the default `inspect pipeline` query preview rules here. |
 | **RENDER** | Run `pre-render`, Transform and deferred work. Match Write and Layout against the final tree. Pandoc processes citations and generates the DOCX. Apply styles, run Write, establish sections, run Layout, then `post-render`. | [`inspect pipeline --final`](../reference/cli#inspect-final) stops after planning rules on the final AST. `typeast render` continues to write the draft. |
@@ -61,7 +61,7 @@ Path("card.docx").write_bytes(render_docx(source, engine=engine))
 
 Pandoc reads the book title as a paragraph containing strong text. The first rule inserts a label. The second rule sees that **new** paragraph in the final AST and styles its native Word runs. The last rule writes the header. The title keeps its original bold formatting.
 
-For a shared workspace, move the functions into a [plugin](./plugin-tutorial) and register them in `install(engine)`. See [selectors and rules](./rules) for scope, precedence and duplicate matches.
+For a shared workspace, move the functions into a [plugin](./plugin-tutorial) and register them in `install(engine)`. See [Renderer](./renderer) for scope, precedence and duplicate matches.
 
 ## Parser output {#parser-output}
 

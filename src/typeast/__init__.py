@@ -11,7 +11,7 @@ from .engine.metadata import (
 )
 from .engine.options import CliOption
 from .engine.parameters import Metadata
-from .engine.pandoc_io import nodes
+from .engine.pandoc_io import nodes, pandoc
 from .engine.pipeline import ParserContext, PostParseContext, PreParseContext, PreRenderContext, RenderPipeline
 from .engine.postpublish import PostPublishContext, PostPublishResult
 from .engine.resources import image_target, resource_path
@@ -27,6 +27,6 @@ __all__ = [
     "PostRenderContext", "PreParseContext", "PrePublishContext", "PreRenderContext", "ProgressEvent",
     "RenderEngine", "RenderPipeline", "SourceMatch", "SourceView", "StyleSet", "StyleSpec", "Template",
     "TransformContext", "WriteContext", "from_meta", "hook", "image_target", "input_provider", "merge_metadata",
-    "metadata_bool", "metadata_list", "metadata_mapping", "metadata_text", "nodes", "parser", "plain",
+    "metadata_bool", "metadata_list", "metadata_mapping", "metadata_text", "nodes", "pandoc", "parser", "plain",
     "read_source", "render_docx", "renderer", "resource_path", "select", "to_meta",
 ]

@@ -235,8 +235,9 @@ def main(argv=None):
     language_help = 'Documentation language for extension details (default: en)'
     inspect.add_argument('--lang', choices=languages, default='en', help=language_help)
     kinds = inspect.add_subparsers(dest='kind')
-    for kind in ('inputs', 'parsers', 'rules', 'hooks', 'styles'):
-        catalog = kinds.add_parser(kind, help=f'List registered {kind} or show one by name')
+    for kind in ('inputs', 'parsers', 'renderer', 'hooks', 'styles'):
+        label = 'Renderer rules' if kind == 'renderer' else kind
+        catalog = kinds.add_parser(kind, help=f'List registered {label} or show one by name')
         _format_argument(catalog, inherit=True)
         catalog.add_argument('name', nargs='?', help='Show one extension or style set')
         catalog.add_argument('--config', type=Path, default=argparse.SUPPRESS, help=CONFIG_HELP)

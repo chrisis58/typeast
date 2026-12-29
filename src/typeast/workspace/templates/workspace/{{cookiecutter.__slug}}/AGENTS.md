@@ -6,7 +6,7 @@ Run commands from the project root. Read `[tool.typeast]` in `pyproject.toml` fi
 ## Manuscripts
 
 - Read `manuscript/AGENTS.md` before editing chapters or assets. Review `manuscript/main.md` and `manuscript/defaults.yml`.
-- Run `uv run typeast check manuscript/main.md` and `uv run typeast publish manuscript/main.md`. Verify `output/main.docx` and `output/main.build.json`. Keep generated documents and reports out of Git.
+- Run `uv run typeast check manuscript/main.md` and `uv run typeast publish manuscript/main.md`. Verify `output/main.docx` and the `renderer.transform`, `renderer.write` and `renderer.layout` arrays in `output/main.build.json`. Keep generated documents and reports out of Git.
 - Preview cleanup with `uv run typeast clean --dry-run`. Cleaning removes everything in `output/`, including manual edits and review copies.
 {% endif -%}
 {% if cookiecutter.starter != 'manuscript' %}
@@ -14,9 +14,9 @@ Run commands from the project root. Read `[tool.typeast]` in `pyproject.toml` fi
 
 - Use `from typeast import hook, renderer`. Match nodes with `@renderer.transform`, `@renderer.write` or `@renderer.layout`. Queue document callbacks such as `@hook.post_render` by their declared name. Use `typeast.builtins` for Markdown helpers and `typeast.workspace` for publication.
 - Ship `src/{{ cookiecutter.__module }}/presets/reading.yml` with the plugin. Test its `include` from the consumer workspace.
-- Keep runtime values in the extension’s `params.<kind>.<name>` namespace. Check declared CLI flags with `typeast inspect rules reading-note`.
+- Keep runtime values in `params.<kind>.<name>`. Rule names must be unique within each stage across plugins. Check declared CLI flags with `typeast inspect renderer reading-note`.
 - Read `src/AGENTS.md` before editing `src/{{ cookiecutter.__module }}/` or `tests/`. Register extensions in `__init__.py`.
-- Run `uv run typeast inspect rules reading-note` and `uv run python -m unittest discover -s tests -v`. Use synthetic inputs.
+- Run `uv run typeast inspect renderer reading-note` and `uv run python -m unittest discover -s tests -v`. Use synthetic inputs.
 {% endif %}
 ## Environment and handoff
 
@@ -29,7 +29,7 @@ With uv, use `uv sync --locked` for a checked-in lockfile. With Poetry, run `poe
 ## 原稿
 
 - 编辑正文或资源前阅读 `manuscript/AGENTS.md`，核对 `manuscript/main.md` 和 `manuscript/defaults.yml`。
-- 运行 `uv run typeast check manuscript/main.md` 和 `uv run typeast publish manuscript/main.md`，核对 `output/main.docx` 与 `output/main.build.json`。成品和报告不提交到 Git。
+- 运行 `uv run typeast check manuscript/main.md` 和 `uv run typeast publish manuscript/main.md`，核对 `output/main.docx` 与 `output/main.build.json` 中的 `renderer.transform`、`renderer.write` 和 `renderer.layout` 数组。成品和报告不提交到 Git。
 - 用 `uv run typeast clean --dry-run` 预览清理范围。清理会删除 `output/` 内的所有内容，包括手工修改的文档和审阅副本。
 {% endif -%}
 {% if cookiecutter.starter != 'manuscript' %}
@@ -37,9 +37,9 @@ With uv, use `uv sync --locked` for a checked-in lockfile. With Poetry, run `poe
 
 - 用 `from typeast import hook, renderer` 导入装饰器。选择器规则用 `@renderer.transform`、`@renderer.write` 或 `@renderer.layout` 声明。文档回调用 `@hook.post_render` 等装饰器声明，按名称加入队列。从 `typeast.builtins` 导入 Markdown 辅助函数，用 `typeast.workspace` 发布文档。
 - 随插件分发 `src/{{ cookiecutter.__module }}/presets/reading.yml`，在使用插件的工作区验证 `include` 引用。
-- 扩展参数放在 `params.<类别>.<名称>` 下。通过 `typeast inspect rules reading-note` 核对声明的命令行选项。
+- 扩展参数放在 `params.<类别>.<名称>` 下。同一阶段的规则名在所有插件中必须唯一。通过 `typeast inspect renderer reading-note` 核对声明的命令行选项。
 - 编辑 `src/{{ cookiecutter.__module }}/` 或 `tests/` 前阅读 `src/AGENTS.md`。在 `__init__.py` 注册扩展。
-- 运行 `uv run typeast inspect rules reading-note` 和 `uv run python -m unittest discover -s tests -v`，测试使用虚构语料。
+- 运行 `uv run typeast inspect renderer reading-note` 和 `uv run python -m unittest discover -s tests -v`，测试使用虚构语料。
 {% endif %}
 ## 环境与交接
 

@@ -15,21 +15,34 @@ Build reports may contain local filesystem paths. Review or exclude `.build.json
 
 ### Key top-level sections
 
-- `build_profile` names the effective profile, or `null` when no profile was selected.
+Each snapshot starts with the build summary, followed by output information, publication results and diagnostics. Execution details come last. Scripts should read fields by name.
+
+#### Build summary
+
 - `status` is `running` while post-publication actions are pending, then `completed` or `failed`. With an empty queue the first report is final.
-- `warnings` appears when the core writer issues a warning. Each entry contains `code`, `message`, `path`, `field` and `hint`. An [`invalid_image` warning](./docx-options#picture-warnings) can accompany `status: completed`. Inspect `field` for the DOCX media part and `message` for the image source when available. Hook-specific warnings remain in the hook's report.
+- `source` is the entry path relative to the source root. `output` is the actual path of the published DOCX.
+- `build_profile` names the effective profile, or `null` when no profile was selected.
 - `elapsed_seconds` measures the build from input selection through the last attempted action, including PDF export. The CLI uses this value for the final publish duration. `generated_utc` dates the report snapshot.
+- `bytes` and `output_read_only` describe the file size and read-only setting. `word_toc_update` and `word_navigation` show the results of the index refresh and navigation checks.
 - `stage_timings_seconds` records the five consecutive workspace stages. Rich uses the same durations for completed stages. Their sum equals `elapsed_seconds` up to rounding.
+
+#### Output and publication results
+
+- When the command selects an input, the report includes `input.provider` and `input.identity`. For `--input git:HEAD` the identity is the resolved full commit hash. Builds from working files omit this field.
+- `intermediate_output` gives the path to the retained draft when you use `--keep-intermediate`.
+- `output_sha256` is the SHA-256 digest of the published DOCX. `pandoc` identifies the Pandoc version used for the build.
+- `post_publish` records post-publication actions and their derived `outputs`. Failed actions include an `error` message and a structured `diagnostic`.
+- `warnings` appears when the core writer issues a warning. Each entry contains `code`, `message`, `path`, `field` and `hint`. An [`invalid_image` warning](./docx-options#picture-warnings) can accompany `status: completed`. Inspect `field` for the DOCX media part and `message` for the image source when available. Hook-specific warnings remain in the hook's report.
+
+#### Execution details
+
 - `timings_seconds` groups operations by name. Repeated calls contribute to one total such as `Post-publish: export-pdf`. Use `hooks` for individual calls. Nested measurements overlap, so adding them can double-count time.
+- `word_export` records the Word session and pagination checks.
 - `style_sets` lists active sets. A `pre-render` hook or Transform can change which rules match.
 - `parsers` — parser calls in start order (`source`, `status`, `elapsed_seconds`, `report`). Joint reads record one `composable-markdown` call with the number of leaf occurrences in `report.sources`.
 - `hooks` — executed hooks grouped by stage in execution order (repeated steps are timed separately).
-- `rules` lists Transform and Write calls in execution order.
-- `layouts` groups Layout calls by scope across physical Word sections.
-- `post_publish` records post-publication actions and their derived `outputs`. Failed actions include an `error` message and a structured `diagnostic`.
-- `intermediate_output` — retained intermediate path when `--keep-intermediate` is passed.
-
-When the command selects an input, the report includes `input.provider` and `input.identity`. For `--input git:HEAD` the identity is the resolved full commit hash. Builds from working files omit this field.
+- `renderer.transform` and `renderer.write` list individual calls in execution order within each stage.
+- `renderer.layout` groups Layout calls by matched scope across physical Word sections.
 
 In the `hooks.pre-publish` array, [Git review](../builtins/git-review) records `target_profile` and `base_profile` in `git-review.report`. A value of `null` denotes base settings. If the baseline lacks the selected profile, the report also includes `profile_fallback: missing-in-base`.
 
@@ -63,7 +76,16 @@ For [SVG rasterization](../builtins/svg-rasterize), inspect `svg-rasterize.repor
 
 ```json
 {
+  "status": "completed",
+  "source": "intro.md",
+  "output": "/project/output/intro.docx",
+  "build_profile": null,
   "elapsed_seconds": 2.4,
+  "generated_utc": "2026-01-15T09:30:00+00:00",
+  "bytes": 18432,
+  "output_read_only": false,
+  "word_toc_update": "not-applicable",
+  "word_navigation": "not-run",
   "stage_timings_seconds": {
     "INIT": 0.1,
     "LOAD": 0.05,
@@ -76,6 +98,8 @@ For [SVG rasterization](../builtins/svg-rasterize), inspect `svg-rasterize.repor
     "Render document": 1.3,
     "Post-render: format": 0.2
   },
+  "word_export": {"status": "not-applicable"},
+  "style_sets": [],
   "parsers": [
     {"composable-markdown": {"source": "intro.md", "elapsed_seconds": 0.02, "status": "completed", "report": {}}}
   ],
@@ -85,41 +109,48 @@ For [SVG rasterization](../builtins/svg-rasterize), inspect `svg-rasterize.repor
       {"expand-macros": {"elapsed_seconds": 0.35, "status": "completed", "report": {"expanded": 3}}}
     ]
   },
-  "rules": [
-    {
-      "source": "intro.md",
-      "node": "Document",
-      "index": 0,
-      "id": "",
-      "stage": "transform",
-      "name": "running-title",
-      "selector": ":root",
-      "key": "page.title",
-      "plugin": "typeast.builtins",
-      "when": "leave",
-      "report": {},
-      "status": "completed",
-      "elapsed_seconds": 0.000221
-    }
-  ],
-  "layouts": [
-    {"reading-header": {"source": "intro.md", "sections": [0], "elapsed_seconds": 0.000523, "report": {}, "section_ids": {"0": 1}}}
-  ]
+  "renderer": {
+    "transform": [
+      {
+        "source": "intro.md",
+        "node": "Document",
+        "index": 0,
+        "id": "",
+        "stage": "transform",
+        "name": "running-title",
+        "selector": ":root",
+        "key": "page.title",
+        "plugin": "typeast.builtins",
+        "when": "leave",
+        "report": {},
+        "status": "completed",
+        "elapsed_seconds": 0.000221
+      }
+    ],
+    "write": [],
+    "layout": [
+      {"reading-header": {"source": "intro.md", "sections": [0], "elapsed_seconds": 0.000523, "report": {}, "section_ids": {"0": 1}}}
+    ]
+  }
 }
 ```
 
-### Inspect individual rule calls
+### Read Renderer execution records
 
-When a Transform requests a section, its `rules[]` record includes `section_mark` with `exclusive` and `page_break`. To see which marks survived node replacement and deferred edits, read `sections` in [`inspect pipeline --final --json`](./cli#inspect-final). In the build report, `layouts` lists the physical sections each Layout actually formatted.
+When a Transform requests a section, its `renderer.transform[]` record includes `section_mark` with `exclusive` and `page_break`. To see which marks survived node replacement and deferred edits, read `sections` in [`inspect pipeline --final --json`](./cli#inspect-final). In the build report, `renderer.layout` lists the physical sections each Layout actually formatted.
 
-The `rules` list follows the actual invocation order. A Transform records `when` as `enter` or `leave`. Transform indices refer to the tree after `pre-render`. Write indices refer to the final AST. Two different objects can have the same index across passes. Use [`--final --explain`](./cli#inspect-final) to follow objects within one inspection. Typeast does not automatically record `ctx.local` values. The callback’s own duration is `elapsed_seconds`. A [deferred callback](../extending/lifecycle-and-hooks#deferred-rendering) adds a `deferred` record with a separate count, status and duration.
+All three arrays are present, even when a stage has no calls. A Transform records `when` as `enter` or `leave`. Transform indices refer to the tree after `pre-render`. Write indices refer to the final AST. Two different objects can have the same index across passes. Use [`--final --explain`](./cli#inspect-final) to follow objects within one inspection. Typeast does not automatically record `ctx.local` values. The callback’s own duration is `elapsed_seconds`. A [deferred callback](../extending/lifecycle-and-hooks#deferred-rendering) adds a `deferred` record with a separate count, status and duration.
 
 ```python
-for call in data["rules"]:
-    print(call["stage"], call["name"], call["source"], call["node"], call["elapsed_seconds"])
+for stage in ("transform", "write"):
+    for call in data["renderer"][stage]:
+        print(stage, call["name"], call["source"], call["node"], call["elapsed_seconds"])
+for scope in data["renderer"]["layout"]:
+    for name, record in scope.items():
+        print("layout", name, record["source"], record["sections"])
 ```
 
-### Reading `layouts` records
+### Reading `renderer.layout` records
 
 - `sections` lists zero-based physical Word section indices in call order (the first element corresponds to `ctx.is_first`).
 - `section_ids` maps decimal physical section strings to differing logical `section_id`s (or `null` if unowned). Map any physical index with `record.get("section_ids", {}).get(str(index), index)`.
@@ -148,6 +179,8 @@ for call in data["rules"]:
   ]
 }
 ```
+
+`path` identifies a file or package resource. `field` names the setting within it. For example, a misspelled build option in an entry profile gives `path` = `manuscript/main.md` and `field` = `profiles.preview.build.typo`. YAML syntax errors name the actual defaults file, nested include or `package::path`. A bad reference points to its declaring file and a field such as `include` or `include[1]`. Checks that require the merged values use the current source as their location.
 
 When planning a node fails with `rule_conflict`, `unsupported_write_target` or an invalid layout, inspect `diagnostics[].match`. Its `ast_stage` identifies preview (`post-parse`), Transform selection (`pre-render`) or final Write and Layout selection (`final`). Locate the node using `index`, `node`, `id`, `classes` and `ancestors`. Compare selectors by `key` in `candidates`. Tied candidates have `reason: "equal_priority"` and none is selected. Python exposes the same data in `DiagnosticError.match`.
 
@@ -205,6 +238,7 @@ The same fields appear on `diagnostics[]` from `check` and `inspect pipeline`, o
 | `unknown_parser`, `unknown_transform`, `unknown_write`, `unknown_layout`, `unknown_rule`, `unknown_hook` | Verify the extension catalog and parameter namespace for this workspace |
 | `wrong_hook_stage`, `inactive_hook` | Check the hook queue, profile and `--skip-hook` |
 | `missing_parser` | Select a parser or set `default_parser` on the pipeline |
+| `duplicate_rule` | Two rules in one stage claim the same parameter path. Rename one and use a shared `key` for alternatives. |
 | `invalid_selector`, `ambiguous_rule`, `rule_conflict` | Check selector syntax, rule identifiers, keys and priorities |
 | `unknown_profile`, `invalid_profile`, `unknown_build_option`, `invalid_queue`, `invalid_override` | Profile name (no nested `build.profile`), `build` keys/list types, `--set` path/YAML value, or API `overrides` |
 | `frozen_entry_config` | A callback mutated a reserved entry setting (`build`, `profiles`, `include`) after load—check callback and `field` |

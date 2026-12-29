@@ -14,7 +14,7 @@ description: 预览六页可编辑的 Word 论文，跟踪 CSV 数据如何生�
 示例将一篇 [JOSS 论文](https://doi.org/10.21105/joss.07110)重新排版，论文和插图沿用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。[来源与许可][notice]列出了作者、改动和第三方资源。预览中的分页来自桌面版 Word 导出的 PDF。
 
 ::: info 复现已发布的文章
-预览来自示例仓库的 `article-v0.1.0` 标签，使用 Typeast `0.2.0a2`。复现原稿请保留该版本的锁文件。下文同时说明如何使用[当前的选择器规则](../extending/rules)实现同类需求。
+预览来自示例仓库的 `article-v0.1.0` 标签，使用 Typeast `0.2.0a2`。复现原稿请保留该版本的锁文件。下文同时说明如何使用[当前的选择器规则](../extending/renderer)实现同类需求。
 :::
 
 ## 用 Markdown 组合章节

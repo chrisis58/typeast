@@ -11,8 +11,8 @@ from ._rich_output import ACCENT, display_path
 from ._terminal import supports_symbols
 from .inspection import _detail_fields, rule_lines
 
-_TITLES = {'inputs': 'Input', 'parsers': 'Parser', 'rules': 'Rule',
-           'hooks': 'Hook', 'styles': 'Style set'}
+_TITLES = {'inputs': 'Inputs', 'parsers': 'Parsers', 'renderer': 'Renderer',
+           'hooks': 'Hooks', 'styles': 'Style sets'}
 
 
 def _heading(console, title, context=''):
@@ -46,7 +46,8 @@ def _catalog(console, kind, result):
     title = _TITLES[kind]
     rows = list(result[kind])
     if not rows:
-        console.print(Text(f'No registered {title.lower()}s.', style='dim'))
+        label = 'renderer rules' if kind == 'renderer' else title.lower()
+        console.print(Text(f'No registered {label}.', style='dim'))
         return
 
     hooks = kind == 'hooks'
@@ -59,7 +60,7 @@ def _catalog(console, kind, result):
                   show_edge=False, expand=True, collapse_padding=True, header_style='bold', border_style='dim')
     if hooks:
         table.add_column('Stage', style='dim', no_wrap=True)
-    table.add_column(title, style=f'bold {ACCENT}', no_wrap=True)
+    table.add_column(title.removesuffix('s'), style=f'bold {ACCENT}', no_wrap=True)
     if hooks:
         table.add_column('Word', no_wrap=True)
     if styles:
@@ -68,7 +69,7 @@ def _catalog(console, kind, result):
     else:
         table.add_column('Summary', ratio=1)
     if stacked:
-        console.print(Text(title.upper() + 'S', style='bold'))
+        console.print(Text(title.upper(), style='bold'))
 
     previous = None
     for item in rows:
@@ -87,7 +88,7 @@ def _catalog(console, kind, result):
             summary = f"{_count(item['keys'], 'style')}   Rules  {users}"
         else:
             summary = item['summary'] or '-'
-            if kind == 'rules':
+            if kind == 'renderer':
                 summary = f"{item['stage']}  {item['selector']}   {summary}"
             details = [summary]
         if stacked:
@@ -208,7 +209,8 @@ def print_inspection(console, kind, result):
     elif kind == 'pipeline':
         _pipeline(console, result)
     else:
-        title = 'Registered ' + (_TITLES[kind].lower() + 's' if kind else 'extensions')
+        group = _TITLES[kind] if kind else 'Extensions'
+        title = group if kind == 'renderer' else 'Registered ' + group.lower()
         context = display_path(result['config']) if result['config'] else 'built-ins'
         _heading(console, title, context)
         for category in (kind,) if kind else _TITLES:

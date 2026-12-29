@@ -46,7 +46,7 @@ class SectionMarkTests(unittest.TestCase):
         self.assertEqual(inspect_pipeline(self.source(text), final=True)['sections'], [])
         self.assertEqual(len(self.doc(text).sections), 1)
         with self.assertRaises(DiagnosticError) as caught:
-            inspect_extensions('rules', name='standalone', builtins=True)
+            inspect_extensions('renderer', name='standalone', builtins=True)
         self.assertEqual(caught.exception.code, 'unknown_rule')
 
     def test_section_div_inside_a_list_is_an_invalid_boundary(self):
@@ -173,7 +173,7 @@ class SectionMarkTests(unittest.TestCase):
     def test_offline_section_examples_create_the_documented_sections(self):
         for lang, heading in (('en', 'Appendix'), ('zh-CN', '附录')):
             with self.subTest(lang=lang):
-                detail = inspect_extensions('rules', name='section', builtins=True, lang=lang)['detail']
+                detail = inspect_extensions('renderer', name='section', builtins=True, lang=lang)['detail']
                 self.assertEqual((detail['stage'], detail['selector'], detail['key']),
                                  ('transform', 'Div.section', 'pagination.section'))
                 text = detail['documentation']

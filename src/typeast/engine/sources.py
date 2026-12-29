@@ -85,10 +85,11 @@ def div_parameters(block, path, profile, *, read_fence=True):
     """Read authored Div options without changing the joint reader's input."""
     (_, _, attrs), body = block['c']
     fields = dict(attrs)
+    fence = read_fence and has_parameters(body)
     try:
         if len(fields) != len(attrs):
             raise ValueError('duplicate Div attributes')
-        if read_fence and has_parameters(body):
+        if fence:
             values = yaml_mapping(body[0]['c'][1], 'typeast-params')
             duplicate = fields.keys() & values.keys()
             if duplicate:
@@ -100,8 +101,12 @@ def div_parameters(block, path, profile, *, read_fence=True):
         provided(values, path)
         classes(values, path)
         return values
-    except DiagnosticError:
-        raise
+    except DiagnosticError as error:
+        if not fence:
+            raise
+        code = 'invalid_params' if error.code == 'invalid_template' else error.code
+        raise DiagnosticError(code, f'typeast-params: {error.message}', path=path,
+                              field=error.field, hint=error.hint) from error
     except ValueError as error:
         raise DiagnosticError('invalid_params', f'typeast-params: {error}',
                               path=path, field='typeast-params') from error

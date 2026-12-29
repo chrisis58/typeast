@@ -302,6 +302,7 @@ Choose the entry point by how much of the document you have.
 | Use only the composable parser | `from typeast import RenderPipeline` and `from typeast.builtins import composable_markdown` let you create `RenderPipeline(composable_markdown)` without registering the default rules. |
 | Visit the payloads in an AST | Use `from typeast import nodes` to iterate over `nodes(tree, "Header")`. For complete nodes, import `select` from `typeast` and call `select(tree, "Header")`. |
 | Read a Markdown string | `typeast.builtins.parse_markdown(text, directory)` returns a Pandoc document and processes supported HTML. A `.compose` link stays a `Link` because the fragment reader does not load templates. |
+| Call Pandoc from a plugin | Use `from typeast import pandoc` and call `pandoc(args, source_dir, data)`. The process runs in `source_dir`. Input and output are bytes. Warnings fail the command by default. Pass `fail_on_warnings=False` to allow them. |
 | Find the scope of each node | `typeast.read_source(source, tree).select("Image, Link")` returns matches with `node`, `path` and `meta`. Omit `tree` to read the Markdown body once. Supply it to skip Pandoc. |
 | Load entry parameters only | Create `loader = ParameterLoader(defaults="defaults.yml")`, then call `source = loader.load(path)`. Omit `defaults` to check a file on its own. Read the selected profile and explicit parser from `source.profile` and `source.parser`. |
 | Load child parameters | `loader.load_child(child_path, profile=source.profile)` applies the entry’s selected profile locally. It omits entry defaults and child build queues. |
@@ -312,12 +313,13 @@ Choose the entry point by how much of the document you have.
 | Assemble a list of chapters | Return `assemble(ctx, children)` from your parser. Import `assemble` from `typeast.builtins`. It retains the children’s scopes, resources and layout. See [custom lists](compose.md#custom-lists). |
 | Inspect or edit all assembled blocks | Register a `@hook.post_parse` hook and use `ctx.ast["blocks"]`. This also works for input from other parsers. |
 
-A custom `@parser` returns a complete Pandoc document with tagged metadata. Keep `build`, `parser`, `classes` and other control fields on the template. Use `typeast inspect rules --builtins` to see which rules can consume the result.
+A custom `@parser` returns a complete Pandoc document with tagged metadata. Keep `build`, `parser`, `classes` and other control fields on the template. Use `typeast inspect renderer --builtins` to see which rules can consume the result.
 
 ## Troubleshooting
 
 | Symptom | What to check |
 | --- | --- |
+| Parameter loading fails | Check the file or package YAML in `path`. For a missing target, look at the referring `include` or `include[i]`. Profile errors identify fields such as `profiles.<name>.build.<key>`. |
 | A chapter stays a link | Use `[Title](chapter.md){.compose}`. The label helps readers of the source. Put the heading in the child. |
 | A composition is rejected | Put the link alone in a paragraph at document level or inside a Div. Leave blank lines around the link. Lists, quotes and table cells cannot host a composition. |
 | An invalid path or attribute is reported | Use a relative `.md` path without a scheme, query or fragment. Put the optional instance ID inside the braces. Only `.compose` and an optional `#id` belong there. |

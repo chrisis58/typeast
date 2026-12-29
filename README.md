@@ -27,7 +27,7 @@
 
 The body of this reading card is just `**Dune**`. A Transform rule adds “This week”, a Write rule styles it and a Layout rule puts “Book club” in the header.
 
-[Run this example](https://chrisis58.github.io/typeast/extending/architecture#reading-card) · [Explore the pipeline and extension points](https://chrisis58.github.io/typeast/extending/architecture#five-stage-pipeline) · [Selectors and rules](https://chrisis58.github.io/typeast/extending/rules)
+[Run this example](https://chrisis58.github.io/typeast/extending/architecture#reading-card) · [Explore the pipeline and extension points](https://chrisis58.github.io/typeast/extending/architecture#five-stage-pipeline) · [Renderer](https://chrisis58.github.io/typeast/extending/renderer)
 
 ## Quick start
 

@@ -192,6 +192,8 @@ class RenderPipeline:
         """Atomically add declarations. Re-registering the same rule is idempotent."""
         parsers, hooks = self.parsers.copy(), self._hooks.copy()
         inputs, rules, registry = self.input_providers.copy(), list(self.rules), self._styles.copy()
+        # Parameters are addressed by stage and name, independent of plugin and selector.
+        owners = {(r.declaration.stage, r.declaration.name): r.source for r in rules}
         registry.add(styles)
         for handler in handlers:
             if isinstance(handler, StyleSet):
@@ -202,8 +204,14 @@ class RenderPipeline:
                 if any(r.callback == handler for r in rules):
                     continue
                 rule = Registration(declaration, handler, self._plugin_source, self._plugin_order)
-                if any(r.identifier == rule.identifier for r in rules):
-                    raise ValueError(f'duplicate {declaration.stage} rule {declaration.name!r} in {rule.source}')
+                stage, name = declaration.stage, declaration.name
+                owner = owners.get((stage, name))
+                if owner is not None:
+                    sources = owner if owner == rule.source else f'{owner} and {rule.source}'
+                    raise DiagnosticError('duplicate_rule', f'duplicate {stage} rule {name!r} in {sources}',
+                                          field=f'params.{stage}.{name}',
+                                          hint='Use distinct names within each stage. Share a key to override a rule.')
+                owners[stage, name] = rule.source
                 registry.add(declaration.styles, (rule.identifier,))
                 rules.append(rule)
                 continue

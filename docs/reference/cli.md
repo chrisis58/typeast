@@ -58,7 +58,7 @@ typeast check manuscript/main.md --set build.read-only=false --json
 typeast inspect pipeline manuscript/main.md --set 'build.pre-publish=[]' --set build.output-filename=proof
 ```
 
-Extensions can [declare typed CLI flags](../extending/metadata-and-cli) for their own `params` namespace. Use `typeast publish --config pyproject.toml --help` to list available flags. Use `typeast inspect rules reading-note --json` in a combined starter to see `detail.cli`. Flags and `--set` are applied in the order written. A local parameter can override the resulting default.
+Extensions can [declare typed CLI flags](../extending/metadata-and-cli) for their own `params` namespace. Use `typeast publish --config pyproject.toml --help` to list available flags. Use `typeast inspect renderer reading-note --json` in a combined starter to see `detail.cli`. Flags and `--set` are applied in the order written. A local parameter can override the resulting default.
 
 ## Result formatting
 
@@ -164,9 +164,9 @@ You can also create a subdirectory with `typeast init my-report`. An existing di
 typeast inspect
 typeast inspect --builtins --json
 typeast inspect parsers composable-markdown
-typeast inspect rules keep-together --lang zh-CN
-typeast inspect rules section --builtins
-typeast inspect rules page-layout --json
+typeast inspect renderer keep-together --lang zh-CN
+typeast inspect renderer section --builtins
+typeast inspect renderer page-layout --json
 typeast inspect pipeline manuscript/main.md --explain "Div.keep-together" --json
 typeast inspect pipeline manuscript/main.md --final --explain "Table" --json
 typeast inspect hooks word-update
@@ -174,9 +174,9 @@ typeast inspect styles
 typeast inspect pipeline manuscript/main.md --profile draft --json
 ```
 
-Use `inspect parsers composable-markdown` for [syntax and AST examples](/builtins/composable-markdown). Use `inspect rules running-title` for [the title rule](/builtins/running-title). All three stages share one rule catalog. If a rule name is ambiguous, pass the identifier from the JSON catalog.
+Use `inspect parsers composable-markdown` for [syntax and AST examples](/builtins/composable-markdown). Use `inspect renderer running-title` for [the title rule](/builtins/running-title). The Renderer catalog covers all three stages. If stages share a name, pass the `identifier` from the JSON catalog.
 
-`--explain` takes a [selector](../extending/rules) and lists the candidates and priorities for each matching node.
+`--explain` takes a [selector](../extending/renderer) and lists the candidates and priorities for each matching node.
 
 - Named help defaults to English; pass `--lang zh-CN` (or `--lang zh`) for Simplified Chinese, or `--lang en` to switch back.
 - Pass `--builtins` to inspect built-ins without loading the current workspace's plugins (mutually exclusive with `--config`).
@@ -186,13 +186,14 @@ Use `inspect parsers composable-markdown` for [syntax and AST examples](/builtin
 | --- | --- | --- |
 | `inputs` | `INPUT`, `SUMMARY` | Built-in `git` input provider and custom `@input_provider` extensions |
 | `parsers` | `PARSER`, `SUMMARY` | Built-in `composable-markdown` (including `.compose` links) and plugin parsers |
-| `rules` | `STAGE`, `RULE`, `SELECTOR`, `SUMMARY` | Transform, Write and Layout declarations |
+| `renderer` | `STAGE`, `RENDERER`, `SELECTOR`, `SUMMARY` | Transform, Write and Layout declarations |
 | `hooks` | `STAGE`, `HOOK`, `SUMMARY` | Registered callbacks by stage (`requires_word`, `layout`, `read_only` in details) |
 | `styles` | `STYLE SET`, `STYLES`, `RULES` | Style count and associated rules or `global` |
 
 In `--json` mode:
-- `inspect --json` lists `inputs`, `parsers`, `rules`, `hooks` and `styles`.
+- `inspect --json` lists `inputs`, `parsers`, `renderer`, `hooks` and `styles`.
 - Named queries return `detail` with `kind`, `docs` (resolved package reference or `null`), `cli` (declared flags, if any), and `documentation` (Markdown help, docstring, or `""`).
+- `inspect renderer --json` lists declarations from all three stages in `renderer`. For a named query, `detail.kind` is `renderer` and `detail.stage` is `transform`, `write` or `layout`. The pipeline preview lists matches in `rules`. See the [build report](./build-report) for actual calls.
 - `inspect styles NAME --json` returns the Word style type, display name, and Python default options by style key in `detail.styles`.
 
 ### Compare the two ASTs {#inspect-final}
@@ -201,7 +202,7 @@ The default query and `check` preview rules after `post-parse`. For example, if 
 
 `--final` continues through `pre-render`, Transform and `defer`, validates the final AST and plans Write and Layout using the same target and parameter checks as a build. Plugins can perform I/O or populate caches. The engine stops before the Write and Layout handlers, `post-render`, Word and publication. It produces no DOCX or build report.
 
-The selector runs independently on each tree. Read `final_index` in `explain_post_parse` and `post_parse_index` in `explain`. Each points to the same object in the other tree, even if it changed classes and no longer matches the query. A `null` indicates a removed or new object. Matching IDs or positions alone cannot establish [state continuity](../extending/rules#node-lifetime). See the [build report](./build-report) for actual DOCX calls.
+The selector runs independently on each tree. Read `final_index` in `explain_post_parse` and `post_parse_index` in `explain`. Each points to the same object in the other tree, even if it changed classes and no longer matches the query. A `null` indicates a removed or new object. Matching IDs or positions alone cannot establish [state continuity](../extending/renderer#node-lifetime). See the [build report](./build-report) for actual DOCX calls.
 
 ### Reading the Rich views
 

@@ -1,6 +1,6 @@
 # Postprocessing & Word Automation
 
-Use [Write and Layout rules](./rules) for selected native objects and section settings. For whole-document processing, Typeast provides cross-platform DOCX byte hooks (`post-render`, `pre-publish`), optional Windows desktop Word automation and `post-publish` actions.
+Use [Write and Layout rules](./renderer) for selected native objects and section settings. For whole-document processing, Typeast provides cross-platform DOCX byte hooks (`post-render`, `pre-publish`), optional Windows desktop Word automation and `post-publish` actions.
 
 ## Byte postprocessors (`post-render` & `pre-publish`)
 

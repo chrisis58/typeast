@@ -16,9 +16,10 @@ class PackageBoundaryTests(unittest.TestCase):
         for module in ("_api", "builtins/_defaults", "engine/pipeline", "engine/extensions", "engine/validation", "engine/docx_validation",
                        "engine/pandoc_io", "engine/template", "engine/source_parameters",
                        "engine/rules", "engine/selectors", "engine/sources", "engine/scopes", "engine/tracking",
-                       "builtins/rules/pagination", "builtins/rules/tables", "workspace/cli",
+                       "builtins/renderer/pagination", "builtins/renderer/tables", "workspace/cli",
+                       "builtins/renderer/layouts", "builtins/renderer/_pages",
                        "workspace/pipeline",
-                       "builtins/rules/markdown", "builtins/hooks/git_review", "builtins/hooks/numbered_references",
+                       "builtins/renderer/markdown", "builtins/hooks/git_review", "builtins/hooks/numbered_references",
                        "builtins/parsers/composable_markdown", "builtins/parsers/markdown_reader",
                        "builtins/parsers/html_blocks", "builtins/parsers/html_images",
                        "builtins/parsers/composition", "builtins/parsers/assembly"):
@@ -53,7 +54,11 @@ class PackageBoundaryTests(unittest.TestCase):
             self.assertNotIn(f'typeast/{obsolete}', files)
         self.assertFalse(any('/renderers/' in path or path.endswith('/renderers.py') for path in files))
         self.assertIn('typeast/workspace/templates/workspace/{{cookiecutter.__slug}}/'
-                      'src/{{cookiecutter.__module}}/rules.py', files)
+                      'src/{{cookiecutter.__module}}/renderer.py', files)
+        self.assertNotIn('typeast/workspace/templates/workspace/{{cookiecutter.__slug}}/'
+                         'src/{{cookiecutter.__module}}/rules.py', files)
+        self.assertNotIn('typeast/builtins/layouts.py', files)
+        self.assertFalse(any(path.startswith('typeast/builtins/rules/') for path in files))
         self.assertNotIn('typeast/docs/markdown-parser.md', files)
         self.assertNotIn('typeast/docs/markdown-parser.zh-CN.md', files)
         self.assertIn('typeast/presets/review.yml', files)
@@ -74,7 +79,7 @@ class PackageBoundaryTests(unittest.TestCase):
                 self.assertTrue(hasattr(package, name), (package, name))
         self.assertTrue(set(typeast.__all__).isdisjoint(builtins.__all__ + workspace.__all__))
         self.assertTrue(set(workspace.__all__).isdisjoint(builtins.__all__))
-        self.assertTrue({'nodes', 'renderer', 'hook', 'RenderEngine', 'RenderPipeline', 'read_source', 'render_docx',
+        self.assertTrue({'nodes', 'pandoc', 'renderer', 'hook', 'RenderEngine', 'RenderPipeline', 'read_source', 'render_docx',
                          'from_meta', 'to_meta', 'merge_metadata'} <= set(typeast.__all__))
         self.assertEqual(set(builtins.__all__), {'assemble', 'composable_markdown', 'parse_markdown', 'compare_docx'})
         self.assertFalse(hasattr(workspace, "build"))
@@ -84,7 +89,7 @@ class PackageBoundaryTests(unittest.TestCase):
         self.assertFalse(hasattr(word, 'AppliedWordLayout'))
         self.assertEqual(workspace.AppliedWordLayout(b'data').data, b'data')
         self.assertEqual(engine.__all__, [])
-        for name in (*typeast.__all__, *builtins.__all__, 'Rule', 'Hook', 'pandoc', 'pandoc_executable'):
+        for name in (*typeast.__all__, *builtins.__all__, 'Rule', 'Hook', 'pandoc_executable'):
             self.assertFalse(hasattr(engine, name), name)
         empty = typeast.RenderPipeline()
         self.assertEqual((empty.default_parser, empty.rules, empty.parsers), (None, (), {}))

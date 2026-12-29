@@ -102,7 +102,7 @@ export default defineConfig({
               ],
             },
             {
-              text: 'Selector rules',
+              text: 'Renderer',
               items: [
                 { text: 'Running title', link: '/builtins/running-title' },
                 { text: 'Independent sections', link: '/builtins/section' },
@@ -129,7 +129,7 @@ export default defineConfig({
               text: 'Extension Development',
               items: [
                 { text: 'Rendering Pipeline & Architecture', link: '/extending/architecture' },
-                { text: 'Selectors and Rules', link: '/extending/rules' },
+                { text: 'Renderer', link: '/extending/renderer' },
                 { text: 'Build a Plugin (Tutorial)', link: '/extending/plugin-tutorial' },
                 { text: 'Metadata & CLI Options', link: '/extending/metadata-and-cli' },
                 { text: 'Lifecycle Hooks, Styles & Packaging', link: '/extending/lifecycle-and-hooks' },
@@ -206,7 +206,7 @@ export default defineConfig({
               ],
             },
             {
-              text: '选择器规则',
+              text: '渲染器',
               items: [
                 { text: '页眉标题', link: '/zh-CN/builtins/running-title' },
                 { text: '独立分节', link: '/zh-CN/builtins/section' },
@@ -233,7 +233,7 @@ export default defineConfig({
               text: '扩展开发',
               items: [
                 { text: '渲染管线与核心架构', link: '/zh-CN/extending/architecture' },
-                { text: '选择器与规则', link: '/zh-CN/extending/rules' },
+                { text: '渲染器 Renderer', link: '/zh-CN/extending/renderer' },
                 { text: '从零开发插件', link: '/zh-CN/extending/plugin-tutorial' },
                 { text: '元数据与命令行参数', link: '/zh-CN/extending/metadata-and-cli' },
                 { text: '生命周期 Hook、样式集与打包', link: '/zh-CN/extending/lifecycle-and-hooks' },

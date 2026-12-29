@@ -5,9 +5,9 @@ from . import composable_markdown
 from .hooks.blank_compact import blank_compact
 from .hooks.numbered_references import numbered_references
 from .hooks.svg_rasterize import svg_rasterize
-from .layouts import page_defaults, page_layout, validate_page_defaults
 from .parsers.composition import COMPOSABLE_MARKDOWN as DEFAULT_PARSER
-from .rules import keep_together, running_header, section, table_header
+from .renderer import (keep_together, page_defaults, page_layout, running_header, section,
+                       table_header, validate_page_defaults)
 
 
 def register_render_extensions(engine: RenderPipeline) -> None:

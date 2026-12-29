@@ -119,18 +119,18 @@ def _detail(engine, kind, name):
                     **_implementation(callback))
     if kind == 'parsers' and name in engine.parsers:
         return dict(kind='parser', **_parser(engine, name, detail=True))
-    if kind == 'rules':
+    if kind == 'renderer':
         matches = [r for r in engine.rules if name in (r.declaration.name, r.identifier)]
         if len(matches) > 1:
             ids = ', '.join(r.identifier for r in matches)
             raise DiagnosticError('ambiguous_rule', f'Use a qualified rule name: {ids}', field='rule')
         if matches:
-            return dict(kind='rule', **_rule(matches[0], detail=True))
+            return dict(kind='renderer', **_rule(matches[0], detail=True))
     if kind == 'hooks' and name in engine._hooks:
         return dict(kind='hook', **_hook(engine, engine._hooks[name], detail=True))
     if kind == 'styles' and name in engine._styles.groups:
         return dict(kind='style_set', **_style_set(engine, name, detail=True))
-    item = {'inputs': 'input', 'parsers': 'parser', 'rules': 'rule', 'hooks': 'hook', 'styles': 'style_set'}[kind]
+    item = {'inputs': 'input', 'parsers': 'parser', 'renderer': 'rule', 'hooks': 'hook', 'styles': 'style_set'}[kind]
     label = item.replace('_', ' ')
     raise DiagnosticError(f'unknown_{item}', f'Unknown {label}: {name!r}', field=item,
                           path=engine.config_path, hint=f'List registered names with typeast inspect {kind}.')
@@ -158,8 +158,8 @@ def inspect_extensions(kind=None, *, name=None, config=None, builtins=False, com
     """
     if lang not in ('en', 'zh', 'zh-CN'):
         raise ValueError('Expected documentation language en, zh-CN or zh')
-    if kind not in (None, 'inputs', 'parsers', 'rules', 'hooks', 'styles') or (kind is None and name is not None):
-        raise ValueError('Expected parsers, rules, hooks or styles for extension details')
+    if kind not in (None, 'inputs', 'parsers', 'renderer', 'hooks', 'styles') or (kind is None and name is not None):
+        raise ValueError('Expected inputs, parsers, renderer, hooks or styles for extension details')
     if builtins and config is not None:
         raise ValueError('Choose either --builtins or --config')
     engine = extension_registry(Path.cwd(), config=config, builtins=builtins)
@@ -167,10 +167,11 @@ def inspect_extensions(kind=None, *, name=None, config=None, builtins=False, com
     result = {'config': str(path) if path else None}
     if name is not None:
         detail = _detail(engine, kind, name)
+        namespace = detail['stage'] if kind == 'renderer' else detail['kind']
         options = {flag: dict(path=bound.path, type=bound.option.type.__name__,
                               choices=list(bound.option.choices), metavar=bound.option.metavar, help=bound.option.help)
                    for flag, bound in engine.cli_options.items()
-                   if bound.kind == (detail['stage'] if kind == 'rules' else detail['kind']) and bound.name == detail['name']}
+                   if bound.kind == namespace and bound.name == detail['name']}
         if options:
             detail['cli'] = options
         if detail.get('docs'):
@@ -182,15 +183,15 @@ def inspect_extensions(kind=None, *, name=None, config=None, builtins=False, com
                             for _, handler in sorted(engine.input_providers.items())]
     if kind in (None, 'parsers'):
         result['parsers'] = [_parser(engine, name) for name in sorted(engine.parsers)]
-    if kind in (None, 'rules'):
-        result['rules'] = [_rule(rule) for rule in engine.rules]
+    if kind in (None, 'renderer'):
+        result['renderer'] = [_rule(rule) for rule in engine.rules]
     if kind in (None, 'hooks'):
         result['hooks'] = [_hook(engine, step) for stage in HOOK_KINDS
                            for _, step in sorted(engine._hooks.items()) if step.stage == stage]
     if kind in (None, 'styles'):
         result['styles'] = [_style_set(engine, key) for key in sorted(engine._styles.groups)]
     if kind is None and compact:
-        for group in ('inputs', 'parsers', 'rules', 'hooks', 'styles'):
+        for group in ('inputs', 'parsers', 'renderer', 'hooks', 'styles'):
             result[group] = [{key: item[key] for key in ('name', 'summary', 'stage', 'selector', 'key', 'plugin', 'identifier') if key in item}
                              for item in result[group]]
     return result
@@ -428,9 +429,9 @@ def _print_catalog(kind, result):
         _print_table(('PARSER', 'SUMMARY'), [(i['name'], i['summary'] or '-') for i in result['parsers']])
         if kind is None:
             print()
-    if kind in (None, 'rules'):
-        rows = [(i['stage'], i['name'], i['selector'], i['summary'] or '-') for i in result['rules']]
-        _print_table(('STAGE', 'RULE', 'SELECTOR', 'SUMMARY'), rows)
+    if kind in (None, 'renderer'):
+        rows = [(i['stage'], i['name'], i['selector'], i['summary'] or '-') for i in result['renderer']]
+        _print_table(('STAGE', 'RENDERER', 'SELECTOR', 'SUMMARY'), rows)
     if kind in (None, 'hooks'):
         if kind is None:
             print()
@@ -461,7 +462,7 @@ def format_inspection(kind, result):
     if kind != 'pipeline':
         _print_catalog(kind, result)
         if kind is None:
-            print('\nDetails  typeast inspect inputs NAME  |  typeast inspect parsers NAME  |  typeast inspect rules NAME  |  typeast inspect hooks NAME  |  typeast inspect styles NAME')
+            print('\nDetails  typeast inspect inputs NAME  |  typeast inspect parsers NAME  |  typeast inspect renderer NAME  |  typeast inspect hooks NAME  |  typeast inspect styles NAME')
         return
     print(f"{result['source']} -> {result['output']}")
     print("parser  " + result["parser"])

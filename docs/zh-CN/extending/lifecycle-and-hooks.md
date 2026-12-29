@@ -1,6 +1,6 @@
 # 生命周期 Hook、样式集与打包
 
-本页介绍注册、解析器、生命周期 Hook、样式和帮助资源。Transform、Write 和 Layout 的匹配与执行见[选择器与规则](./rules)。
+本页介绍注册、解析器、生命周期 Hook、样式和帮助资源。Transform、Write 和 Layout 的匹配与执行见[渲染器](./renderer)。
 
 各阶段的回调上下文均提供 `ctx.meta`（`get`、`param`、`inject`）。命令行选项、值的提供与嵌套作用域见[元数据与命令行参数](./metadata-and-cli)。
 
@@ -14,7 +14,7 @@ engine.register(my_parser, my_transform, my_write, my_layout, my_hook)
 
 - 可以使用函数或插件实例上的绑定方法，通过构造函数传入共享设置。
 - [类型标注](../reference/python-api#extension-typing)可按需使用。为回调参数标注对应阶段的上下文类型，如 `ParserContext` 或 `PostParseContext`。对于实例方法，上下文参数跟在 `self` 后面。
-- 注册失败会回滚整批注册。同一个插件内避免重名，样式键也应保持唯一。
+- 注册失败会回滚整批注册。同一阶段内，所有插件的规则名称必须唯一。样式键也应保持唯一。
 - 建议为扩展名、`ctx.state` 键名与 `StyleSet` 名称统一加插件前缀（如 `acme.body`、`acme-check`）。
 - 保持模块导入、插件构造及 `pre-parse` / `post-parse` 轻量无副作用——`typeast inspect` 与 `typeast check` 会调用它们。
 
@@ -103,7 +103,7 @@ Typeast 校验解析结果、每次 AST Hook 执行后的文档、Transform 返�
 跨章引用可以在 Transform 规则中通过 `ctx.defer(callback)` 登记无参回调。遍历结束后，引擎按登记顺序执行，再校验最终 AST 并匹配 Write 规则。
 
 - 延迟回调内部不可继续登记新回调。
-- 即使节点已被替换，登记的回调仍会运行。闭包中的 `ctx.local` 属于原节点。[节点生命周期](./rules#node-lifetime)说明移动、复制和删除的区别。
+- 即使节点已被替换，登记的回调仍会运行。闭包中的 `ctx.local` 属于原节点。[节点生命周期](./renderer#node-lifetime)说明移动、复制和删除的区别。
 - 失败时报告 `stage="defer"` 和登记回调的规则。回调没有指定来源时，使用登记位置的路径。详见 `engine.trace.rules` 和[构建报告](../reference/build-report)。
 
 #### 定位延迟回调的错误 {#rule-origin}
@@ -252,4 +252,4 @@ def format_callout(ctx):
 my_plugin = ["docs/*.md", "presets/**/*.yml", "assets/*"]
 ```
 
-在独立环境安装插件 wheel，检查 `typeast inspect rules callout --json` 的 `detail.documentation`，确认帮助文件已随包分发。
+在独立环境安装插件 wheel，检查 `typeast inspect renderer callout --json` 的 `detail.documentation`，确认帮助文件已随包分发。

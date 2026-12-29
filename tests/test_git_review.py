@@ -307,6 +307,23 @@ class GitReviewTests(unittest.TestCase):
         self.assertIn('git:' + old, text)
         self.assertNotIn('typeast-git-', text)
 
+    def test_bad_yaml_in_snapshot_and_review_names_the_same_relative_file(self):
+        from typeast.workspace import check
+
+        self.write('defaults.yml', 'include: settings/body.yml\n')
+        self.write('settings/body.yml', 'invalid: [\n')
+        revision = self.commit()
+        with self.assertRaises(DiagnosticError) as selected:
+            check(self.source, input='git:' + revision)
+        with self.assertRaises(DiagnosticError) as baseline:
+            publish(self.source, input='git:' + self.base, overrides=review_params(base=revision))
+        for caught in (selected, baseline):
+            error = caught.exception
+            self.assertEqual((error.code, error.path), ('invalid_template', 'settings/body.yml'))
+            self.assertEqual(error.input['identity'], revision)
+            self.assertNotIn('typeast-git-', json.dumps(error.as_dict()))
+        self.assertEqual(baseline.exception.input['role'], 'baseline')
+
     def test_snapshot_diagnostics_cover_config_entry_cycle_and_unresolved_revisions(self):
         from typeast.workspace import check
         original = self.source.read_bytes()
@@ -378,6 +395,10 @@ class GitReviewTests(unittest.TestCase):
         progress = Mock()
         output = publish(self.source, input='git:HEAD', progress=progress, skip_hooks={'git-review'})
         report = json.loads(output.with_suffix('.build.json').read_bytes())
+        fields = list(report)
+        self.assertLess(fields.index('stage_timings_seconds'), fields.index('input'))
+        self.assertLess(fields.index('input'), fields.index('warnings'))
+        self.assertLess(fields.index('warnings'), fields.index('timings_seconds'))
         warning, = report['warnings']
         self.assertEqual(warning['input'], {'provider': 'git', 'identity': revision})
         self.assertEqual(warning['path'], 'manuscripts/layout.md')

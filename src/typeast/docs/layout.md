@@ -83,7 +83,7 @@ A pure function can compute `writes` from the local parameters. Preview and rend
 
 On one scope chain, matching paths or parent and child paths trigger `layout_conflict`. For example, `header` conflicts with `header.style`, while `header.content` and `header.style` can coexist. Sibling scopes are independent. Depending on settings, `page-layout` declares `header.content`, `header.style`, `footer` and `page-numbering`. Undeclared writes bypass static checks. Declarations do not restrict native object access.
 
-Use `typeast inspect rules page-layout` to see declared paths or `dynamic`. Run `typeast inspect pipeline entry.md --explain .page-layout --json` to see preflight matches and layout targets.
+Use `typeast inspect renderer page-layout` to see declared paths or `dynamic`. Run `typeast inspect pipeline entry.md --explain .page-layout --json` to see preflight matches and layout targets.
 
 ## Sections and page breaks
 
@@ -122,6 +122,6 @@ Register both functions with `engine.register(label, chapter_header)` in a plugi
 
 ## Build report
 
-The `rules` array records Transform and Write invocations. The `layouts` array groups Layout calls by matched scope. Each record lists the source, physical sections, total callback time and nonempty per-section reports. For a physical index `i`, read `record.get("section_ids", {}).get(str(i), i)` to find the logical scope ID. On failure the record also includes `failed_section` and `error`.
+The build report lists Transform and Write calls in `renderer.transform` and `renderer.write`. The `renderer.layout` array groups Layout calls by matched scope. Each record lists the source, physical sections, total callback time and nonempty per-section reports. For a physical index `i`, read `record.get("section_ids", {}).get(str(i), i)` to find the logical scope ID. On failure the record also includes `failed_section` and `error`.
 
 If a Transform changes a container or its classes, run `typeast inspect pipeline entry.md --final --explain .page-layout --json`. It runs AST callbacks and layout parameter checks. The `sections` list describes surviving marks. The `layouts` list describes planned scopes and write targets. Physical sections are determined after DOCX conversion. Layout can read `ctx.local` values set by Transform and Write on the same object. Layout calls on the same object share that dictionary across physical sections. After a move, the new position determines ancestry and section membership.

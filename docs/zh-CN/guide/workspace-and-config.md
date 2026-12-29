@@ -20,7 +20,7 @@ Typeast 将排版样式、构建队列与章节正文彻底分离：在根目录
 - **独立插件**：不生成原稿目录，用以下命令检查注册并运行隔离测试：
 
 ```sh
-typeast inspect rules reading-note
+typeast inspect renderer reading-note
 python -m unittest discover -s tests -v
 ```
 
@@ -118,7 +118,7 @@ factory = "typeast_my_report_plugin::Plugin"
 path = "src"
 ```
 
-`path` 必须位于工作区内，包内使用相对导入，例如 `from .rules import add_label`。省略 `path` 可加载已安装的包。每个插件通过 `install(engine)` 注册规则。针对同一个键，选择器优先级相同时，后加载的插件胜出。详见[选择器与规则](../extending/rules)。
+`path` 必须位于工作区内，包内使用相对导入，例如 `from .renderer import add_label`。省略 `path` 可加载已安装的包。每个插件通过 `install(engine)` 注册规则。针对同一个键，选择器优先级相同时，后加载的插件胜出。详见[渲染器](../extending/renderer)。
 
 ### 指定目标模板 {#template-path}
 

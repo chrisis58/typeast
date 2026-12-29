@@ -1,6 +1,6 @@
-# Selectors and rules
+# Renderer
 
-A plugin registers a collection of rules. Each rule combines a selector, an execution stage and a Python function. The same document can use all the built-in rules and several workspace plugins. An ordinary paragraph does not need a matching rule for Pandoc to write it.
+The Renderer organizes rendering into Transform, Write and Layout stages. A plugin can register several rules in each stage. Each rule pairs a selector with a Python callback. Pandoc can still write an ordinary paragraph when no rule matches it.
 
 Use `from typeast import renderer` to declare rules. `@renderer.transform` operates on the AST, `@renderer.write` edits matching Word objects, and `@renderer.layout` configures complete sections. For a whole-document step, choose a [lifecycle hook](../reference/python-api#decorators).
 
@@ -190,6 +190,8 @@ def report_count(ctx: WriteContext) -> None:
 
 ## Resolve competing rules
 
+The rule’s `name` selects its [parameter namespace](./metadata-and-cli#rule-names). A name must be unique within its stage across all loaded plugins and built-ins, even for different selectors, `when` values or keys. Registering the same callback twice has no effect. Transform and Write may both use `note` because they read `params.transform.note` and `params.write.note`. Two different callbacks with the same name in one stage fail registration with `duplicate_rule`.
+
 A rule with no explicit `key` is independent by default. To replace a built-in operation, use its key on a more appropriate selector. Resolution is per **node, stage, enter or leave event, and key**.
 
 1. Workspace rules take precedence over built-ins for the same key.
@@ -199,8 +201,8 @@ A rule with no explicit `key` is independent by default. To replace a built-in o
 Distinct keys compose in registration order. Use a common key to express alternatives. Use separate keys for independent edits. Layout write targets add another check across nested scopes.
 
 ```sh
-typeast inspect rules
-typeast inspect rules keep-together
+typeast inspect renderer
+typeast inspect renderer keep-together
 typeast inspect pipeline manuscript/main.md --explain "Div.keep-together" --json
 typeast inspect pipeline manuscript/main.md --final --explain "Div.note" --json
 ```

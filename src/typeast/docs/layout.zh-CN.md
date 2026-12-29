@@ -83,7 +83,7 @@ Transform、Write 或 Layout 回调失败时，Typeast 自动在诊断的 `origi
 
 同一作用域链中，写入相同区域或其父子路径会触发 `layout_conflict`。例如 `header` 与 `header.style` 冲突，`header.content` 与 `header.style` 可以组合。兄弟作用域互不影响。`page-layout` 按配置声明 `header.content`、`header.style`、`footer` 和 `page-numbering`。不声明 `writes` 的回调无法参与静态冲突检查。这个约定不限制原生对象的访问权限。
 
-`typeast inspect rules page-layout` 显示声明的写入路径或 `dynamic`。用 `typeast inspect pipeline entry.md --explain .page-layout --json` 检查预检命中情况和布局写入目标。
+`typeast inspect renderer page-layout` 显示声明的写入路径或 `dynamic`。用 `typeast inspect pipeline entry.md --explain .page-layout --json` 检查预检命中情况和布局写入目标。
 
 ## 分节与分页
 
@@ -122,6 +122,6 @@ def chapter_header(ctx: LayoutContext) -> None:
 
 ## 构建报告
 
-`rules` 数组记录每次 Transform 和 Write 调用，`layouts` 数组按匹配的作用域汇总 Layout 调用。记录包含来源文件、物理节序号、回调总耗时和非空的逐节报告。物理节 `i` 对应的逻辑节 ID 用 `record.get("section_ids", {}).get(str(i), i)` 读取。失败记录还包含 `failed_section` 和 `error`。
+构建报告用 `renderer.transform` 和 `renderer.write` 分别记录 Transform 和 Write 调用。`renderer.layout` 按匹配的作用域汇总 Layout 调用。记录包含来源文件、物理节序号、回调总耗时和非空的逐节报告。物理节 `i` 对应的逻辑节 ID 用 `record.get("section_ids", {}).get(str(i), i)` 读取。失败记录还包含 `failed_section` 和 `error`。
 
 如果 Transform 调整了容器或类名，用 `typeast inspect pipeline entry.md --final --explain .page-layout --json` 检查最终 AST。查询会执行 AST 回调和布局参数检查，`sections` 列出保留的分节标记，`layouts` 列出布局作用域及写入目标。实际物理节在生成 DOCX 后确定。Layout 可以读取同一节点上 Transform 和 Write 留下的 `ctx.local`。同一节点上的 Layout 跨物理节调用时共用这个字典。移动节点后，祖先与所属节按新位置确定。

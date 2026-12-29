@@ -27,7 +27,7 @@
 
 读书卡片的正文只有 `**沙丘**`。Transform 规则加上“本周共读”，Write 规则设置提示语样式，Layout 规则将“读书会”写入页眉。
 
-[运行示例](https://chrisis58.github.io/typeast/zh-CN/extending/architecture#reading-card) · [查看管线与扩展点](https://chrisis58.github.io/typeast/zh-CN/extending/architecture#five-stage-pipeline) · [选择器与规则](https://chrisis58.github.io/typeast/zh-CN/extending/rules)
+[运行示例](https://chrisis58.github.io/typeast/zh-CN/extending/architecture#reading-card) · [查看管线与扩展点](https://chrisis58.github.io/typeast/zh-CN/extending/architecture#five-stage-pipeline) · [渲染器](https://chrisis58.github.io/typeast/zh-CN/extending/renderer)
 
 ## 快速开始
 

@@ -46,6 +46,13 @@ class PublishLifecycleTests(unittest.TestCase):
         return patch('typeast.workspace.pipeline.load_callable', return_value=lambda root, options:
                      SimpleNamespace(install=lambda engine: engine.register(*handlers)))
 
+    def assert_report_order(self, report):
+        keys = list(report)
+        summary = ['status', 'source', 'output', 'build_profile', 'elapsed_seconds', 'generated_utc',
+                   'bytes', 'output_read_only', 'word_toc_update', 'word_navigation', 'stage_timings_seconds']
+        self.assertEqual(keys[:len(summary)], summary)
+        self.assertEqual(keys[-6:], ['timings_seconds', 'word_export', 'style_sets', 'parsers', 'hooks', 'renderer'])
+
     def test_clean_skips_publication_in_another_process(self):
         self.write_template('build: {post-publish: [pause]}')
 
@@ -176,6 +183,7 @@ class PublishLifecycleTests(unittest.TestCase):
             default = publish(self.source, profile='draft', skip_hooks={'git-review'})
             self.assertFalse((self.output.parent / 'intermediate').exists())
             default_report = json.loads(default.with_suffix('.build.json').read_text(encoding='utf-8'))
+            self.assert_report_order(default_report)
             self.assertNotIn('intermediate_output', default_report)
 
             existing = self.output.parent / 'intermediate' / 'Named.docx'
@@ -188,6 +196,7 @@ class PublishLifecycleTests(unittest.TestCase):
             self.assertIn(f'DOCX: {final}', stdout.getvalue())
 
         report = json.loads(final.with_suffix('.build.json').read_text(encoding='utf-8'))
+        self.assert_report_order(report)
         retained = Path(report['intermediate_output'])
         self.assertEqual(retained, existing.with_stem('Named-1'))
         self.assertEqual(existing.read_bytes(), b'previous intermediate')
@@ -300,11 +309,17 @@ class PublishLifecycleTests(unittest.TestCase):
         self.assertEqual([snapshot['status'] for snapshot in calls], ['running', 'running'])
         self.assertEqual(calls[0]['word_navigation'], 'not-run')
         report = json.loads(path.with_suffix('.build.json').read_bytes())
+        self.assert_report_order(calls[0])
+        self.assert_report_order(report)
+        self.assertNotIn('post_publish', calls[0])
+        self.assertEqual([key for key in report if key != 'post_publish'], list(calls[0]))
         self.assertEqual((report['status'], report['elapsed_seconds']), ('completed', 6))
         self.assertEqual(calls[0]['stage_timings_seconds']['PUBLISH'], 0)
         self.assertEqual(report['stage_timings_seconds']['PUBLISH'], 6)
         self.assertEqual(report['timings_seconds']['Post-publish: check-links'], 6)
-        self.assertEqual([step['check-links']['elapsed_seconds'] for step in report['hooks']['post-publish']], [2, 4])
+        records = report['hooks']['post-publish']
+        self.assertEqual([step['check-links']['elapsed_seconds'] for step in records], [2, 4])
+        self.assertEqual(list(records[0]['check-links']['report']), ['word_navigation', 'links'])
         self.assertEqual((report['word_toc_update'], report['word_navigation']), ('not-applicable', 'passed'))
         self.assertIn('Complete in 6.0s', progress.call_args.args[0])
         event = progress.on_progress_event.call_args.args[0]
@@ -370,6 +385,8 @@ class PublishLifecycleTests(unittest.TestCase):
               self.assertRaisesRegex(DiagnosticError, 'missing bookmark')):
             publish(self.source, progress=progress)
         report = json.loads(self.output.with_suffix('.build.json').read_bytes())
+        self.assert_report_order(report)
+        self.assertLess(list(report).index('post_publish'), list(report).index('timings_seconds'))
         self.assertEqual((report['status'], report['elapsed_seconds']), ('failed', 4))
         self.assertEqual(report['word_navigation'], 'failed')
         self.assertEqual(report['stage_timings_seconds']['PUBLISH'], 4)

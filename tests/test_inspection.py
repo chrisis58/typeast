@@ -65,7 +65,7 @@ class InspectionTests(unittest.TestCase):
         source.write_text('Example', encoding='utf-8')
         for module, args, literal, status in [
             ('typeast', ['inspect', 'parsers', 'composable-markdown', '--builtins', '--lang', 'zh-CN'], '解析器', 0),
-            ('typeast', ['inspect', 'rules', 'running-title', '--builtins', '--lang', 'zh-CN'], '页眉标题', 0),
+            ('typeast', ['inspect', 'renderer', 'running-title', '--builtins', '--lang', 'zh-CN'], '页眉标题', 0),
             ('typeast', ['check', str(source)], '章节', 0),
             ('typeast', ['inspect', 'hooks', '未知步骤', '--builtins'], '未知步骤', 1),
             ('typeast', ['check', str(source), '--profile', '未定义'], '未定义', 1),
@@ -83,25 +83,25 @@ class InspectionTests(unittest.TestCase):
             (['parsers', 'composable-markdown'], 'composable-markdown.md', '# Composable Markdown parser'),
             (['parsers', 'composable-markdown', '--lang', 'zh-CN'], 'composable-markdown.zh-CN.md', '# Composable Markdown 解析器'),
             (['--lang', 'zh', 'parsers', 'composable-markdown'], 'composable-markdown.zh-CN.md', '# Composable Markdown 解析器'),
-            (['rules', 'running-title'], 'running-title.md', '# Running title'),
-            (['--lang', 'zh-CN', 'rules', 'running-title'], 'running-title.zh-CN.md', '# 页眉标题'),
-            (['rules', 'running-title', '--lang', 'zh'], 'running-title.zh-CN.md', '# 页眉标题'),
-            (['rules', 'running-title', '--lang', 'en'], 'running-title.md', '# Running title'),
+            (['renderer', 'running-title'], 'running-title.md', '# Running title'),
+            (['--lang', 'zh-CN', 'renderer', 'running-title'], 'running-title.zh-CN.md', '# 页眉标题'),
+            (['renderer', 'running-title', '--lang', 'zh'], 'running-title.zh-CN.md', '# 页眉标题'),
+            (['renderer', 'running-title', '--lang', 'en'], 'running-title.md', '# Running title'),
         ]:
             with self.subTest(args=args):
                 detail = self.query('inspect', '--builtins', *args)['detail']
                 self.assertEqual(detail['docs'], 'typeast::docs/' + topic)
                 self.assertTrue(detail['documentation'].startswith(title + '\n'))
         with self.assertRaisesRegex(ValueError, 'language'):
-            inspect_extensions('rules', name='markdown', builtins=True, lang='unknown')
+            inspect_extensions('renderer', name='markdown', builtins=True, lang='unknown')
 
     def test_offline_help_uses_the_public_import_paths(self):
         for lang in ('en', 'zh-CN'):
             for kind, name, imports in (
-                ('parsers', 'composable-markdown', ('from typeast import nodes',
+                ('parsers', 'composable-markdown', ('from typeast import nodes', 'from typeast import pandoc',
                                                      'from typeast.builtins import composable_markdown')),
-                ('rules', 'section', ('@renderer.transform(',)),
-                ('rules', 'page-layout', ('@renderer.layout(',)),
+                ('renderer', 'section', ('@renderer.transform(',)),
+                ('renderer', 'page-layout', ('@renderer.layout(',)),
                 ('hooks', 'blank-compact', ('@hook.post_parse(',)),
                 ('hooks', 'git-review', ('from typeast.builtins import compare_docx',)),
                 ('hooks', 'word-update', ('from typeast.workspace import AppliedWordLayout',)),
@@ -112,7 +112,7 @@ class InspectionTests(unittest.TestCase):
                         self.assertIn(statement, detail['documentation'])
 
     def test_all_builtin_help_topics_have_chinese_translations(self):
-        for kind in ('parsers', 'rules', 'hooks'):
+        for kind in ('parsers', 'renderer', 'hooks'):
             for item in inspect_extensions(kind, builtins=True)[kind]:
                 with self.subTest(kind=kind, name=item['name']):
                     detail = inspect_extensions(kind, name=item['name'], builtins=True, lang='zh-CN')['detail']
@@ -132,12 +132,12 @@ class InspectionTests(unittest.TestCase):
         for lang in ('en', 'zh-CN'):
             for name in ('composable-markdown', 'running-title', 'section', 'keep-together', 'table-header', 'page-layout'):
                 with self.subTest(lang=lang, name=name):
-                    kind = 'parsers' if name == 'composable-markdown' else 'rules'
+                    kind = 'parsers' if name == 'composable-markdown' else 'renderer'
                     detail = inspect_extensions(kind, name=name, builtins=True, lang=lang)['detail']
                     text = detail['documentation']
                     self.assertIn('--final', text)
                     self.assertIn('--explain', text)
-                    if kind == 'rules':
+                    if kind == 'renderer':
                         self.assertIn('ctx.local', text)
                     if name in ('composable-markdown', 'page-layout'):
                         self.assertIn('engine.validate_parameters(source)', text)
@@ -169,17 +169,34 @@ class InspectionTests(unittest.TestCase):
         guide.parent.mkdir()
         guide.write_text('# Custom help', encoding='utf-8')
         with patch('typeast.workspace.inspection.resources.files', return_value=self.root):
-            detail = self.query('inspect', 'rules', 'running-title', '--builtins', '--lang', 'zh-CN')['detail']
+            detail = self.query('inspect', 'renderer', 'running-title', '--builtins', '--lang', 'zh-CN')['detail']
         self.assertEqual(detail['docs'], 'typeast::docs/running-title.md')
         self.assertEqual(detail['documentation'], '# Custom help')
 
+    def test_only_renderer_addresses_the_catalog(self):
+        with self.assertRaisesRegex(ValueError, 'renderer'):
+            inspect_extensions('rules', builtins=True)
+        with redirect_stderr(StringIO()) as err, self.assertRaises(SystemExit) as caught:
+            main(['inspect', 'rules', '--builtins'])
+        self.assertEqual(caught.exception.code, 2)
+        self.assertIn('renderer', err.getvalue())
+        for group in ((), ('renderer',)):
+            result = self.query('inspect', *group, '--builtins')
+            self.assertNotIn('rules', result)
+            self.assertEqual({r['stage'] for r in result['renderer']}, {'transform', 'write', 'layout'})
+        for name in ('section', 'keep-together', 'page-layout'):
+            result = self.query('inspect', 'renderer', name, '--builtins')
+            self.assertEqual(result['command'], 'inspect renderer')
+            self.assertEqual(result['detail']['kind'], 'renderer')
+            self.assertTrue(result['detail']['source'].startswith('typeast.builtins.renderer.'))
+
     def test_builtin_catalog_and_installed_cli(self):
-        result = self.query('inspect', 'rules', '--builtins')
+        result = self.query('inspect', 'renderer', '--builtins')
         self.assertIsNone(result['config'])
-        self.assertEqual({r['name'] for r in result['rules']},
+        self.assertEqual({r['name'] for r in result['renderer']},
                          {'page-layout', 'page-defaults', 'running-title', 'section', 'keep-together', 'table-header'})
         self.assertNotIn('aliases', result)
-        args = [sys.executable, '-I', '-m', 'typeast', 'inspect', 'rules', '--json']
+        args = [sys.executable, '-I', '-m', 'typeast', 'inspect', 'renderer', '--json']
         self.assertEqual(json.loads(subprocess.check_output(args, cwd=self.root.parent)), result)
         hooks = self.query('inspect', 'hooks', '--builtins')['hooks']
         update = next(h for h in hooks if h['name'] == 'word-update')
@@ -189,7 +206,7 @@ class InspectionTests(unittest.TestCase):
     def test_overview_details_and_lookup_errors(self):
         result = self.query('inspect', '--builtins')
         self.assertEqual(result['command'], 'inspect')
-        markdown = next(i for i in result['rules'] if i['name'] == 'running-title')
+        markdown = next(i for i in result['renderer'] if i['name'] == 'running-title')
         self.assertEqual(set(markdown), {'name', 'summary', 'selector', 'stage', 'key', 'plugin', 'identifier'})
         self.assertTrue(markdown['summary'])
         self.assertTrue(all(item['summary'] for item in result['hooks']))
@@ -200,7 +217,7 @@ class InspectionTests(unittest.TestCase):
         detail = self.query('inspect', '--builtins', 'parsers', 'composable-markdown')['detail']
         self.assertEqual(detail['docs'], 'typeast::docs/composable-markdown.md')
         self.assertIn('{.compose}', detail['documentation'])
-        rule = self.query('inspect', '--builtins', 'rules', 'running-title')['detail']
+        rule = self.query('inspect', '--builtins', 'renderer', 'running-title')['detail']
         self.assertEqual(rule['docs'], 'typeast::docs/running-title.md')
         self.assertIn('ctx.section.export', rule['documentation'])
         self.assertIn('(composable-markdown.md)', rule['documentation'])
@@ -208,7 +225,7 @@ class InspectionTests(unittest.TestCase):
         word_update = self.query('inspect', 'hooks', 'word-update', '--builtins')['detail']
         self.assertEqual(word_update['stage'], 'pre-publish')
         self.assertTrue(word_update['requires_word'])
-        for group, code in [('rules', 'unknown_rule'), ('hooks', 'unknown_hook')]:
+        for group, code in [('renderer', 'unknown_rule'), ('hooks', 'unknown_hook')]:
             error = self.query('inspect', group, 'missing', '--builtins', ok=False)
             self.assertEqual(error['code'], code)
             self.assertIsNone(error['path'])
@@ -230,7 +247,7 @@ class InspectionTests(unittest.TestCase):
         (package / 'guide.md').write_text('# Note', encoding='utf-8')
         (package / 'guide.zh-CN.md').write_text('# 提示', encoding='utf-8')
         for lang, title in [('en', '# Note'), ('zh-CN', '# 提示')]:
-            detail = inspect_extensions('rules', name='note', config=self.config, lang=lang)['detail']
+            detail = inspect_extensions('renderer', name='note', config=self.config, lang=lang)['detail']
             self.assertEqual(detail['source'], 'notes.plugin.note')
             self.assertEqual(detail['documentation'], title)
 
@@ -253,14 +270,14 @@ class InspectionTests(unittest.TestCase):
         with patch('typeast.workspace.pipeline.load_callable', return_value=lambda root, options: Plugin()):
             with patch('typeast.workspace.inspection.resources.files', side_effect=AssertionError('eager read')):
                 self.query('inspect', *config)
-                for group in ('rules', 'hooks'):
+                for group in ('renderer', 'hooks'):
                     catalog = self.query('inspect', group, *config)
                     self.assertNotIn('documentation', json.dumps(catalog))
                 with redirect_stdout(StringIO()) as stdout:
-                    main(['inspect', 'rules', *config])
+                    main(['inspect', 'renderer', *config])
                 self.assertIn('Render an aside.', stdout.getvalue())
                 self.assertNotIn('# Running title', stdout.getvalue())
-            for group, name in [('rules', 'aside'), ('hooks', 'prepare')]:
+            for group, name in [('renderer', 'aside'), ('hooks', 'prepare')]:
                 item = self.query('inspect', group, name, *config)['detail']
                 self.assertEqual(item['docs'], reference)
                 self.assertIn('# Running title', item['documentation'])
@@ -270,7 +287,7 @@ class InspectionTests(unittest.TestCase):
                 if name == 'prepare':
                     self.assertEqual(item['summary'], 'Prepare input.')
             with redirect_stdout(StringIO()) as stdout:
-                main(['inspect', 'rules', 'aside', *config])
+                main(['inspect', 'renderer', 'aside', *config])
             self.assertIn(reference, stdout.getvalue())
             self.assertIn('# Running title', stdout.getvalue())
 
@@ -288,8 +305,8 @@ class InspectionTests(unittest.TestCase):
         self.source.write_text('---\nclasses: [local]\n---\nExample', encoding='utf-8')
         with patch('typeast.workspace.pipeline.load_callable', return_value=lambda root, options: plugin):
             self.query('check', self.source)
-            self.query('inspect', 'rules', 'running-title', '--config', self.config)
-            for group, name in [('rules', 'local'), ('hooks', 'other')]:
+            self.query('inspect', 'renderer', 'running-title', '--config', self.config)
+            for group, name in [('renderer', 'local'), ('hooks', 'other')]:
                 catalog = self.query('inspect', group, '--config', self.config)
                 record = next(r for r in catalog[group] if r['name'] == name)
                 diagnostic = self.query('inspect', group, name, '--config', self.config, ok=False)
@@ -300,7 +317,7 @@ class InspectionTests(unittest.TestCase):
     def test_installed_builtins_have_readable_docs(self):
         config = self.root / 'builtins.toml'
         config.write_text('[tool.typeast]\n', encoding='utf-8')
-        for kind in ('inputs', 'parsers', 'rules', 'hooks'):
+        for kind in ('inputs', 'parsers', 'renderer', 'hooks'):
             result = inspect_extensions(kind, config=config)
             self.assertEqual(result['config'], str(config))
             for record in result[kind]:
@@ -310,7 +327,7 @@ class InspectionTests(unittest.TestCase):
                     self.assertEqual(item['docs'], record['docs'])
                     self.assertTrue(item['documentation'].startswith('# '))
                     self.assertNotIn('documentation', record)
-        output = subprocess.check_output([sys.executable, '-I', '-m', 'typeast', 'inspect', 'rules',
+        output = subprocess.check_output([sys.executable, '-I', '-m', 'typeast', 'inspect', 'renderer',
                                           'running-title', '--config', str(config), '--json'], cwd=self.root)
         result = json.loads(output)
         self.assertEqual(result['config'], str(config))
@@ -348,10 +365,10 @@ class InspectionTests(unittest.TestCase):
 
     def test_overview_reuses_category_tables_without_changing_compact_json(self):
         config = self.style_config()
-        rules = self.catalog('rules', *config)
+        rules = self.catalog('renderer', *config)
         hooks = self.catalog('hooks', *config)
         styles = self.catalog('styles', *config)
-        self.assertEqual(rules[0].split(), ['STAGE', 'RULE', 'SELECTOR', 'SUMMARY'])
+        self.assertEqual(rules[0].split(), ['STAGE', 'RENDERER', 'SELECTOR', 'SUMMARY'])
         self.assertEqual(hooks[0].split(), ['STAGE', 'HOOK', 'SUMMARY'])
         self.assertTrue(any(row.split()[:3] == ['transform', 'sample-note', '.sample-note'] for row in rules))
         self.assertFalse(any(row.split()[:2] == ['pre-parse', 'expand'] for row in hooks))
@@ -386,7 +403,7 @@ class InspectionTests(unittest.TestCase):
 
         plugin = SimpleNamespace(install=lambda engine: engine.register(example))
         with patch('typeast.workspace.pipeline.load_callable', return_value=lambda root, options: plugin):
-            header, *rows = self.catalog('rules', '--config', self.config)
+            header, *rows = self.catalog('renderer', '--config', self.config)
         row = next(line for line in rows if '中文' in line)
         self.assertEqual(row.index('Example.') + 4, header.index('SUMMARY'))
 
@@ -395,7 +412,7 @@ class InspectionTests(unittest.TestCase):
         self.assertEqual(self.query('inspect', 'styles', '--builtins')['styles'], [])
         result = self.query('inspect', 'styles', *config)
         self.assertIn('sample.body', {item['name'] for item in result['styles']})
-        body = self.query('inspect', 'rules', 'sample-body', *config)['detail']
+        body = self.query('inspect', 'renderer', 'sample-body', *config)['detail']
         self.assertEqual(body['styles'], ['sample.body', 'sample.shared'])
         detail = self.query('inspect', 'styles', 'sample.body', *config)['detail']
         self.assertFalse(detail['global_scope'])
@@ -423,9 +440,9 @@ class InspectionTests(unittest.TestCase):
 
         config = ['--config', self.config]
         with patch('typeast.workspace.pipeline.load_callable', return_value=lambda *_: SimpleNamespace(install=install)):
-            catalog = self.query('inspect', 'rules', *config)['rules']
+            catalog = self.query('inspect', 'renderer', *config)['renderer']
             self.assertEqual(next(r['styles'] for r in catalog if r['name'] == 'note'), ['early', 'late'])
-            detail = self.query('inspect', 'rules', 'note', *config)['detail']
+            detail = self.query('inspect', 'renderer', 'note', *config)['detail']
             self.assertEqual(detail['styles'], ['early', 'late'])
             groups = self.query('inspect', 'styles', *config)['styles']
             self.assertEqual({g['name']: g['rules'] for g in groups}, {'early': ['note'], 'late': ['note']})
@@ -449,7 +466,7 @@ class InspectionTests(unittest.TestCase):
         plugin = SimpleNamespace(install=lambda engine: engine.register(note, analyze))
         with patch('typeast.workspace.pipeline.load_callable', return_value=lambda root, options: plugin):
             result = self.query('inspect', '--config', self.config)
-            for group, name, summary in [('rules', 'note', 'Short note.'), ('hooks', 'analyze', 'Analyze parts.')]:
+            for group, name, summary in [('renderer', 'note', 'Short note.'), ('hooks', 'analyze', 'Analyze parts.')]:
                 item = next(entry for entry in result[group] if entry['name'] == name)
                 self.assertEqual(item['summary'], summary)
                 detail = self.query('inspect', group, name, '--config', self.config)['detail']
@@ -505,8 +522,8 @@ class InspectionTests(unittest.TestCase):
         args = ('inspect', 'pipeline', self.source, '--profile', 'draft')
         with patch('typeast.workspace.pipeline.load_callable',
                    return_value=lambda root, options: SimpleNamespace(install=install)):
-            catalog = self.query('inspect', 'rules', '--config', self.config)
-            item = next(r for r in catalog['rules'] if r['name'] == 'note')
+            catalog = self.query('inspect', 'renderer', '--config', self.config)
+            item = next(r for r in catalog['renderer'] if r['name'] == 'note')
             self.assertIsNone(item['docs'])
             self.assertEqual(item['summary'], 'Render one note.')
             self.assertEqual(item['signature'], '(ctx)')

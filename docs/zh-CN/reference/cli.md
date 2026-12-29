@@ -58,7 +58,7 @@ typeast check manuscript/main.md --set build.read-only=false --json
 typeast inspect pipeline manuscript/main.md --set 'build.pre-publish=[]' --set build.output-filename=proof
 ```
 
-扩展可为自己的 `params` 命名空间[声明有类型的命令行选项](../extending/metadata-and-cli)。通过 `typeast publish --config pyproject.toml --help` 列出可用选项。在组合模板中使用 `typeast inspect rules reading-note --json` 查看 `detail.cli`。扩展选项与 `--set` 按书写顺序应用，局部参数仍可覆盖所得默认值。
+扩展可为自己的 `params` 命名空间[声明有类型的命令行选项](../extending/metadata-and-cli)。通过 `typeast publish --config pyproject.toml --help` 列出可用选项。在组合模板中使用 `typeast inspect renderer reading-note --json` 查看 `detail.cli`。扩展选项与 `--set` 按书写顺序应用，局部参数仍可覆盖所得默认值。
 
 ## 结果展示
 
@@ -164,9 +164,9 @@ typeast init                                        # 可选，交互式选择
 typeast inspect
 typeast inspect --builtins --json
 typeast inspect parsers composable-markdown
-typeast inspect rules keep-together --lang zh-CN
-typeast inspect rules section --builtins --lang zh-CN
-typeast inspect rules page-layout --json
+typeast inspect renderer keep-together --lang zh-CN
+typeast inspect renderer section --builtins --lang zh-CN
+typeast inspect renderer page-layout --json
 typeast inspect pipeline manuscript/main.md --explain "Div.keep-together" --json
 typeast inspect pipeline manuscript/main.md --final --explain "Table" --json
 typeast inspect hooks word-update
@@ -174,9 +174,9 @@ typeast inspect styles
 typeast inspect pipeline manuscript/main.md --profile draft --json
 ```
 
-用 `inspect parsers composable-markdown` 查阅[语法和 AST 示例](/zh-CN/builtins/composable-markdown)，用 `inspect rules running-title` 查阅[页眉标题规则](/zh-CN/builtins/running-title)。三个规则阶段使用同一份目录。规则名称有歧义时，可传入 JSON 目录中的标识符。
+用 `inspect parsers composable-markdown` 查阅[语法和 AST 示例](/zh-CN/builtins/composable-markdown)，用 `inspect renderer running-title` 查阅[页眉标题规则](/zh-CN/builtins/running-title)。Renderer 目录列出三个阶段的规则。跨阶段同名时，可传入 JSON 目录中的 `identifier`。
 
-`--explain` 接受[选择器](../extending/rules)，列出选中节点的候选规则与优先级。
+`--explain` 接受[选择器](../extending/renderer)，列出选中节点的候选规则与优先级。
 
 - 按名查询帮助默认输出英文，传 `--lang zh-CN`（或简写 `--lang zh`）查看简体中文，`--lang en` 切回英文。
 - 传 `--builtins` 可跳过当前工作区插件，仅查询内置扩展（与 `--config` 互斥）。
@@ -186,13 +186,14 @@ typeast inspect pipeline manuscript/main.md --profile draft --json
 | --- | --- | --- |
 | `inputs` | `INPUT`、`SUMMARY` | 内置 `git` 输入提供器及自定义 `@input_provider` 扩展 |
 | `parsers` | `PARSER`、`SUMMARY` | 内置 `composable-markdown`（支持 `.compose` 链接）及插件解析器 |
-| `rules` | `STAGE`、`RULE`、`SELECTOR`、`SUMMARY` | Transform、Write 和 Layout 声明 |
+| `renderer` | `STAGE`、`RENDERER`、`SELECTOR`、`SUMMARY` | Transform、Write 和 Layout 声明 |
 | `hooks` | `STAGE`、`HOOK`、`SUMMARY` | 按阶段列出已注册回调（详情含 `requires_word`、`layout`、`read_only`） |
 | `styles` | `STYLE SET`、`STYLES`、`RULES` | 样式数量及关联规则或 `global` |
 
 在 `--json` 模式下：
-- `inspect --json` 返回 `inputs`、`parsers`、`rules`、`hooks` 和 `styles`。
+- `inspect --json` 返回 `inputs`、`parsers`、`renderer`、`hooks` 和 `styles`。
 - 按名查询返回 `detail`，含 `kind`、`docs`（解析后的包内引用或 `null`）、`cli`（声明的选项，如有）和 `documentation`（Markdown 正文、文档字符串或空串）。
+- `inspect renderer --json` 的 `renderer` 数组列出三个阶段的声明。按名称查询时，`detail.kind` 为 `renderer`，`detail.stage` 为 `transform`、`write` 或 `layout`。管线预览的 `rules` 记录匹配计划，实际调用见[构建报告](./build-report)。
 - `inspect styles NAME --json` 在 `detail.styles` 中按样式键给出类型、显示名与 Python 默认属性。
 
 ### 对照解析后与最终 AST {#inspect-final}
@@ -201,7 +202,7 @@ typeast inspect pipeline manuscript/main.md --profile draft --json
 
 `--final` 继续执行 `pre-render`、Transform 和 `defer`，校验最终 AST，再按实际构建的方式选择 Write 与 Layout、检查写入目标和布局参数。插件可能执行文件操作或生成缓存。引擎到此停止，不调用 Write 和 Layout 的执行函数，也不运行 `post-render`、Word 或发布步骤，不生成 DOCX 和构建报告。
 
-选择器在两棵树上独立查询。先看 `explain_post_parse` 的 `final_index`，再看 `explain` 的 `post_parse_index`。索引指向另一棵树里的同一对象，即使其类名已经变化、无法再命中查询。`null` 表示该对象被移除或为新建。不能用相同序号或 ID 推断[局部状态](../extending/rules#node-lifetime)是否延续。实际的 DOCX 回调见[构建报告](./build-report)。
+选择器在两棵树上独立查询。先看 `explain_post_parse` 的 `final_index`，再看 `explain` 的 `post_parse_index`。索引指向另一棵树里的同一对象，即使其类名已经变化、无法再命中查询。`null` 表示该对象被移除或为新建。不能用相同序号或 ID 推断[局部状态](../extending/renderer#node-lifetime)是否延续。实际的 DOCX 回调见[构建报告](./build-report)。
 
 ### 如何阅读 Rich 视图
 

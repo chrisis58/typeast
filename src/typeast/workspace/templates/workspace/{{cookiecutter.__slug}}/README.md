@@ -3,12 +3,12 @@
 **English** · [简体中文](README.zh-CN.md)
 
 {% if cookiecutter.starter == 'plugin' -%}
-This package provides three reading rules. Edit [rules.py](src/{{ cookiecutter.__module }}/rules.py) to change the label style and register extensions in [__init__.py](src/{{ cookiecutter.__module }}/__init__.py). Tests create temporary documents.
+This package provides three reading rules. Edit [renderer.py](src/{{ cookiecutter.__module }}/renderer.py) to change the label style and register extensions in [__init__.py](src/{{ cookiecutter.__module }}/__init__.py). Tests create temporary documents.
 {% else -%}
 Write chapters in [manuscript/chapters](manuscript/chapters/), order them in [main.md](manuscript/main.md) and adjust shared styles in [defaults.yml](manuscript/defaults.yml). The sample runs without desktop Word.
 {% endif %}
 {% if cookiecutter.starter != 'manuscript' -%}
-`reading-note` inserts the label, `note-body` indents note paragraphs and `reading-header` sets the header for `.reading-page`. The reading preset adds this class to the entry. Use `typeast inspect rules` to list selectors.
+`reading-note` inserts the label, `note-body` indents note paragraphs and `reading-header` sets the header for `.reading-page`. The reading preset adds this class to the entry. Use `typeast inspect renderer` to list selectors.
 {% endif %}
 ## Get started
 
@@ -18,7 +18,7 @@ Choose one environment and run its commands from the project root with Python 3.
 
 ```sh
 {% if cookiecutter.starter != 'manuscript' -%}
-uv run typeast inspect rules reading-note
+uv run typeast inspect renderer reading-note
 uv run python -m unittest discover -s tests -v
 {% endif -%}
 {% if cookiecutter.starter != 'plugin' -%}
@@ -35,7 +35,7 @@ Reuse the active environment. In a fresh environment, {% if cookiecutter.starter
 
 ```sh
 {% if cookiecutter.starter != 'manuscript' -%}
-typeast inspect rules reading-note
+typeast inspect renderer reading-note
 python -m unittest discover -s tests -v
 {% endif -%}
 {% if cookiecutter.starter != 'plugin' -%}
@@ -49,7 +49,7 @@ typeast publish manuscript/main.md
 ```sh
 poetry install --no-root
 {% if cookiecutter.starter != 'manuscript' -%}
-poetry run typeast inspect rules reading-note
+poetry run typeast inspect renderer reading-note
 poetry run python -m unittest discover -s tests -v
 {% endif -%}
 {% if cookiecutter.starter != 'plugin' -%}
@@ -64,7 +64,9 @@ In the remaining examples, replace `uv run` with `poetry run` for Poetry or omit
 
 ## Add a chapter
 
-Open `output/main.docx` to see the result and `output/main.build.json` for the build report. Create `manuscript/chapters/results.md` and add `[Results](chapters/results.md){.compose}` as a separate paragraph in [main.md](manuscript/main.md). Run `uv run typeast publish manuscript/chapters/results.md` to publish just that chapter.
+Open `output/main.docx` to see the result. The report in `output/main.build.json` groups calls under `renderer.transform`, `renderer.write` and `renderer.layout`.
+
+Create `manuscript/chapters/results.md` and add `[Results](chapters/results.md){.compose}` as a separate paragraph in [main.md](manuscript/main.md). Run `uv run typeast publish manuscript/chapters/results.md` to publish just that chapter.
 {% endif -%}
 {% if cookiecutter.starter == 'manuscript' %}
 ## Optional review profile
@@ -76,14 +78,14 @@ Add `include: typeast::presets/review.yml` to `manuscript/defaults.yml` for a `r
 
 Import `renderer` from `typeast`. The example uses `@renderer.transform` for the label, `@renderer.write` for paragraph indentation and `@renderer.layout` for the header. To run a callback on the whole DOCX, import `hook` and declare it with `@hook.post_render`.
 
-Register the decorated functions on the pipeline passed to `Plugin.install(engine)`. Selectors activate rules. To schedule a registered hook, list its name under `build.post-render` in the entry or its defaults.
+Register the decorated functions on the pipeline passed to `Plugin.install(engine)`. Selectors activate rules. Give each rule a unique `name` within its stage. Use a shared `key` for alternatives. To schedule a registered hook, list its name under `build.post-render` in the entry or its defaults.
 
-Use `from typeast.builtins import parse_markdown` for a Markdown fragment. The [plugin test](tests/test_plugin.py) uses `from typeast.workspace import publish` to render a temporary workspace.
+Use `from typeast.builtins import parse_markdown` for a Markdown fragment. For other Pandoc formats use `from typeast import pandoc`. The [plugin test](tests/test_plugin.py) uses `from typeast.workspace import publish` to render a temporary workspace.
 {% endif -%}
 {% if cookiecutter.starter == 'combined' %}
 ## Customize the local plugin
 
-[Next steps](manuscript/chapters/next-steps.md) uses `reading-note`. Edit [rules.py](src/{{ cookiecutter.__module }}/rules.py) to change the style and register extensions in [__init__.py](src/{{ cookiecutter.__module }}/__init__.py). Typeast loads the plugin directly via `path = "src"`. Use relative imports within the package.
+[Next steps](manuscript/chapters/next-steps.md) uses `reading-note`. Edit [renderer.py](src/{{ cookiecutter.__module }}/renderer.py) to change the style and register extensions in [__init__.py](src/{{ cookiecutter.__module }}/__init__.py). Typeast loads the plugin directly via `path = "src"`. Use relative imports within the package.
 
 `manuscript/defaults.yml` loads [the reading preset](src/{{ cookiecutter.__module }}/presets/reading.yml) with `include: {{ cookiecutter.__module }}::presets/reading.yml`. Set `params.transform.reading-note.label` in the same defaults file for a local override. Run `uv run typeast publish manuscript/main.md --note-label "Discussion"` to change it for one build. An explicit `label` on a Div wins. When both are absent, the transform rule reads `provide.reading.label` and finally uses its built-in label.
 {% elif cookiecutter.starter == 'plugin' %}

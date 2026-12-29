@@ -145,7 +145,7 @@ class MarkdownReferenceTests(unittest.TestCase):
                 result = self.engine.render(self.source)
                 self.assertEqual(result['blocks'][0]['c'][0], ['note', ['example'], [['level', 'high']]])
 
-                rule = help_page('rules', lang)
+                rule = help_page('renderer', lang)
                 sample, = [s for s in fences(rule, 'markdown') if 'header-title:' in s]
                 original = self.parse(sample)
                 rendered = self.engine.render(self.source)

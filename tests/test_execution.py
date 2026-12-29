@@ -52,10 +52,52 @@ class ExecutionTests(unittest.TestCase):
         with self.install(frame, empty):
             output = publish(source, skip_hooks={'git-review'})
         data = json.loads(output.with_suffix('.build.json').read_text('utf8'))
-        record = next(r for r in data['rules'] if r['name'] == 'frame')
+        self.assertEqual(data['renderer']['write'], [])
+        self.assertEqual(data['renderer']['layout'], [])
+        record = next(r for r in data['renderer']['transform'] if r['name'] == 'frame')
         self.assertEqual(record['exports'], {'title': '反馈', 'flags': [False, None, 3]})
         self.assertEqual(record['report'], {'count': 1})
-        self.assertNotIn('exports', data['rules'][0])
+        self.assertNotIn('exports', data['renderer']['transform'][0])
+
+    def test_renderer_report_keeps_stage_order_and_layout_scopes_in_both_snapshots(self):
+        snapshots = []
+
+        @renderer.transform('Para', name='note')
+        def transform(ctx):
+            ctx.report['text'] = plain(ctx.node)
+            ctx.defer(lambda: ctx.report.update(ready=True))
+
+        @renderer.write('Para', name='note')
+        def write(ctx):
+            ctx.report['text'] = ctx.native.text
+
+        @renderer.layout(':root', name='note')
+        def layout(ctx):
+            ctx.report['section'] = ctx.section_index
+
+        @hook.post_publish('snapshot')
+        def snapshot(ctx):
+            snapshots.append(json.loads(ctx.build_report.read_bytes()))
+
+        entry = self.write('doc.md', '---\nbuild: {post-publish: [snapshot]}\n---\nFirst\n\nSecond')
+        with self.install(transform, write, layout, snapshot):
+            output = publish(entry)
+        snapshots.append(json.loads(output.with_suffix('.build.json').read_bytes()))
+        self.assertEqual([data['status'] for data in snapshots], ['running', 'completed'])
+        for data in snapshots:
+            self.assertTrue({'rules', 'layouts'}.isdisjoint(data))
+        calls = snapshots[0]['renderer']
+        self.assertEqual(calls, snapshots[1]['renderer'])
+        self.assertEqual(set(calls), {'transform', 'write', 'layout'})
+        for stage in ('transform', 'write'):
+            self.assertTrue(all(c['stage'] == stage for c in calls[stage]))
+            notes = [c for c in calls[stage] if c['name'] == 'note']
+            self.assertEqual([c['report']['text'] for c in notes], ['First', 'Second'])
+            if stage == 'transform':
+                self.assertTrue(all(c['report']['ready'] and c['deferred']['count'] == 1 for c in notes))
+        scope, = calls['layout']
+        self.assertEqual(scope['note']['sections'], [0])
+        self.assertEqual(scope['note']['report'], {'0': {'section': 0}})
 
     def test_nested_div_rules_match_recursively(self):
         source = self.write('doc.md', '''Intro
@@ -131,7 +173,7 @@ Untouched
             output = publish(entry)
         data = json.loads(output.with_suffix('.build.json').read_text(encoding='utf8'))
         self.assertEqual(calls, ['Nested', 'frame', 'Sibling', 'chapter'] * 2)
-        records = data['rules']
+        records = data['renderer']['transform']
         self.assertEqual([row['name'] for row in records], ['note', 'frame', 'note', 'chapter'] * 2 + ['running-title'])
         self.assertEqual([row['report']['text'] for row in records if row['name'] == 'note'], ['Nested', 'Sibling'] * 2)
         self.assertEqual(len({row['index'] for row in records}), len(records))
@@ -693,9 +735,9 @@ Two
             output = publish(source, progress=logs.append)
         data = json.loads(output.with_suffix('.build.json').read_text(encoding='utf-8'))
         self.assertNotIn('legacy', data)
-        boxes = [row for row in data['rules'] if row['name'] == 'box']
+        boxes = [row for row in data['renderer']['transform'] if row['name'] == 'box']
         self.assertEqual([row['report']['text'] for row in boxes], ['One', 'Two'])
-        self.assertEqual(data['rules'][-1]['report'], {})
+        self.assertEqual(data['renderer']['transform'][-1]['report'], {})
         self.assertEqual(len(data['hooks']['post-render']), 2)
         self.assertEqual(len(data['hooks']['post-publish']), 2)
         self.assertTrue(data['hooks']['pre-publish'][0]['review']['report']['ready'])

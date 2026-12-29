@@ -142,4 +142,4 @@ Check cross-references before publishing.
 :::
 ````
 
-Write string values as Div attributes. Put booleans, numbers, lists and mappings in a leading `{.yaml .typeast-params}` block. Markdown still renders when no rule matches a class. See [Composable Markdown](/builtins/composable-markdown) for syntax and [Selectors and rules](../extending/rules) for precedence and execution order.
+Write string values as Div attributes. Put booleans, numbers, lists and mappings in a leading `{.yaml .typeast-params}` block. Markdown still renders when no rule matches a class. See [Composable Markdown](/builtins/composable-markdown) for syntax and [Renderer](../extending/renderer) for precedence and execution order.

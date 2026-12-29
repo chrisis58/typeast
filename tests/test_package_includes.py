@@ -11,7 +11,7 @@ from zipfile import ZipFile
 
 from docx import Document
 
-from typeast import Template, nodes, plain
+from typeast import DiagnosticError, Template, nodes, plain
 from typeast.workspace import WorkspaceEngine, check, inspect_pipeline, publish
 from typeast.workspace.cli import main
 
@@ -178,6 +178,17 @@ class PackageIncludeTests(unittest.TestCase):
         ]:
             with self.subTest(item=item), self.assertRaisesRegex(ValueError, error):
                 check(self.entry, overrides={'include': 'notes::presets/' + item})
+
+    def test_nested_preset_diagnostic_uses_the_package_reference(self):
+        self.write('defaults.yml', 'include: notes::presets/first.yml')
+        self.preset('first.yml', 'include: sub/second.yml')
+        self.preset('sub/second.yml', 'broken: [')
+        for action in (check, inspect_pipeline):
+            with self.subTest(action=action), self.assertRaises(DiagnosticError) as caught:
+                action(self.entry)
+            self.assertEqual(caught.exception.path, 'notes::presets/sub/second.yml')
+            self.assertTrue(caught.exception.message.startswith('invalid YAML'))
+            self.assertNotIn(str(self.root), str(caught.exception))
 
     def test_installed_package_from_zip_needs_no_real_resource_path(self):
         archive = self.root / 'plugin.zip'

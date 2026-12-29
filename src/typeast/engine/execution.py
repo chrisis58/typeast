@@ -106,6 +106,13 @@ class ExecutionTrace:
         # scope has no execution record, even when later scopes ran.
         return [self._layout_records[i] for i in sorted(self._layout_records)]
 
+    def renderer_report(self):
+        """Group executed calls by stage, preserving invocation order and section data."""
+        result = {'transform': [], 'write': [], 'layout': self.layouts}
+        for record in self.rules:
+            result[record['stage']].append(record)
+        return result
+
     @contextmanager
     def layout(self, name, *, scope_index, source, section_index, section_id):
         """Time a single callback and collect only its scope's section-specific data."""

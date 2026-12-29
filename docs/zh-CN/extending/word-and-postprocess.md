@@ -1,6 +1,6 @@
 # 后处理与 Word 自动化
 
-对选中原生对象和节属性的修改使用 [Write 与 Layout 规则](./rules)。整份文档可以使用跨平台的 DOCX 字节处理 Hook（`post-render`、`pre-publish`）、可选的 Windows 桌面 Word 自动化，以及 `post-publish` 动作。
+对选中原生对象和节属性的修改使用 [Write 与 Layout 规则](./renderer)。整份文档可以使用跨平台的 DOCX 字节处理 Hook（`post-render`、`pre-publish`）、可选的 Windows 桌面 Word 自动化，以及 `post-publish` 动作。
 
 ## 字节后处理器（`post-render` 与 `pre-publish`）
 

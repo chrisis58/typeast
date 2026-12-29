@@ -3,12 +3,12 @@
 [English](README.md) · **简体中文**
 
 {% if cookiecutter.starter == 'plugin' -%}
-这是一个可复用的 Typeast 插件包。它提供三条阅读规则。在 [rules.py](src/{{ cookiecutter.__module }}/rules.py) 中修改提示样式，在 [__init__.py](src/{{ cookiecutter.__module }}/__init__.py) 中注册扩展。测试使用临时原稿。
+这是一个可复用的 Typeast 插件包。它提供三条阅读规则。在 [renderer.py](src/{{ cookiecutter.__module }}/renderer.py) 中修改提示样式，在 [__init__.py](src/{{ cookiecutter.__module }}/__init__.py) 中注册扩展。测试使用临时原稿。
 {% else -%}
 在 [manuscript/chapters](manuscript/chapters/) 编写章节，在 [main.md](manuscript/main.md) 中安排顺序，在 [defaults.yml](manuscript/defaults.yml) 中调整共享样式。示例无需桌面 Word。
 {% endif %}
 {% if cookiecutter.starter != 'manuscript' -%}
-`reading-note` 在每条笔记前插入标签，`note-body` 缩进正文段落，`reading-header` 设置 `.reading-page` 的页眉。阅读预设为入口添加此类名。用 `typeast inspect rules` 查看选择器。
+`reading-note` 在每条笔记前插入标签，`note-body` 缩进正文段落，`reading-header` 设置 `.reading-page` 的页眉。阅读预设为入口添加此类名。用 `typeast inspect renderer` 查看选择器。
 {% endif %}
 ## 开始使用
 
@@ -18,7 +18,7 @@
 
 ```sh
 {% if cookiecutter.starter != 'manuscript' -%}
-uv run typeast inspect rules reading-note
+uv run typeast inspect renderer reading-note
 uv run python -m unittest discover -s tests -v
 {% endif -%}
 {% if cookiecutter.starter != 'plugin' -%}
@@ -35,7 +35,7 @@ uv run typeast publish manuscript/main.md
 
 ```sh
 {% if cookiecutter.starter != 'manuscript' -%}
-typeast inspect rules reading-note
+typeast inspect renderer reading-note
 python -m unittest discover -s tests -v
 {% endif -%}
 {% if cookiecutter.starter != 'plugin' -%}
@@ -49,7 +49,7 @@ typeast publish manuscript/main.md
 ```sh
 poetry install --no-root
 {% if cookiecutter.starter != 'manuscript' -%}
-poetry run typeast inspect rules reading-note
+poetry run typeast inspect renderer reading-note
 poetry run python -m unittest discover -s tests -v
 {% endif -%}
 {% if cookiecutter.starter != 'plugin' -%}
@@ -64,7 +64,9 @@ poetry run typeast publish manuscript/main.md
 
 ## 添加章节
 
-打开 `output/main.docx` 查看成品，构建记录在 `output/main.build.json`。新增 `manuscript/chapters/results.md` 后，在 [main.md](manuscript/main.md) 中加入独立成段的 `[结果](chapters/results.md){.compose}`。也可以用 `uv run typeast publish manuscript/chapters/results.md` 单独发布这一章。
+打开 `output/main.docx` 查看成品。`output/main.build.json` 中的 `renderer.transform`、`renderer.write` 和 `renderer.layout` 分阶段记录实际调用。
+
+新增 `manuscript/chapters/results.md` 后，在 [main.md](manuscript/main.md) 中加入独立成段的 `[结果](chapters/results.md){.compose}`。也可以用 `uv run typeast publish manuscript/chapters/results.md` 单独发布这一章。
 {% endif -%}
 {% if cookiecutter.starter == 'manuscript' %}
 ## 可选的审阅配置
@@ -76,14 +78,14 @@ poetry run typeast publish manuscript/main.md
 
 从 `typeast` 导入 `renderer`。示例用 `@renderer.transform` 添加标签，用 `@renderer.write` 设置段落缩进，用 `@renderer.layout` 配置页眉。要处理整份 DOCX，可从同一个包导入 `hook`，用 `@hook.post_render` 声明回调。
 
-在 `Plugin.install(engine)` 中向宿主传入的管线注册装饰后的函数。规则由选择器匹配触发。要执行已注册的 Hook，还需在入口或默认配置的 `build.post-render` 里列出它的名称。
+在 `Plugin.install(engine)` 中向宿主传入的管线注册装饰后的函数。规则由选择器匹配触发。同一阶段内的 `name` 必须唯一，需要相互覆盖的规则使用相同的 `key`。要执行已注册的 Hook，还需在入口或默认配置的 `build.post-render` 里列出它的名称。
 
-读取 Markdown 片段时用 `from typeast.builtins import parse_markdown`。[插件测试](tests/test_plugin.py) 用 `from typeast.workspace import publish` 发布临时工作区中的文稿。
+读取 Markdown 片段时用 `from typeast.builtins import parse_markdown`。调用 Pandoc 处理其他格式时用 `from typeast import pandoc`。[插件测试](tests/test_plugin.py) 用 `from typeast.workspace import publish` 发布临时工作区中的文稿。
 {% endif -%}
 {% if cookiecutter.starter == 'combined' %}
 ## 修改本地插件
 
-[后续计划](manuscript/chapters/next-steps.md) 使用了 `reading-note`。在 [rules.py](src/{{ cookiecutter.__module }}/rules.py) 中修改样式，在 [__init__.py](src/{{ cookiecutter.__module }}/__init__.py) 注册扩展。`path = "src"` 让 Typeast 直接加载本地插件。包内请使用相对导入。
+[后续计划](manuscript/chapters/next-steps.md) 使用了 `reading-note`。在 [renderer.py](src/{{ cookiecutter.__module }}/renderer.py) 中修改样式，在 [__init__.py](src/{{ cookiecutter.__module }}/__init__.py) 注册扩展。`path = "src"` 让 Typeast 直接加载本地插件。包内请使用相对导入。
 
 `manuscript/defaults.yml` 通过 `include: {{ cookiecutter.__module }}::presets/reading.yml` 加载[阅读预设](src/{{ cookiecutter.__module }}/presets/reading.yml)。在同一份默认配置中设置 `params.transform.reading-note.label` 即可覆盖预设。运行 `uv run typeast publish manuscript/main.md --note-label "本次讨论"` 可临时更改。单个 Div 的 `label` 优先级更高。两者都未设置时，转换规则读取 `provide.reading.label`，最后使用内置标签。
 {% elif cookiecutter.starter == 'plugin' %}

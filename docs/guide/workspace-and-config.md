@@ -20,7 +20,7 @@ The Plugin and Combined starters use [selector rules](../reference/python-api#de
 - **Plugin**: no manuscript is generated; verify registration and run isolated tests with:
 
 ```sh
-typeast inspect rules reading-note
+typeast inspect renderer reading-note
 python -m unittest discover -s tests -v
 ```
 
@@ -118,7 +118,7 @@ factory = "typeast_my_report_plugin::Plugin"
 path = "src"
 ```
 
-Keep `path` inside the workspace and use relative imports such as `from .rules import add_label`. Omit `path` to import an installed package. Each listed plugin registers its rules through `install(engine)`. At equal specificity, the later plugin wins for a shared key. See [Selectors and rules](../extending/rules).
+Keep `path` inside the workspace and use relative imports such as `from .renderer import add_label`. Omit `path` to import an installed package. Each listed plugin registers its rules through `install(engine)`. At equal specificity, the later plugin wins for a shared key. See [Renderer](../extending/renderer).
 
 ### Select a template {#template-path}
 

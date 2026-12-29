@@ -1,12 +1,11 @@
 """Entry and lexical parameter resolution shared by readers and builds."""
 from collections.abc import Mapping
-from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, cast
 
-from .diagnostics import DiagnosticError
+from .diagnostics import DiagnosticError, source_errors
 from .metadata import (ProfileSelector, local_parameters, merge_metadata, parse_yaml_metadata,
                        resolve_metadata_includes, resolve_profile)
 from .parameters import Metadata, namespaces, view
@@ -15,18 +14,6 @@ from .selectors import Cursor, child_slots
 from .sources import LocalDiv, SourceDiv, classes, div_parameters, has_parameters, take_source
 from .template import Template, pop_parser
 from .validation import validate_document
-
-
-@contextmanager
-def _source_errors(path):
-    try:
-        yield
-    except DiagnosticError as error:
-        error.at(path)
-        raise
-    except (ValueError, OSError) as error:
-        raise DiagnosticError('template_io' if isinstance(error, OSError) else 'invalid_template',
-                              str(error), path=path, hint='Check the template path, frontmatter and includes.') from error
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,7 +76,7 @@ class ParameterLoader:
 
     def _load(self, source, *, profile, overrides, child):
         path = Path(source.path if isinstance(source, Template) else source).resolve()
-        with _source_errors(path):
+        with source_errors(path):
             template = (source._snapshot(path, self.packages) if isinstance(source, Template)
                         else Template.load(path, packages=self.packages))
             if child:
@@ -191,7 +178,7 @@ class SourceView:
 
     @classmethod
     def _read(cls, source: LoadedSource, tree, read_body):
-        with _source_errors(source.path):
+        with source_errors(source.path):
             params = deepcopy(source.params)
             origin = take_source(params, source.path)
             if tree is None:

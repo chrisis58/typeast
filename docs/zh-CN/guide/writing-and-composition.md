@@ -143,4 +143,4 @@ collapsible: true
 :::
 ````
 
-简单字符串可以直接写在 Div 上。布尔值、数字、列表和映射可以写入开头的 `{.yaml .typeast-params}` 代码块。类名没有匹配的规则时，仍按普通 Markdown 转换。语法见 [Composable Markdown](/zh-CN/builtins/composable-markdown)，优先级和调用顺序见[选择器与规则](../extending/rules)。
+简单字符串可以直接写在 Div 上。布尔值、数字、列表和映射可以写入开头的 `{.yaml .typeast-params}` 代码块。类名没有匹配的规则时，仍按普通 Markdown 转换。语法见 [Composable Markdown](/zh-CN/builtins/composable-markdown)，优先级和调用顺序见[渲染器](../extending/renderer)。

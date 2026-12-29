@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from typeast import DiagnosticError, RenderEngine, Template, hook, nodes, parser, plain, renderer
+from typeast import DiagnosticError, RenderEngine, Template, hook, nodes, pandoc, parser, plain, renderer, to_meta
 from typeast.builtins import assemble, parse_markdown
 from typeast.workspace import WorkspaceEngine, configure_pandoc, inspect_extensions, inspect_pipeline, publish
 
@@ -26,6 +26,28 @@ class ParserTests(unittest.TestCase):
         path.parent.mkdir(exist_ok=True, parents=True)
         path.write_text(text, encoding='utf-8')
         return path
+
+    def test_public_pandoc_accepts_paths_and_bytes_for_citeproc(self):
+        self.write('sample.bib', '@article{sample, title={A sample}, author={Sample, Writer}, date={2020}}')
+        result = pandoc(['-f', 'biblatex', '-t', 'csljson', Path('sample.bib')], self.root)
+        self.assertIsInstance(result, bytes)
+        references = json.loads(result)
+        self.assertEqual(references[0]['id'], 'sample')
+        tree = parse_markdown('See [@sample].', self.root)
+        tree['meta']['references'] = to_meta(references)
+        rendered = json.loads(pandoc(('-f', 'json', '-t', 'json', '--citeproc'), str(self.root),
+                                     json.dumps(tree).encode('utf8')))
+        self.assertIn('Sample', plain(rendered['blocks'][0]))
+        self.assertIn('2020', plain(rendered['blocks'][0]))
+        bibliography = rendered['blocks'][1]
+        self.assertEqual(bibliography['c'][0][0], 'refs')
+        self.assertIn('a sample', plain(bibliography).casefold())
+
+    def test_public_pandoc_fails_on_warnings_unless_requested(self):
+        command = ['-f', 'markdown', '-t', 'plain', '--citeproc']
+        with self.assertRaisesRegex(ValueError, 'missing-example'):
+            pandoc(command, self.root, b'[@missing-example]')
+        self.assertIn(b'missing-example', pandoc(command, self.root, b'[@missing-example]', fail_on_warnings=False))
 
     def test_markdown_composes_in_place_with_nested_prose_and_layout(self):
         self.write('parts/inner.md', 'Before\n\n[Leaf](child%20file.md){.compose}\n\nAfter')

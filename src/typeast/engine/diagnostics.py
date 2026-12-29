@@ -107,6 +107,20 @@ class DiagnosticError(ValueError):
         return result
 
 
+@contextmanager
+def source_errors(path, *, field=None):
+    """Keep the innermost file or package reference when loading nested YAML."""
+    try:
+        yield
+    except DiagnosticError as error:
+        error.at(path)
+        raise
+    except (ValueError, OSError) as error:
+        raise DiagnosticError('template_io' if isinstance(error, OSError) else 'invalid_template',
+                              str(error).removeprefix(f'{path}: '), path=path, field=field,
+                              hint='Check the template path, frontmatter and includes.') from error
+
+
 def _rule_origin(record):
     # Project only the execution identity, never the report, exports or input path.
     if record is not None:

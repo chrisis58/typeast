@@ -7,7 +7,7 @@ from zipfile import ZipFile
 
 from docx import Document
 
-from typeast import DiagnosticError, RenderEngine, plain, render_docx, renderer, select
+from typeast import CliOption, DiagnosticError, RenderEngine, plain, render_docx, renderer, select
 from typeast.builtins import parse_markdown
 from typeast.workspace import check, inspect_extensions, inspect_pipeline, publish
 
@@ -416,23 +416,82 @@ class Plugin:
             self.assertEqual(error.exception.extension, 'unsafe')
 
     def test_catalog_identifiers_are_cli_safe_and_builtin_details_are_addressable(self):
-        entry = next(row for row in inspect_extensions('rules', builtins=True)['rules']
+        entry = next(row for row in inspect_extensions('renderer', builtins=True)['renderer']
                      if row['name'] == 'keep-together')
         self.assertEqual(entry['identifier'], 'typeast.builtins:write:keep-together')
-        self.assertEqual(inspect_extensions('rules', builtins=True, name=entry['identifier'])['detail']['name'],
+        self.assertEqual(inspect_extensions('renderer', builtins=True, name=entry['identifier'])['detail']['name'],
                          entry['name'])
+
+    def test_same_stage_name_cannot_share_a_parameter_address_across_plugins(self):
+        @renderer.transform('Div.first', name='note', cli={'--level': CliOption('value', type=int)})
+        def first(ctx):
+            pass
+
+        @renderer.transform('Div.second', name='note', when='leave', key='another',
+                            cli={'--color': CliOption('value')})
+        def second(ctx):
+            pass
+
+        @renderer.write('Para', name='note', cli={'--stamp': CliOption('value')})
+        def stamp(ctx):
+            pass
+
+        engine = RenderEngine()
+        with engine.plugin('alpha::Plugin', 1):
+            engine.register(first)
+        before = engine.rules
+        with engine.plugin('beta::Plugin', 2):
+            engine.register(first)
+            with self.assertRaises(DiagnosticError) as caught:
+                engine.register(stamp, second)
+            err = caught.exception
+            self.assertEqual((err.code, err.field), ('duplicate_rule', 'params.transform.note'))
+            for owner in ('alpha::Plugin', 'beta::Plugin'):
+                self.assertIn(owner, err.message)
+            self.assertEqual(engine.rules, before)
+            self.assertFalse({'--color', '--stamp'} & engine.cli_options.keys())
+            engine.register(stamp)
+        self.assertEqual(engine.cli_options['--level'].path, 'params.transform.note.value')
+        self.assertEqual(engine.cli_options['--stamp'].path, 'params.write.note.value')
+
+    def test_workspace_rejects_duplicate_rules_before_loading_the_source(self):
+        source = self.root / 'src'
+        source.mkdir()
+        for package in ('alpha', 'beta'):
+            (source / (package + '.py')).write_text(f"""
+from typeast import renderer
+
+@renderer.layout("Div.{package}", name="note")
+def page(ctx):
+    pass
+
+class Plugin:
+    def __init__(self, root, options):
+        pass
+
+    def install(self, engine):
+        engine.register(page)
+""", encoding='utf8')
+        self.project.write_text(''.join(f'[[tool.typeast.plugins]]\npath = "src"\nfactory = "{p}::Plugin"\n'
+                                        for p in ('alpha', 'beta')), encoding='utf8')
+        with self.assertRaises(DiagnosticError) as caught:
+            inspect_extensions('renderer', config=self.project)
+        error = caught.exception
+        self.assertEqual((error.code, error.field), ('duplicate_rule', 'params.layout.note'))
+        self.assertEqual((error.stage, error.extension, error.path), ('plugin', 'beta::Plugin', str(self.project)))
+        self.assertIn('alpha::Plugin', error.message)
 
     def test_stages_can_share_names_with_qualified_inspection(self):
         package = self.root / 'src' / 'example'
         package.mkdir(parents=True)
         (package / '__init__.py').write_text("""
-from typeast import renderer
+from typeast import CliOption, renderer
 
-@renderer.write("Para", name="note")
+@renderer.write("Para", name="note", cli={"--stamp": CliOption("color")})
 def stamp(ctx):
     pass
 
-@renderer.transform("Para", name="note")
+@renderer.transform("Para", name="note", cli={"--level": CliOption("level", type=int)})
 def change(ctx):
     pass
 
@@ -445,12 +504,15 @@ class Plugin:
 """, encoding='utf8')
         self.project.write_text('[[tool.typeast.plugins]]\npath = "src"\nfactory = "example::Plugin"\n', encoding='utf8')
         with self.assertRaises(DiagnosticError) as error:
-            inspect_extensions('rules', name='note', config=self.project)
+            inspect_extensions('renderer', name='note', config=self.project)
         self.assertEqual(error.exception.code, 'ambiguous_rule')
-        entries = inspect_extensions('rules', config=self.project)['rules']
+        entries = inspect_extensions('renderer', config=self.project)['renderer']
         notes = [r for r in entries if r['name'] == 'note']
         self.assertEqual(len(notes), 2)
         for rule in notes:
-            found = inspect_extensions('rules', name=rule['identifier'], config=self.project)['detail']
+            found = inspect_extensions('renderer', name=rule['identifier'], config=self.project)['detail']
             self.assertEqual(rule['stage'], found['stage'])
             self.assertEqual(found['identifier'], f"example::Plugin:{rule['stage']}:note")
+            flag, field = ('--stamp', 'color') if rule['stage'] == 'write' else ('--level', 'level')
+            self.assertEqual(list(found['cli']), [flag])
+            self.assertEqual(found['cli'][flag]['path'], f"params.{rule['stage']}.note.{field}")
