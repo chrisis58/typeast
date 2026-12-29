@@ -94,7 +94,7 @@ def align(ctx: WriteContext) -> None:
 
 [内置 `section` 规则](/zh-CN/builtins/section)只匹配 `Div.section`，使用 `exclusive=True`。标题和行内 Span 上的同名类不会触发分节。重复标记同一节点，或在互斥范围内外嵌套分节标记，都会报 `section_overlap`。相邻章节共用一个边界。Writer 跳过空范围，保留已有的 Word 分节。
 
-节导出归入最近的有效分节标记，找不到标记时归入文档。`typeast inspect pipeline manuscript/main.md --final --json` 的 `sections` 列出延迟回调执行后保留的标记。静态检查 `check` 不执行 Transform。
+节导出归入最近的有效分节标记，找不到标记时归入文档。`typeast inspect pipeline manuscript/main.md --final --json` 的 `sections` 列出延迟回调执行后保留的标记。`typeast parse` 在 Transform 之前结束。
 
 #### 在同一份文档中复用章节 {#chapter-reuse}
 

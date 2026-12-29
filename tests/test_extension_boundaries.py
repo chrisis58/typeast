@@ -10,11 +10,11 @@ from zipfile import ZipFile
 from lxml import etree
 
 from typeast import (
-    DiagnosticError, RenderEngine, RenderPipeline, Template, hook, image_target, nodes, parser,
-    render_docx, renderer,
+    DiagnosticError, RenderEngine, RenderPipeline, Template, hook, nodes, parser,
+    render_docx, renderer, toolkit,
 )
 from typeast.builtins import parse_markdown
-from typeast.workspace import WorkspaceEngine, check, inspect_pipeline
+from typeast.workspace import WorkspaceEngine, parse, inspect_pipeline
 from typeast.workspace.cli import main
 
 
@@ -150,7 +150,7 @@ class BoundaryTests(unittest.TestCase):
                     engine.register(broken)
                     with self.assertRaises(DiagnosticError) as caught:
                         if stage == 'post-parse':
-                            engine.check_assembly()
+                            engine._parse_document(engine.entry)
                         else:
                             engine.render(self.entry)
                     error = caught.exception
@@ -183,7 +183,7 @@ class BoundaryTests(unittest.TestCase):
                 self.assertEqual((error.code, error.field, error.stage, error.extension),
                                  (code, field, 'parser', 'broken'))
 
-    def test_cli_check_and_inspect_return_the_same_diagnostic(self):
+    def test_cli_parse_and_inspect_return_the_same_diagnostic(self):
         self.write('pyproject.toml', '[tool.typeast]\nplugins=[{factory="local::Plugin",path="src"}]\n')
         self.write('src/local/__init__.py', '''from typeast import hook
 
@@ -198,7 +198,7 @@ class Plugin:
         engine.register(broken)
 ''')
         self.write('main.md', '---\nbuild: {post-parse: [broken]}\n---\nBody')
-        failure = self.query_error('check', str(self.entry))
+        failure = self.query_error('parse', str(self.entry))
         self.assertEqual(self.query_error('inspect', 'pipeline', str(self.entry)), failure)
         self.assertEqual(failure['path'], str(self.entry))
         self.assertEqual(failure['field'], 'blocks[0]')
@@ -245,22 +245,22 @@ class Plugin:
 
         seen = []
         self.write('main.md', '---\nparams:\n  transform: {not-installed: {label: test}}\n---\nText')
-        check(self.entry)
+        parse(self.entry)
         engine = RenderEngine(observe)
         for kind in ('parser', 'transform', 'write', 'layout', 'hook'):
             field = f'params.{kind}.not-installed'
             with self.subTest(kind=kind):
                 options = {'params': {kind: {'not-installed': {'label': 'a'}}}}
-                for command in (check, inspect_pipeline):
+                for command in (parse, inspect_pipeline):
                     with self.assertRaises(DiagnosticError) as caught:
                         command(self.entry, overrides=options)
                     self.assertEqual((caught.exception.code, caught.exception.field), (f'unknown_{kind}', field))
-                diagnostic = self.query_error('check', str(self.entry), '--set', f'{field}.label=a')
+                diagnostic = self.query_error('parse', str(self.entry), '--set', f'{field}.label=a')
                 self.assertEqual((diagnostic['code'], diagnostic['field']), (f'unknown_{kind}', field))
                 with self.assertRaises(DiagnosticError):
                     engine.render(self.entry, overrides={**options, 'build': {'pre-parse': ['observe']}})
         self.assertEqual(seen, [])
-        check(self.entry, overrides={'params': {'layout': {'page-layout': {'header': {'text': 'Example'}}}}})
+        parse(self.entry, overrides={'params': {'layout': {'page-layout': {'header': {'text': 'Example'}}}}})
 
     def test_composed_yaml_metadata_does_not_cross_template_boundaries(self):
         seen = []
@@ -331,14 +331,14 @@ class Plugin:
 
     def test_selected_explicit_profile_targets_are_validated(self):
         options = {'profiles': {'paper': {'params': {'layout': {'undefined': {'number': 1}}}}}}
-        check(self.entry, overrides=options)
+        parse(self.entry, overrides=options)
         with self.assertRaises(DiagnosticError) as caught:
-            check(self.entry, profile='paper', overrides=options)
+            parse(self.entry, profile='paper', overrides=options)
         self.assertEqual(caught.exception.field, 'params.layout.undefined')
         options['profiles']['paper']['params'] = None
         options['params'] = {'layout': {'page-layout': {}}}
         with self.assertRaises(DiagnosticError) as caught:
-            check(self.entry, profile='paper', overrides=options)
+            parse(self.entry, profile='paper', overrides=options)
         self.assertEqual(caught.exception.code, 'invalid_params')
 
     def test_configuration_errors_belong_to_the_writer(self):
@@ -550,7 +550,7 @@ class Plugin:
                 @renderer.transform('Image', name=name)
                 def show(ctx):
                     target, = nodes(ctx.node, 'Image')
-                    self.assertEqual(target[2][0], image_target(self.root / 'my fig.png') + '?v=1#detail')
+                    self.assertEqual(target[2][0], toolkit.image_target(self.root / 'my fig.png') + '?v=1#detail')
                     return None
 
                 @renderer.transform('Image', name=name)
@@ -566,6 +566,7 @@ class Plugin:
                 with self.assertRaisesRegex(DiagnosticError, 'relative image') as caught:
                     RenderPipeline(text, broken).render(self.entry)
                 self.assertEqual(caught.exception.extension, f'transform::{name}')
+                self.assertIn('toolkit.image_target(toolkit.resource_path(', caught.exception.hint)
 
     def test_layout_declaration_errors_identify_the_layout_even_during_a_hook(self):
         def fail(params):
@@ -607,11 +608,11 @@ class Plugin:
         Image.new('RGB', (10, 10), 'red').save(image)
         self.write('main.md', '[Chapter](章节%201/part.md){.compose}\n')
         target, = nodes(RenderEngine().render(self.entry), 'Image')
-        self.assertEqual(target[2][0], image_target(image))
+        self.assertEqual(target[2][0], toolkit.image_target(image))
         doc = Document(BytesIO(render_docx(self.entry)))
         self.assertEqual(len(doc.inline_shapes), 1)
 
-    def test_layout_dynamic_error_is_named_in_check_json(self):
+    def test_layout_dynamic_error_is_named_in_inspection_json(self):
         self.write('pyproject.toml', '[tool.typeast]\nplugins = [{factory = "sample::plugin", path = "src"}]\n')
         self.write('src/sample/__init__.py', '''from typeast import renderer
 
@@ -623,7 +624,8 @@ class plugin:
     def install(self, engine): engine.register(frame)
 ''')
         self.write('main.md', '---\nclasses: [frame]\n---\nText')
-        error = self.query_error('check', str(self.entry))
+        self.assertEqual(parse(self.entry), self.entry)
+        error = self.query_error('inspect', 'pipeline', str(self.entry))
         self.assertEqual((error['stage'], error['extension'], error['code'], error['path']),
                          ('layout', 'layout::frame', 'extension_failed', str(self.entry)))
 

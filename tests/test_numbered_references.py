@@ -8,8 +8,8 @@ from zipfile import ZipFile
 from lxml import etree as ET
 from PIL import Image
 
-from typeast import DiagnosticError, RenderEngine, hook, nodes, plain, render_docx, renderer
-from typeast.workspace import check, init_workspace, inspect_extensions
+from typeast import DiagnosticError, RenderEngine, hook, nodes, render_docx, renderer, toolkit
+from typeast.workspace import parse, init_workspace, inspect_extensions
 
 
 ENABLED = '---\nbuild: {post-parse: [numbered-references]}\n---\n\n'
@@ -21,7 +21,7 @@ NS = {'w': 'http://schemas.openxmlformats.org/wordprocessingml/2006/main',
 
 
 def links(tree):
-    return [(target[0], plain(label)) for _, label, target in nodes(tree['blocks'], 'Link')]
+    return [(target[0], toolkit.plain(label)) for _, label, target in nodes(tree['blocks'], 'Link')]
 
 
 class NumberedReferencesTests(unittest.TestCase):
@@ -166,7 +166,7 @@ $$
         tree = engine.render(source)
         self.assertEqual(list(nodes(tree, 'Image'))[0][1], list(nodes(original, 'Image'))[0][1])
         caption = list(nodes(tree, 'Figure'))[0][1]
-        self.assertEqual(plain(next(nodes(caption, 'Link'))[1]), 'Table 1')
+        self.assertEqual(toolkit.plain(next(nodes(caption, 'Link'))[1]), 'Table 1')
         self.assertEqual(links(tree)[-3:], [('#group', ''), ('#run', ''), ('#score', '')])
         self.assertEqual(engine.trace.hooks['post-parse'][0]['numbered-references']['report']['filled'], 1)
         source.write_text(source.read_text(encoding='utf-8').replace('id="score"', 'id="setup"'),
@@ -226,7 +226,7 @@ $$
         self.assertEqual(engine.trace.hooks['post-parse'][0]['numbered-references']['report']['targets'],
                          {'figure': 2, 'table': 2, 'equation': 1})
 
-    def test_check_reports_ambiguous_targets_and_missing_automatic_references(self):
+    def test_parse_reports_ambiguous_targets_and_missing_automatic_references(self):
         workspace = init_workspace('.', output_dir=self.root / 'sample')
         source = workspace / 'manuscript/main.md'
         for body, code in [(HTML_MATH + '\n\n' + PIPE.replace('scores', 'energy'), 'duplicate_reference'),
@@ -235,7 +235,7 @@ $$
             with self.subTest(body=body):
                 source.write_text(ENABLED + body, encoding='utf-8')
                 with self.assertRaises(DiagnosticError) as error:
-                    check(source)
+                    parse(source)
                 diagnostic = error.exception
                 self.assertEqual((diagnostic.code, diagnostic.stage, diagnostic.extension),
                                  (code, 'post-parse', 'numbered-references'))

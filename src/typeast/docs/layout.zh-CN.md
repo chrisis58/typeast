@@ -46,7 +46,7 @@ page-numbering:
 :::
 ````
 
-把 `LoadedSource` 传给 `engine.validate_parameters(source)`，无需解析正文即可检查页面设置。`typeast check manuscript/main.md --json` 还会检查组合进来的源文件并预览 Layout 匹配。`docx.page-numbering.start` 小于 1 时，渲染前就能定位错误。实际分节范围和样式是否存在留到后续阶段检查。
+把 `LoadedSource` 传给 `engine.validate_parameters(source)`，无需解析正文即可检查页面设置。`typeast parse manuscript/main.md --json` 在 `post-parse` 后校验入口及组合来源的参数，可以发现 `docx.page-numbering.start` 小于 1 等错误。用 `typeast inspect pipeline manuscript/main.md` 预览 Layout 匹配，加 `--final` 可考虑 Transform 和延迟回调的改动。实际分节范围和样式是否可用由 Writer 检查。
 
 如果参数检查由文档级 Layout 提供，先注册规则，再调用 `engine.register_parameter_check(check_options, root_layout=my_layout)`。只有在 `:root` 上胜出的规则才会执行关联检查。通过 `page.defaults` 这个键替换内置规则时，内置页面参数检查也会随之停用。
 
@@ -79,11 +79,11 @@ Transform、Write 或 Layout 回调失败时，Typeast 自动在诊断的 `origi
 
 扩展可混用枚举和自定义字符串，例如 `writes=(LayoutTarget.HEADER_STYLE, "acme.watermark")`。路径区分大小写，用点分隔，每段由字母、数字、下划线或连字符组成。独立功能建议用包名作前缀。如果实际修改的是页眉内容，应声明 `HEADER_CONTENT` 或其子路径，确保能与其他页眉写入者检测冲突。
 
-`writes` 可以是根据局部参数计算目标的纯函数。预检和实际构建可能分别调用它。枚举与同值字符串等价，重复路径只保留一次。
+`writes` 可以是根据局部参数计算目标的纯函数。规则预览和实际渲染可能分别调用它。枚举与同值字符串等价，重复路径只保留一次。
 
 同一作用域链中，写入相同区域或其父子路径会触发 `layout_conflict`。例如 `header` 与 `header.style` 冲突，`header.content` 与 `header.style` 可以组合。兄弟作用域互不影响。`page-layout` 按配置声明 `header.content`、`header.style`、`footer` 和 `page-numbering`。不声明 `writes` 的回调无法参与静态冲突检查。这个约定不限制原生对象的访问权限。
 
-`typeast inspect renderer layout::page-layout` 显示声明的写入路径或 `dynamic`。用 `typeast inspect pipeline entry.md --explain .page-layout --json` 检查预检命中情况和布局写入目标。
+用 `typeast inspect renderer layout::page-layout` 查看声明的写入路径或 `dynamic`。用 `typeast inspect pipeline entry.md --explain .page-layout --json` 预览匹配和布局写入目标。
 
 ## 分节与分页
 

@@ -3,7 +3,7 @@
 Typeast versions its two JSON formats independently. Check `schema_version` before reading either one.
 
 1. **Build reports (schema 1)** are written beside the DOCX as `.build.json` by `typeast publish`.
-2. **CLI queries (schema 2)** write one object to stdout on success or failure. This applies to `init --json`, `check --json` and all `inspect --json` queries.
+2. **CLI queries (schema 2)** write one object to stdout on success or failure. This applies to `init --json`, `parse --json` and all `inspect --json` queries.
 
 ## Build report (`.build.json`)
 
@@ -52,12 +52,12 @@ In the `hooks.pre-publish` array, [Git review](../builtins/git-review) records `
 | Stage | Included work |
 | --- | --- |
 | `INIT` | Select the input, initialize the workspace and check Pandoc |
-| `LOAD` | Load the entry template and resolve its profile |
-| `PARSE` | Run `pre-parse`, parse the document, scan the AST and finish `post-parse` |
+| `LOAD` | Load the entry and resolve the profile, overrides and configured queues |
+| `PARSE` | Run `pre-parse`, parse the document, scan the AST, run `post-parse` and validate source parameters |
 | `RENDER` | Run `pre-render`, Transform and deferred callbacks, convert with Pandoc, apply Write and Layout, then run `post-render` |
 | `PUBLISH` | Retain any requested intermediate file, run `pre-publish`, write the output and run `post-publish` |
 
-For example, SVG rasterization in `pre-render` contributes to `Render document` and its parent stage `RENDER`. Each `Post-render: <name>` operation is also part of `RENDER`. To measure parser callbacks alone, read `parsers`. To measure parsing through the last `post-parse` hook, read `Parse document`.
+For example, SVG rasterization in `pre-render` contributes to `Render document` and its parent stage `RENDER`. Each `Post-render: <name>` operation is also part of `RENDER`. To measure parser callbacks alone, read `parsers`. To include all PARSE steps through parameter validation, read `Parse document`.
 
 A `running` report shows `PUBLISH` up to the first snapshot. The final snapshot includes completed and failed post-publication actions and excludes the time spent serializing that snapshot. A nested render, such as a Git comparison, counts toward the calling hook's stage without restarting the outer stage clock.
 
@@ -167,14 +167,14 @@ for scope in data["renderer"]["layout"]:
 
 ## Structured diagnostics (`--json`)
 
-`typeast init . --json`, `typeast check manuscript/main.md --json` and `typeast inspect ... --json` each write one UTF-8 JSON object to stdout. Plugin `print()` calls go to stderr.
+`typeast init . --json`, `typeast parse manuscript/main.md --json` and `typeast inspect ... --json` each write one UTF-8 JSON object to stdout. Plugin `print()` calls go to stderr.
 
 [Exit codes](./cli) `1` and `2` both set `ok` to `false`. If argument parsing fails, `command` identifies the recognized command, such as `inspect pipeline`. Branch on `diagnostics[0].code` because the wording of `message` can vary by Python version. This example shows a check that found a hook in the wrong stage.
 
 ```json
 {
   "schema_version": 2,
-  "command": "check",
+  "command": "parse",
   "ok": false,
   "diagnostics": [
     {
@@ -230,7 +230,7 @@ Suppose a chapter in the [review baseline](../builtins/git-review) declares `cla
 }
 ```
 
-The same fields appear on `diagnostics[]` from `check` and `inspect pipeline`, on `warnings[]` in a build report and on a failed `post_publish[].diagnostic` when applicable. The report's top-level `input` always describes the target. In Python, read [`DiagnosticError.input`](./python-api#input-errors).
+The same fields appear on `diagnostics[]` from `parse` and `inspect pipeline`, on `warnings[]` in a build report and on a failed `post_publish[].diagnostic` when applicable. The report's top-level `input` always describes the target. In Python, read [`DiagnosticError.input`](./python-api#input-errors).
 
 ### Diagnostic codes {#diagnostic-codes}
 

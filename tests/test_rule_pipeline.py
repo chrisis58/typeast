@@ -4,7 +4,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from typeast.builtins import assemble
-from typeast import RenderEngine, Template, TransformContext, hook, parser, plain, renderer, select
+from typeast import RenderEngine, Template, TransformContext, hook, parser, renderer, select, toolkit
 from typeast.workspace import WorkspaceEngine, configure_pandoc
 
 
@@ -40,7 +40,7 @@ class RulePipelineTests(unittest.TestCase):
         root = self.write('root.md', '---\nparser: repeat\n---\nUnused.')
         engine = RenderEngine(repeat, suffix)
         for _ in range(2):
-            self.assertEqual([plain(b) for b in engine.render(root)['blocks']], ['Body', 'Body'])
+            self.assertEqual([toolkit.plain(b) for b in engine.render(root)['blocks']], ['Body', 'Body'])
         self.assertEqual(child.params, {'build': {'post-parse': ['suffix']}})
 
     def test_metadata_cannot_suppress_composition_or_the_entry_queue(self):
@@ -49,7 +49,7 @@ class RulePipelineTests(unittest.TestCase):
         root = self.write('root.md', '---\ntypeast: {expanded: {profile: other}}\n---\n'
                           '[A](leaf.md){.compose}\n')
         engine = WorkspaceEngine(self.root, root, {'defaults': 'defaults.yml'})
-        self.assertEqual(plain(engine.render(root)['blocks']), '示例')
+        self.assertEqual(toolkit.plain(engine.render(root)['blocks']), '示例')
         self.assertIsNone(engine.effective_profile)
 
     def test_composed_markdown_uses_current_workspace_defaults(self):
@@ -57,7 +57,7 @@ class RulePipelineTests(unittest.TestCase):
         self.write('leaf.md', '示 例')
         self.write('defaults.yml', 'build: {post-parse: [blank-compact]}\n')
         engine = WorkspaceEngine(self.root, root, {'defaults': 'defaults.yml'})
-        self.assertEqual(plain(engine.render(root)['blocks']), '示例')
+        self.assertEqual(toolkit.plain(engine.render(root)['blocks']), '示例')
         self.assertEqual([*engine.trace.hooks], ['post-parse'])
 
     def test_parse_preserves_pending_queue_and_accepts_a_workspace_profile(self):
@@ -70,7 +70,7 @@ class RulePipelineTests(unittest.TestCase):
         engine.build_profile = 'book'
         parsed = engine.parse(source)
         self.assertIn('post-parse', parsed['meta']['build']['c'])
-        self.assertEqual(plain(engine.render(source)['blocks']), '示例')
+        self.assertEqual(toolkit.plain(engine.render(source)['blocks']), '示例')
         self.assertEqual(engine.output_subdir, Path('test'))
         self.assertEqual(len(engine.trace.hooks['post-parse']), 1)
 
@@ -89,7 +89,7 @@ class RulePipelineTests(unittest.TestCase):
 
         entry = self.write('nested.md', '---\nclasses: [node]\n---\n::: {.child}\nBody\n:::\n')
         tree = RenderEngine(node, child).render(entry)
-        self.assertEqual(plain(tree['blocks']), 'Body')
+        self.assertEqual(toolkit.plain(tree['blocks']), 'Body')
         self.assertEqual([type(ctx) for ctx in calls], [TransformContext, TransformContext])
         self.assertIsNot(calls[0], calls[1])
         self.assertIs(calls[0].state, calls[1].state)
@@ -101,7 +101,7 @@ class RulePipelineTests(unittest.TestCase):
 
         @renderer.transform('.leaf')
         def leaf(ctx):
-            events.append(('transform', plain(ctx.meta['name']), hasattr(ctx, 'layout_groups')))
+            events.append(('transform', toolkit.plain(ctx.meta['name']), hasattr(ctx, 'layout_groups')))
 
         def recorder(name):
             @hook.pre_parse(name)
@@ -138,7 +138,7 @@ build:
                          ['outer-first', 'outer-last'])
         expected = ['Alpha', 'Beta', 'Last']
         self.assertEqual(engine.trace.parsers[0]['composable-markdown']['report']['sources'], 3)
-        self.assertEqual([plain(block) for block in select(document, 'Div.leaf')], expected)
+        self.assertEqual([toolkit.plain(block) for block in select(document, 'Div.leaf')], expected)
         self.assertEqual(events, [
             ('outer-first', 'root.md'),
             ('outer-last', 'root.md'),
@@ -156,7 +156,7 @@ build:
 
         root = self.write('root.md', '---\nparser: make-child\n---\nUnused.')
         engine = RenderEngine(make_child)
-        self.assertEqual([plain(block) for block in engine.render(root)['blocks']], ['Generated text.'])
+        self.assertEqual([toolkit.plain(block) for block in engine.render(root)['blocks']], ['Generated text.'])
 
     def test_bare_pipeline_does_not_assign_semantics_to_expand(self):
         from typeast import RenderPipeline
@@ -171,7 +171,7 @@ build:
         source = self.write('custom.md', '---\nbuild: {pre-parse: [expand]}\n---\n[Absent](absent.md){.compose}')
         from typeast.builtins import composable_markdown as parse_source
         document = RenderPipeline(parse_source, replace_source).render(source)
-        self.assertEqual(plain(document['blocks']), 'Local content.')
+        self.assertEqual(toolkit.plain(document['blocks']), 'Local content.')
 
     def test_source_hooks_feed_the_parser_in_order(self):
         from dataclasses import replace
@@ -197,7 +197,7 @@ build:
         root = self.write('source.md', '---\nbuild: {pre-parse: [select, rewrite]}\n---\nOriginal')
         tree = RenderEngine(select, rewrite, custom).render(root)
         self.assertEqual(seen, ['Changed twice'])
-        self.assertEqual(plain(tree['blocks']), 'Changed twice')
+        self.assertEqual(toolkit.plain(tree['blocks']), 'Changed twice')
 
     def test_invalid_parser_diagnoses_the_source_boundary(self):
         from typeast import DiagnosticError
@@ -219,12 +219,12 @@ build:
 
             @renderer.transform('.bound', name='bound')
             def render_note(self, ctx):
-                ctx.node['c'][1][0]['c'][0]['c'] = self.prefix + plain(ctx.node['c'][1][0])
+                ctx.node['c'][1][0]['c'][0]['c'] = self.prefix + toolkit.plain(ctx.node['c'][1][0])
                 return None
 
         source = self.write('note.md', '---\nclasses: [bound]\n---\nText')
         engines = [RenderEngine(Plugin(prefix).render_note) for prefix in ('A', 'B')]
-        self.assertEqual([plain(engine.render(source)['blocks']) for engine in engines], ['AText', 'BText'])
+        self.assertEqual([toolkit.plain(engine.render(source)['blocks']) for engine in engines], ['AText', 'BText'])
 
     def test_workspace_loads_declared_plugin_only(self):
         self.write('rules.py', 'raise AssertionError("Do not scan unrelated scripts")')
@@ -254,12 +254,12 @@ class Plugin:
         self.write('pyproject.toml', '[[tool.typeast.plugins]]\npath = "src"\nfactory = "example::Plugin"\n')
         root = self.write('manuscript/external.md', '---\nparser: custom\nclasses: [file-rule]\nbuild: {pre-parse: [external]}\n---\nUnused')
         engine = WorkspaceEngine(self.root, root)
-        self.assertEqual([plain(block) for block in engine.render(root)['blocks']], ['Configured extension.'])
+        self.assertEqual([toolkit.plain(block) for block in engine.render(root)['blocks']], ['Configured extension.'])
 
     def test_resolves_profile_classes_after_merging_and_preserves_child_class(self):
         @renderer.transform('.uppercase', name='uppercase')
         def uppercase(ctx):
-            ctx.node['c'][1][0]['c'][0]['c'] = plain(ctx.node['c'][1][0]['c'][0]).upper()
+            ctx.node['c'][1][0]['c'][0]['c'] = toolkit.plain(ctx.node['c'][1][0]['c'][0]).upper()
             return None
 
         root = self.write('root.md', '---\ninclude: base.yml\n---\n[Child](child.md){.compose}\n')
@@ -271,7 +271,7 @@ class Plugin:
         effective = engine._load(root)
         self.assertEqual(effective.params['classes'], ['assembled'])
         self.assertEqual(effective.parser, 'composable-markdown')
-        self.assertEqual([plain(block) for block in engine.render(root)['blocks']], ['CHILD'])
+        self.assertEqual([toolkit.plain(block) for block in engine.render(root)['blocks']], ['CHILD'])
 
     def test_composed_class_profile_selects_the_same_rule_as_a_standalone_file(self):
         @renderer.transform('Div.preview > Para')
@@ -282,8 +282,8 @@ class Plugin:
         entry = self.write('book.md', '---\nprofiles: {draft: {}}\n---\n[Part](part.md){.compose}')
         engine = RenderEngine(mark)
         for source in (entry, child):
-            self.assertEqual(plain(engine.render(source, profile='draft')['blocks']), 'Body!')
-            self.assertEqual(plain(engine.render(source)['blocks']), 'Body')
+            self.assertEqual(toolkit.plain(engine.render(source, profile='draft')['blocks']), 'Body!')
+            self.assertEqual(toolkit.plain(engine.render(source)['blocks']), 'Body')
 
     def test_removed_entry_points_fail_instead_of_redirecting(self):
         import typeast
@@ -311,7 +311,7 @@ class Plugin:
         path = self.write('dash.md', '—\n\n| a | b |\n|---|---|\n|—|—|\n')
         tree = RenderEngine().parse(path)
         self.assertEqual([block['t'] for block in tree['blocks']], ['Para', 'Table'])
-        self.assertEqual(plain(tree['blocks']).count('—'), 3)
+        self.assertEqual(toolkit.plain(tree['blocks']).count('—'), 3)
 
     def test_parse_omits_consumed_source_queue(self):
         @hook.pre_parse('append-tail')
@@ -323,7 +323,7 @@ class Plugin:
         engine = RenderEngine(append_tail)
         tree = engine.parse(root)
         self.assertNotIn('pre-parse', tree['meta'].get('build', {}).get('c', {}))
-        self.assertEqual([plain(block) for block in tree['blocks']], ['Standalone tail'])
+        self.assertEqual([toolkit.plain(block) for block in tree['blocks']], ['Standalone tail'])
 
     def test_malformed_preprocessing_reports_template_path(self):
         for value, error in (('bad', r'build[.]pre-parse must be a list'), ('[missing]', r"build[.]pre-parse: Unknown preprocessor: 'missing'")):

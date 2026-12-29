@@ -33,7 +33,7 @@ The following chapter describes our method.
 [Results](chapters/results.md){.compose}
 ```
 
-- **Reorder in seconds**: Move one line to reorganize whole chapters; nested composition is supported and cycles are caught at preflight.
+- **Reorder chapters** by moving one line. You can nest compositions. The parser detects cycles.
 - **Cross-file footnotes & link definitions**: Pandoc reads all composed Markdown chapters together, so footnotes and reference definitions work seamlessly across files.
 - **Safe repeated includes & standalone previews**: Reusing the same chapter automatically deduplicates conflicting anchors, and any chapter can still be published on its own for a quick preview (`typeast publish manuscript/chapters/methods.md --profile draft`).
 

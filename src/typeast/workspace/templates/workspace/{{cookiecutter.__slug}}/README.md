@@ -6,6 +6,8 @@
 This package provides three reading rules. Edit [renderer.py](src/{{ cookiecutter.__module }}/renderer.py) to change the label style and register extensions in [__init__.py](src/{{ cookiecutter.__module }}/__init__.py). Tests create temporary documents.
 {% else -%}
 Write chapters in [manuscript/chapters](manuscript/chapters/), order them in [main.md](manuscript/main.md) and adjust shared styles in [defaults.yml](manuscript/defaults.yml). The sample runs without desktop Word.
+
+Choose one command per build. `parse` runs through `post-parse` and checks source parameters without creating files. `render` writes an intermediate DOCX after `post-render`. `publish` runs through `post-publish` and writes the final DOCX and report. Each command includes the earlier phases. The default draft path `output/intermediate/main.docx` must be unused. To keep a previous draft, choose another path with `-o`.
 {% endif %}
 {% if cookiecutter.starter != 'manuscript' -%}
 `transform::reading-note` adds a label, `write::note-body` indents paragraphs and `layout::reading-header` sets the header for `.reading-page`. The reading preset adds this class to the entry.
@@ -16,7 +18,7 @@ Run `typeast inspect renderer transform::reading-note --json` to see the selecto
 
 Use Python 3.10+ and `{{ cookiecutter._typeast_requirement }}`. If you ran `init .` in an existing Python project, check its dependencies. Typeast preserves them. Run the commands for one environment from the project root.
 
-For scripts, add `--json` to `init`, `check` or `inspect`. Read the single JSON object on stdout even when the command fails. Exit code `2` with `invalid_arguments` means you need to correct the command line.
+For scripts, add `--json` to `init`, `parse` or `inspect`. Read the single JSON object on stdout even when the command fails. Exit code `2` with `invalid_arguments` means you need to correct the command line.
 
 ### uv (recommended)
 
@@ -26,7 +28,8 @@ uv run typeast inspect renderer transform::reading-note
 uv run python -m unittest discover -s tests -v
 {% endif -%}
 {% if cookiecutter.starter != 'plugin' -%}
-uv run typeast check manuscript/main.md
+uv run typeast parse manuscript/main.md
+uv run typeast render manuscript/main.md
 uv run typeast publish manuscript/main.md
 {% endif -%}
 ```
@@ -43,7 +46,8 @@ typeast inspect renderer transform::reading-note
 python -m unittest discover -s tests -v
 {% endif -%}
 {% if cookiecutter.starter != 'plugin' -%}
-typeast check manuscript/main.md
+typeast parse manuscript/main.md
+typeast render manuscript/main.md
 typeast publish manuscript/main.md
 {% endif -%}
 ```
@@ -57,7 +61,8 @@ poetry run typeast inspect renderer transform::reading-note
 poetry run python -m unittest discover -s tests -v
 {% endif -%}
 {% if cookiecutter.starter != 'plugin' -%}
-poetry run typeast check manuscript/main.md
+poetry run typeast parse manuscript/main.md
+poetry run typeast render manuscript/main.md
 poetry run typeast publish manuscript/main.md
 {% endif -%}
 ```
@@ -80,9 +85,11 @@ Add `include: typeast::presets/review.yml` to `manuscript/defaults.yml` for a `r
 {% if cookiecutter.starter != 'manuscript' %}
 ## Python imports
 
-Import `renderer` from `typeast`. The example uses `@renderer.transform` for the label, `@renderer.write` for paragraph indentation and `@renderer.layout` for the header. To run a callback on the whole DOCX, import `hook` and declare it with `@hook.post_render`.
+Use `from typeast import hook, renderer, toolkit`. The example uses `@renderer.transform` for the label, `@renderer.write` for paragraph indentation and `@renderer.layout` for the header. To run a callback on the whole DOCX, declare it with `@hook.post_render`.
 
 Register the decorated functions on the pipeline passed to `Plugin.install(engine)`. Selectors activate rules. Give each rule a unique `name` within its stage. Use a shared `key` for alternatives. To schedule a registered hook, list its name under `build.post-render` in the entry or its defaults.
+
+The note rule reads the effective label through `ctx.meta.param("label", fallback)` and checks it with `toolkit.text(..., nonempty=True)`. Strings and numbers work as labels. A blank string or boolean raises an error naming `reading-note.label`. Use `toolkit.plain(node)` to extract text from a Pandoc node.
 
 Use `from typeast.builtins import parse_markdown` for a Markdown fragment. For other Pandoc formats use `from typeast import pandoc`. The [plugin test](tests/test_plugin.py) uses `from typeast.workspace import publish` to render a temporary workspace.
 {% endif -%}

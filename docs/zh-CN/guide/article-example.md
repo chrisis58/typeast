@@ -99,7 +99,6 @@ Shortest routes from one corner to the opposite corner.
 <!-- @include: @/.vitepress/article.inc#clone -->
 uv sync --locked
 uv run --locked typeast inspect pipeline manuscript/paper/index.md
-uv run --locked typeast check manuscript/paper/index.md
 uv run --locked typeast publish manuscript/paper/index.md
 uv run --locked typeast publish manuscript/brief/index.md
 uv run --locked python tools/verify.py

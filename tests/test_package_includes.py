@@ -11,8 +11,8 @@ from zipfile import ZipFile
 
 from docx import Document
 
-from typeast import DiagnosticError, Template, nodes, plain
-from typeast.workspace import WorkspaceEngine, check, inspect_pipeline, publish
+from typeast import DiagnosticError, Template, nodes, toolkit
+from typeast.workspace import WorkspaceEngine, parse, inspect_pipeline, publish
 from typeast.workspace.cli import main
 
 
@@ -58,7 +58,7 @@ class PackageIncludeTests(unittest.TestCase):
                     'params: {hook: {annotate: {label: Packaged}}}\n'
                     'profiles: {draft: {build: {post-parse: []}}}\n')
         self.write('defaults.yml', 'include: notes::presets/book.yml\n')
-        self.assertEqual(check(self.entry), self.entry)
+        self.assertEqual(parse(self.entry), self.entry)
         plan = inspect_pipeline(self.entry)
         self.assertEqual(plan['queues']['post-parse'], ['annotate'])
         self.assertFalse(plan['output_read_only'])
@@ -77,8 +77,8 @@ class PackageIncludeTests(unittest.TestCase):
                    '  - notes::presets/guide.yml::items\n  - typeast::presets/review.yml::profiles.review\n'
                    'theme: {color: red}\nitems: []\n---\nBody\n')
         tree = WorkspaceEngine(self.root, self.entry).parse(self.entry)
-        self.assertEqual(plain(tree['meta']['theme']['c']['color']), 'red')
-        self.assertEqual(plain(tree['meta']['theme']['c']['size']), '12')
+        self.assertEqual(toolkit.plain(tree['meta']['theme']['c']['color']), 'red')
+        self.assertEqual(toolkit.plain(tree['meta']['theme']['c']['size']), '12')
         self.assertEqual(tree['meta']['items']['c'], [])
         self.assertFalse({'other', 'private', 'include'} & tree['meta'].keys())
         self.assertEqual(inspect_pipeline(self.entry, profile='review')['queues']['pre-publish'], ['git-review'])
@@ -90,9 +90,9 @@ class PackageIncludeTests(unittest.TestCase):
         plan = inspect_pipeline(self.entry)
         self.assertEqual(plan['queues']['post-parse'], [])
         tree = WorkspaceEngine(self.root, self.entry).parse(self.entry)
-        self.assertIn('Part', [plain(h[2]) for h in nodes(tree['blocks'], 'Header')])
+        self.assertIn('Part', [toolkit.plain(h[2]) for h in nodes(tree['blocks'], 'Header')])
         with self.assertRaisesRegex(ValueError, 'missing'):
-            check(self.root / 'child.md')
+            parse(self.root / 'child.md')
 
     def test_runtime_include_supports_cli_and_api_and_preserves_merge_order(self):
         self.preset('run.yml', 'include: typeast::presets/review.yml\n'
@@ -119,7 +119,7 @@ class PackageIncludeTests(unittest.TestCase):
         first = WorkspaceEngine(self.root, self.entry)
         second = WorkspaceEngine(other.parent, other)
         for engine, path, expected in [(first, self.entry, 'First'), (second, other, 'Second')]:
-            self.assertEqual(plain(engine.parse(path)['meta']['title']), expected)
+            self.assertEqual(toolkit.plain(engine.parse(path)['meta']['title']), expected)
         with self.assertRaisesRegex(ValueError, 'not enabled'):
             Template.load(self.entry)
         self.write('src/notes/undeclared/__init__.py', 'raise AssertionError("Unexpected import")')
@@ -131,9 +131,9 @@ class PackageIncludeTests(unittest.TestCase):
         self.write('extra/notes/__init__.py', 'def Plugin(root, options): pass\n')
         self.write('pyproject.toml', '[tool.typeast]\nplugins = ['
                    '{factory="notes.plugin::Plugin", path="src"}, {factory="notes::Plugin", path="extra"}]\n')
-        self.assertEqual(check(self.entry), self.entry)
+        self.assertEqual(parse(self.entry), self.entry)
         with self.assertRaisesRegex(ValueError, 'Ambiguous plugin package'):
-            check(self.entry, overrides={'include': 'notes::a.yml'})
+            parse(self.entry, overrides={'include': 'notes::a.yml'})
 
     def test_conflicting_queues_replace_in_order_even_with_multiple_presets(self):
         self.preset('first.yml', 'build: {post-parse: [annotate], pre-render: [svg-rasterize]}\n')
@@ -159,7 +159,7 @@ class PackageIncludeTests(unittest.TestCase):
         except (OSError, NotImplementedError) as exc:
             self.skipTest(f'Cannot create symbolic links: {exc}')
         with self.assertRaisesRegex(ValueError, 'escapes its package'):
-            check(self.entry, overrides={'include': 'notes::alias.yml'})
+            parse(self.entry, overrides={'include': 'notes::alias.yml'})
 
     def test_errors_identify_package_and_canonical_cycle(self):
         self.preset('a.yml', 'include: sub/b.yaml::theme\n')
@@ -177,13 +177,13 @@ class PackageIncludeTests(unittest.TestCase):
             ('empty.yml::a..b', 'invalid include selector'), ('empty.yml::a::b', 'invalid include selector'),
         ]:
             with self.subTest(item=item), self.assertRaisesRegex(ValueError, error):
-                check(self.entry, overrides={'include': 'notes::presets/' + item})
+                parse(self.entry, overrides={'include': 'notes::presets/' + item})
 
     def test_nested_preset_diagnostic_uses_the_package_reference(self):
         self.write('defaults.yml', 'include: notes::presets/first.yml')
         self.preset('first.yml', 'include: sub/second.yml')
         self.preset('sub/second.yml', 'broken: [')
-        for action in (check, inspect_pipeline):
+        for action in (parse, inspect_pipeline):
             with self.subTest(action=action), self.assertRaises(DiagnosticError) as caught:
                 action(self.entry)
             self.assertEqual(caught.exception.path, 'notes::presets/sub/second.yml')

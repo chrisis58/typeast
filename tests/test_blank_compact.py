@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from typeast import RenderEngine, hook, nodes, plain
+from typeast import RenderEngine, hook, nodes, toolkit
 from typeast.builtins import parse_markdown
 from typeast.workspace import configure_pandoc
 
@@ -63,21 +63,21 @@ $$
 $$
 """)
         original = source.read_bytes()
-        self.assertIn('汉 字', plain(RenderEngine().parse(source)['blocks']))
+        self.assertIn('汉 字', toolkit.plain(RenderEngine().parse(source)['blocks']))
         tree = RenderEngine().render(source)
-        self.assertIn('汉字', plain(tree['blocks']))
-        self.assertIn('模型Demo Model示意', plain(tree['blocks']))
-        self.assertEqual([plain(value) for value in tree['meta']['keywords']['c']], ['模型ABC', 'Demo Model'])
+        self.assertIn('汉字', toolkit.plain(tree['blocks']))
+        self.assertIn('模型Demo Model示意', toolkit.plain(tree['blocks']))
+        self.assertEqual([toolkit.plain(value) for value in tree['meta']['keywords']['c']], ['模型ABC', 'Demo Model'])
         encoded = json.dumps(tree)
         self.assertIn('"t": "LineBreak"', encoded)
         self.assertIn('"t": "SoftBreak"', encoded)
-        self.assertIn('另一行\u00a0保留。', plain(tree['blocks']))
-        self.assertIn('名称', plain(list(nodes(tree['blocks'], 'Table'))))
-        self.assertIn('样例2', plain(list(nodes(tree['blocks'], 'Table'))))
+        self.assertIn('另一行\u00a0保留。', toolkit.plain(tree['blocks']))
+        self.assertIn('名称', toolkit.plain(list(nodes(tree['blocks'], 'Table'))))
+        self.assertIn('样例2', toolkit.plain(list(nodes(tree['blocks'], 'Table'))))
         self.assertEqual([code for _, code in nodes(tree['blocks'], 'CodeBlock')], ['缩进 代码', '围栏 代码'])
         self.assertEqual([code for _, code in nodes(tree['blocks'], 'Code')], ['中文 ABC', '跨 行代码 内部 空 格'])
         self.assertIn((['中文链接', 'https://example.invalid/a'], '标题 字'),
-                      [([plain(label), url], title) for _, label, (url, title) in nodes(tree['blocks'], 'Link')])
+                      [([toolkit.plain(label), url], title) for _, label, (url, title) in nodes(tree['blocks'], 'Link')])
         maths = [math for _, math in nodes(tree['blocks'], 'Math')]
         self.assertEqual(maths[0], 'x')
         for phrase in ('中文 ABC', '跨 行', '数学 样例', '公式 内部'):
@@ -107,7 +107,7 @@ $$
                 after = RenderEngine().render(entry)
                 self.assertEqual(len(list(nodes(before, kind))), 1)
                 self.assertEqual(len(list(nodes(after, kind))), 1)
-                self.assertIn(text, plain(after['blocks']))
+                self.assertIn(text, toolkit.plain(after['blocks']))
 
     def test_nested_queue_compacts_before_next_step_and_retains_shared_definitions(self):
         observed = []
@@ -121,7 +121,7 @@ $$
         @hook.post_parse('after')
         def after(ctx):
             blocks = [node['c'][1] for node in ctx.sources if not any(b['t'] == 'Div' for b in node['c'][1])]
-            observed.append(tuple(plain(body) for body in blocks))
+            observed.append(tuple(toolkit.plain(body) for body in blocks))
             blocks[0].append({'t': 'Para', 'c': [{'t': 'Str', 'c': '后 加 空 格。'}]})
 
         root = self.write('root.md', '---\nbuild:\n  pre-parse: [before]\n  post-parse: [blank-compact, after]\n---\n'
@@ -137,11 +137,11 @@ $$
         self.assertIn('汉字中文链接和脚注 内容。', observed[1][0])
         self.assertIn('队列说明。', observed[1][0])
         self.assertIn('定义说明。', observed[1][1])
-        self.assertIn('后 加 空 格。', plain(tree['blocks']))
+        self.assertIn('后 加 空 格。', toolkit.plain(tree['blocks']))
         links = list(nodes(tree['blocks'], 'Link'))
-        self.assertEqual([(plain(label), target[0]) for _, label, target in links],
+        self.assertEqual([(toolkit.plain(label), target[0]) for _, label, target in links],
                          [('中文链接', 'https://example.invalid/a')])
-        self.assertEqual([plain(note) for note in nodes(tree['blocks'], 'Note')], ['脚注 内容。'])
+        self.assertEqual([toolkit.plain(note) for note in nodes(tree['blocks'], 'Note')], ['脚注 内容。'])
 
     def test_source_step_after_ast_step_is_rejected(self):
         @hook.pre_parse('rewrite')

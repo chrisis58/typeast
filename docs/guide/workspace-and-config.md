@@ -14,7 +14,7 @@ Run `typeast init .` in an empty directory (defaults to `--starter manuscript`).
 
 All three create `pyproject.toml`, `.gitignore`, bilingual READMEs, and scoped `AGENTS.md` files (add `--lang zh-CN` for Chinese samples). `--starter` only picks the initial files—it is never saved in config, so you can [add a local plugin](#local-plugins) to a manuscript workspace anytime.
 
-All three starters declare `typeast>=0.2.0a7.dev0,<0.3` in new `pyproject.toml` files. The Plugin and Combined starters use [selector rules](../reference/python-api#decorators) from `renderer`. In an existing project, check the Typeast version first. `init .` preserves the original dependencies.
+All three starters declare `typeast>=0.2.0a8.dev0,<0.3` in new `pyproject.toml` files. The Plugin and Combined starters use [selector rules](../reference/python-api#decorators) from `renderer` and validate note labels with [`toolkit.text`](../reference/python-api#toolkit). In an existing project, check the Typeast version first. `init .` preserves the original dependencies.
 
 - **Manuscript / Combined**: run `typeast publish manuscript/main.md`.
 - **Plugin**: no manuscript is generated; verify registration and run isolated tests with:
@@ -39,7 +39,7 @@ my-project/
 └── output/                # Disposable generated DOCX, .build.json, and PDFs
 ```
 
-Keep `manuscript/` top-level tidy (`AGENTS.md`, `defaults.yml`, `main.md`) and place chapters and figures in subdirectories. Naming is purely a convention—pass any Markdown template path to `check`, `render`, or `publish`.
+Keep `manuscript/` top-level tidy (`AGENTS.md`, `defaults.yml`, `main.md`) and place chapters and figures in subdirectories. Naming is purely a convention—pass any Markdown template path to `parse`, `render`, or `publish`.
 
 ## Existing or cloned projects
 
@@ -48,17 +48,17 @@ Keep `manuscript/` top-level tidy (`AGENTS.md`, `defaults.yml`, `main.md`) and p
 ::: code-group
 
 ```sh [uv]
-uv add "typeast>=0.2.0a7.dev0,<0.3"
+uv add "typeast>=0.2.0a8.dev0,<0.3"
 uv run typeast init .
 ```
 
 ```sh [Poetry 2]
-poetry add "typeast>=0.2.0a7.dev0,<0.3" --allow-prereleases
+poetry add "typeast>=0.2.0a8.dev0,<0.3" --allow-prereleases
 poetry run typeast init .
 ```
 
 ```sh [Conda / venv]
-python -m pip install --pre "typeast>=0.2.0a7.dev0,<0.3"
+python -m pip install --pre "typeast>=0.2.0a8.dev0,<0.3"
 typeast init .
 ```
 
@@ -71,7 +71,7 @@ typeast init .
 | Environment | Install dependencies | Publish |
 | --- | --- | --- |
 | uv | `uv sync --locked` (or `uv sync` without `uv.lock`) | `uv run typeast publish manuscript/main.md` |
-| Conda / venv | `python -m pip install --pre "typeast>=0.2.0a7.dev0,<0.3"` (or `pip install -e .` for plugins) | `typeast publish manuscript/main.md` |
+| Conda / venv | `python -m pip install --pre "typeast>=0.2.0a8.dev0,<0.3"` (or `pip install -e .` for plugins) | `typeast publish manuscript/main.md` |
 | Poetry 2 | `poetry install --no-root` | `poetry run typeast publish manuscript/main.md` |
 
 ## `[tool.typeast]` in `pyproject.toml`

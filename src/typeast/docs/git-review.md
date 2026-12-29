@@ -25,7 +25,7 @@ typeast inspect hooks git-review --json
 
 The hook declares `--diff-base` and `--diff-deletions`. They set `params.hook.git-review.base` and `params.hook.git-review.deletions` for this run. Omit `base` to discover HEAD automatically. An explicit revision must resolve to a commit. Quote numeric-looking hashes in YAML. Supplying review parameters does not add the hook to a queue.
 
-The separate `git` input provider opens the target revision. Use `--input git:HEAD` even with `check`, `render` or `inspect pipeline`. To publish that input without comparison, add `--skip-hook git-review`. Publication stays in the current workspace. In Python, the two-commit comparison above is equivalent to this call.
+The separate `git` input provider opens the target revision. Use `--input git:HEAD` even with `parse`, `render` or `inspect pipeline`. To publish that input without comparison, add `--skip-hook git-review`. Publication stays in the current workspace. In Python, the two-commit comparison above is equivalent to this call.
 
 ```python
 from typeast.workspace import publish
@@ -54,7 +54,7 @@ When a comparison fails, look for `baseline` in the terminal. The hook sets `inp
 To investigate a revision on its own, run these commands from the current workspace.
 
 ```sh
-typeast check layout.md --input git:HEAD~1 --json
+typeast parse layout.md --input git:HEAD~1 --json
 typeast inspect pipeline layout.md --input git:HEAD~1 --final --json
 ```
 

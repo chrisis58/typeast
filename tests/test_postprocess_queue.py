@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from docx import Document
-from typeast import DiagnosticError, RenderEngine, hook
+from typeast import DiagnosticError, RenderEngine, hook, toolkit
 from typeast.workspace import publish, render_bytes, WorkspaceEngine
 from typeast.builtins.git_input import snapshot as git_snapshot
 from typeast.workspace.word import update_with_word
@@ -346,10 +346,9 @@ Text
 
         @hook.pre_publish('observe')
         def observe(ctx):
-            from typeast import plain
             meta = ctx.meta
             self.assertNotIn('docx', meta)
-            seen.append(plain(meta['custom']))
+            seen.append(toolkit.plain(meta['custom']))
             return ctx.data
 
         source = self.write('entry.md', '---\nbuild: {pre-publish: [observe]}\n'

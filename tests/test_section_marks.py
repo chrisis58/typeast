@@ -9,7 +9,7 @@ import unittest
 from docx import Document
 from docx.enum.section import WD_SECTION
 from typeast import DiagnosticError, RenderEngine, render_docx, renderer
-from typeast.workspace import check, configure_pandoc, inspect_extensions, inspect_pipeline, publish
+from typeast.workspace import parse, configure_pandoc, inspect_extensions, inspect_pipeline, publish
 
 
 class SectionMarkTests(unittest.TestCase):
@@ -215,7 +215,7 @@ class SectionMarkTests(unittest.TestCase):
         link = 'Before\n\n[part](part.md){.compose}\n\nAfter'
         options = 'docx:\n  page-numbering: {format: upperRoman, start: 4}\n---\nContent'
         path.write_text('---\n' + options, encoding='utf8')
-        check(self.source(link))
+        parse(self.source(link))
         with self.assertRaises(DiagnosticError) as caught:
             inspect_pipeline(self.entry, final=True)
         self.assertEqual((caught.exception.code, caught.exception.path), ('partial_section', str(path)))
@@ -229,7 +229,7 @@ class SectionMarkTests(unittest.TestCase):
         child.write_text('---\nclasses: [section]\n---\nChapter')
         for text in (':::: section\n\n[chapter](chapter.md){.compose}\n\n::::',
                      '---\nclasses: [section]\n---\n[chapter](chapter.md){.compose}'):
-            check(self.source(text))
+            parse(self.source(text))
             self.assertNotIn('sections', inspect_pipeline(self.entry))
             for action in (lambda: inspect_pipeline(self.entry, final=True), lambda: publish(self.entry)):
                 with self.subTest(text=text), self.assertRaises(DiagnosticError) as caught:

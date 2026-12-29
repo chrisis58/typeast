@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from typeast import CliOption, DiagnosticError, hook, input_provider, renderer
-from typeast.workspace import check, inspect_pipeline, render_bytes
+from typeast.workspace import parse, inspect_pipeline, render_bytes
 from typeast.workspace.cli import main
 
 
@@ -211,8 +211,9 @@ class FinalInspectionTests(unittest.TestCase):
 
         self.entry.write_text('::: {.original #item role="example"}\n\nText\n\n:::', encoding='utf8')
         self.rules.extend([rename, by_class, by_role])
+        self.assertEqual(parse(self.entry), self.entry)
         with self.assertRaises(DiagnosticError) as caught:
-            check(self.entry)
+            inspect_pipeline(self.entry)
         self.assertEqual(caught.exception.match['ast_stage'], 'post-parse')
         plan = inspect_pipeline(self.entry, final=True, explain='#item')
         before, = plan['explain_post_parse']
@@ -222,6 +223,7 @@ class FinalInspectionTests(unittest.TestCase):
         winner, = plan['explain'][0]['candidates']
         self.assertEqual(winner['selector'], '[role]')
         self.assertTrue(winner['selected'])
+        self.assertTrue(render_bytes(self.entry).startswith(b'PK'))
 
     def test_pre_render_conflict_reports_transform_candidates_and_respects_skipped_hooks(self):
         @hook.pre_render('prepare')
@@ -239,7 +241,7 @@ class FinalInspectionTests(unittest.TestCase):
         self.rules.extend([prepare, first, second])
         self.entry.write_text('---\nbuild:\n  pre-render: [prepare]\n---\n'
                               '::: {#item .original}\n\nText\n\n:::\n', encoding='utf8')
-        check(self.entry)
+        parse(self.entry)
         with self.assertRaises(DiagnosticError) as caught:
             inspect_pipeline(self.entry, final=True)
         error = caught.exception
@@ -265,7 +267,7 @@ class FinalInspectionTests(unittest.TestCase):
             pass
 
         self.rules.extend([decorate, base, override])
-        check(self.entry)
+        parse(self.entry)
         stdout, _ = self.cli('--final', '--explain', '#item', '--json', error=True)
         diagnostic, = json.loads(stdout)['diagnostics']
         with self.assertRaises(DiagnosticError) as actual:

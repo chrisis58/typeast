@@ -3,7 +3,7 @@
 Typeast 的两种 JSON 格式独立维护版本。脚本读取前请先检查 `schema_version`。
 
 1. **构建报告使用格式版本 1**。`typeast publish` 在成品 DOCX 旁写出 `.build.json`。
-2. **CLI 查询使用格式版本 2**。`init --json`、`check --json` 和全部 `inspect --json` 查询无论成功或失败，都向 stdout 写出一个对象。
+2. **CLI 查询使用格式版本 2**。`init --json`、`parse --json` 和全部 `inspect --json` 查询无论成功或失败，都向 stdout 写出一个对象。
 
 ## 构建报告（`.build.json`）
 
@@ -52,12 +52,12 @@ Typeast 的两种 JSON 格式独立维护版本。脚本读取前请先检查 `s
 | 阶段 | 计时范围 |
 | --- | --- |
 | `INIT` | 选择输入、初始化工作区并检查 Pandoc |
-| `LOAD` | 加载入口模板并确定生效的 profile |
-| `PARSE` | 执行 `pre-parse`、解析文档、扫描 AST，直到 `post-parse` 完成 |
+| `LOAD` | 加载入口，解析生效的 profile、覆盖参数和队列 |
+| `PARSE` | 执行 `pre-parse`、解析文档、扫描 AST、执行 `post-parse` 并校验来源参数 |
 | `RENDER` | 执行 `pre-render`、Transform 和延迟回调，经 Pandoc 转换后执行 Write、Layout 和 `post-render` |
 | `PUBLISH` | 按需保留中间文件、执行 `pre-publish`、写入成品并执行 `post-publish` |
 
-例如，`pre-render` 中的 SVG 栅格化耗时计入 `Render document`，也包含在所属的 `RENDER` 阶段内。各项 `Post-render: <名称>` 同样属于 `RENDER`。只看解析器回调的耗时，查阅 `parsers`。要把解析前后的 Hook 一并计入，查阅 `Parse document`。
+例如，`pre-render` 中的 SVG 栅格化耗时计入 `Render document`，也包含在所属的 `RENDER` 阶段内。各项 `Post-render: <名称>` 同样属于 `RENDER`。只看解析器回调的耗时，查阅 `parsers`。要把解析前后的 Hook 和来源参数校验一并计入，查阅 `Parse document`。
 
 状态为 `running` 时，`PUBLISH` 只统计到首次报告快照。最终快照包含已完成或失败的发布后操作，计时截止到序列化该快照之前。Git 差异对比等嵌套渲染的耗时归入调用它的 Hook 所在阶段，外层阶段连续计时。
 
@@ -167,14 +167,14 @@ for scope in data["renderer"]["layout"]:
 
 ## 结构化诊断（`--json`）
 
-`typeast init . --json`、`typeast check manuscript/main.md --json` 和 `typeast inspect ... --json` 均向 stdout 输出单个 UTF-8 JSON 对象。插件自身的 `print()` 会重定向到 stderr。
+`typeast init . --json`、`typeast parse manuscript/main.md --json` 和 `typeast inspect ... --json` 均向 stdout 输出单个 UTF-8 JSON 对象。插件自身的 `print()` 会重定向到 stderr。
 
 [退出码](./cli)为 `1` 或 `2` 时，`ok` 都是 `false`。参数解析失败时，`command` 保留已识别的命令，如 `inspect pipeline`。脚本应匹配 `diagnostics[0].code`，`message` 的措辞可能随 Python 版本变化。下面是一次检查发现 Hook 阶段配置错误时的输出。
 
 ```json
 {
   "schema_version": 2,
-  "command": "check",
+  "command": "parse",
   "ok": false,
   "diagnostics": [
     {
@@ -192,7 +192,7 @@ for scope in data["renderer"]["layout"]:
 
 插件故障的 `stage` 为 `"plugin"`，`extension` 标明工厂。导入模块或查找工厂失败时，`plugin_load_error` 指向 `plugins[i].factory`。调用工厂或 `install()` 失败时，`plugin_init_error` 指向 `plugins[i]`。Python 语法错误的 `path` 指向出错的源码文件，解释器提供位置时还会返回 `line` 与 `column`。动态加载 `--help` 时也会显示原因。Python 调用者可从 `error.__cause__` 获取原始异常。插件主动抛出的 `DiagnosticError` 保留自身的错误码和位置。
 
-在规划某个节点的规则时，若出现 `rule_conflict`、`unsupported_write_target` 或无效布局等错误，查看 `diagnostics[].match`。`ast_stage` 标明预检（`post-parse`）、Transform 匹配（`pre-render`）或最终 Write 与 Layout 匹配（`final`）。结合 `index`、`node`、`id`、`classes` 和 `ancestors` 定位节点。在 `candidates` 中按 `key` 比较选择器，`reason: "equal_priority"` 表示并列的候选都未选中。Python 中可读取 `DiagnosticError.match`。
+在规划某个节点的规则时，若出现 `rule_conflict`、`unsupported_write_target` 或无效布局等错误，查看 `diagnostics[].match`。`ast_stage` 标明规则预览（`post-parse`）、Transform 匹配（`pre-render`）或最终 Write 与 Layout 匹配（`final`）。结合 `index`、`node`、`id`、`classes` 和 `ancestors` 定位节点。在 `candidates` 中按 `key` 比较选择器，`reason: "equal_priority"` 表示并列的候选都未选中。Python 中可读取 `DiagnosticError.match`。
 
 ### 定位规则或延迟回调 {#rule-origin}
 
@@ -230,7 +230,7 @@ Transform、Write 或 Layout 回调失败时，引擎自动在诊断中补充 `o
 }
 ```
 
-`check` 与 `inspect pipeline` 的 `diagnostics[]`、构建报告的 `warnings[]` 以及失败的 `post_publish[].diagnostic` 都按上述规则记录来源。报告顶层的 `input` 始终描述构建目标。Python 中可读取 [`DiagnosticError.input`](./python-api#input-errors)。
+`parse` 与 `inspect pipeline` 的 `diagnostics[]`、构建报告的 `warnings[]` 以及失败的 `post_publish[].diagnostic` 都按上述规则记录来源。报告顶层的 `input` 始终描述构建目标。Python 中可读取 [`DiagnosticError.input`](./python-api#input-errors)。
 
 ### 常见诊断码速查 {#diagnostic-codes}
 

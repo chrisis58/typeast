@@ -16,7 +16,7 @@ engine.register(my_parser, my_transform, my_write, my_layout, my_hook)
 - [类型标注](../reference/python-api#extension-typing)可按需使用。为回调参数标注对应阶段的上下文类型，如 `ParserContext` 或 `PostParseContext`。对于实例方法，上下文参数跟在 `self` 后面。
 - 注册失败会回滚整批注册。同一阶段内，所有插件的规则名称必须唯一。样式键也应保持唯一。
 - 建议为扩展名、`ctx.state` 键名与 `StyleSet` 名称统一加插件前缀（如 `acme.body`、`acme-check`）。
-- 保持模块导入、插件构造及 `pre-parse` / `post-parse` 轻量无副作用——`typeast inspect` 与 `typeast check` 会调用它们。
+- 保持模块导入和插件构造轻量。三个构建命令和 `inspect pipeline` 都会执行配置的 `pre-parse` 与 `post-parse`。这些 Hook 应尽快完成，避免副作用。
 
 ## 解析器与文档分节
 
@@ -61,8 +61,8 @@ Python 装饰器使用下划线（`@hook.pre_parse`），YAML `build` 队列使�
 
 | 装饰器 | YAML 队列 | 上下文与返回值契约 | 触发命令 |
 | --- | --- | --- | --- |
-| `@hook.pre_parse(name)` | `build.pre-parse` | `PreParseContext`（`template`、`log`、`report`）→ 返回当前或新 `Template` | `check`、`inspect pipeline`、`render`、`publish` |
-| `@hook.post_parse(name)` | `build.post-parse` | `PostParseContext`（`ast`、`resource_base`、`log`、`report`、`advance`）→ 就地修改 AST | `check`、`inspect pipeline`、`render`、`publish` |
+| `@hook.pre_parse(name)` | `build.pre-parse` | `PreParseContext`（`template`、`log`、`report`）→ 返回当前或新 `Template` | `parse`、`inspect pipeline`、`render`、`publish` |
+| `@hook.post_parse(name)` | `build.post-parse` | `PostParseContext`（`ast`、`resource_base`、`log`、`report`、`advance`）→ 就地修改 AST | `parse`、`inspect pipeline`、`render`、`publish` |
 | `@hook.pre_render(name)` | `build.pre-render` | `PreRenderContext`（`ast`、`resource_base`、`log`、`report`、`advance`）→ 渲染前准备 AST 与资源 | `inspect pipeline --final`、`render`、`publish` |
 | `@hook.post_render(name)` | `build.post-render` | `PostRenderContext`（`data`、`log`、`report`）→ 返回 DOCX `bytes` | `render`、`publish` |
 | `@hook.pre_publish(name, requires_word=False, layout=False, read_only=False)` | `build.pre-publish` | `PrePublishContext` → 返回 DOCX `bytes`、就地编辑 `ctx.document` 或返回 Word 分页回调 | `publish` |
@@ -211,21 +211,23 @@ engine.register_parameter_check(validate_params)
 
 如果某项检查专属于文档级 Layout，可在注册该规则后调用 `engine.register_parameter_check(validate_options, root_layout=page_defaults)`。只有该 Layout 在 `:root` 上胜出，才对各个来源执行这项检查。更高优先级的同键规则替换它时，原规则的参数约束也随之停用。根节点的匹配只取决于已注册的选择器，无需遍历正文。依赖特定 Div 匹配结果的校验应使用 Layout 的 `validate=` 回调。
 
-只检查配置时，将 `LoadedSource` 传给 [`engine.validate_parameters(source)`](../reference/python-api#validate-parameters)。入口预检在 `post-parse` 后对入口和每次组合进来的源文件各检查一次。渲染时在 `pre-render` 后执行同一组检查。普通 Div 不自动触发来源检查。要检查某个局部作用域，可把 `(path, params)` 拆成两个参数显式传入。
+只检查配置时，将 `LoadedSource` 传给 [`engine.validate_parameters(source)`](../reference/python-api#validate-parameters)。检查单个作用域时，将 `path` 和 `params` 作为两个参数传入。
+
+所有构建都在 `post-parse` 后执行相同的参数校验，入口和每次组合进来的来源各检查一次。若 `pre-render` 修改了来源路径或参数，或新增、替换了某个来源，Typeast 会在 Transform 前校验受影响的来源。普通 Div 不自动触发来源检查。
 
 ### 包内素材与 Pandoc 图片目标
 
 ```python
-from typeast import image_target, resource_path
+from typeast import toolkit
 
-LOGO = resource_path(__file__, "assets/logo.png")
-user_file = resource_path(ctx.path, value)
-pandoc_image = {"t": "Image", "c": [["", [], []], [], [image_target(LOGO), ""]]}
+LOGO = toolkit.resource_path(__file__, "assets/logo.png")
+user_file = toolkit.resource_path(ctx.path, value)
+pandoc_image = {"t": "Image", "c": [["", [], []], [], [toolkit.image_target(LOGO), ""]]}
 ```
 
 - 插件自带素材基于 `__file__` 解析，作者文稿中的相对文件基于 `ctx.path` 解析。
 - 在 Transform 运行前，Typeast 将正文的本地图片路径解析为编码后的绝对路径，保留查询串、片段、远程 URL 和数据 URI。
-- 规则创建本地图片节点时，使用 `image_target(path)` 编码路径。
+- 规则创建本地图片节点时，使用 `toolkit.image_target(path)` 编码路径。
 
 ## 扩展元数据与双语包内文档
 

@@ -7,10 +7,8 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from typeast import (
-    DiagnosticError, RenderEngine, RenderPipeline, hook, image_target, nodes, plain, renderer,
-)
-from typeast.workspace import check, configure_pandoc, inspect_pipeline, publish
+from typeast import DiagnosticError, RenderEngine, RenderPipeline, hook, nodes, renderer, toolkit
+from typeast.workspace import parse, configure_pandoc, inspect_pipeline, publish
 
 
 class ExecutionTests(unittest.TestCase):
@@ -64,7 +62,7 @@ class ExecutionTests(unittest.TestCase):
 
         @renderer.transform('Para', name='note')
         def transform(ctx):
-            ctx.report['text'] = plain(ctx.node)
+            ctx.report['text'] = toolkit.plain(ctx.node)
             ctx.defer(lambda: ctx.report.update(ready=True))
 
         @renderer.write('Para', name='note')
@@ -124,13 +122,13 @@ Untouched
 
         @renderer.transform('.mark', name='mark', when='leave')
         def mark(ctx):
-            seen.append(('mark', plain(ctx.node['c'][1])))
+            seen.append(('mark', toolkit.plain(ctx.node['c'][1])))
             ctx.node['c'][1][0]['c'][0]['c'] = 'New'
             return None
 
         @renderer.transform('.frame', name='frame', when='leave')
         def frame(ctx):
-            seen.append((plain(ctx.meta['kind']), plain(ctx.node['c'][1])))
+            seen.append((toolkit.plain(ctx.meta['kind']), toolkit.plain(ctx.node['c'][1])))
             return None
 
         with self.install(frame, mark):
@@ -167,8 +165,8 @@ Untouched
 
         @renderer.transform('.note', name='note', when='leave')
         def note(ctx):
-            calls.append(plain(ctx.node['c'][1]))
-            ctx.report['text'] = plain(ctx.node['c'][1])
+            calls.append(toolkit.plain(ctx.node['c'][1]))
+            ctx.report['text'] = toolkit.plain(ctx.node['c'][1])
             return None
 
         with self.install(chapter, frame, note):
@@ -261,13 +259,13 @@ Text
 
         @renderer.transform('.card', name='card', when='leave')
         def card(ctx):
-            seen.append((dict(ctx.meta), plain(ctx.node['c'][1])))
+            seen.append((dict(ctx.meta), toolkit.plain(ctx.node['c'][1])))
             self.assertIsNone(ctx.meta.inject('tags', default=None))
             return None
 
         engine = RenderEngine(card)
         with self.install(card):
-            check(source)
+            parse(source)
             rules = inspect_pipeline(source)['rules']
             self.assertEqual(next(r['matches'] for r in rules if r['name'] == 'card'), 2)
         self.assertEqual(seen, [])
@@ -320,8 +318,8 @@ Body
 
         @renderer.transform('.card', name='card', when='leave')
         def card(ctx):
-            seen.append((plain(ctx.meta['kind']), ctx.meta['tags'],
-                         ctx.meta['enabled'], plain(ctx.node['c'][1])))
+            seen.append((toolkit.plain(ctx.meta['kind']), ctx.meta['tags'],
+                         ctx.meta['enabled'], toolkit.plain(ctx.node['c'][1])))
             return None
 
         engine = RenderEngine(card)
@@ -438,7 +436,7 @@ typeast: {context: {source: "more/file.md"}}
         self.assertEqual((source.parent / link[2][0]).resolve(), self.root / 'sub/more/notes.md#item')
         self.assertEqual(paths, ['sub/more/file.md', 'sub/leaf.md'])
 
-    def test_invalid_local_profile_and_source_fail_during_check(self):
+    def test_invalid_local_profile_and_source_fail_during_parse(self):
         for values in ('typeast: {context: {source: false}}', 'typeast: {context: []}',
                        'profiles: {draft: {renderer: other}}', 'profiles: [draft]'):
             with self.subTest(values=values):
@@ -515,7 +513,7 @@ typeast: {context: {source: more/file.md}}
         blocks = engine.render(source)['blocks']
         self.assertEqual([t[0] for _, _, t in nodes(blocks, 'Link')], ['sub/more/own.md', 'defs/remote.md'])
         self.assertEqual([t[0] for _, _, t in nodes(blocks, 'Image')],
-                         [image_target(self.root.resolve() / 'defs/pic.png')])
+                         [toolkit.image_target(self.root.resolve() / 'defs/pic.png')])
 
     def test_invalid_yaml_parameters_fail_before_dispatch(self):
         @renderer.transform('.card', name='card', when='leave')
@@ -528,7 +526,7 @@ typeast: {context: {source: more/file.md}}
                 with self.subTest(yaml=yaml):
                     source = self.write('broken.md', '::: {.card kind="tip"}\n\n'
                                         f'```{{.yaml .typeast-params}}\n{yaml}\n```\n\n:::\n')
-                    for run in (check, inspect_pipeline, RenderEngine(card).render):
+                    for run in (parse, inspect_pipeline, RenderEngine(card).render):
                         with self.assertRaises(DiagnosticError) as error:
                             run(source)
                         self.assertEqual(error.exception.code, 'invalid_params')
@@ -541,7 +539,7 @@ typeast: {context: {source: more/file.md}}
 
         @renderer.transform('.card', name='card', when='leave')
         def card(ctx):
-            seen.append((plain(ctx.meta['kind']), ctx.meta['important']))
+            seen.append((toolkit.plain(ctx.meta['kind']), ctx.meta['important']))
             return None
 
         engine = RenderEngine(card)
@@ -566,7 +564,7 @@ typeast: {context: {source: more/file.md}}
 
         @renderer.transform('.card', name='card', when='leave')
         def card(ctx):
-            seen.append(plain(ctx.meta['kind']))
+            seen.append(toolkit.plain(ctx.meta['kind']))
             return None
 
         engine = RenderEngine(first, second, card)
@@ -600,7 +598,7 @@ typeast: {context: {source: more/file.md}}
 
         @renderer.transform('.leaf', name='leaf', when='leave')
         def leaf(ctx):
-            seen.append((plain(ctx.meta['value']), ctx.meta.inject('value', default=None)))
+            seen.append((toolkit.plain(ctx.meta['value']), ctx.meta.inject('value', default=None)))
             return None
 
         engine = RenderEngine(change, observe, leaf)
@@ -645,8 +643,8 @@ typeast: {context: {source: more/file.md}}
     def test_unmatched_nested_class_needs_no_registration(self):
         source = self.write('doc.md', ':::: outer\n\n::: {.missing}\nHello\n:::\n\n::::\n')
         with self.install():
-            check(source)
-        self.assertEqual(plain(RenderEngine().render(source)['blocks']), 'Hello')
+            parse(source)
+        self.assertEqual(toolkit.plain(RenderEngine().render(source)['blocks']), 'Hello')
 
     def test_entry_ast_steps_see_all_parts_and_share_one_svg_cache(self):
         self.write('image.svg', '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"/>')
@@ -662,13 +660,13 @@ typeast: {context: {source: more/file.md}}
             self.assertFalse(hasattr(ctx, 'parts'))
             self.assertEqual(len(ctx.ast['blocks']), 2)
             self.assertIn('pandoc-api-version', ctx.ast)
-            calls.append(plain(ctx.ast['meta'].get('stamp')))
+            calls.append(toolkit.plain(ctx.ast['meta'].get('stamp')))
             ctx.ast['meta']['stamp'] = str(len(calls))
             ctx.report['n'] = len(calls)
 
         @hook.pre_render('observe')
         def observe(ctx):
-            self.assertEqual(plain(ctx.ast['meta']['stamp']), '2')
+            self.assertEqual(toolkit.plain(ctx.ast['meta']['stamp']), '2')
             self.assertTrue(all(t[0].startswith('data:image/png') for _, _, t in nodes(ctx.ast, 'Image')))
 
         with self.install(stamp, observe):
@@ -708,7 +706,7 @@ Two
 
         @renderer.transform('.box', name='box', when='leave')
         def box(ctx):
-            ctx.report['text'] = plain(ctx.node['c'][1])
+            ctx.report['text'] = toolkit.plain(ctx.node['c'][1])
             ctx.log.warning('example')
             return None
 

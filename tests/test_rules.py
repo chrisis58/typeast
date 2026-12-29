@@ -8,9 +8,9 @@ from zipfile import ZipFile
 
 from docx import Document
 
-from typeast import CliOption, DiagnosticError, RenderEngine, plain, render_docx, renderer, select
+from typeast import CliOption, DiagnosticError, RenderEngine, render_docx, renderer, select, toolkit
 from typeast.builtins import parse_markdown
-from typeast.workspace import check, inspect_extensions, inspect_pipeline, publish
+from typeast.workspace import parse, inspect_extensions, inspect_pipeline, publish
 
 
 def paragraph(text):
@@ -41,7 +41,7 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(select(tree, 'Div[lang] > Para'), [])
         self.assertEqual(select(tree, '.chapter [role] > Para > Span.ref')[0]['t'], 'Span')
         matches = select(tree, 'Para, Header, .chapter Para, Para')
-        self.assertEqual([plain(row) for row in matches], ['Heading', 'One two.', 'Tail'])
+        self.assertEqual([toolkit.plain(row) for row in matches], ['Heading', 'One two.', 'Tail'])
         tree['blocks'].clear()
         self.assertEqual(len(matches), 3)
 
@@ -52,7 +52,7 @@ class RuleTests(unittest.TestCase):
         with self.assertRaises(DiagnosticError) as error:
             select(tree, 'AlignRight, ColWidthDefault')
         self.assertEqual(error.exception.code, 'invalid_selector')
-        self.assertIn('7', [plain(v) for v in select(tree, 'Table#results > Plain > Str')])
+        self.assertIn('7', [toolkit.plain(v) for v in select(tree, 'Table#results > Plain > Str')])
 
     def test_unsupported_selectors_are_rejected_instead_of_partially_matching(self):
         for selector in ('', '  ', '.a,', ',.a', '> #a', '.chapter >', '#', 'Div..x', '[name=]',
@@ -139,7 +139,7 @@ class RuleTests(unittest.TestCase):
             self.assertIsNone(ctx.closest('.absent'))
             self.assertEqual(chapter.select(':root > .chapter Para'), [ctx.node])
             self.assertTrue(ctx.matches('Div.chapter > Para'))
-            chapter.state['labels'].append(plain(ctx.node))
+            chapter.state['labels'].append(toolkit.plain(ctx.node))
             ctx.local['label'] = ctx.meta.param('prefix')
 
         @renderer.transform('.chapter', when='leave')
@@ -253,7 +253,7 @@ Entry
 
         engine = RenderEngine(generate, stale, decorate, plan)
         self.source('::: replace\nOld\n:::')
-        self.assertEqual(plain(engine.render(self.entry)['blocks']), 'New')
+        self.assertEqual(toolkit.plain(engine.render(self.entry)['blocks']), 'New')
         self.assertEqual(events, ['replace'])
         events.clear()
         doc = Document(BytesIO(render_docx(self.entry, engine=engine)))
@@ -283,7 +283,7 @@ class Plugin:
         for order in [('base', 'other', 'final'), ('other', 'base', 'final')]:
             self.project.write_text(''.join('[[tool.typeast.plugins]]\npath = "src"\n'
                                             f'factory = "{name}::Plugin"\n' for name in order), encoding='utf8')
-            check(self.entry)
+            parse(self.entry)
             plan = inspect_pipeline(self.entry, explain='#target')
             item, = plan['explain']
             self.assertEqual(item['id'], 'target')

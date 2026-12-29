@@ -5,7 +5,7 @@ description: 介绍作者如何在 Typeast 中与 AI Coding Agent 高效协作�
 
 # AI Agent 协作指南
 
-Typeast 从设计之初就面向人与 AI 协同写作（**Agent Native**）：正文是纯文本 Markdown，排版由声明式 YAML 管理，预检与查询原生输出 JSON，作者既可在 Git 中核对文本差异，也能通过 [`git-review`](/zh-CN/builtins/git-review) 直接在 Word 里审阅改动。
+Typeast 从设计之初就面向人与 Agent 协同写作（**Agent Native**）。正文使用 Markdown，排版由声明式 YAML 管理。`parse` 和 `inspect` 都支持 JSON 输出。作者可以在 Git 中核对文本差异，也能通过 [`git-review`](/zh-CN/builtins/git-review) 直接在 Word 里审阅改动。
 
 ## 给作者：如何组织协作
 
@@ -17,7 +17,7 @@ Typeast 从设计之初就面向人与 AI 协同写作（**Agent Native**）：�
 | `manuscript/AGENTS.md` | 写作风格、术语规范、章节组织方式、引用约定以及禁止改动的事实与数据 |
 | `src/AGENTS.md` | 本地插件结构、`params`/`provide` 约定、预设打包要求与隔离测试命令 |
 
-始终把最终决策权留在作者手中：让 Agent 负责起草、重排章节、修复语法或布局错误、执行预检与构建；作者通过 Git 差异或 Word 中的 `git-review` 批注/删除线逐项决定是否采纳。
+Agent 可以起草、重排章节、修复语法或布局错误，并按需构建至相应阶段。作者通过 Git 差异或 Word 中的 `git-review` 批注与删除线逐项决定是否采纳。
 
 ---
 
@@ -45,7 +45,7 @@ typeast inspect pipeline manuscript/main.md --profile <name> --json
 
 ### 2. 命令选择与非交互参数
 
-所有文档命令（`inspect pipeline`、`check`、`render`、`publish`）都必须显式传入 Markdown 模板路径（省略会以退出码 `2` 结束）。
+所有文档命令（`inspect pipeline`、`parse`、`render`、`publish`）都必须显式传入 Markdown 模板路径（省略会以退出码 `2` 结束）。
 
 | 任务 | 推荐命令 | 说明 |
 | --- | --- | --- |
@@ -53,17 +53,17 @@ typeast inspect pipeline manuscript/main.md --profile <name> --json
 | 查询单个扩展详情与参数 | `typeast inspect <kind> <name> --json` | 返回 `detail.documentation`、`detail.cli`、`detail.styles` |
 | 查询队列和规则 | `typeast inspect pipeline <entry.md> --explain "Table" --json` | 查看 `post-parse` 后的 `queues`、`parts`、`rules`、`explain` 和 `requires_word` |
 | 核对最终匹配 | `typeast inspect pipeline <entry.md> --final --explain "Table" --json` | 执行 AST 回调，可能有副作用。比较 `explain_post_parse` 和 `explain` |
-| 快速预检 | `typeast check <entry.md> --json` | 校验 AST 和规则计划，不执行规则回调 |
+| 快速解析改动 | `typeast parse <entry.md> --json` | 执行到 `post-parse`，检查 AST 结构和来源参数 |
 | 快速生成中间 DOCX | `typeast render <entry.md> -o <new.docx> --progress plain` | 执行到 `post-render`；目标路径必须尚不存在 |
 | 草稿发布（跳过 Word/比对） | `typeast publish <entry.md> --profile draft --progress plain` | 适用于工作区已定义 `draft` profile 的情况 |
 | 完整发布 | `typeast publish <entry.md> --progress plain` | 写出 DOCX 与 `.build.json`；需要干净终稿时加 `--skip-hook git-review` |
 | 预览清理范围 | `typeast clean --dry-run` | 执行 `typeast clean` 前务必先预览 |
 
-只修改一章且该章能独立构建时，先[预检](../reference/cli#preflight)这一章。改动共享配置、组合关系或跨章引用时，检查全文入口。预检应使用目标构建的 profile 和覆盖参数。改动 Transform 或 `defer` 逻辑时，继续用 `--final` 核对。
+只修改一章且该章能独立构建时，可以单独[解析](../reference/cli#parse)这一章。改动共享配置、组合关系或跨章引用时，解析全文入口。使用与目标构建相同的 profile 和覆盖参数。用 `inspect pipeline` 查看规则匹配，改动 Transform 或 `defer` 时加上 `--final`。需要 DOCX 时可直接执行 `render` 或 `publish`，两者都包含 PARSE。
 
 **输出流与退出码约定：**
 
-- `init`、`inspect`、`check` 加 `--json` 后，退出码为 `0`、`1` 或 `2` 时都从 stdout 读取单个 UTF-8 JSON 对象，`schema_version` 为 `2`。插件打印和警告写入 stderr。
+- `init`、`inspect`、`parse` 加 `--json` 后，退出码为 `0`、`1` 或 `2` 时都从 stdout 读取单个 UTF-8 JSON 对象，`schema_version` 为 `2`。插件打印和警告写入 stderr。
 - 退出码 `0` 表示成功。退出码 `1` 时根据 `diagnostics` 排查命令失败或查询未命中的原因。退出码 `2` 时先按 `invalid_arguments` 的 `hint` 核对命令用法，避免误改原稿或配置。
 - 按完整的 `identifier` 匹配 Renderer，如 `write::table-header`。[构建报告](../reference/build-report)独立维护格式版本，`schema_version` 为 `1`，另用 `typeast_version` 记录引擎版本。
 - `render` 与 `publish`：进度与警告写入 stderr；重定向 stdout 或使用 `--progress plain` / `--quiet` 时，成功后 stdout 打印一行 `DOCX: <path>`。
@@ -72,7 +72,7 @@ typeast inspect pipeline manuscript/main.md --profile <name> --json
 
 #### 结构化错误（`--json` 与 `DiagnosticError`）
 
-当 `check --json` 或 `inspect pipeline --json` 返回 `"ok": false` 时，逐条读取 `diagnostics[]`：
+当 `parse --json` 或 `inspect pipeline --json` 返回 `"ok": false` 时，逐条读取 `diagnostics[]`：
 
 - **`code`**：稳定的错误码（完整清单见[诊断码速查](../reference/build-report#diagnostic-codes)）。
 - 通过 `stage` 和 `extension` 找到失败的解析器、规则、Hook、输入提供器、参数检查或延迟回调。
@@ -115,11 +115,11 @@ Typeast 坚持**作者对内容负责**的设计原则。每次 `publish` 完成
 
 修改或新建 `src/` 下的插件时，逐项核对：
 
-- 从 `typeast` 导入 `renderer` 和 `hook`。对照[装饰器参考](../reference/python-api#decorators)，按需选择匹配节点的规则或进入队列的 Hook。
+- 从 `typeast` 导入 `renderer`、`hook` 和 [`toolkit`](../reference/python-api#toolkit)。对照[装饰器参考](../reference/python-api#decorators)，按需选择匹配节点的规则或进入队列的 Hook。
 
 - **加载本地插件**。在 `[[tool.typeast.plugins]]` 中声明插件，包内使用相对导入，例如 `from .renderer import add_label`，通过 `Plugin.install(engine)` 注册回调。
 - **统一元数据接口**：普通字段用 `ctx.meta.get(...)`，扩展专用参数用 `ctx.meta.param(...)`，共享继承值用 `ctx.meta.inject(..., default=...)`。命令行选项通过装饰器 `cli={"--flag": CliOption(...)}` 声明，同时对来自 YAML/Python 的参数执行同样的业务校验。
-- 在 `post-parse` 与 `pre-render` 中使用 `ctx.select(...)` 查询节点，原地修改 `ctx.ast` 并返回 `None`。通过 `resource_path(__file__, ...)` 或 `resource_path(ctx.path, ...)` 定位资源，用 `image_target(path)` 编码生成的 `Image` 目标。只读 Hook 应原样保留 `ctx.data`。
+- 在 `post-parse` 与 `pre-render` 中使用 `ctx.select(...)` 查询节点，原地修改 `ctx.ast` 并返回 `None`。通过 `toolkit.resource_path(__file__, ...)` 或 `toolkit.resource_path(ctx.path, ...)` 定位资源，用 `toolkit.image_target(path)` 编码生成的 `Image` 目标。只读 Hook 应原样保留 `ctx.data`。
 - **打包与双语帮助**：在 `[tool.setuptools.package-data]` 中包含 `presets/**/*.yml`、`docs/*.md` 与 `assets/*`；使用 `docs="pkg::docs/topic.md"` 并同目录提供 `topic.zh-CN.md`。
 - **隔离测试与 wheel 验收**：在 `tests/` 中使用 `TemporaryDirectory()` 与虚构语料编写 `unittest`（禁止引用真实作者原稿）。分发前执行 `uv build --wheel`，在独立环境中安装 wheel 并验证 `typeast inspect <kind> <name> --json` 与 `include: <pkg>::presets/...`。
 

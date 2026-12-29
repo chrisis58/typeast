@@ -64,8 +64,7 @@ from docx.table import Table
 from typeast import (
     CliOption, LayoutContext, LayoutTarget, ParserContext, PostRenderContext, PreRenderContext,
     RenderEngine, RenderPipeline, SourceMatch, StyleSet, StyleSpec, TransformContext, WriteContext,
-    from_meta, hook, merge_metadata, metadata_bool, metadata_list, metadata_mapping, metadata_text,
-    nodes, pandoc, parser, renderer, to_meta,
+    hook, nodes, pandoc, parser, renderer, toolkit,
 )
 from typeast.builtins import assemble, compare_docx, composable_markdown, parse_markdown
 from typeast.workspace import AppliedWordLayout
@@ -143,10 +142,15 @@ def check(ctx: TransformContext, hit: SourceMatch) -> None:
     output: bytes = pandoc(["-t", "json", ctx.path], ctx.path.parent, fail_on_warnings=True)
     pandoc(["-t", "plain"], ".", output)
     pandoc([], ".", "text")  # type: ignore[arg-type]
-    fields = metadata_mapping(from_meta(to_meta({"title": "Introduction"})), "fields")
-    metadata_text(merge_metadata(fields, {})["title"], "title")
-    metadata_list([], "tags")
-    metadata_bool(True, "draft")
+    fields = toolkit.mapping(toolkit.from_meta(toolkit.to_meta({"title": "Introduction"})), "fields")
+    title: str = toolkit.text(toolkit.merge_metadata(fields, {})["title"], "title", nonempty=True)
+    items: list[object] = toolkit.list([], "tags")
+    draft: bool = toolkit.bool(True, "draft")
+    preview: str = toolkit.plain(ctx.node)
+    target: str = toolkit.image_target(toolkit.resource_path(ctx.path, "logo.png"))
+    toolkit.text(title, "title", nonempty="yes")  # type: ignore[arg-type]
+    toolkit.image_target("image.png")  # type: ignore[arg-type]
+    toolkit.metadata_bool(True, "draft")  # type: ignore[attr-defined]
     RenderPipeline(composable_markdown)
     rules.close_chapter(ctx)
     hit.meta_for("transform", "open_chapter")

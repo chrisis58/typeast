@@ -7,7 +7,7 @@ import sys
 from tempfile import TemporaryDirectory
 import unittest
 
-from typeast import RenderEngine, Template, nodes, plain, read_source
+from typeast import RenderEngine, Template, nodes, read_source, toolkit
 from typeast.builtins import parse_markdown
 from typeast.workspace import inspect_extensions
 
@@ -64,12 +64,12 @@ class MarkdownReferenceTests(unittest.TestCase):
                 image, = nodes(content, 'Image')
                 self.assertEqual(image[0], ['', [], [['width', '10cm']]])
                 self.assertEqual(image[2][0], 'assets/setup.png')
-                self.assertEqual(plain(image[1]), plain(caption))
-                self.assertIn(f'Caption → Plain "{plain(caption)}"', page)
-                self.assertIn(f'alt "{plain(image[1])}"', page)
+                self.assertEqual(toolkit.plain(image[1]), toolkit.plain(caption))
+                self.assertIn(f'Caption → Plain "{toolkit.plain(caption)}"', page)
+                self.assertIn(f'alt "{toolkit.plain(image[1])}"', page)
                 attrs, caption, columns, *_ = blocks[1]['c']
                 self.assertEqual(attrs[0], 'runs')
-                self.assertIn(f'Caption → Plain "{plain(caption)}"', page)
+                self.assertIn(f'Caption → Plain "{toolkit.plain(caption)}"', page)
                 self.assertEqual([column[0]['t'] for column in columns], ['AlignDefault', 'AlignRight'])
                 profile, = nodes(blocks[2], 'Image')
                 self.assertEqual(profile[0], ['profile', [], [['width', '6cm']]])
@@ -98,7 +98,7 @@ class MarkdownReferenceTests(unittest.TestCase):
                     self.assertEqual(link[1:], [[], ['#' + target, '']])
                     self.assertEqual(equation['c'][0][0], target)
                 links = nodes(self.engine.render(self.source)['blocks'], 'Link')
-                labels = [plain(label) for _, label, _ in links]
+                labels = [toolkit.plain(label) for _, label, _ in links]
                 self.assertEqual(labels, ['式 1', '式 2'] if lang == 'zh-CN' else ['Equation 1', 'Equation 2'])
                 for label in labels:
                     self.assertIn(label, page)
@@ -111,9 +111,18 @@ class MarkdownReferenceTests(unittest.TestCase):
                 template = Template.load(self.source)
                 self.assertEqual((template.params, template.body), ({}, sample))
                 self.assertEqual([b['t'] for b in blocks], ['HorizontalRule', 'Para', 'HorizontalRule'])
-                self.assertEqual(plain(blocks[1]), sample.splitlines()[2])
+                self.assertEqual(toolkit.plain(blocks[1]), sample.splitlines()[2])
                 self.assertIn('typeast.builtins.parse_markdown(text, directory)', page)
                 self.assertIn('read_source(source, tree)', page)
+
+    def test_toolkit_example_in_both_help_pages(self):
+        for lang, page in self.pages.items():
+            with self.subTest(lang=lang):
+                query, = [s for s in fences(page, 'python') if 'toolkit.plain(' in s]
+                result = subprocess.check_output([sys.executable, '-I', '-B', '-c', query],
+                                                 cwd=self.source.parent, text=True, timeout=30)
+                self.assertEqual(result.splitlines(), ['Field notes'])
+                self.assertIn(result.strip(), page)
 
     def test_static_source_example_in_both_help_pages(self):
         for lang, page in self.pages.items():
@@ -133,8 +142,8 @@ class MarkdownReferenceTests(unittest.TestCase):
                 samples = fences(page, 'markdown')
                 title, = [s for s in samples if '\n% ' in s]
                 meta = self.parse(title)['meta']
-                self.assertIn('title: ' + plain(meta['title']), title.splitlines())
-                self.assertIn('% ' + plain(meta['author']), title.splitlines())
+                self.assertIn('title: ' + toolkit.plain(meta['title']), title.splitlines())
+                self.assertIn('% ' + toolkit.plain(meta['author']), title.splitlines())
                 self.assertNotIn('author', self.parse(title.replace('---\n%', '---\n\n%'))['meta'])
 
                 binding, = [s for s in samples if '{#note ' in s]
@@ -150,7 +159,7 @@ class MarkdownReferenceTests(unittest.TestCase):
                 original = self.parse(sample)
                 rendered = self.engine.render(self.source)
                 self.assertEqual(original['blocks'], rendered['blocks'])
-                self.assertEqual(self.engine.state['typeast.title'], plain(original['meta']['header-title']))
+                self.assertEqual(self.engine.state['typeast.title'], toolkit.plain(original['meta']['header-title']))
 
 
 if __name__ == '__main__':

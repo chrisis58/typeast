@@ -41,7 +41,7 @@ name = "typeast-demo-notes"
 version = "0.1.0"
 readme = {text = "A Typeast plugin for rendering reading notes and checking publication requirements.", content-type = "text/markdown"}
 requires-python = ">=3.10"
-dependencies = ["typeast>=0.2.0a7.dev0,<0.3", "python-docx>=1.1,<2"]
+dependencies = ["typeast>=0.2.0a8.dev0,<0.3", "python-docx>=1.1,<2"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -55,7 +55,7 @@ demo_notes = ["presets/**/*.yml", "presets/**/*.yaml"]
 Save this as `src/demo_notes/handlers.py`. The first rule inserts a title and declares its style. The second rule indents direct child paragraphs. Inline emphasis, links and nested content stay intact.
 
 ```python
-from typeast import CliOption, StyleSet, StyleSpec, renderer
+from typeast import CliOption, StyleSet, StyleSpec, renderer, toolkit
 
 TITLE = StyleSpec(
     "Guide Note Title",
@@ -70,9 +70,7 @@ NOTE_STYLES = StyleSet("guide.notes", (TITLE,))
                     cli={"--guide-label": CliOption("label", help="Default note label")})
 def render_note(ctx):
     fallback = ctx.meta.inject("guide.label", default="Note")
-    label = ctx.meta.param("label", fallback)
-    if not isinstance(label, str) or not label.strip():
-        raise ValueError(f"{ctx.path}: guide-note requires a nonempty text label")
+    label = toolkit.text(ctx.meta.param("label", fallback), "guide-note.label", nonempty=True)
     title = {"t": "Para", "c": [{"t": "Str", "c": label.strip()}]}
     body = ctx.node["c"][1]
     ctx.report["body_blocks"] = len(body)
@@ -91,6 +89,7 @@ def format_body(ctx):
 - `when="leave"` processes children first.
 - `TITLE.wrap([title])` wraps the title paragraph in a Pandoc Div naming the Word style.
 - `styles=(NOTE_STYLES,)` activates the style set automatically whenever `guide-note` is used.
+- [`toolkit.text`](../reference/python-api#toolkit) accepts strings and numbers. With `nonempty=True`, a blank label raises an error naming `guide-note.label`.
 - `ctx.meta.param("label", fallback)` reads `params.transform.guide-note.label` or a local label. `ctx.meta.inject("guide.label", default="Note")` supplies the shared fallback. Use `ctx.meta.get("title")` for a document field. See [metadata and CLI options](./metadata-and-cli).
 
 ### 3. Register the rules and publication check
@@ -182,7 +181,7 @@ uv run typeast inspect renderer write::guide-body
 uv run typeast inspect styles guide.notes
 uv run typeast inspect hooks guide-check
 uv run typeast inspect pipeline manuscript/chapters/checklist.md --explain "Div.guide-note > Para" --json
-uv run typeast check manuscript/chapters/checklist.md
+uv run typeast parse manuscript/chapters/checklist.md
 uv run typeast publish manuscript/chapters/checklist.md
 ```
 
@@ -358,6 +357,6 @@ uv run typeast publish manuscript/main.md
 | `plugin_load_error` | Verify `path = "src"`, the package imports and the `module::callable` factory. For syntax errors, open the reported Python file at `line` and `column`. |
 | `plugin_init_error` | The import succeeded. Check the factory arguments, options and `install(engine)`. Use `typeast inspect renderer --json` to retry without building the document. |
 | Listed hook never runs | Inspect `queues` with `uv run typeast inspect pipeline ... --profile ...`. Confirm the hook is declared on the entry (not only on a child) and not cleared by a profile. |
-| `check` passes but `publish` fails | Run `uv run typeast render manuscript/chapters/checklist.md -o preview.docx` to an unused path to separate rendering errors from `pre-publish` steps. |
+| `parse` passes but `publish` fails | Run `uv run typeast render manuscript/chapters/checklist.md -o preview.docx` to an unused path to separate rendering errors from `pre-publish` steps. |
 | `layout_conflict` | Check whether `writes` declarations in one chain overlap. |
 | Missing help after wheel install | Check `[tool.setuptools.package-data]`, `docs="pkg::path.md"` syntax, and inspect the archive with `python -m zipfile -l file.whl`. |

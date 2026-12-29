@@ -46,7 +46,7 @@ page-numbering:
 :::
 ````
 
-Use `engine.validate_parameters(source)` with a `LoadedSource` to check page settings without reading the body. `typeast check manuscript/main.md --json` also checks composed sources and previews layout matches. It can flag `docx.page-numbering.start` below one before rendering. Actual section coverage and style existence depend on later stages.
+Use `engine.validate_parameters(source)` with a `LoadedSource` to check page settings without parsing the body. `typeast parse manuscript/main.md --json` checks the entry and composed sources after `post-parse`. It can flag `docx.page-numbering.start` below one. To preview Layout matches, run `typeast inspect pipeline manuscript/main.md`. Use `--final` to account for Transform and deferred edits. The Writer checks actual section coverage and style availability.
 
 To tie a check to a document-wide Layout, register the rule first and call `engine.register_parameter_check(check_options, root_layout=my_layout)`. Only the winning rule at `:root` applies its check. Replacing the built-in `page.defaults` rule also disables its page option checks.
 
@@ -83,7 +83,7 @@ A pure function can compute `writes` from the local parameters. Preview and rend
 
 On one scope chain, matching paths or parent and child paths trigger `layout_conflict`. For example, `header` conflicts with `header.style`, while `header.content` and `header.style` can coexist. Sibling scopes are independent. Depending on settings, `page-layout` declares `header.content`, `header.style`, `footer` and `page-numbering`. Undeclared writes bypass static checks. Declarations do not restrict native object access.
 
-Use `typeast inspect renderer layout::page-layout` to see declared paths or `dynamic`. Run `typeast inspect pipeline entry.md --explain .page-layout --json` to see preflight matches and layout targets.
+Use `typeast inspect renderer layout::page-layout` to see declared paths or `dynamic`. Run `typeast inspect pipeline entry.md --explain .page-layout --json` to preview matches and layout targets.
 
 ## Sections and page breaks
 

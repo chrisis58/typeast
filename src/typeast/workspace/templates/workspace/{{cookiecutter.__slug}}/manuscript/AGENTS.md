@@ -2,22 +2,24 @@
 # 原稿写作约定（`manuscript/`）
 
 - `manuscript/` 顶层保留 `AGENTS.md`、入口模板 `main.md` 和共享配置 `defaults.yml`。章节放在 `chapters/`，按需创建 `figures/` 和 `appendices/`。
-- 在工作区根目录运行 `typeast check manuscript/main.md --json` 预检全文，运行 `typeast publish manuscript/main.md` 发布全文。
+- 在工作区根目录运行 `typeast parse manuscript/main.md --json`，解析全文并校验参数。需要核对渲染时，用 `typeast render manuscript/main.md` 写到未占用的路径。正式发布可直接运行 `typeast publish manuscript/main.md`。
 - 在 `manuscript/chapters/` 下新增章节后，在 `manuscript/main.md` 中插入独立成段的 `[结果](chapters/results.md){.compose}`，前后留空行。图片和附件路径相对于所在章节文件。
 - 保留作者的事实、引用、语气与未提交修改；不要替作者虚构内容。
 - 标题等正文信息写在顶层。扩展专用默认值写在 `params.<类别>.<名称>` 下，局部 Div 参数只影响当前实例。用 `provide` 为子树提供共享值。
 - 在 `defaults.yml` 中用 `include` 引入已启用包中的 YAML。显式列表会整体替换先前的列表，用 `typeast inspect pipeline manuscript/main.md` 核对最终队列。
+- 合并单元格可用完整的 HTML `<table>`。用 `typeast inspect parsers composable-markdown --lang zh-CN` 查看图表、脚注和相对路径的处理规则。
 - 原稿使用语义 class。用 `typeast inspect pipeline manuscript/main.md --explain Table` 查看表格候选规则。用 `typeast inspect renderer write::table-header` 查看内置表头规则。
 - 共享页面设置与样式放在 `manuscript/defaults.yml`，整篇文档的构建队列由入口文件控制；常规排版优先使用 Markdown 语法和样式配置。
 {% else -%}
 # Manuscript authoring guidelines (`manuscript/`)
 
 - Keep `AGENTS.md`, the entry template `main.md` and shared settings in `defaults.yml` at the root of `manuscript/`. Store chapters in `chapters/` and add `figures/` or `appendices/` as needed.
-- From the workspace root, preflight the full document with `typeast check manuscript/main.md --json` and publish it with `typeast publish manuscript/main.md`.
+- From the workspace root, run `typeast parse manuscript/main.md --json` to parse the full document and validate parameters. To inspect a draft, use `typeast render manuscript/main.md` with an unused path. For publication, run `typeast publish manuscript/main.md` directly.
 - Create new chapters as `.md` files under `manuscript/chapters/` and insert `[Results](chapters/results.md){.compose}` in `manuscript/main.md` as a separate paragraph with blank lines around it. Resolve images and attachments relative to their declaring chapter.
 - Preserve the author's facts, citations, wording, and unrelated edits; never fabricate content.
 - Keep fields such as `title` at the top level. Put extension defaults under `params.<kind>.<name>`, override a single instance on its Div and use `provide` to share values with descendants.
 - In `defaults.yml`, use `include` to share YAML from enabled packages. An explicit list replaces the earlier list. Check the final queues with `typeast inspect pipeline manuscript/main.md`.
+- For merged cells, use a complete HTML `<table>`. See `typeast inspect parsers composable-markdown` for figures, tables, notes and relative paths.
 - Use semantic classes. Preview table rules with `typeast inspect pipeline manuscript/main.md --explain Table`. For built-in header behavior, run `typeast inspect renderer write::table-header`.
 - Keep shared page settings and styles in `manuscript/defaults.yml` and build queues on the entry file. Prefer standard Markdown and style settings for routine formatting.
 {% endif -%}

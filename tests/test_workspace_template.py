@@ -42,7 +42,7 @@ class WorkspaceTemplateTests(unittest.TestCase):
                     root = init_workspace(".", output_dir=self.temp_dir() / "sample", starter=starter, lang=lang)
                     project = root / "pyproject.toml"
                     data = parse_project_toml(project.read_bytes(), project)
-                    self.assertIn("typeast>=0.2.0a7.dev0,<0.3", data["project"]["dependencies"])
+                    self.assertIn("typeast>=0.2.0a8.dev0,<0.3", data["project"]["dependencies"])
                     self.assertFalse((root / "workspace.yml").exists())
                     settings = load_config(root)
                     self.assertNotIn("entry", settings)
@@ -72,9 +72,11 @@ class WorkspaceTemplateTests(unittest.TestCase):
                         self.assertNotIn("pipx", guide)
                         self.assertIn("invalid_arguments", guide)
                         if name != "AGENTS.md":
-                            self.assertIn("typeast>=0.2.0a7.dev0,<0.3", guide)
+                            self.assertIn("typeast>=0.2.0a8.dev0,<0.3", guide)
                         self.assertEqual("manuscript/" in guide, writing)
-                        self.assertEqual("uv run typeast publish manuscript/main.md" in guide, writing)
+                        self.assertNotIn("typeast check", guide)
+                        for command in ("parse", "render", "publish"):
+                            self.assertEqual(f"uv run typeast {command} manuscript/main.md" in guide, writing)
                         self.assertEqual("uv run typeast clean --dry-run" in guide, writing)
                         self.assertEqual("src/" in guide, coding)
                         for stage in ("transform", "write", "layout"):
@@ -86,21 +88,32 @@ class WorkspaceTemplateTests(unittest.TestCase):
                         self.assertNotIn("/rules.py", guide)
                         for decorator in ("@renderer.transform", "@renderer.write", "@renderer.layout", "@hook.post_render"):
                             self.assertEqual(decorator in guide, coding)
+                        self.assertEqual("toolkit.text" in guide, coding)
                         self.assertEqual("typeast.builtins" in guide, coding)
                         self.assertEqual("typeast.workspace" in guide, coding)
                         self.assertEqual("python -m unittest discover -s tests" in guide, coding)
                     reference = f"{module}::presets/reading.yml"
                     self.assertEqual((root / "src" / module / "presets/reading.yml").is_file(), coding)
                     if writing:
-                        self.assertIn("write::table-header", (root / "manuscript/AGENTS.md").read_text("utf-8"))
+                        guide = (root / "manuscript/AGENTS.md").read_text("utf-8")
+                        self.assertIn("write::table-header", guide)
+                        self.assertIn("typeast parse manuscript/main.md --json", guide)
+                        self.assertNotIn("typeast check", guide)
                         defaults = (root / "manuscript/defaults.yml").read_text("utf-8")
                         self.assertEqual(reference in defaults, coding)
                         self.assertEqual(settings["defaults"], "manuscript/defaults.yml")
                         note = (root / "manuscript/chapters/next-steps.md").read_text("utf-8")
                         self.assertEqual('.reading-note' in note, coding)
-                        self.run_cli(root, "check", "manuscript/main.md")
+                        result = self.run_cli(root, "parse", "manuscript/main.md", "--json")
+                        self.assertEqual(json.loads(result.stdout)["command"], "parse")
+                        self.assertFalse((root / "output").exists())
+                        self.run_cli(root, "render", "manuscript/main.md", "--quiet")
+                        self.assertTrue((root / "output/intermediate/main.docx").is_file())
+                        self.assertFalse((root / "output/main.docx").exists())
+                        self.assertFalse(list((root / "output").rglob("*.build.json")))
                         self.run_cli(root, "publish", "manuscript/main.md", "--quiet")
                         self.assertTrue((root / "output/main.docx").is_file())
+                        self.assertTrue((root / "output/main.build.json").is_file())
                     if coding:
                         self.assertEqual(settings["plugins"], [{"factory": module + "::Plugin", "path": "src"}])
                         self.assertEqual(data["tool"]["setuptools"]["package-data"],
@@ -117,6 +130,9 @@ class WorkspaceTemplateTests(unittest.TestCase):
                             self.assertIn("transform::reading-note", guide)
                             self.assertIn("@renderer.transform", guide)
                             self.assertIn("@hook.post_render", guide)
+                            self.assertIn("toolkit.text", guide)
+                        source = (root / "src" / module / "renderer.py").read_text("utf-8")
+                        self.assertIn('toolkit.text(ctx.meta.param("label", fallback)', source)
                         self.assertIn("from typeast.workspace import publish",
                                       (root / "tests/test_plugin.py").read_text("utf-8"))
                         self.run_cli(root, "inspect", "renderer", "reading-note")
@@ -213,7 +229,7 @@ class WorkspaceTemplateTests(unittest.TestCase):
         (root / "manuscript/chapters/results.md").write_text("# Results\n\nSummary paragraph.\n", encoding="utf-8")
         with (root / "manuscript/main.md").open("a", encoding="utf-8") as entry:
             entry.write("\n[Results](chapters/results.md){.compose}\n")
-        self.run_cli(root, "check", "manuscript/main.md")
+        self.run_cli(root, "parse", "manuscript/main.md")
         self.run_cli(root, "publish", "manuscript/main.md")
         paragraphs = [p.text for p in Document(root / "output/main.docx").paragraphs]
         self.assertLess(paragraphs.index("Project overview"), paragraphs.index("Results"))
@@ -249,7 +265,7 @@ class WorkspaceTemplateTests(unittest.TestCase):
         self.assertEqual(item["detail"]["styles"], ["reading.notes"])
         self.assertEqual(item["detail"]["cli"]["--note-label"]["path"], "params.transform.reading-note.label")
         self.assertNotIn("_typeast_local_", json.dumps(item))
-        self.run_cli(root, "check", "manuscript/main.md")
+        self.run_cli(root, "parse", "manuscript/main.md")
         self.run_cli(root, "publish", "manuscript/main.md")
         doc = Document(root / "output/main.docx")
         self.assertEqual([p.text for p in doc.paragraphs if p.style.name == "Reading Note Label"], ["会前准备"])
@@ -310,7 +326,7 @@ class WorkspaceTemplateTests(unittest.TestCase):
         for name in keep:
             self.assertEqual((root / name).read_bytes(), b"# existing\n")
         self.run_cli(root, "inspect", "renderer", "reading-note")
-        self.run_cli(root, "check", "manuscript/main.md")
+        self.run_cli(root, "parse", "manuscript/main.md")
         self.run_cli(root, "publish", "manuscript/main.md", "--quiet")
         self.assertTrue((root / "output/main.docx").is_file())
         self.run_python(root, "-m", "unittest", "discover", "-s", "tests", "-v")

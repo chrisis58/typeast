@@ -14,7 +14,7 @@ if sys.version_info >= (3, 11):
 else:
     import tomli as tomllib
 
-from typeast import DiagnosticError, merge_metadata as merge, metadata_bool, metadata_list, metadata_text
+from typeast import DiagnosticError, toolkit
 from typeast.engine.metadata import build_metadata
 
 
@@ -105,7 +105,7 @@ def build_options(params, where):
         name = None
     subdir = values.get('output-subdir')
     if 'output-subdir' in values:
-        value = read('output-subdir', metadata_text, nonempty=True)
+        value = read('output-subdir', toolkit.text, nonempty=True)
         parts = re.split(r'[/\\]', value)
         if any(not part.strip(' .') or part != part.strip(' .') or
                re.search(r'[<>:"|?*\x00-\x1f]', part) or (ntpath.isreserved(part) if hasattr(ntpath, 'isreserved') else PureWindowsPath(part).is_reserved())
@@ -113,7 +113,7 @@ def build_options(params, where):
             raise DiagnosticError('invalid_build_option', 'build.output-subdir must be a relative subdirectory',
                                   path=where, field='build.output-subdir')
         subdir = Path(*parts)
-    read_only = read('read-only', metadata_bool) if 'read-only' in values else True
+    read_only = read('read-only', toolkit.bool) if 'read-only' in values else True
     return {'output-filename': name, 'output-subdir': subdir, 'read-only': read_only}
 
 
@@ -122,8 +122,8 @@ def queue_names(params, where, key):
     if key not in build:
         return ()
     field = f'{where}: build.{key}'
-    return tuple(metadata_text(node, f'{field} item {number}', nonempty=True)
-                 for number, node in enumerate(metadata_list(build[key], field), 1))
+    return tuple(toolkit.text(node, f'{field} item {number}', nonempty=True)
+                 for number, node in enumerate(toolkit.list(build[key], field), 1))
 
 
 def parse_project_toml(raw, path):

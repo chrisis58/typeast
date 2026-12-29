@@ -23,7 +23,7 @@ from typeast import (
     PreParseContext, PrePublishContext, PreRenderContext, hook, renderer,
 )
 from typeast.workspace.cli import main
-from typeast.workspace import WorkspaceEngine, check, publish, render, render_bytes
+from typeast.workspace import WorkspaceEngine, parse, publish, render, render_bytes
 from typeast.workspace.pipeline import _make_read_only, atomic_write
 
 
@@ -575,18 +575,18 @@ class PublishLifecycleTests(unittest.TestCase):
         self.assertEqual(failed['invalid-stats']['report'], {})
         self.assertEqual(report['post_publish'][0]['status'], 'failed')
 
-    def test_check_rejects_custom_hooks_in_the_wrong_queues(self):
+    def test_parse_rejects_custom_hooks_in_the_wrong_queues(self):
         @hook.post_render('edit-docx')
         def edit_docx(ctx):
-            self.fail('Check only validates DOCX hooks')
+            self.fail('Parse only validates DOCX hooks')
 
         @hook.pre_publish('seal-docx')
         def seal_docx(ctx):
-            self.fail('Check only validates DOCX hooks')
+            self.fail('Parse only validates DOCX hooks')
 
         @hook.post_publish('inspect-docx')
         def inspect_docx(ctx):
-            self.fail('Check only validates publication hooks')
+            self.fail('Parse only validates publication hooks')
 
         for queue, name, expected in (
             ('post-render', 'seal-docx', 'pre-publish'),
@@ -597,10 +597,10 @@ class PublishLifecycleTests(unittest.TestCase):
             with self.subTest(queue=queue, name=name), self.install(edit_docx, seal_docx, inspect_docx):
                 self.write_template(f'build: {{{queue}: [{name}]}}')
                 if expected is None:
-                    self.assertEqual(check(self.source), self.source)
+                    self.assertEqual(parse(self.source), self.source)
                 else:
                     with self.assertRaisesRegex(ValueError, rf"{name!r} belongs in build[.]{expected}"):
-                        check(self.source)
+                        parse(self.source)
 
     def test_invalid_mixed_batch_does_not_register_any_handlers(self):
         @renderer.transform('.new-transform', name='new-transform', when='leave')
@@ -620,6 +620,48 @@ class PublishLifecycleTests(unittest.TestCase):
             engine.register(new_transform, report, duplicate)
         # Both declarations can still be registered after the failed batch.
         engine.register(new_transform, report)
+
+    def test_all_build_commands_resolve_queue_declarations_before_source_hooks(self):
+        @hook.pre_parse('start')
+        def start(ctx):
+            self.fail('source hooks must wait for a valid configuration')
+
+        for field, names, code in (('pre-render', 'start', 'invalid_queue'),
+                                   ('pre-publish', '[absent]', 'unknown_hook'),
+                                   ('post-publish', '[absent]', 'unknown_hook')):
+            self.write_template(f'build: {{pre-parse: [start], {field}: {names}}}')
+            for run in (parse, render, publish):
+                progress = Mock()
+                with (self.subTest(command=run.__name__, field=field), self.install(start),
+                      self.assertRaises(DiagnosticError) as caught):
+                    run(self.source, progress=progress)
+                self.assertEqual((caught.exception.code, caught.exception.field), (code, f'build.{field}'))
+                events = [call.args[0] for call in progress.on_progress_event.call_args_list]
+                self.assertEqual([(e.name, e.status) for e in events if e.kind == 'stage-end'],
+                                 [('INIT', 'completed'), ('LOAD', 'failed')])
+        self.assertFalse(self.output.parent.exists())
+
+    def test_all_build_commands_reject_invalid_post_parse_parameters_before_pre_render(self):
+        self.write_template('build: {post-parse: [invalid], pre-render: [repair]}')
+
+        @hook.post_parse('invalid')
+        def invalid(ctx):
+            ctx.ast['meta']['docx'] = {'undeclared': True}
+
+        @hook.pre_render('repair')
+        def repair(ctx):
+            self.fail('a later stage must not be needed to fix an invalid PARSE result')
+
+        with self.install(invalid, repair):
+            for run in (parse, render, render_bytes, publish):
+                progress = Mock()
+                with self.subTest(command=run.__name__), self.assertRaises(DiagnosticError) as caught:
+                    run(self.source, progress=progress)
+                self.assertEqual(caught.exception.field, 'docx.undeclared')
+                events = [call.args[0] for call in progress.on_progress_event.call_args_list]
+                self.assertEqual([(e.name, e.status) for e in events if e.kind == 'stage-end'],
+                                 [('INIT', 'completed'), ('LOAD', 'completed'), ('PARSE', 'failed')])
+        self.assertFalse(self.output.parent.exists())
 
     def test_commands_stop_at_their_pipeline_boundaries(self):
         self.write_template('classes: [trace-render]\n'
@@ -689,6 +731,16 @@ class PublishLifecycleTests(unittest.TestCase):
             calls.append('word-update')
             return data, {'status': 'passed'}
 
+        def through(progress, last):
+            phases = ['INIT', 'LOAD', 'PARSE', 'RENDER', 'PUBLISH']
+            expected = phases[:phases.index(last) + 1]
+            events = [call.args[0] for call in progress.on_progress_event.call_args_list]
+            self.assertEqual([e.name for e in events if e.kind == 'stage'], expected)
+            self.assertEqual([(e.name, e.status) for e in events if e.kind == 'stage-end'],
+                             [(phase, 'completed') for phase in expected])
+            progress.reset_mock()
+
+        progress = Mock()
         parsed = ['pre-parse', 'post-parse']
         rendered = parsed + ['pre-render', 'render', 'post-render']
         raw = self.root / 'intermediate.docx'
@@ -696,12 +748,15 @@ class PublishLifecycleTests(unittest.TestCase):
                           docx_step, publish_step, report_step), \
                 patch('typeast.builtins.hooks.git_review.default_base', side_effect=find_base) as git, \
                 patch('typeast.workspace.word.update_with_word', side_effect=update_word) as word:
-            self.assertEqual(check(self.source), self.source)
+            with patch('typeast.workspace.pipeline.writing_outputs', side_effect=AssertionError('output lock')):
+                self.assertEqual(parse(self.source, progress=progress), self.source)
+            through(progress, 'PARSE')
             self.assertEqual(calls, parsed)
             self.assertFalse(raw.exists())
             self.assertFalse(self.output.parent.exists())
             calls.clear()
-            self.assertEqual(render(self.source, output=raw), raw)
+            self.assertEqual(render(self.source, output=raw, progress=progress), raw)
+            through(progress, 'RENDER')
             self.assertEqual(calls, rendered)
             self.assertTrue(raw.is_file())
             self.assertFalse(raw.with_suffix('.build.json').exists())
@@ -709,7 +764,8 @@ class PublishLifecycleTests(unittest.TestCase):
             git.assert_not_called()
             word.assert_not_called()
             calls.clear()
-            self.assertEqual(publish(self.source), self.output)
+            self.assertEqual(publish(self.source, progress=progress), self.output)
+            through(progress, 'PUBLISH')
             self.assertEqual(calls, rendered + ['pre-publish', 'git-review', 'word-update', 'post-publish'])
         git.assert_called_once()
         word.assert_called_once()

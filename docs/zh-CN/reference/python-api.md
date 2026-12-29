@@ -7,6 +7,7 @@
 | 任务 | 导入示例 |
 | --- | --- |
 | 编写插件、查询 AST 或独立渲染文稿 | `from typeast import RenderEngine, TransformContext, hook, nodes, renderer` |
+| [校验参数、提取文字或定位资源](#toolkit) | `from typeast import toolkit` |
 | [调用与引擎相同的 Pandoc](#pandoc) | `from typeast import pandoc` |
 | 复用内置 Markdown 读取器或比较 DOCX | `from typeast.builtins import parse_markdown, compare_docx` |
 | 加载项目配置或发布文稿 | `from typeast.workspace import WorkspaceEngine, publish` |
@@ -17,10 +18,10 @@
 
 ```python
 from typeast.workspace import (
-    check,
     init_workspace,
     inspect_extensions,
     inspect_pipeline,
+    parse,
     publish,
     render,
     render_bytes,
@@ -31,8 +32,8 @@ workspace_dir = init_workspace(".", lang="zh-CN")
 source = workspace_dir / "manuscript/main.md"
 config = workspace_dir / "pyproject.toml"
 
-# 预检入口、规则计划与 Hook 队列
-check(source)
+# 构建至 post-parse，并校验参数
+entry_path = parse(source)
 
 # 获取管线执行计划（不生成 DOCX）
 plan = inspect_pipeline(source, explain="Div.keep-together")
@@ -58,10 +59,10 @@ output_path = publish(
 `init_workspace(".")` 在当前目录或指定的 `output_dir` 中创建工作区，返回工作区路径。处理文档的函数都要求传入 `source`，如 `workspace_dir / "manuscript/main.md"`。可用 `config` 指定 TOML 配置。`inspect_extensions` 只查询扩展，无需模板。
 
 - **`init_workspace(project_slug=None, *, output_dir=".", starter=None, lang=None, no_input=None, overwrite=False)`** — 使用随包分发的 Cookiecutter 模板初始化工作区，并返回绝对 `Path`。传入 `"."` 时，已有 `pyproject.toml` 会保留原配置并追加 `[tool.typeast]`。已有该表时即使指定 `overwrite=True` 也会报错。`starter` 可选 `"manuscript"`（默认）、`"plugin"` 和 `"combined"`。独立插件不生成原稿，可用 `inspect_extensions` 查看注册结果。
-- **`publish(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=(), output=None, progress=None, ...)`** — 执行完整发布管线，写出 DOCX 与 `.build.json`，运行 `post-publish` 动作，并返回实际输出的 `Path`。
+- **`parse(source, *, config=None, progress=None, profile=None, overrides=None, input=None, skip_hooks=())`** — 构建至 `post-parse` 并校验参数，返回原始入口的绝对路径 `Path`。使用 `input="git:HEAD"` 时也返回原始入口路径。不预览 Renderer 匹配，不写出构建产物。
 - **`render(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=(), output=None, progress=None)`** — 执行到 `post-render`，写出中间稿 DOCX 到尚不存在的路径。
 - **`render_bytes(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=(), progress=None)`** — 在内存中返回 `post-render` 后的 DOCX `bytes`，不写入文件或报告，也不解析发布队列。
-- `check(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=())` 执行至 `post-parse`，校验规则计划并返回入口路径。
+- **`publish(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=(), output=None, progress=None, ...)`** — 执行完整发布管线，写出 DOCX 与 `.build.json`，运行 `post-publish` 动作，并返回实际输出的 `Path`。
 - `inspect_pipeline(source, *, explain=None, final=False, config=None, profile=None, overrides=None, output=None, input=None, skip_hooks=())` 默认预览 `post-parse` 后的匹配。`final=True` 还会执行 `pre-render`、Transform 和 `defer`，插件可能有副作用。`plan["transforms"]` 汇总实际调用，`plan["sections"]` 列出最终树上保留的 [`ctx.section.mark()` 请求](/zh-CN/builtins/section)，`plan["rules"]` 是最终 Write 和 Layout 计划。指定 `explain` 后，比较 `plan["explain_post_parse"]` 和 `plan["explain"]` 即可追踪同一节点。详见[查询字段](./cli#inspect-final)。
 - **`inspect_extensions(kind=None, *, name=None, config=None, builtins=False, lang="en")`** — 查询扩展目录和包内帮助。用 `inspect_extensions("renderer")["renderer"]` 列出三个阶段的声明。指定 `name` 后，`detail["stage"]` 给出所属阶段。可以传入 `name="write::keep-together"` 等完整标识，也可使用无歧义的短名。查询 Renderer 时，`detail["identifier"]` 始终返回完整标识。详见[查询规则](./cli#renderer-identifiers)。
 
@@ -77,10 +78,10 @@ output_path = publish(
 
 ```python
 from typeast import DiagnosticError
-from typeast.workspace import check
+from typeast.workspace import parse
 
 try:
-    check("manuscript/main.md", input="git:HEAD~1")
+    parse("manuscript/main.md", input="git:HEAD~1")
 except DiagnosticError as error:
     source = error.input or {}
     revision = source.get("identity", source.get("selector"))
@@ -92,7 +93,7 @@ except DiagnosticError as error:
 
 ### 使用工作区配置解析入口 {#workspace-parse}
 
-在定义了 `draft` 的工作区根目录运行此示例。`parse()` 返回组合后的 Pandoc JSON，`inspect_pipeline()` 默认执行到 `post-parse`，返回构建计划。
+在定义了 `draft` 的工作区根目录运行此示例。`WorkspaceEngine.parse()` 返回 AST Hook 执行前的 Pandoc JSON。工作区函数 `typeast.workspace.parse()` 还会执行 `post-parse` 和参数校验，返回入口路径。`inspect_pipeline()` 进一步预览规则匹配，返回构建计划。
 
 ```python
 from pathlib import Path
@@ -130,7 +131,7 @@ print(plan["queues"]["pre-publish"])
 data = render_bytes(source, profile=lambda names: "draft" if "draft" in names else None)
 ```
 
-`RenderEngine.parse()`、`RenderEngine.render()` 和 `render_docx()` 都接受 `profile=` 和 `overrides=`，仅对本次调用生效。[`parse()` 返回的 AST](../extending/architecture#parser-output) 尚未经过 AST Hook。`source_base=` 可指定入口元数据中 `typeast.context.source` 的相对路径基准，默认使用入口所在目录。
+`RenderEngine.parse()`、`RenderEngine.render()` 和 `render_docx()` 都接受 `profile=` 和 `overrides=`，仅对本次调用生效。[`engine.parse()` 返回的 AST](../extending/architecture#parser-output) 尚未经过 AST Hook。`source_base=` 可指定入口元数据中 `typeast.context.source` 的相对路径基准，默认使用入口所在目录。
 
 ## 独立渲染（`typeast`） {#standalone-engine}
 
@@ -165,14 +166,15 @@ with output.open("xb") as stream:
 ```python
 import json
 from pathlib import Path
-from typeast import pandoc
+from typeast import pandoc, toolkit
 
 bib = b"@article{sample, title={A sample}, author={Sample, Writer}, date={2020}}"
 references = json.loads(pandoc(["-f", "biblatex", "-t", "csljson"], Path.cwd(), bib))
 assert references[0]["id"] == "sample"
+reference_meta = toolkit.to_meta(references)
 ```
 
-需要处理引文时，可将上面的 `references` 通过 `to_meta(references)` 写入 AST 的 `meta["references"]`，再用 `["-f", "json", "-t", "json", "--citeproc"]` 处理编码为 UTF-8 的 JSON。仅需读取 Markdown 片段时，可使用 `typeast.builtins.parse_markdown`。
+需要处理引文时，将上面的 `reference_meta` 写入 AST 的 `meta["references"]`，再用 `["-f", "json", "-t", "json", "--citeproc"]` 处理编码为 UTF-8 的 JSON。仅需读取 Markdown 片段时，可使用 `typeast.builtins.parse_markdown`。
 
 默认情况下，Pandoc 警告会导致命令失败。传入 `fail_on_warnings=False` 可以接受警告。Pandoc 退出码非零时抛出带标准错误信息的 `ValueError`。找不到 Pandoc 时会收到诊断码 `pandoc_unavailable`。
 
@@ -221,7 +223,7 @@ engine.validate_parameters(child)
 - `RenderEngine` 还会注册内置页码、页眉选项的检查。要使用工作区插件并检查输出设置和其余队列，请使用 `WorkspaceEngine` 及其 `engine.parameter_loader`。
 - `engine.validate_parameters(path, params)` 可以检查 `view.parameters` 返回的单条已解析声明。它直接使用给定的来源路径，跳过 Parser 和队列选择。只有文件路径时应先加载参数。
 
-参数检查器读取调用时的有效值。[入口预检](./cli#preflight) 包含文档组合和 `post-parse` 的改动，渲染时还会看到 `pre-render` 的改动。这些步骤可能改变检查器收到的参数。
+三个构建命令都在 `post-parse` 后校验入口和每次引入的子来源。若 `pre-render` 新增或替换来源、修改来源路径或参数，Typeast 会在 Transform 前校验受影响的来源。未变化的来源不会重复校验。
 
 ### 查找节点及其来源文件 {#read-source}
 
@@ -246,7 +248,7 @@ entry, *local = view.parameters
 
 也可直接调用 `read_source(path_or_template, tree=None, *, engine=None, profile=None, overrides=None)`。传入 `engine` 时使用 `engine.parameter_loader`，保留当前构建状态和执行记录。省略 `tree` 时，内置 Markdown 读取器只解析一次该文件的正文并转换支持的 HTML，不调度注册的解析器、Hook 或规则。开头的 `typeast-params` 块仍是 `CodeBlock`，前置元数据中的 `classes` 不会额外生成容器。`.compose` 保留为链接。即使 `typeast.context.source` 改变了 `hit.path`，组合目标仍相对于实际写有链接的文件解析。
 
-要检查组合结果，在相同 profile 和覆盖参数下调用 `engine.parse(source.path, ...)`，把返回的内存树传给 `read_source(source, tree)`。只有前一步会执行源文件 Hook 和文稿组合。每次插入都保留独立的作用域，序列化为 JSON 会丢失这些关联。手工构造 AST 时，重复插入带参数的 Div 要用 `deepcopy` 复制节点，复用同一个对象会触发 `ambiguous_node`。如需检查扩展注册与构建队列，请调用 `check(source.path)`。
+要检查组合结果，在相同 profile 和覆盖参数下调用 `engine.parse(source.path, ...)`，把返回的内存树传给 `read_source(source, tree)`。只有前一步会执行源文件 Hook 和文稿组合。每次插入都保留独立的作用域，序列化为 JSON 会丢失这些关联。手工构造 AST 时，重复插入带参数的 Div 要用 `deepcopy` 复制节点，复用同一个对象会触发 `ambiguous_node`。如需检查扩展注册与构建队列，请调用 `parse(source.path)`。
 
 参数声明有误时，接口抛出 `DiagnosticError`。例如，`main.md` 中的外层 Div 将 `typeast.context.source` 设为 `parts/one.md`，内层 Div 在 YAML 参数块里重复声明了已有属性。静态读取和构建都会报告 `invalid_params`，`field` 为 `typeast-params`，`path` 指向 `parts/one.md` 的绝对路径。构建时还可能附带正在执行的扩展名和阶段。解析器和 Hook 也可能在构建时新增或修改声明。
 
@@ -313,7 +315,7 @@ def measure_docx(ctx: PostRenderContext) -> bytes:
 
 - **选项与样式** `CliOption`、`Metadata`、`BuildInput`、`StyleSpec`、`StyleSet`、`LayoutTarget`
 - **上下文与结果** `Template`、`LoadedSource`、`SourceView`、`SourceMatch`、`ParserContext`、`TransformContext`、`WriteContext`、`LayoutContext`、`PreParseContext`、`PostParseContext`、`PreRenderContext`、`PostRenderContext`、`PrePublishContext`、`PostPublishContext`、`PostPublishResult`、`DiagnosticError`、`ProgressEvent`
-- **引擎与辅助函数** `RenderEngine`、`RenderPipeline`、`render_docx`、`ParameterLoader`、`read_source`、`select`、`nodes`、`plain`、`resource_path`、`image_target`
+- **引擎与辅助函数** `RenderEngine`、`RenderPipeline`、`render_docx`、`ParameterLoader`、`read_source`、`select`、`nodes`、`toolkit`
 - **内置辅助函数**从 `typeast.builtins` 导入，包括 `composable_markdown`、`parse_markdown(text, directory)`、`assemble(ctx, children)` 和 `compare_docx(baseline, target, base_label="baseline", deletions="comments")`。
 - **Word 排版**回调可返回从 `typeast.workspace` 导入的 `AppliedWordLayout(data)`。
 
@@ -333,7 +335,7 @@ def finish_chapter(ctx: TransformContext) -> None:
     ctx.section.export("table-count", len(ctx.select("Table")))
 ```
 
-将示例保存为 `renderer.py`。如果该环境安装了 mypy，可运行 `python -m mypy --strict renderer.py`。例如，将 `"leave"` 误写成 `"exit"` 会在构建前得到类型错误。Python 调用仍会执行原有的运行时校验。`typeast check` 负责预检文稿与配置，插件代码的类型检查独立进行。
+将示例保存为 `renderer.py`。如果该环境安装了 mypy，可运行 `python -m mypy --strict renderer.py`。例如，将 `"leave"` 误写成 `"exit"` 会在构建前得到类型错误。Python 调用仍会执行原有的运行时校验。`typeast parse` 负责解析文稿和校验参数，插件代码的类型检查独立进行。
 
 | 参数 | 类型提示中的可选值 | 默认值 |
 | --- | --- | --- |
@@ -345,27 +347,43 @@ def finish_chapter(ctx: TransformContext) -> None:
 
 这些固定字符串使用 `Literal` 标注。[选择器与规则键](../extending/renderer#transform)仍可使用普通字符串。Layout 写入目标既可使用 `LayoutTarget`，也可使用自定义点分名称。Pandoc 节点、元数据和插件状态的值会随文稿变化，插件应在使用前确认数据结构。
 
-## 元数据工具（`typeast`）
+## 插件辅助工具 {#toolkit}
+
+从 `typeast` 导入无状态的 `toolkit` 对象，在回调、测试和独立检查脚本中都可以使用。先用 `ctx.meta` 读取生效值，再由插件选择校验方式。下面的 Transform 会在 `params.transform.note.preview` 为真时记录一段预览文字。
 
 ```python
-from typeast import (
-    from_meta,
-    merge_metadata,
-    metadata_bool,
-    metadata_list,
-    metadata_mapping,
-    metadata_text,
-    to_meta,
-)
+from typeast import TransformContext, renderer, toolkit
+
+
+@renderer.transform("Div.note", name="note")
+def note(ctx: TransformContext) -> None:
+    label = toolkit.text(ctx.meta.param("label", "Note"), "note.label", nonempty=True)
+    enabled = toolkit.bool(ctx.meta.param("preview", False), "note.preview")
+    if enabled:
+        ctx.report["label"] = label.strip()
+        ctx.report["preview"] = toolkit.plain(ctx.node)[:80]
 ```
 
-- `merge_metadata` 按 Typeast 规则（映射递归合并，列表与标量替换）合并参数。
-- `to_meta` 与 `from_meta` 在 Python 原生值与 Pandoc JSON 元数据之间转换（注意：在 `RenderEngine.render()` 和 `parse()` 的 Pandoc JSON 边界上数值会转为文本）。
-- `metadata_mapping`、`metadata_list`、`metadata_bool` 与 `metadata_text` 校验并读取指定类型，报错时附带传入的字段名。
+四个校验函数遇到无效值时会抛出 `ValueError`，错误消息包含传入的字段名。例如，`toolkit.bool("false", "note.preview")` 会拒绝字符串，应在 YAML 中填写布尔值 `false`。校验标签用 `toolkit.text`，提取 Pandoc 节点中的文本用 `toolkit.plain`。
+
+| 调用 | 作用 |
+| --- | --- |
+| `toolkit.bool(value, where)` | 只接受布尔值，拒绝整数和字符串。 |
+| `toolkit.text(value, where, nonempty=True)` | 把字符串或数字转换为文本。可选参数 `nonempty` 默认为 `False`，启用后拒绝空白文本。返回值保留原有空白。 |
+| `toolkit.mapping(value, where, keys=None)` | 检查值是否为字典。指定允许的键后会拒绝未知选项。 |
+| `toolkit.list(value, where)` | 检查值是否为列表。列表元素由插件逐项校验。 |
+| `toolkit.merge_metadata(defaults, overrides)` | 按 Typeast 元数据规则递归合并字典，包括样式单位的互斥处理。列表和标量整体覆盖。 |
+| `toolkit.to_meta(value, native=None)` | 将 Python 值编码为 Pandoc 元数据，数字转为文本。传入原始 `native` 节点可保留未改动文本的格式。 |
+| `toolkit.from_meta(node)` | 将 Pandoc 元数据节点解码为 Python 值，带格式的文字转为纯文本。 |
+| `toolkit.plain(node)` | 提取 Pandoc 节点或节点列表中的纯文本，保留原树。 |
+| `toolkit.resource_path(ctx.path, "images/plot.png")` | 相对于声明资源的源文件解析路径。插件自带资源使用 `__file__`。 |
+| `toolkit.image_target(path)` | 把本地绝对路径编码为 Pandoc `Image` 的目标地址。 |
+
+查询 AST 用 `from typeast import nodes, select`，[调用 Pandoc](#pandoc) 用 `from typeast import pandoc`。
 
 ## 进度回调与日志
 
-`publish`、`render`、`render_bytes` 和 `RenderEngine` 均接受同步的 `progress` 回调。传入 `messages.append` 这样的函数时，只会收到字符串。扩展可通过标准库的 `ctx.log` 记录日志，格式化后的消息会转发给回调，不会修改 Python 的根日志器。
+`parse`、`render`、`publish`、`render_bytes` 和 `RenderEngine` 均接受同步的 `progress` 回调。传入 `messages.append` 这样的函数时，只会收到字符串。扩展可通过标准库的 `ctx.log` 记录日志，格式化后的消息会转发给回调，不会修改 Python 的根日志器。
 
 如果还需要结构化事件，可在可调用对象上实现 `on_progress_event`。此接口独立于命令行的展示方式。
 

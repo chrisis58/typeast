@@ -3,6 +3,7 @@ from contextlib import contextmanager, nullcontext
 from copy import deepcopy
 from dataclasses import replace
 from datetime import datetime, timezone
+from enum import Enum, auto
 from hashlib import sha256
 from itertools import count
 import json
@@ -95,10 +96,10 @@ class WorkspaceEngine(RenderEngine):
         self.post_render = ()
         self.pre_publish = ()
         self.post_publish = ()
-        self.render_only = False
         self.input = None
         self.render_bytes = None
         self._nested = False
+        self._in_memory = False
         self.register(*workspace_extensions())
         for index, declaration in enumerate(self.config.get('plugins', [])):
             spec = declaration['factory']
@@ -161,16 +162,14 @@ class WorkspaceEngine(RenderEngine):
             self.output_filename = options['output-filename']
             self.output_read_only = options['read-only']
             self.post_render = options['post-render']
-            if not self.render_only:
-                self.pre_publish = options['pre-publish']
-                self.post_publish = options['post-publish']
+            self.pre_publish = options['pre-publish']
+            self.post_publish = options['post-publish']
         return template
 
     def _select_runtime(self, template, overrides):
         # Nested renders inherit defaults from their caller. They never request
         # publication or require the caller's hooks to exist in a different input.
-        excluded = ('pre-publish', 'post-publish') if self.render_only else ()
-        super()._select_runtime(template, None if self._nested else overrides, excluded=excluded)
+        super()._select_runtime(template, None if self._nested else overrides)
 
     def _validate_source_settings(self, source):
         super()._validate_source_settings(source)
@@ -181,23 +180,23 @@ class WorkspaceEngine(RenderEngine):
         where = str(source.path)
         options = build_options(source.params, where)
         options['post-render'] = self._hook_queue(source.params, where, 'post-render')
-        if not self.render_only:
+        # Isolated byte renders can read a historical input whose publication
+        # extensions are no longer installed in the host workspace.
+        if self._in_memory:
+            options.update({'pre-publish': (), 'post-publish': ()})
+        else:
             before = self._hook_queue(source.params, where, 'pre-publish')
             appended = self._hook_queue(source.params, where, 'pre-publish', field='pre-publish-append')
             options['pre-publish'] = before + tuple(step for step in appended if step not in before)
             options['post-publish'] = self._hook_queue(source.params, where, 'post-publish')
         return options
 
-    def output_path(self, relative, *, root=None, retained=False):
+    def output_path(self, relative, *, root=None, retained=False, intermediate=False):
         subdir = self.output_subdir
-        if retained or (subdir is None and self.render_only):
+        if retained or (subdir is None and intermediate):
             subdir = 'intermediate'
         return default_output_path(root if root is not None else self.root, self.config, relative,
                                    subdir=subdir, filename=self.output_filename)
-
-    def check_assembly(self, *, overrides=None):
-        """Resolve the assembly and validate its effective template configuration."""
-        self._parse_document(self.entry, run_pre_render=False, overrides=self._options(overrides))
 
     def _options(self, overrides):
         return overrides.resolve(self.cli_options) if isinstance(overrides, OptionValues) else overrides
@@ -486,18 +485,25 @@ def initialize_workspace(source, config_path=None, *, profile=None, progress=Non
     return engine, source_root, version
 
 
-def _checked_entry(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=()):
-    with open_input(source, config, input) as (selected, project):
-        engine, _, _ = initialize_workspace(selected.source, project, profile=profile)
-        engine.skip_hooks = skip_hooks
-        engine.check_assembly(overrides=overrides)
-        return selected.original.source, engine.effective_profile
+class _Phase(Enum):
+    """The shared build advances in order to the requested terminal phase."""
+
+    INIT = auto()
+    LOAD = auto()
+    PARSE = auto()
+    RENDER = auto()
+    PUBLISH = auto()
 
 
-def check(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=()):
-    """Check the entry with the same configuration as a default build."""
-    entry, _ = _checked_entry(source, config=config, profile=profile, overrides=overrides,
-                              input=input, skip_hooks=skip_hooks)
+def _parse_entry(source, **options):
+    """Return the original source and effective profile from a single build."""
+    return _build(source, until=_Phase.PARSE, **options)
+
+
+def parse(source, *, config=None, progress=None, profile=None, overrides=None, input=None, skip_hooks=()) -> Path:
+    """Run through post-parse and static parameter validation. Return the original entry path."""
+    entry, _ = _parse_entry(source, config=config, progress=progress, profile=profile, overrides=overrides,
+                            input=input, skip_hooks=skip_hooks)
     return entry
 
 
@@ -505,14 +511,14 @@ def render(source, *, output=None, config=None, profile=None, overrides=None, pr
            input=None, skip_hooks=()):
     """Export the RENDER-stage DOCX using the configured output or an explicit override."""
     return _build(source, output=output, config=config, profile=profile, overrides=overrides,
-                  input=input, skip_hooks=skip_hooks, render_only=True, progress=progress)
+                  input=input, skip_hooks=skip_hooks, until=_Phase.RENDER, progress=progress)
 
 
 def render_bytes(source, *, config=None, profile=None, overrides=None, progress=None,
                  input=None, skip_hooks=()) -> bytes:
-    """Return post-render bytes without publishing or resolving publication hooks."""
+    """Return post-render bytes without writing files or resolving publication hooks."""
     return _build(source, config=config, profile=profile, overrides=overrides, progress=progress,
-                  input=input, skip_hooks=skip_hooks, render_only=True, in_memory=True)
+                  input=input, skip_hooks=skip_hooks, until=_Phase.RENDER, in_memory=True)
 
 
 def _run_post_publish(engine, context, report, notify):
@@ -594,7 +600,7 @@ class _BuildStages:
     def __init__(self, progress):
         self.progress = progress
         self.started = self.since = perf_counter()
-        self.current = 'INIT'
+        self.current = _Phase.INIT.name
         self.completed = {}
         self.finished = None
         emit_progress(progress, 'stage', self.current)
@@ -604,11 +610,11 @@ class _BuildStages:
         self.completed[self.current] = elapsed
         emit_progress(self.progress, 'stage-end', self.current, status=status, elapsed=elapsed)
 
-    def enter(self, name):
+    def enter(self, phase: _Phase):
         now = perf_counter()
         self._end(now, 'completed')
-        self.since, self.current = now, name
-        emit_progress(self.progress, 'stage', name)
+        self.since, self.current = now, phase.name
+        emit_progress(self.progress, 'stage', self.current)
 
     def snapshot(self, now):
         durations = {**self.completed, self.current: round(now - self.since, 6)}
@@ -621,16 +627,18 @@ class _BuildStages:
             emit_progress(self.progress, 'build', 'publish', status=status, elapsed=round(now - self.started, 6))
 
 
-def _build(source, *, output=None, config=None, progress=None, profile=None, overrides=None,
-           input=None, skip_hooks=(), render_only=False, keep_intermediate=False, in_memory=False,
-           _providers=None):
+def _build(source, *, until: _Phase, output=None, config=None, progress=None, profile=None, overrides=None,
+           input=None, skip_hooks=(), keep_intermediate=False, in_memory=False, _providers=None):
+    if until not in (_Phase.PARSE, _Phase.RENDER, _Phase.PUBLISH):
+        raise ValueError('A build must end at PARSE, RENDER or PUBLISH')
+    writes_files = until is not _Phase.PARSE and not in_memory
     stages = _BuildStages(progress)
     status = 'failed'
     try:
         with (open_input(source, config, input, providers=_providers) as (selected, project),
-              nullcontext() if in_memory else writing_outputs(selected.original.root)):
+              writing_outputs(selected.original.root) if writes_files else nullcontext()):
             result = _build_document(selected, project, stages=stages, output=output, profile=profile,
-                                     overrides=overrides, skip_hooks=skip_hooks, render_only=render_only,
+                                     overrides=overrides, skip_hooks=skip_hooks, until=until,
                                      keep_intermediate=keep_intermediate, in_memory=in_memory, nested=_providers is not None)
         status = 'completed'
         return result
@@ -639,7 +647,7 @@ def _build(source, *, output=None, config=None, progress=None, profile=None, ove
 
 
 def _build_document(selected, project, *, stages, output, profile, overrides, skip_hooks,
-                    render_only, keep_intermediate, in_memory, nested):
+                    until, keep_intermediate, in_memory, nested):
     progress = stages.progress
     if selected.provider:
         progress = InputProgress(selected, progress)
@@ -660,45 +668,32 @@ def _build_document(selected, project, *, stages, output, profile, overrides, sk
     if destination is not None:
         if destination.suffix.lower() != '.docx':
             raise ValueError('output must use .docx')
-        if render_only and destination.exists():
+        if until is _Phase.RENDER and destination.exists():
             raise ValueError(f'render output already exists: {destination}')
     engine, source_root, pandoc_version = initialize_workspace(
         selected.source, project, profile=profile, progress=progress, measure=measure)
     root, source_path = engine.root, engine.entry
-    engine.render_only = render_only
     engine.input = selected
     engine.skip_hooks = skip_hooks
     engine._nested = nested
+    engine._in_memory = in_memory
+    stages.enter(_Phase.LOAD)
     overrides = engine._options(overrides)
-
-    def render_input(*, input, profile=None, role=None):
-        # Nested renders share the host, but own their input identity and build stages.
-        if role is not None and (not isinstance(role, str) or not role.strip()):
-            raise ValueError('Input role must be a nonempty string')
-        try:
-            return _build(selected.original.source, config=selected.original.config, input=input,
-                          profile=profile, overrides=overrides, skip_hooks=engine.skip_hooks,
-                          render_only=True, in_memory=True, progress=notify, _providers=engine.input_providers)
-        except DiagnosticError as error:
-            if role and error.input:
-                error.input.setdefault('role', role)
-            raise
-
-    engine.render_bytes = render_input
-    stages.enter('LOAD')
-    template = measure('Load entry template', lambda: engine._load(source_path, overrides=overrides))
+    loaded = measure('Load entry template', lambda: engine._load_for_build(source_path, overrides=overrides))
     if engine.effective_profile is not None:
         emit_progress(progress, 'profile', engine.effective_profile)
-    stages.enter('PARSE')
-    parsed, pre_render = measure('Parse document', lambda: engine._parse_loaded_template(template))
+    stages.enter(_Phase.PARSE)
+    parsed, pre_render = measure('Parse document', lambda: engine._parse_loaded_template(*loaded))
+    if until is _Phase.PARSE:
+        return selected.original.source, engine.effective_profile
 
-    stages.enter('RENDER')
+    stages.enter(_Phase.RENDER)
     from typeast.engine.docx_writer import _render_docx_from_ast, rebase_docx_links
 
     relative = source_path.relative_to(source_root)
     output_root = selected.original.root
     if destination is None and not in_memory:
-        destination = engine.output_path(relative, root=output_root).resolve()
+        destination = engine.output_path(relative, root=output_root, intermediate=until is _Phase.RENDER).resolve()
     # Temporary source trees must not leave ephemeral paths in published links.
     link_base = source_path.parent
     if output_root != root:
@@ -707,9 +702,9 @@ def _build_document(selected, project, *, stages, output, profile, overrides, sk
         engine._prepare_render(parsed, pre_render), engine=engine,
         output_dir=destination.parent if destination else None, link_base=link_base))
     data = engine.finish_docx(data, measure=measure)
-    if in_memory:
-        return data
-    if render_only:
+    if until is _Phase.RENDER:
+        if in_memory:
+            return data
         # Another render may create the destination after the initial check.
         try:
             atomic_write(destination, data, replace=False, read_only=engine.output_read_only)
@@ -717,7 +712,7 @@ def _build_document(selected, project, *, stages, output, profile, overrides, sk
             raise FileExistsError(f'render output already exists: {destination}') from error
         emit_progress(progress, 'output', 'DOCX', path=destination)
         return destination
-    stages.enter('PUBLISH')
+    stages.enter(_Phase.PUBLISH)
     if keep_intermediate:
         path = engine.output_path(relative, root=output_root, retained=True).resolve()
         intermediate = rebase_docx_links(data, destination.parent, path.parent)
@@ -727,6 +722,21 @@ def _build_document(selected, project, *, stages, output, profile, overrides, sk
             path, intermediate, destination, read_only=engine.output_read_only))
         emit_progress(progress, 'output', 'Intermediate', path=saved)
         notify(f'Intermediate DOCX: {saved}')
+
+    def render_input(*, input, profile=None, role=None):
+        # Nested renders share the host, but own their input identity and build stages.
+        if role is not None and (not isinstance(role, str) or not role.strip()):
+            raise ValueError('Input role must be a nonempty string')
+        try:
+            return _build(selected.original.source, config=selected.original.config, input=input,
+                          profile=profile, overrides=overrides, skip_hooks=engine.skip_hooks,
+                          until=_Phase.RENDER, in_memory=True, progress=notify, _providers=engine.input_providers)
+        except DiagnosticError as error:
+            if role and error.input:
+                error.input.setdefault('role', role)
+            raise
+
+    engine.render_bytes = render_input
 
     engine.publish_destination = destination
     data, word_report = _run_pre_publish(data, engine, measure)

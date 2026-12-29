@@ -6,9 +6,10 @@ import sys
 import tempfile
 import unittest
 
+from typeast import toolkit
 from typeast.workspace import WorkspaceEngine
 from typeast.workspace.cli import main
-from typeast.workspace.config import find_root, resolve_source, merge
+from typeast.workspace.config import find_root, resolve_source
 from typeast.workspace.pipeline import atomic_write
 
 
@@ -77,7 +78,7 @@ class WorkspaceTests(unittest.TestCase):
         config.write_text('[tool.typeast]\nvalidator = "sample::accept"\n'
                           'plugins = [{factory = "missing::Plugin"}]\n', encoding='utf-8')
         with redirect_stdout(StringIO()) as output, self.assertRaises(SystemExit) as rejected:
-            main(['check', str(source), '--json'])
+            main(['parse', str(source), '--json'])
         self.assertEqual(rejected.exception.code, 1)
         error, = json.loads(output.getvalue())['diagnostics']
         self.assertEqual((error['code'], error['field'], error['path']),
@@ -116,7 +117,7 @@ class WorkspaceTests(unittest.TestCase):
     def test_shared_defaults_preserve_nested_overrides(self):
         defaults = {'docx': {'a': 1, 'b': {'x': 'old', 'y': True}}}
         overrides = {'docx': {'b': {'x': 'new'}}}
-        result = merge(defaults, overrides)
+        result = toolkit.merge_metadata(defaults, overrides)
         self.assertEqual(result['docx']['b']['x'], 'new')
         self.assertTrue(result['docx']['b']['y'])
         self.assertEqual(defaults['docx']['b']['x'], 'old')

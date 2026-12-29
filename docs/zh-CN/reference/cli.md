@@ -7,25 +7,29 @@
 | 命令 | 管线覆盖范围 | 结果 |
 | --- | --- | --- |
 | `typeast init [目录名]` | 包内工作区脚手架 | 交互式或通过参数直接创建新工作区 |
-| `typeast inspect` | 已注册扩展 | 输入提供器、解析器、规则、Hook 和样式集总览 |
-| `typeast inspect inputs\|parsers\|rules\|hooks [NAME]` | 分类或扩展 | 概览表或实现详情与帮助 |
-| `typeast inspect styles [NAME]` | 命名样式集 | 数量与使用方，或样式键与 Python 默认定义 |
-| `typeast inspect pipeline entry.md` | 至 `post-parse` 和规则规划 | 有效队列、来源、规则匹配与发布计划 |
-| `typeast check entry.md` | [快速预检](#preflight) | 校验组合链接、环路、参数、规则选择和队列 |
-| `typeast inspect pipeline entry.md --final` | 至最终 AST | 实际执行的 Transform 和最终的 Write、Layout 计划 |
+| `typeast parse entry.md` | [执行到 `post-parse`](#parse) | 组装 AST、校验来源参数，显示入口路径 |
 | `typeast render entry.md` | 至 `post-render` | 中间稿 DOCX（要求目标路径尚不存在） |
 | `typeast publish entry.md` | 全流程（含 `pre-publish` 与 `post-publish`） | 成品 DOCX、配套 `.build.json` 与发布后动作 |
+| `typeast inspect` | 已注册扩展 | 输入提供器、解析器、规则、Hook 和样式集总览 |
+| `typeast inspect inputs\|parsers\|renderer\|hooks [NAME]` | 分类或扩展 | 概览表或实现详情与帮助 |
+| `typeast inspect styles [NAME]` | 命名样式集 | 数量与使用方，或样式键与 Python 默认定义 |
+| `typeast inspect pipeline entry.md` | 至 `post-parse` 和规则规划 | 有效队列、来源、规则匹配与发布计划 |
+| `typeast inspect pipeline entry.md --final` | 至最终 AST | 实际执行的 Transform 和最终的 Write、Layout 计划 |
 | `typeast clean` | 工作区 `output-dir` | 清空目录内容，可用 `--dry-run` 预览 |
 
 `entry.md` 代表必填的 Markdown 模板路径，例如 `manuscript/main.md`。`--config` 只选择工作区配置。省略模板时命令以退出码 `2` 结束。详见[指定目标模板](../guide/workspace-and-config#template-path)。
 
 只有一份 `entry.md` 时，在同目录的 `pyproject.toml` 中加入空表 `[tool.typeast]`，即可运行 `typeast render entry.md -o preview.docx`。需要在工作区之外渲染时，请使用[独立引擎 Python API](./python-api#standalone-engine)。
 
-### 快速预检 {#preflight}
+### 执行到 PARSE {#parse}
 
-修改后运行 `typeast check manuscript/main.md --json`。它加载工作区和有效队列，执行 `pre-parse`、Parser 和 `post-parse`，再检查来源参数、AST 结构和规则匹配。解析、参数检查和 Layout 规划期间会调用插件代码，这些回调应保持轻量、无副作用。
+每次构建只需选一条命令。三个命令都从 `INIT` 开始。`LOAD` 阶段解析 profile、覆盖参数和配置的 Hook 队列，包括发布 Hook 的名称和所属阶段。未注册的 Hook 即使要到后面才执行，也会在这里报错。`PARSE` 阶段执行 `pre-parse`、Parser 和 `post-parse`，检查 AST 结构并校验各来源的参数。请让这些阶段的插件回调保持轻量。
 
-预检止于 `pre-render` 之前，不执行 Transform、`defer`、Write 或 Layout 的渲染回调，不生成 DOCX，也不启动 Word。预检通过不能保证构建成功。检查转换后的内容用[最终 AST 查询](#inspect-final)，检查原生 DOCX 对象用 `render`，验收发布步骤用 `publish`。如果只需检查已加载的配置，可以调用 [`engine.validate_parameters(source)`](./python-api#validate-parameters)，跳过正文解析。
+修改原稿后可运行 `typeast parse manuscript/main.md --json`。成功时返回原始入口路径和生效的 profile。组装好的 AST 保留在内存中。Typeast 不写出构建产物，不执行 Renderer，也不启动 Word。
+
+`render` 接着执行 `pre-render`，在 `post-render` 结束后写出中间 DOCX。`publish` 继续执行至 `post-publish`。两者都能直接运行。解析成功无法保证后续规则匹配或 DOCX 输出成功。
+
+用 `inspect pipeline` 预览解析后 AST 上的规则匹配，用 [`--final`](#inspect-final) 查看转换后的结果。只需检查已加载的配置时，可以调用 [`engine.validate_parameters(source)`](./python-api#validate-parameters)，无需解析 Markdown。
 
 ### 退出码
 
@@ -33,34 +37,34 @@
 - `1` — 命令执行失败或查询未命中
 - `2` — 命令行参数或用法错误
 
-使用 `init`、`check` 或 `inspect` 时，加 `--json` 可在以上三种退出码下从 stdout 读取单个 UTF-8 JSON 对象。缺少必填参数、选项值不在允许范围内或选项冲突时，命令返回 `2`，并在 `diagnostics` 中给出 `invalid_arguments` 和帮助提示。例如，`typeast check --json` 缺少模板路径。补上路径后可执行 `typeast check manuscript/main.md --json`。
+使用 `init`、`parse` 或 `inspect` 时，加 `--json` 可在以上三种退出码下从 stdout 读取单个 UTF-8 JSON 对象。缺少必填参数、选项值不在允许范围内或选项冲突时，命令返回 `2`，并在 `diagnostics` 中给出 `invalid_arguments` 和帮助提示。例如，`typeast parse --json` 缺少模板路径。补上路径后可执行 `typeast parse manuscript/main.md --json`。
 
 ## 通用选项
 
 | 选项 | 适用命令 | 行为 |
 | --- | --- | --- |
 | `--config file.toml` | 工作区命令 | 只读取指定文件中的 `[tool.typeast]`。省略时向上查找包含该表的 `pyproject.toml` |
-| `--profile NAME` | `inspect pipeline`、`check`、`render`、`publish` | 显式选择 profile，优先于 `build.profile` |
-| `--set KEY=VALUE` | `inspect pipeline`、`check`、`render`、`publish` | 用 YAML 值覆盖点号分隔的入口字段，可重复传入 |
-| `--input PROVIDER:SELECTOR` | `inspect pipeline`、`check`、`render`、`publish` | 选择输入，例如 `git:HEAD`。默认读取当前工作树 |
-| `--skip-hook NAME` | `inspect pipeline`、`check`、`render`、`publish` | 本次跳过指定 Hook，包括追加队列中的同名项。可多次传入 |
+| `--profile NAME` | `inspect pipeline`、`parse`、`render`、`publish` | 显式选择 profile，优先于 `build.profile` |
+| `--set KEY=VALUE` | `inspect pipeline`、`parse`、`render`、`publish` | 用 YAML 值覆盖点号分隔的入口字段，可重复传入 |
+| `--input PROVIDER:SELECTOR` | `inspect pipeline`、`parse`、`render`、`publish` | 选择输入，例如 `git:HEAD`。默认读取当前工作树 |
+| `--skip-hook NAME` | `inspect pipeline`、`parse`、`render`、`publish` | 本次跳过指定 Hook，包括追加队列中的同名项。可多次传入 |
 | `-o, --output file.docx` | `inspect pipeline`、`render`、`publish` | 覆盖最终输出路径 |
 | `--explain SELECTOR` | `inspect pipeline` | 列出匹配的节点、候选规则、选择器优先级与选中结果 |
 | `--final` | `inspect pipeline` | 执行 AST 回调，检查最终规则匹配。与 `--explain` 合用可对照两棵树 |
 | `--dry-run` | `clean` | 列出拟删除的文件、链接和子目录 |
-| `--format {auto,rich,plain}` | `inspect`、`check`、`init`、`clean` | 选择结果与诊断信息的显示方式 |
-| `--json` | `init`、`inspect`、`check` | 向 stdout 输出单个 UTF-8 JSON 对象（`schema_version: 2`） |
+| `--format {auto,rich,plain}` | `inspect`、`parse`、`init`、`clean` | 选择结果与诊断信息的显示方式 |
+| `--json` | `init`、`inspect`、`parse` | 向 stdout 输出单个 UTF-8 JSON 对象（`schema_version: 2`） |
 | `--progress {auto,rich,plain}` | `publish`、`render` | 选择 stderr 上的进度显示方式 |
 | `--quiet` | `publish`、`render` | 隐藏进度，优先于 `--progress rich`，保留结果和错误信息 |
 
-`check --json` 和 `inspect pipeline --json` 返回生效的 `profile`。参阅[入口覆盖参数](../guide/workspace-and-config#entry-overrides)了解合并顺序和引号用法。
+`parse --json` 和 `inspect pipeline --json` 返回生效的 `profile`。参阅[入口覆盖参数](../guide/workspace-and-config#entry-overrides)了解合并顺序和引号用法。
 
 ```sh
-typeast check manuscript/main.md --set build.read-only=false --json
+typeast parse manuscript/main.md --set build.read-only=false --json
 typeast inspect pipeline manuscript/main.md --set 'build.pre-publish=[]' --set build.output-filename=proof
 ```
 
-扩展可为自己的 `params` 命名空间[声明有类型的命令行选项](../extending/metadata-and-cli)。通过 `typeast publish --config pyproject.toml --help` 列出可用选项。在组合模板中使用 `typeast inspect renderer transform::reading-note --json` 查看 `detail.cli`。扩展选项与 `--set` 按书写顺序应用，局部参数仍可覆盖所得默认值。
+扩展可以为自己的 `params` 命名空间[声明带类型的 CLI 选项](../extending/metadata-and-cli)。三个构建命令支持同一组扩展选项，指定相同的 `--config` 时，`--help` 会列出相同的扩展选项。传参不会启用 Hook，也不会让构建多执行一个阶段。显式指定 Hook 参数时，该 Hook 必须已在有效队列中。扩展选项和 `--set` 按书写顺序生效，局部参数可以覆盖最终默认值。在组合工作区中，运行 `typeast inspect renderer transform::reading-note --json` 可查看 `detail.cli`。
 
 ## 结果展示
 
@@ -68,7 +72,7 @@ typeast inspect pipeline manuscript/main.md --set 'build.pre-publish=[]' --set b
 typeast inspect pipeline manuscript/main.md
 typeast inspect --format rich hooks --builtins
 typeast inspect hooks svg-rasterize --lang zh-CN --format plain
-typeast check manuscript/main.md --json
+typeast parse manuscript/main.md --json
 ```
 
 `--format` 控制命令结果的展示，`--progress` 控制构建期间的实时进度。运行 `inspect` 时，`--format` 可以放在分类名或 `pipeline` 之前，也可以放在后面。
@@ -82,12 +86,12 @@ typeast check manuscript/main.md --json
 设置 `NO_COLOR` 可关闭颜色并保留布局。重定向时，`inspect` 的所有输出格式均使用 UTF-8。`--json` 优先于 `--format`，使用 [CLI JSON 格式版本 2](./build-report)。`--help` 仍显示文本帮助。
 
 - `init` 列出本次写入的文件。Rich 视图还会按生成内容显示目录树和适用的后续命令。单独指定 `--format` 时保留交互提问。
-- `check` 成功时显示入口与所选 profile。失败时列出诊断码，以及可用的来源文件、字段和修复提示。遇到循环引用时，用树形结构展示引用路径。
+- `parse` 成功时显示入口路径，Rich 和 JSON 还会给出生效的 profile。失败时尽量给出诊断码、来源、字段和处理建议。Rich 用路径树显示循环引用。
 - `clean` 显示条目数量和输出目录，预览时在 stdout 逐项列出路径。所有显示模式都将警告与错误写到 stderr。
 
 ### 扩展诊断 {#extension-diagnostics}
 
-默认情况下，`check --json` 和 `inspect pipeline --json` 执行相同的预检，直到 `post-parse` 结束。回调失败时，可从诊断对象的 `stage` 和 `extension` 定位执行阶段和扩展名称。扩展之外的错误省略这两个字段。例如，某个 Hook 把第一个块替换成字符串，`diagnostics` 中就会出现如下诊断。
+`parse --json` 和 `inspect pipeline --json` 共用截至 `post-parse` 的步骤。只有后者额外预览 Renderer 匹配。扩展回调失败时，可通过 `stage` 和 `extension` 定位阶段和扩展。扩展之外的错误省略这两个字段。某个 Hook 把块替换成字符串时，`diagnostics` 中会出现如下诊断。
 
 ```json
 {
@@ -105,9 +109,9 @@ typeast check manuscript/main.md --json
 
 规则或延迟回调失败时，[`origin`](./build-report#rule-origin) 标明对应的规则匹配。`path` 优先指向插件报告的文件，默认取该次匹配的来源路径。
 
-`check --json` 也会报告 Layout 声明回调的错误。执行 `render` 或 `publish` 时，`defer` 表示延迟回调或最终 AST 校验失败，`invalid_docx` 表示 [DOCX 包校验](../extending/word-and-postprocess#docx-integrity)失败。Python 调用方可捕获 `typeast.DiagnosticError`，通过 `as_dict()` 读取诊断字段，通过 `__cause__` 查看原始异常。
+`inspect pipeline` 在匹配规则时还可能报告 Layout 声明回调的错误。运行 `render` 或 `publish` 时，`defer` 表示延迟回调或最终 AST 校验失败，`invalid_docx` 表示 [DOCX 包校验](../extending/word-and-postprocess#docx-integrity)失败。Python 调用方可捕获 `typeast.DiagnosticError`，通过 `as_dict()` 读取诊断字段，通过 `__cause__` 查看原始异常。
 
-使用 `--input git:HEAD~1` 时，结合[输入版本标识](./build-report#input-diagnostics)和工作区相对路径定位文件。Plain 与 Rich 都会显示版本。`check --json` 和 `inspect pipeline --json` 将来源写入 `diagnostics[].input`。发布时，`baseline` 标记表示出错的是 `git-review` 使用的审阅基线。
+使用 `--input git:HEAD~1` 时，结合[输入版本标识](./build-report#input-diagnostics)和工作区相对路径定位文件。Plain 与 Rich 都会显示版本。`parse --json` 和 `inspect pipeline --json` 将来源写入 `diagnostics[].input`。发布时，`baseline` 标记表示出错的是 `git-review` 使用的审阅基线。
 
 ## 构建进度
 
@@ -121,7 +125,7 @@ typeast publish manuscript/main.md --quiet
 
 `publish` 和 `render` 都将进度写入 **stderr**。默认的 `auto` 模式在 stderr 连接交互终端时启用 Rich 实时视图。如果 **stdout** 也连接交互终端，DOCX 路径只在摘要中显示一次，末尾不再重复打印 `DOCX:` 行。
 
-脚本可以通过管道或重定向读取 stdout。例如，使用 `> result.txt` 时，构建成功后文件中只有一行 `DOCX: <路径>`，终端仍显示实时摘要。使用 `--progress plain`、`--quiet` 或重定向 stderr 时，stdout 也会保留这行结果。即使指定了 `--progress rich`，重定向 stderr 也不会隐藏 stdout 中的路径。`init`、`inspect` 和 `check` 的 JSON 输出不受影响。
+脚本可以通过管道或重定向读取 stdout。例如，使用 `> result.txt` 时，构建成功后文件中只有一行 `DOCX: <路径>`，终端仍显示实时摘要。使用 `--progress plain`、`--quiet` 或重定向 stderr 时，stdout 也会保留这行结果。即使指定了 `--progress rich`，重定向 stderr 也不会隐藏 stdout 中的路径。`init`、`inspect` 和 `parse` 的 JSON 输出不受影响。
 
 - **`plain`** 逐行输出带时间戳的日志。等待期间每五秒重复提示当前操作。重定向 stderr 或将 `TERM` 设为 `dumb`、`unknown` 时，默认使用此模式。
 - **`rich`** 在交互终端原地刷新。重定向时会写入静态摘要，不含光标控制序列。设置 `NO_COLOR` 可关闭颜色。
@@ -210,7 +214,7 @@ typeast inspect pipeline manuscript/main.md --profile draft --json
 
 ### 对照解析后与最终 AST {#inspect-final}
 
-默认查询和 `check` 在 `post-parse` 后预检规则。若 Transform 给表格加上 `custom-style`，此时还看不到新增的 `table-header` 匹配。运行 `typeast inspect pipeline manuscript/main.md --final --explain "Table" --json` 可以在一次调用中比较前后结果。
+`inspect pipeline` 默认在 `post-parse` 后预览规则。若 Transform 给表格加上 `custom-style`，此时还看不到新增的 `table-header` 匹配。运行 `typeast inspect pipeline manuscript/main.md --final --explain "Table" --json` 可以在一次调用中比较前后结果。
 
 `--final` 继续执行 `pre-render`、Transform 和 `defer`，校验最终 AST，再按实际构建的方式选择 Write 与 Layout、检查写入目标和布局参数。插件可能执行文件操作或生成缓存。引擎到此停止，不调用 Write 和 Layout 的执行函数，也不运行 `post-render`、Word 或发布步骤，不生成 DOCX 和构建报告。
 
@@ -222,7 +226,7 @@ typeast inspect pipeline manuscript/main.md --profile draft --json
 
 `inspect pipeline` 展示入口和所选 profile 实际安排的 Hook。实线标出引擎默认阶段，虚线标出 Hook。
 
-- **CHECKED** 默认到 `post-parse` 和规则预检。使用 `--final` 时，还包含 `pre-render`、Transform 和延迟回调。
+- **CHECKED** 默认涵盖 `post-parse` 和规则预览。使用 `--final` 时，还包含 `pre-render`、Transform 和延迟回调。
 - **PLANNED** 默认从 `pre-render` 开始，使用 `--final` 时从 DOCX 转换开始。输出路径和 Word 标记描述发布计划。
 - **DOCUMENT ORDER** 依次列出文稿、ID 和类名。工作区内的路径相对于工作区根目录。
 

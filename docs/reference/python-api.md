@@ -7,6 +7,7 @@ Choose the import path by the work you want to do. Each package lists its public
 | Task | Example |
 | --- | --- |
 | Write a plugin, query an AST or render a file | `from typeast import RenderEngine, TransformContext, hook, nodes, renderer` |
+| [Validate options, extract text or resolve assets](#toolkit) | `from typeast import toolkit` |
 | [Call the same Pandoc as the engine](#pandoc) | `from typeast import pandoc` |
 | Use the built-in Markdown reader or compare DOCX files | `from typeast.builtins import parse_markdown, compare_docx` |
 | Load project settings or publish an entry | `from typeast.workspace import WorkspaceEngine, publish` |
@@ -17,10 +18,10 @@ Importing `typeast` provides the contracts without loading the default extension
 
 ```python
 from typeast.workspace import (
-    check,
     init_workspace,
     inspect_extensions,
     inspect_pipeline,
+    parse,
     publish,
     render,
     render_bytes,
@@ -31,8 +32,8 @@ workspace_dir = init_workspace(".")
 source = workspace_dir / "manuscript/main.md"
 config = workspace_dir / "pyproject.toml"
 
-# Preflight the entry, rule plan and hook queues
-check(source)
+# Run the build through post-parse and parameter validation
+entry_path = parse(source)
 
 # Pipeline plan without rendering
 plan = inspect_pipeline(source, explain="Div.keep-together")
@@ -58,10 +59,10 @@ output_path = publish(
 `init_workspace(".")` creates a workspace in the current directory or in `output_dir` and returns its path. Document operations require a `source` such as `workspace_dir / "manuscript/main.md"`. Use `config` to select a TOML file. `inspect_extensions` queries the registry without a template.
 
 - **`init_workspace(project_slug=None, *, output_dir=".", starter=None, lang=None, no_input=None, overwrite=False)`** — initializes a workspace from the bundled Cookiecutter starter and returns its resolved `Path`. With `"."` it appends `[tool.typeast]` to an existing `pyproject.toml`, preserving prior settings. An existing Typeast table raises an error even with `overwrite=True`. Choose `"manuscript"` (default), `"plugin"` or `"combined"` for `starter`. A standalone plugin has no manuscript. Use `inspect_extensions` to check registration.
-- **`publish(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=(), output=None, progress=None, ...)`** — runs the complete publication pipeline, writes the DOCX and `.build.json`, runs `post-publish` hooks, and returns the actual output `Path`.
+- **`parse(source, *, config=None, progress=None, profile=None, overrides=None, input=None, skip_hooks=())`** — runs the build through `post-parse` and parameter validation. Returns the original absolute entry `Path`, including for `input="git:HEAD"`. Does not plan Renderer matches or write output files.
 - **`render(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=(), output=None, progress=None)`** — runs through `post-render` and writes an intermediate DOCX to an unused path.
 - **`render_bytes(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=(), progress=None)`** — returns post-render DOCX `bytes` in memory without writing files or reports or resolving publication hooks.
-- `check(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=())` checks through `post-parse`, validates the rule plan and returns the entry path.
+- **`publish(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=(), output=None, progress=None, ...)`** — runs the complete publication pipeline, writes the DOCX and `.build.json`, runs `post-publish` hooks, and returns the actual output `Path`.
 - `inspect_pipeline(source, *, explain=None, final=False, config=None, profile=None, overrides=None, output=None, input=None, skip_hooks=())` previews the tree after `post-parse` by default. With `final=True` it also runs `pre-render`, Transform and `defer`. Plugins can have side effects. `plan["transforms"]` counts actual calls. `plan["sections"]` lists the [`ctx.section.mark()` requests](/builtins/section) retained on the final tree. `plan["rules"]` plans Write and Layout. Supply `explain` to follow the same node between `plan["explain_post_parse"]` and `plan["explain"]`. See [inspection fields](./cli#inspect-final).
 - **`inspect_extensions(kind=None, *, name=None, config=None, builtins=False, lang="en")`** — queries registered extension metadata and packaged help. Use `inspect_extensions("renderer")["renderer"]` to list declarations across all three stages. When you pass `name`, see `detail["stage"]` for the stage. Pass a full identifier such as `name="write::keep-together"` or an unambiguous short name. The result always includes `detail["identifier"]` for a Renderer. See [lookup rules](./cli#renderer-identifiers).
 
@@ -77,10 +78,10 @@ Catch `DiagnosticError` to identify the revision and file together. `error.input
 
 ```python
 from typeast import DiagnosticError
-from typeast.workspace import check
+from typeast.workspace import parse
 
 try:
-    check("manuscript/main.md", input="git:HEAD~1")
+    parse("manuscript/main.md", input="git:HEAD~1")
 except DiagnosticError as error:
     source = error.input or {}
     revision = source.get("identity", source.get("selector"))
@@ -92,7 +93,7 @@ For a failed `publish()`, `source.get("role") == "baseline"` identifies a Git re
 
 ### Parse an entry with workspace settings {#workspace-parse}
 
-Run this example at the root of a workspace with a `draft` profile. `parse()` returns the assembled Pandoc JSON. `inspect_pipeline()` runs by default through `post-parse` and returns the build plan.
+Run this example at the root of a workspace with a `draft` profile. `WorkspaceEngine.parse()` returns Pandoc JSON before AST hooks. The workspace function `typeast.workspace.parse()` also runs `post-parse` and parameter checks and returns a path. `inspect_pipeline()` additionally previews the rule matches and returns a plan.
 
 ```python
 from pathlib import Path
@@ -130,7 +131,7 @@ Pass a name or a selector function to `profile=`. After merging profile definiti
 data = render_bytes(source, profile=lambda names: "draft" if "draft" in names else None)
 ```
 
-`RenderEngine.parse()`, `RenderEngine.render()` and `render_docx()` accept `profile=` and `overrides=` for a single call. [`parse()` returns the AST](../extending/architecture#parser-output) before any AST hook. Its optional `source_base=` sets the base for `typeast.context.source` in entry metadata and defaults to the entry directory.
+`RenderEngine.parse()`, `RenderEngine.render()` and `render_docx()` accept `profile=` and `overrides=` for a single call. [`engine.parse()` returns the AST](../extending/architecture#parser-output) before any AST hook. Its optional `source_base=` sets the base for `typeast.context.source` in entry metadata and defaults to the entry directory.
 
 ## Standalone rendering (`typeast`) {#standalone-engine}
 
@@ -165,14 +166,15 @@ If you omit `engine`, `render_docx()` creates a `RenderEngine`. If you supply a 
 ```python
 import json
 from pathlib import Path
-from typeast import pandoc
+from typeast import pandoc, toolkit
 
 bib = b"@article{sample, title={A sample}, author={Sample, Writer}, date={2020}}"
 references = json.loads(pandoc(["-f", "biblatex", "-t", "csljson"], Path.cwd(), bib))
 assert references[0]["id"] == "sample"
+reference_meta = toolkit.to_meta(references)
 ```
 
-For citation processing, put `to_meta(references)` in the AST's `meta["references"]` and pass the UTF-8 encoded JSON document to Pandoc with `["-f", "json", "-t", "json", "--citeproc"]`. For a Markdown fragment, use `typeast.builtins.parse_markdown`.
+For citation processing, put `reference_meta` in the AST's `meta["references"]` and pass the UTF-8 encoded JSON document to Pandoc with `["-f", "json", "-t", "json", "--citeproc"]`. For a Markdown fragment, use `typeast.builtins.parse_markdown`.
 
 Pandoc warnings fail the command by default. Pass `fail_on_warnings=False` to allow warnings. A nonzero exit raises `ValueError` with Pandoc's stderr. A missing executable produces the `pandoc_unavailable` diagnostic.
 
@@ -221,7 +223,7 @@ The example prints `False Preview`. A checker can forbid a field in the source f
 - `RenderEngine` installs the built-in checks for page numbering and header options. Use `WorkspaceEngine` with its own `engine.parameter_loader` to include workspace plugins, output settings and the remaining queues.
 - `engine.validate_parameters(path, params)` checks one resolved declaration from `view.parameters`. It uses that path directly and skips parser and queue selection. A bare path needs loading first.
 
-Parameter checks see the values available at the point of the call. A [full entry preflight](./cli#preflight) includes composition and `post-parse` edits. Rendering also sees `pre-render` edits. These steps can change the values a check receives.
+All three build commands validate the entry and each composed source occurrence after `post-parse`. If `pre-render` adds or replaces a source, changes its path or edits its parameters, Typeast validates the affected occurrences again before Transform. Unchanged occurrences skip this second check.
 
 ### Find nodes and their source files {#read-source}
 
@@ -246,7 +248,7 @@ entry, *local = view.parameters
 
 For a path or template, call `read_source(path_or_template, tree=None, *, engine=None, profile=None, overrides=None)`. Passing `engine` uses `engine.parameter_loader` without changing the build state or trace. When `tree` is omitted, the built-in Markdown reader parses the body once, including supported HTML, without dispatching registered parsers, hooks or rules. A leading `typeast-params` block remains a `CodeBlock` and front matter `classes` do not add a wrapper. A `.compose` link stays a link. Its target is relative to the file containing the link, even if `typeast.context.source` changes `hit.path`.
 
-To inspect a composed document, call `engine.parse(source.path, ...)` with the same profile and overrides. Pass the in-memory tree to `read_source(source, tree)`. Only the first call runs source hooks and composition. Each insertion has its own scope. Serializing the tree to JSON drops those associations. In a hand-built AST, use `deepcopy` for a second occurrence of a Div that declares parameters. Reusing the same object raises `ambiguous_node`. Use `check(source.path)` to check registrations and build queues.
+To inspect a composed document, call `engine.parse(source.path, ...)` with the same profile and overrides. Pass the in-memory tree to `read_source(source, tree)`. Only the first call runs source hooks and composition. Each insertion has its own scope. Serializing the tree to JSON drops those associations. In a hand-built AST, use `deepcopy` for a second occurrence of a Div that declares parameters. Reusing the same object raises `ambiguous_node`. Use `parse(source.path)` to check registrations and build queues.
 
 A malformed declaration raises `DiagnosticError`. For example, if a Div in `main.md` sets `typeast.context.source` to `parts/one.md` and an inner Div repeats an attribute in its YAML block, both paths report `invalid_params` with `field="typeast-params"` and the absolute path to `parts/one.md`. A build can add the name and stage of the active extension. Parsers and hooks can also introduce or change declarations during a build.
 
@@ -313,7 +315,7 @@ In `Plugin.install(engine)`, call `engine.register(count_paragraphs, measure_doc
 
 - **Options and styles** `CliOption`, `Metadata`, `BuildInput`, `StyleSpec`, `StyleSet`, `LayoutTarget`
 - **Contexts and results** `Template`, `LoadedSource`, `SourceView`, `SourceMatch`, `ParserContext`, `TransformContext`, `WriteContext`, `LayoutContext`, `PreParseContext`, `PostParseContext`, `PreRenderContext`, `PostRenderContext`, `PrePublishContext`, `PostPublishContext`, `PostPublishResult`, `DiagnosticError`, `ProgressEvent`
-- **Engine and helpers** `RenderEngine`, `RenderPipeline`, `render_docx`, `ParameterLoader`, `read_source`, `select`, `nodes`, `plain`, `resource_path`, `image_target`
+- **Engine and helpers** `RenderEngine`, `RenderPipeline`, `render_docx`, `ParameterLoader`, `read_source`, `select`, `nodes`, `toolkit`
 - **Built-in helpers** from `typeast.builtins` include `composable_markdown`, `parse_markdown(text, directory)`, `assemble(ctx, children)` and `compare_docx(baseline, target, base_label="baseline", deletions="comments")`.
 - **Word layout** callbacks can return `AppliedWordLayout(data)` from `typeast.workspace`.
 
@@ -333,7 +335,7 @@ def finish_chapter(ctx: TransformContext) -> None:
     ctx.section.export("table-count", len(ctx.select("Table")))
 ```
 
-Save the example as `renderer.py`. If mypy is installed in that environment, run `python -m mypy --strict renderer.py`. For example, changing `"leave"` to `"exit"` produces a type error before a build. Python callers still receive the same runtime validation. `typeast check` checks the manuscript and its settings independently of Python type checking.
+Save the example as `renderer.py`. If mypy is installed in that environment, run `python -m mypy --strict renderer.py`. For example, changing `"leave"` to `"exit"` produces a type error before a build. Python callers still receive the same runtime validation. `typeast parse` checks the manuscript and its settings independently of Python type checking.
 
 | Option | Values accepted by the type hint | Default |
 | --- | --- | --- |
@@ -345,27 +347,43 @@ Save the example as `renderer.py`. If mypy is installed in that environment, run
 
 These fixed strings use `Literal`. Keep using ordinary strings for [selectors and rule keys](../extending/renderer#transform). Layouts can use `LayoutTarget` or custom dotted write targets. Values read from the Pandoc tree, metadata and plugin state can vary by document. Check their shape in the plugin before using them.
 
-## Metadata helpers (`typeast`)
+## Plugin helpers {#toolkit}
+
+Import the stateless `toolkit` object from `typeast`. It works in callbacks, tests and standalone checks. Use `ctx.meta` to resolve a value, then choose the check appropriate for the plugin. This Transform records a short preview when `params.transform.note.preview` is true.
 
 ```python
-from typeast import (
-    from_meta,
-    merge_metadata,
-    metadata_bool,
-    metadata_list,
-    metadata_mapping,
-    metadata_text,
-    to_meta,
-)
+from typeast import TransformContext, renderer, toolkit
+
+
+@renderer.transform("Div.note", name="note")
+def note(ctx: TransformContext) -> None:
+    label = toolkit.text(ctx.meta.param("label", "Note"), "note.label", nonempty=True)
+    enabled = toolkit.bool(ctx.meta.param("preview", False), "note.preview")
+    if enabled:
+        ctx.report["label"] = label.strip()
+        ctx.report["preview"] = toolkit.plain(ctx.node)[:80]
 ```
 
-- `merge_metadata` merges nested YAML parameter mappings following Typeast's recursive dict / replace scalar-or-list rules.
-- `to_meta` and `from_meta` convert between native Python values and Pandoc JSON metadata structures (note: numbers become text at the Pandoc JSON boundary of `RenderEngine.render()` and `parse()`).
-- `metadata_mapping`, `metadata_list`, `metadata_bool`, and `metadata_text` validate expected types and report the supplied field name on error.
+The four validators raise `ValueError` with the supplied field name. For instance, `toolkit.bool("false", "note.preview")` rejects a string. Use the YAML boolean `false`. Use `toolkit.text` for a label and `toolkit.plain` for text inside Pandoc markup.
+
+| Call | Result |
+| --- | --- |
+| `toolkit.bool(value, where)` | Requires a boolean. Integers and strings fail validation. |
+| `toolkit.text(value, where, nonempty=True)` | Converts a string or number to text. The optional flag rejects whitespace-only text and defaults to `False`. The result preserves whitespace. |
+| `toolkit.mapping(value, where, keys=None)` | Requires a dictionary. Pass allowed keys to reject unknown options. |
+| `toolkit.list(value, where)` | Requires a list. Check its elements separately. |
+| `toolkit.merge_metadata(defaults, overrides)` | Merges nested dictionaries using Typeast’s metadata rules, including alternative style units. Lists and scalars replace earlier values. |
+| `toolkit.to_meta(value, native=None)` | Encodes a Python value as Pandoc metadata. Numbers become text. Supply the original node as `native` to retain unchanged rich text. |
+| `toolkit.from_meta(node)` | Decodes a Pandoc metadata node to Python values, flattening formatted text. |
+| `toolkit.plain(node)` | Extracts plain text from Pandoc nodes or lists without changing the tree. |
+| `toolkit.resource_path(ctx.path, "images/plot.png")` | Resolves a file relative to the declaring source. Use `__file__` for plugin assets. |
+| `toolkit.image_target(path)` | Encodes an absolute local path for a Pandoc `Image` target. |
+
+Use `from typeast import nodes, select` to query an AST and `from typeast import pandoc` to [invoke Pandoc](#pandoc).
 
 ## Progress callbacks & logging
 
-`publish`, `render`, `render_bytes` and `RenderEngine` accept a synchronous `progress` callback. A function such as `messages.append` receives only strings. Each extension can use `ctx.log`, a standard `logging.Logger` that forwards formatted messages without changing the root logger.
+`parse`, `render`, `publish`, `render_bytes` and `RenderEngine` accept a synchronous `progress` callback. A function such as `messages.append` receives only strings. Each extension can use `ctx.log`, a standard `logging.Logger` that forwards formatted messages without changing the root logger.
 
 To collect structured events as well, implement `on_progress_event` on the callable. This works independently of the CLI display.
 

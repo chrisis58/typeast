@@ -33,7 +33,7 @@ Domain-specific rules belong in plugins built on tools the community already kno
 
 ### Keep the public API easy to find {#public-api}
 
-1. **Use a common entry point.** Plugins import `renderer` for selector rules and `hook` for lifecycle callbacks from `typeast`, alongside context types and shared helpers. The [Python API reference](../reference/python-api#public-imports) also covers the two specialized packages.
+1. **Use a common entry point.** Plugins import `renderer` for selector rules and `hook` for lifecycle callbacks from `typeast`, alongside context types and the [`toolkit` helpers](../reference/python-api#toolkit). The [Python API reference](../reference/python-api#public-imports) also covers the two specialized packages.
 2. **Keep the core independent.** A custom parser can run on an empty `RenderPipeline` without loading the built-in extensions or a workspace.
 3. **Let the caller choose defaults.** `RenderEngine` registers the standard extensions. The core runs the pipeline it receives, including a caller's choice of parser.
 4. **Recommend one import path per name.** A plugin can keep the same imports when the implementation moves. Use the same paths in examples, offline help and starter projects.
@@ -50,9 +50,15 @@ The engine owns rule order, node mapping and DOCX integrity. It stops the build 
 
 A plugin defines its own parameters and content policies. For an invalid caption spacing value, the plugin can apply a default, issue a warning or raise an error. The same choice belongs to the citation plugin when a reference is missing. Keep these decisions close to the rule that uses the value.
 
+### A single build lifecycle {#single-build-lifecycle}
+
+A build follows one path, `INIT → LOAD → PARSE → RENDER → PUBLISH`. The command chooses where to stop. Given the same input, profile and overrides, `parse`, `render` and `publish` run the same steps up to that point. Each invocation starts at `INIT`. A longer build continues with the result in memory, without repeating the earlier phases.
+
+Validate each result as soon as the required information is available. A failed phase stops the build. Keep optional previews such as `inspect pipeline` separate so a prediction about a later phase cannot block the current one.
+
 ### Give fast feedback {#fast-feedback}
 
-Authors and agents should be able to catch a broken chapter link or a misspelled option without building a DOCX. [`typeast check`](../reference/cli#preflight) shares the build's parser and parameter checks, then previews rules on the parsed tree. Keep this path inexpensive. Leave checks that need transformed content, Word objects or pagination to the stage that produces them. A passing preflight covers only the steps it ran.
+Run [`typeast parse`](../reference/cli#parse) after editing a chapter to catch broken composition links, invalid parameters and parser errors. It finishes `post-parse` and parameter checks without generating a DOCX. Keep those steps inexpensive. Renderer matches, native Word objects and pagination each need a later stage. A successful parse covers only the work completed so far.
 
 ### The engine tracks execution. Plugins track their data. {#diagnostic-sources}
 
@@ -62,7 +68,7 @@ The engine knows which rule ran, which node it matched and where a deferred call
 
 Authors and AI agents should reproduce the same build from the same manuscript and configuration, trace every change to its source, and discuss the outcome—with the author deciding what to keep.
 
-Authors record conventions in `AGENTS.md` and run `typeast check manuscript/main.md`; agents pass `--json` to get machine-readable diagnostics; authors review edits in Git or [directly in Word with `git-review`](/builtins/git-review). See [Working with AI Agents](./working-with-agents).
+Authors record conventions in `AGENTS.md`. Agents can run `typeast parse manuscript/main.md --json` for structured diagnostics. Authors review edits in Git or [directly in Word with `git-review`](/builtins/git-review). See [Working with AI Agents](./working-with-agents).
 
 ## How a workspace looks
 
@@ -97,12 +103,12 @@ build:
 [Methods](chapters/methods.md){.compose}
 ```
 
-From the workspace root, validate, preview, or publish with a single command:
+From the workspace root, choose the command that reaches the result you need.
 
 ```sh
-typeast check manuscript/main.md                      # Preflight links, rules and queues
-typeast publish manuscript/main.md --profile draft    # Fast draft without Word or Git diff
-typeast publish manuscript/main.md                    # Full publication + .build.json report
+typeast parse manuscript/main.md      # Assemble the AST and validate parameters
+typeast render manuscript/main.md     # Write an intermediate DOCX to an unused path
+typeast publish manuscript/main.md    # Publish the DOCX and .build.json report
 ```
 
 ## Next steps

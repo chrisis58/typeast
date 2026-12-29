@@ -22,12 +22,15 @@ header:
 The [page layout rule](layout.md) reads an explicit `header-title` section export first. To give each chapter its own title, put `classes: [chapter, section]` and `title` in each chapter’s front matter. The [built-in Transform](section.md) marks the section. The rule below exports the title.
 
 ```python
-from typeast import TransformContext, renderer
+from typeast import TransformContext, renderer, toolkit
 
 @renderer.transform(".chapter")
 def chapter_title(ctx: TransformContext) -> None:
-    ctx.section.export("header-title", ctx.meta["title"])
+    title = toolkit.text(ctx.meta["title"], "title", nonempty=True)
+    ctx.section.export("header-title", title.strip())
 ```
+
+Here `toolkit.text` accepts a chapter `title` supplied as text or a number and rejects blank strings and booleans. To read a Pandoc heading instead, use `toolkit.plain` on its inlines as the built-in rule does.
 
 Register the function with `engine.register(chapter_title)` in the plugin's `install` method. A second export with the same key in a section is an error. For source syntax and composition see the [Composable Markdown parser](composable-markdown.md).
 

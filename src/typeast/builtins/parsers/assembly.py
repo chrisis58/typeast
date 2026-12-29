@@ -18,7 +18,7 @@ from typeast.engine.validation import validate_native_meta
 
 from .composition import COMPOSABLE_MARKDOWN, directives
 from .html_blocks import normalize_col_tags
-from .markdown_reader import PANDOC_FORMAT, decode_markdown, parse_markdown, read_markdown
+from .markdown_reader import PANDOC_FORMAT, decode_markdown, parse_markdown, read_metadata
 
 
 # A generated Div would turn a leading Pandoc title block into body text.
@@ -148,13 +148,12 @@ class Assembly:
                 continue
             key = leaf.path, leaf.body
             if key not in cache:
-                # The joint read already checked cross-file notes and references.
-                local, _ = read_markdown(leaf.body, leaf.path.parent, fail_on_warnings=False)
+                local = read_metadata(leaf.body, leaf.path.parent)
                 try:
-                    validate_native_meta(local['meta'])
+                    validate_native_meta(local)
                 except DiagnosticError as error:
                     raise error.at(leaf.path)
-                cache[key] = local['meta']
+                cache[key] = local
             merge_parser_meta(leaf.params, cache[key])
             if yaml_block:
                 shadowed.update(cache[key].keys() & tree['meta'].keys())
@@ -171,8 +170,7 @@ class Assembly:
                 # entry alone would lose notes and links defined in other files.
                 own = read_parts(sections, sources, self.base, {}, title_only=True)
             if re.search(r'^---[ \t]*$', text, re.M):
-                local, _ = read_markdown(_TITLE.sub('', text), self.base, fail_on_warnings=False)
-                own.update(local['meta'])
+                own.update(read_metadata(_TITLE.sub('', text), self.base))
         for key in shadowed:
             if key in own:
                 tree['meta'][key] = own[key]
@@ -292,14 +290,23 @@ def read_parts(sections, sources, base, reference_dirs, *, title_only=False):
         # Filter joint warnings and replace temporary input names before reporting errors.
         result = run_pandoc(args, work, b"", fail_on_warnings=False, check=False)
         events = [] if result.returncode else json.loads((work / "reader.json").read_text(encoding="utf-8"))
-        warnings = any(e["verbosity"] == "WARNING" and e["type"] != "DuplicateIdentifier" for e in events)
+        warnings = [e for e in events if e["verbosity"] == "WARNING" and e["type"] != "DuplicateIdentifier"]
         if result.returncode or (warnings and not title_only):
             message = result.stderr.decode("utf-8", errors="replace").strip()
+            # A warning can identify both the opening and closing locations.
+            affected = {files[pos["source"]] for event in warnings
+                        for pos in (event, event.get("openpos", {}), event.get("closepos", {}))
+                        if pos.get("source") in files}
+            if not affected:
+                affected = {path for filename, path in files.items() if filename in message}
             for filename, path in files.items():
                 message = message.replace(filename, str(path))
+            if len(affected) == 1:
+                # An unclosed element can fail before HTML normalization begins.
+                raise DiagnosticError('invalid_template', message, path=affected.pop())
             raise ValueError(message)
 
-    tree = json.loads(result.stdout) if title_only else decode_markdown(result.stdout, base)
+    tree = json.loads(result.stdout) if title_only else decode_markdown(result.stdout, base, sources=sources)
     # Metadata is emitted at entry scope and is outside the content tree.
     for kind in ('Image', 'Link'):
         for _, _, target in nodes(tree['meta'], kind):

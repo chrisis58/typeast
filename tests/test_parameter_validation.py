@@ -13,7 +13,7 @@ from typeast import (
     DiagnosticError, ParameterLoader, RenderEngine, RenderPipeline, Template, hook, parser, read_source,
     render_docx, renderer,
 )
-from typeast.workspace import WorkspaceEngine, check, init_workspace, inspect_pipeline, render_bytes
+from typeast.workspace import WorkspaceEngine, parse, init_workspace, inspect_pipeline, render_bytes
 from typeast.workspace.cli import main
 
 
@@ -136,7 +136,7 @@ docx: {watermark: sample}
                 with self.assertRaises(DiagnosticError) as static:
                     engine.validate_parameters(loaded)
                 with self.assertRaises(DiagnosticError) as workspace:
-                    check(self.entry)
+                    parse(self.entry)
                 error = static.exception
                 self.assertEqual((error.path, error.code, error.field), (str(self.entry), code, field))
                 self.assertEqual(workspace.exception.as_dict(), error.as_dict())
@@ -167,7 +167,7 @@ docx: {watermark: sample}
                 self.assertEqual(diagnostic['code'], 'invalid_template')
                 self.assertNotIn(str(location) + ': ', diagnostic['message'])
                 with redirect_stdout(StringIO()) as stream, self.assertRaises(SystemExit):
-                    main(['check', str(self.entry), '--json'])
+                    main(['parse', str(self.entry), '--json'])
                 self.assertEqual(json.loads(stream.getvalue())['diagnostics'], [diagnostic])
 
     def test_profile_fields_do_not_become_part_of_the_file_path(self):
@@ -178,7 +178,7 @@ docx: {watermark: sample}
                             ('{include: other.yml}', 'profiles.preview.include'),
                             ('false', 'profiles.preview')):
             self.source('profiles: {preview: ' + body + '}')
-            for run in (loader.load, loader.load_child, read_source, check):
+            for run in (loader.load, loader.load_child, read_source, parse):
                 with self.subTest(body=body, run=run), self.assertRaises(DiagnosticError) as error:
                     run(self.entry)
                 self.assertEqual((error.exception.path, error.exception.field), (str(self.entry), field))
@@ -186,7 +186,7 @@ docx: {watermark: sample}
         child.write_text('---\nprofiles: {preview: {build: {oops: true}}}\n---\nChild', encoding='utf8')
         self.entry.write_text('[Child](other.md){.compose}', encoding='utf8')
         with redirect_stdout(StringIO()) as stream, self.assertRaises(SystemExit):
-            main(['check', str(self.entry), '--json'])
+            main(['parse', str(self.entry), '--json'])
         error, = json.loads(stream.getvalue())['diagnostics']
         self.assertEqual((error['code'], error['path'], error['field']),
                          ('unknown_build_option', str(child), 'profiles.preview.build.oops'))
@@ -213,7 +213,7 @@ docx: {watermark: sample}
                 error = static.exception
                 self.assertEqual((error.path, error.field, error.stage), (str(self.entry), field, 'parameter-check'))
                 with patch('typeast.engine.docx_writer._render_docx_from_ast', side_effect=AssertionError('writer')):
-                    for run in (check, render_bytes):
+                    for run in (parse, render_bytes):
                         with self.assertRaises(DiagnosticError) as runtime:
                             run(self.entry)
                         self.assertEqual(runtime.exception.as_dict(), error.as_dict())
@@ -224,22 +224,22 @@ docx: {watermark: sample}
         part.write_text('---\nprofiles:\n  proof:\n    docx: {page-numbering: {start: 0}}\n---\nBody',
                         encoding='utf-8')
         engine = WorkspaceEngine(self.root, self.entry)
-        check(self.entry)
+        parse(self.entry)
         loaded = engine.parameter_loader.load_child(part, profile='proof')
         with self.assertRaises(DiagnosticError) as static:
             engine.validate_parameters(loaded)
         error = static.exception
         self.assertEqual((error.path, error.field), (str(part), 'docx.page-numbering.start'))
-        for run in (check, inspect_pipeline, render_bytes):
+        for run in (parse, inspect_pipeline, render_bytes):
             with self.assertRaises(DiagnosticError) as runtime:
                 run(self.entry, profile='proof')
             self.assertEqual(runtime.exception.as_dict(), error.as_dict())
         with redirect_stdout(StringIO()) as out, self.assertRaises(SystemExit) as exit_code:
-            main(['check', str(self.entry), '--profile', 'proof', '--json'])
+            main(['parse', str(self.entry), '--profile', 'proof', '--json'])
         self.assertEqual(exit_code.exception.code, 1)
         self.assertEqual(json.loads(out.getvalue())['diagnostics'], [error.as_dict()])
 
-    def test_check_and_render_use_the_same_callbacks_once_per_occurrence(self):
+    def test_parse_and_render_validate_each_occurrence_then_recheck_only_edits(self):
         self.source('build: {post-parse: [label], pre-render: [prepare]}',
                     '[A](part.md){.compose}\n\n[B](part.md){.compose}')
         part = self.entry.with_name('part.md')
@@ -266,11 +266,37 @@ docx: {watermark: sample}
         engine.register(label, prepare, item)
         engine.register_parameter_check(check_value)
         child = (part, ('item',), 1)
-        engine.check_assembly()
+        engine._parse_document(engine.entry)
         self.assertEqual(seen, [(self.entry, (), 2), child, child])
         seen.clear()
         engine.render(self.entry)
-        self.assertEqual(seen, [(self.entry, (), 3), child, child, 'defer', 'defer'])
+        self.assertEqual(seen, [(self.entry, (), 2), child, child, (self.entry, (), 3), 'defer', 'defer'])
+
+    def test_pre_render_rechecks_new_replaced_moved_and_mutated_sources(self):
+        self.source('build: {pre-render: [prepare]}', '\n\n'.join(f'[{n}](part.md){{.compose}}' for n in range(4)))
+        part = self.entry.with_name('part.md')
+        part.write_text('---\nsettings: {size: 1}\n---\nBody', encoding='utf-8')
+        moved = part.with_name('moved.md')
+        seen = []
+
+        @hook.pre_render('prepare')
+        def prepare(ctx):
+            kept, replaced, relocated, edited = ctx.sources
+            blocks = ctx.ast['blocks']
+            blocks[next(i for i, block in enumerate(blocks) if block is replaced)] = deepcopy(replaced)
+            relocated.source_path = moved
+            edited.params['settings']['size'] = True
+            blocks.append(deepcopy(kept))
+
+        def record(classes, params, path):
+            if 'settings' in params:
+                seen.append((path, type(params['settings']['size'])))
+
+        engine = WorkspaceEngine(self.root, self.entry)
+        engine.register(prepare)
+        engine.register_parameter_check(record)
+        engine.render(self.entry)
+        self.assertEqual(seen, [(part, int)] * 4 + [(part, int), (moved, int), (part, bool), (part, int)])
 
     def test_static_checks_accept_registered_options_and_leave_dynamic_checks_to_the_writer(self):
         source = self.source('docx: {custom-option: 2}')
@@ -286,12 +312,12 @@ docx: {watermark: sample}
 
         engine.register(dynamic)
         engine.validate_parameters(loaded)
-        engine.check_assembly()
+        engine._parse_document(engine.entry)
         with self.assertRaises(DiagnosticError) as unmatched:
             render_docx(source, engine=engine)
         self.assertEqual(unmatched.exception.field, 'docx.custom-option')
         self.source('docx: {reference-doc: missing.docx}')
-        check(source)
+        parse(source)
         with self.assertRaisesRegex(ValueError, 'file does not exist'):
             render_docx(source)
 
@@ -323,7 +349,7 @@ docx: {watermark: sample}
         engine.register(replacement)
         engine.register_parameter_check(policy, root_layout=replacement)
         engine.validate_parameters(loaded)
-        engine.check_assembly()
+        engine._parse_document(engine.entry)
         self.assertEqual(events, ['custom', 'custom'])
         render_docx(source, engine=engine)
         self.assertEqual(events, ['custom'] * 4)

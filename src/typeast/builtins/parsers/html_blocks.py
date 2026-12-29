@@ -5,9 +5,16 @@ import json
 import re
 from uuid import uuid4
 
+from typeast import DiagnosticError
+
 
 _BLOCK_START = re.compile(r'^\s*<(table|figure)(?:\s|>)', re.IGNORECASE)
 _BLOCK_TYPES = {'table': 'Table', 'figure': 'Figure'}
+# The HTML reader assigns heading IDs and resolves base URLs and HTML notes
+# across the whole input. Keep those fragments in separate Pandoc documents.
+_DOCUMENT_HTML = re.compile(
+    r'<(?:h[1-6]|base)\b|\b(?:epub:type|role)\s*=\s*["\']?(?:doc-)?(?:footnote|endnote|noteref)', re.I,
+)
 
 
 class TagDepth(HTMLParser):
@@ -85,95 +92,174 @@ def normalize_col_tags(text):
     return text
 
 
-def normalize_html_blocks(tree, directory, pandoc, *, resource_target=None):
-    """Read HTML tables and figures while retaining Markdown inline semantics.
+class _Fragment:
+    """A complete HTML element and its splice point in the Markdown AST."""
 
-    The Markdown reader resolves citations, math and cross-file definitions
-    first. Its HTML tags may occupy many RawBlocks. Convert each complete element
-    through Pandoc's HTML reader, protecting nodes HTML cannot round-trip.
-    Code examples and unrelated raw HTML are left alone.
-    """
-    def raw_html(node):
-        return (isinstance(node, dict) and node.get('t') == 'RawBlock'
-                and node['c'][0] == 'html')
+    def __init__(self, parent, start, stop, tag, source):
+        self.parent = parent
+        self.start = start
+        self.stop = stop
+        self.tag = tag
+        self.source = source
+        self.identifier = 'typeast-fragment-' + uuid4().hex
+        self.saved = {}
+        self.isolated = False
+        self.blocks = self._protect(parent[start:stop])
 
-    def convert(blocks, tag):
-        saved = {}
-        prefix = 'typeast-inline-' + uuid4().hex + '-'
+    def _protect(self, value):
+        # The Markdown reader has already resolved these, possibly across files.
+        if isinstance(value, list):
+            return [self._protect(item) for item in value]
+        if not isinstance(value, dict):
+            return value
+        kind = value.get('t')
+        if kind == 'Header' or (kind in {'RawBlock', 'RawInline'} and value['c'][0] == 'html'
+                                and _DOCUMENT_HTML.search(value['c'][1])):
+            self.isolated = True
+        if (kind in {'Cite', 'Math', 'Note', 'Link', 'Image'}
+                or (kind == 'RawInline' and value['c'][0] != 'html')):
+            key = f'{self.identifier}-{len(self.saved)}'
+            self.saved[key] = deepcopy(value)
+            return {'t': 'Span', 'c': [[key, [], []], [{'t': 'Str', 'c': key}]]}
+        return {key: self._protect(item) for key, item in value.items()}
 
-        def protect(value):
-            if isinstance(value, list):
-                return [protect(item) for item in value]
-            if not isinstance(value, dict):
-                return value
-            kind = value.get('t')
-            if (kind in {'Cite', 'Math', 'Note', 'Link', 'Image'}
-                    or (kind == 'RawInline' and value['c'][0] != 'html')):
-                key = prefix + str(len(saved))
-                saved[key] = deepcopy(value)
-                return {'t': 'Span', 'c': [[key, [], []], [{'t': 'Str', 'c': key}]]}
-            return {key: protect(item) for key, item in value.items()}
+    def wrapped(self):
+        return {'t': 'Div', 'c': [[self.identifier, [], []], self.blocks]}
 
-        fragment = {'pandoc-api-version': tree['pandoc-api-version'],
-                    'meta': {}, 'blocks': protect(blocks)}
-        html = pandoc(['-f', 'json', '-t', 'html', '--wrap=none'], directory,
-                      json.dumps(fragment).encode())
-        parsed = json.loads(pandoc(['-f', 'html', '-t', 'json'], directory, html))
-        kind = _BLOCK_TYPES[tag]
-        if not any(block['t'] == kind for block in parsed['blocks']):
-            raise ValueError(f'HTML {tag} could not be converted to a Pandoc {kind}')
+    def unwrap(self, block):
+        match block:
+            case {'t': 'Div', 'c': [[identifier, [], []], blocks]} if identifier == self.identifier:
+                return blocks
+        raise ValueError('HTML conversion changed a fragment boundary')
 
+    def restore(self, blocks, markers=()):
+        targets = []
+        kind = _BLOCK_TYPES[self.tag]
+        if not any(block['t'] == kind for block in blocks):
+            raise ValueError(f'HTML {self.tag} could not be converted to a Pandoc {kind}')
         restored = set()
 
-        def restore(value):
+        def visit(value):
             if isinstance(value, list):
-                return [restore(item) for item in value]
+                return [visit(item) for item in value]
             if not isinstance(value, dict):
                 return value
-            if resource_target and value.get('t') in {'Link', 'Image'}:
-                # These nodes came from raw HTML, not the Markdown reader, so
-                # the assembly reader has not rebased their resource paths.
-                value['c'][2][0] = resource_target(value['c'][2][0])
-            if value.get('t') == 'Span' and value['c'][0][0] in saved:
+            if value.get('t') == 'Span':
                 key = value['c'][0][0]
-                restored.add(key)
-                return saved[key]
-            return {key: restore(item) for key, item in value.items()}
+                if key in self.saved:
+                    if key in restored:
+                        raise ValueError(f'HTML {self.tag} conversion duplicated inline content')
+                    restored.add(key)
+                    return self.saved[key]
+                if key in markers:
+                    raise ValueError('HTML conversion moved inline content to another fragment')
+            result = {key: visit(item) for key, item in value.items()}
+            if result.get('t') in {'Link', 'Image'}:
+                # Only raw HTML targets need rebasing. Restored Markdown nodes
+                # already carry the defining file's resource context.
+                targets.append(result['c'][2])
+            return result
 
-        result = restore(parsed['blocks'])
-        if restored != saved.keys():
-            raise ValueError(f'HTML {tag} conversion lost inline content; check the element markup')
-        return result
+        result = visit(blocks)
+        if restored != self.saved.keys():
+            raise ValueError(f'HTML {self.tag} conversion lost inline content; check the element markup')
+        return result, targets
 
-    def walk(value):
-        if isinstance(value, dict):
-            return {key: walk(item) for key, item in value.items()}
-        if not isinstance(value, list):
-            return value
-        result = []
-        index = 0
+
+def _raw_html(node):
+    return isinstance(node, dict) and node.get('t') == 'RawBlock' and node['c'][0] == 'html'
+
+
+def _fragments(value, source):
+    """Find disjoint ranges without descending into an element being converted."""
+    if isinstance(value, dict):
+        for child in value.values():
+            if isinstance(child, (dict, list)):
+                yield from _fragments(child, source)
+        return
+    if not isinstance(value, list):
+        return
+
+    index = 0
+    while index < len(value):
+        item = value[index]
+        start = _BLOCK_START.match(item['c'][1]) if _raw_html(item) else None
+        if not start:
+            if isinstance(item, (dict, list)):
+                yield from _fragments(item, source)
+            index += 1
+            continue
+        tag = start[1].lower()
+        depth = TagDepth(tag)
+        first = index
         while index < len(value):
-            item = value[index]
-            start = _BLOCK_START.match(item['c'][1]) if raw_html(item) else None
-            if start:
-                tag = start[1].lower()
-                depth = TagDepth(tag)
-                blocks = []
-                while index < len(value):
-                    block = value[index]
-                    blocks.append(block)
-                    index += 1
-                    if raw_html(block):
-                        depth.feed(block['c'][1])
-                    if depth.depth == 0:
-                        break
-                if depth.depth != 0:
-                    raise ValueError(f'HTML {tag} must have matching <{tag}> and </{tag}> tags')
-                result.extend(convert(blocks, tag))
-            else:
-                result.append(walk(item))
-                index += 1
-        return result
+            block = value[index]
+            index += 1
+            if _raw_html(block):
+                depth.feed(block['c'][1])
+            if depth.depth == 0:
+                break
+        if depth.depth != 0:
+            raise DiagnosticError('invalid_template', f'HTML {tag} must have matching <{tag}> and </{tag}> tags',
+                                  path=source)
+        yield _Fragment(value, first, index, tag, source)
 
-    tree['blocks'] = walk(tree['blocks'])
+
+def _convert(fragments, round_trip):
+    """Commit no AST edits or resource callbacks until all boundaries have survived."""
+    batch = [part for part in fragments if not part.isolated]
+    results = {}
+    if len(batch) > 1:
+        try:
+            groups = round_trip([part.wrapped() for part in batch])
+            markers = {key for part in batch for key in part.saved}
+            results = {part: part.restore(part.unwrap(group), markers)
+                       for part, group in zip(batch, groups, strict=True)}
+        except DiagnosticError:
+            raise
+        except ValueError:
+            # A warning or a damaged boundary may be specific to the combined
+            # HTML document. Retry unwrapped to preserve per-element diagnostics.
+            pass
+
+    for part in fragments:
+        if part in results:
+            continue
+        try:
+            results[part] = part.restore(round_trip(part.blocks))
+        except DiagnosticError:
+            raise
+        except ValueError as error:
+            if part.source is None:
+                raise
+            raise DiagnosticError('invalid_template', str(error), path=part.source) from error
+    return results
+
+
+def normalize_html_blocks(tree, directory, pandoc, *, resource_target=None, sources=None):
+    """Convert tables and figures together within one Markdown read."""
+    if sources is None:
+        fragments = list(_fragments(tree['blocks'], None))
+    else:
+        # Only the joint reader's top-level Divs are source boundaries.
+        fragments = []
+        for block in tree['blocks']:
+            source = sources.get(block['c'][0][0]) if block['t'] == 'Div' else None
+            fragments.extend(_fragments(block, source))
+    if not fragments:
+        return tree
+
+    def round_trip(blocks):
+        doc = {'pandoc-api-version': tree['pandoc-api-version'], 'meta': {}, 'blocks': blocks}
+        html = pandoc(['-f', 'json', '-t', 'html', '--wrap=none'], directory, json.dumps(doc).encode())
+        return json.loads(pandoc(['-f', 'html', '-t', 'json'], directory, html))['blocks']
+
+    results = _convert(fragments, round_trip)
+    if resource_target:
+        for part in fragments:
+            for target in results[part][1]:
+                target[0] = resource_target(target[0])
+    # Later replacements can grow or shrink without moving earlier offsets.
+    for part in reversed(fragments):
+        part.parent[part.start:part.stop] = results[part][0]
     return tree

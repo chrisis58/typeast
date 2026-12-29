@@ -80,7 +80,7 @@ class PackageBoundaryTests(unittest.TestCase):
         self.assertTrue(set(typeast.__all__).isdisjoint(builtins.__all__ + workspace.__all__))
         self.assertTrue(set(workspace.__all__).isdisjoint(builtins.__all__))
         self.assertTrue({'nodes', 'pandoc', 'renderer', 'hook', 'RenderEngine', 'RenderPipeline', 'read_source', 'render_docx',
-                         'from_meta', 'to_meta', 'merge_metadata'} <= set(typeast.__all__))
+                         'toolkit'} <= set(typeast.__all__))
         self.assertEqual(set(builtins.__all__), {'assemble', 'composable_markdown', 'parse_markdown', 'compare_docx'})
         self.assertFalse(hasattr(workspace, "build"))
         self.assertFalse(hasattr(builtins, "markdown"))
@@ -100,6 +100,66 @@ class PackageBoundaryTests(unittest.TestCase):
         self.assertTrue(all(r.source == 'typeast.builtins' for r in default.rules))
         self.assertNotIn("git-review", default._hooks)
         self.assertIn("git-review", workspace.WorkspaceEngine(ROOT, None, config={})._hooks)
+
+    def test_toolkit_is_a_stateless_namespace_with_one_public_import(self):
+        from types import ModuleType
+
+        import typeast
+        from typeast import toolkit
+        from typeast.engine import metadata, resources
+
+        helpers = {
+            'bool': metadata.metadata_bool,
+            'text': metadata.metadata_text,
+            'mapping': metadata.metadata_mapping,
+            'list': metadata.metadata_list,
+            'merge_metadata': metadata.merge_metadata,
+            'to_meta': metadata.to_meta,
+            'from_meta': metadata.from_meta,
+            'plain': metadata.plain,
+            'resource_path': resources.resource_path,
+            'image_target': resources.image_target,
+        }
+        self.assertNotIsInstance(toolkit, ModuleType)
+        self.assertFalse(callable(toolkit))
+        self.assertEqual({n for n in dir(toolkit) if not n.startswith('_')}, set(helpers))
+        with self.assertRaises(AttributeError):
+            toolkit.state = {}
+        with self.assertRaises(ImportError):
+            exec('from typeast.toolkit import plain', {})
+        for name, helper in helpers.items():
+            with self.subTest(helper=name):
+                self.assertIs(getattr(toolkit, name), helper)
+                self.assertNotIn(helper.__name__, typeast.__all__)
+                self.assertFalse(hasattr(typeast, helper.__name__))
+                with self.assertRaises(ImportError):
+                    exec(f'from typeast import {helper.__name__}', {})
+
+    def test_toolkit_validates_values_and_keeps_pandoc_and_path_semantics(self):
+        from typeast import toolkit
+
+        fields = toolkit.mapping({'draft': False, 'ids': [1]}, 'options', {'draft', 'ids'})
+        self.assertIs(toolkit.bool(fields['draft'], 'draft'), False)
+        self.assertEqual(toolkit.text(toolkit.list(fields['ids'], 'ids')[0], 'id'), '1')
+        for helper, invalid in ((toolkit.bool, 'false'), (toolkit.bool, 1), (toolkit.text, False),
+                                (toolkit.mapping, []), (toolkit.list, 'abc'), (toolkit.list, (1,))):
+            with self.subTest(helper=helper, invalid=invalid), self.assertRaisesRegex(ValueError, 'note.label'):
+                helper(invalid, 'note.label')
+        with self.assertRaisesRegex(ValueError, 'nonempty'):
+            toolkit.text('  ', 'title', nonempty=True)
+        with self.assertRaisesRegex(ValueError, 'unknown option extra'):
+            toolkit.mapping({'extra': 1}, 'note', {'label'})
+        fields = toolkit.merge_metadata({'info': {'active': True, 'tags': ['old']}},
+                                        {'info': {'tags': ['new']}})
+        self.assertEqual(fields, {'info': {'active': True, 'tags': ['new']}})
+        self.assertEqual(toolkit.from_meta(toolkit.to_meta(fields)), fields)
+        marked = {'t': 'MetaInlines', 'c': [{'t': 'Strong', 'c': [{'t': 'Str', 'c': 'Title'}]}]}
+        self.assertEqual(toolkit.plain(marked), 'Title')
+        self.assertEqual(toolkit.to_meta('Title', native=marked), marked)
+        src = ROOT / 'parts' / 'chapter.md'
+        path = toolkit.resource_path(src, '../my file.png')
+        self.assertEqual(path, ROOT / 'my file.png')
+        self.assertTrue(toolkit.image_target(path).endswith('/my%20file.png'))
 
     def test_decorators_have_one_public_path_and_no_shared_registration_state(self):
         from types import ModuleType
@@ -162,16 +222,16 @@ class PackageBoundaryTests(unittest.TestCase):
                         self.assertTrue(name == 'typeast.engine' or name.startswith('typeast.engine.'),
                                         f'{module.name}:{node.lineno} imports {name}')
 
-    def test_workspace_import_and_check_do_not_load_the_writer(self):
+    def test_workspace_import_and_parse_do_not_load_the_writer(self):
         script = """
 from pathlib import Path
 import sys
-from typeast.workspace import AppliedWordLayout, check
+from typeast.workspace import AppliedWordLayout, parse
 
 assert AppliedWordLayout(b'data').data == b'data'
 assert 'typeast.builtins' not in sys.modules
 source = Path('note.md').resolve()
-assert check(source) == source
+assert parse(source) == source
 assert not {'typeast.engine.docx_writer', 'typeast.workspace.word', 'lxml', 'docx',
             'PIL', 'resvg_py'} & sys.modules.keys()
 assert not Path('output').exists()
@@ -218,7 +278,10 @@ sys.modules["typeast.builtins"] = None
 sys.modules["pypandoc"] = None
 for name in ('typeast.engine.docx_writer', 'typeast.workspace', 'lxml', 'PIL', 'resvg_py', 'docx'):
     sys.modules[name] = None
-from typeast import LoadedSource, ParameterLoader, RenderPipeline, Template, hook, parser, read_source, renderer
+from typeast import LoadedSource, ParameterLoader, RenderPipeline, Template, hook, parser, read_source, renderer, toolkit
+
+assert toolkit.plain(toolkit.to_meta("Title")) == "Title"
+assert toolkit.bool(False, "draft") is False
 
 @renderer.transform('Para')
 def paragraph(ctx):

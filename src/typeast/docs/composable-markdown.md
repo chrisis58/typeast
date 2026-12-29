@@ -44,8 +44,13 @@ tree = WorkspaceEngine(Path.cwd(), source).parse(source)
 | Operation | Where it stops |
 | --- | --- |
 | `engine.parse(source)` | Returns the parsed and assembled Pandoc tree with resolved IDs and resource paths, before AST hooks or rules. |
-| `typeast check manuscript/main.md` | Runs through `post-parse` and checks parameters and rule selection. Stops before `pre-render`, Transform and `defer`. Generates no DOCX. |
-| `engine.render(source)` | Runs `pre-render`, Transform rules and deferred edits. Returns the final Pandoc tree without invoking Write or Layout. |
+| `typeast parse manuscript/main.md` | Runs `pre-parse`, the parser and `post-parse`, validates the AST and source parameters, then stops before `pre-render`. Reports the entry path. Add `--json` to read the effective profile. |
+| `typeast.workspace.parse(source)` | Runs the same phases and returns the original entry path. Use `engine.parse(source)` above for the Pandoc tree. |
+| `engine.render(source)` | Runs through `pre-render`, Transform rules and deferred edits. Returns the final Pandoc tree without invoking Write or Layout. |
+| `typeast render manuscript/main.md` | Continues through DOCX writing and `post-render`. Writes an intermediate DOCX to an unused path. |
+| `typeast publish manuscript/main.md` | Continues through `post-publish`. Publishes the DOCX and build report. |
+
+Select one build command. Each runs the earlier phases once. `typeast parse` generates no DOCX and skips rule planning.
 
 Use `typeast inspect pipeline manuscript/main.md --explain "Div.example"` to preview matches after `post-parse`. Adding `--final --json` runs `pre-render`, Transform and deferred callbacks. Plugins can have side effects. Compare the preview in `explain_post_parse` with the final Write and Layout candidates in `explain`. Inspection produces no DOCX.
 
@@ -220,7 +225,7 @@ blocks
     └── Div #appendix--energy → Para → Math
 ```
 
-| Instance | Local link after `parse()` | Label after `render()` |
+| Instance | Local link after `engine.parse()` | Label after `engine.render()` |
 | --- | --- | --- |
 | `main` | `#energy` | Equation 1 |
 | `appendix` | `#appendix--energy` | Equation 2 |
@@ -291,6 +296,8 @@ A standalone HTML image becomes a paragraph with an `Image`. Here the width in t
 
 `data-docx-width` and `data-docx-height` accept positive lengths in `cm`, `mm`, `in`, `pt` or `px`. Complete HTML figure and table blocks become `Figure` and `Table` nodes. Typeast preserves supported Markdown content such as math, citations and links in cells. Literal HTML in code blocks stays code.
 
+During one Markdown read, ordinary `<table>` and `<figure>` blocks share one Pandoc JSON → HTML → JSON round trip, even across chapters parsed together with `.compose`. Blocks with headings, `<base>` or HTML footnotes are converted separately to keep their effects local. If Pandoc warns or the parser cannot match each block and its inline content to the original input, it retries one block at a time to locate the source of the error.
+
 Relative paths start from the file that declares them. In `parts/method.md`, `assets/plot.png` expands to `parts/assets/plot.png` relative to `main.md`. Local image targets become encoded absolute paths before Transform rules. The DOCX writer adjusts local attachment links for the output directory.
 
 ## Reuse Markdown in a plugin
@@ -313,6 +320,31 @@ Choose the entry point by how much of the document you have.
 | Assemble a list of chapters | Return `assemble(ctx, children)` from your parser. Import `assemble` from `typeast.builtins`. It retains the children’s scopes, resources and layout. See [custom lists](compose.md#custom-lists). |
 | Inspect or edit all assembled blocks | Register a `@hook.post_parse` hook and use `ctx.ast["blocks"]`. This also works for input from other parsers. |
 
+### Use `toolkit` in a plugin
+
+Import the stateless helpers with `from typeast import toolkit`. When validating an option, pass its field name as the second argument so errors identify the setting.
+
+| Task | Example |
+| --- | --- |
+| Check a switch or label | `toolkit.bool(value, "note.enabled")` accepts only booleans. `toolkit.text(value, "note.label", nonempty=True)` accepts nonblank strings and numbers. |
+| Check the shape of an option | `toolkit.mapping(options, "note", keys={"label", "tags"})` checks a dictionary and its allowed keys. `toolkit.list(tags, "note.tags")` checks the list. Validate its items separately. |
+| Merge metadata | `toolkit.merge_metadata(defaults, overrides)` merges dictionaries recursively and replaces lists as a whole. |
+| Build a local image target | Resolve `path = toolkit.resource_path(ctx.path, "plot.png")` relative to the source file. Encode it with `toolkit.image_target(path)` for a Pandoc `Image` node. |
+
+Use `toolkit.plain` to read a heading without changing its inline formatting in the AST. Encode values with `toolkit.to_meta` when writing Pandoc metadata and decode them with `toolkit.from_meta`. This example prints `Field notes`.
+
+```python
+from pathlib import Path
+
+from typeast import toolkit
+from typeast.builtins import parse_markdown
+
+tree = parse_markdown("# Field *notes*", Path.cwd())
+title = toolkit.plain(tree["blocks"][0])
+tree["meta"]["title"] = toolkit.to_meta(title)
+print(toolkit.from_meta(tree["meta"]["title"]))
+```
+
 A custom `@parser` returns a complete Pandoc document with tagged metadata. Keep `build`, `parser`, `classes` and other control fields on the template. Use `typeast inspect renderer --builtins` to see which rules can consume the result. For table headers, run `typeast inspect renderer write::table-header`. You can omit the prefix for a unique name. If several types share the name, `ambiguous_rule` lists the full identifiers.
 
 ## Troubleshooting
@@ -324,4 +356,4 @@ A custom `@parser` returns a complete Pandoc document with tagged metadata. Keep
 | A composition is rejected | Put the link alone in a paragraph at document level or inside a Div. Leave blank lines around the link. Lists, quotes and table cells cannot host a composition. |
 | An invalid path or attribute is reported | Use a relative `.md` path without a scheme, query or fragment. Put the optional instance ID inside the braces. Only `.compose` and an optional `#id` belong there. |
 | An anchor is ambiguous | Give distinct objects unique IDs. Check both instance IDs and IDs inside the files. |
-| A reference has no number | Inspect the target node with `parse()`. Check the entry's `post-parse` queue and the target shape in [numbered references](numbered-references.md). |
+| A reference has no number | Inspect the target node with `engine.parse()`. Check the entry’s `post-parse` queue and the target shape in [numbered references](numbered-references.md). |

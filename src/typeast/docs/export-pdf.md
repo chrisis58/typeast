@@ -15,7 +15,7 @@ profiles:
 
 Use `post-publish: [export-pdf, open-output]` to open the DOCX after export. This replaces the previous list. Schedule any field, directory or pagination updates in `pre-publish`.
 
-The hook opens the published DOCX read-only in a separate Word instance, exports and closes without saving. Only `publish` runs this action.
+The hook opens the published DOCX read-only in a separate Word instance, exports and closes without saving. Only `publish` runs this action. Neither `parse` nor `render` exports a PDF.
 
 - The PDF follows the actual DOCX path. For example, `layout-1.docx` produces `layout-1.pdf`. A successful export atomically replaces a PDF of that name. Move any copy you want to keep outside `output-dir`.
 - Check `post_publish[].outputs` for the PDF path. If export or replacement fails, the published DOCX and previous PDF remain intact. The report records the failure and later actions stop. Close any program locking the PDF and publish again.

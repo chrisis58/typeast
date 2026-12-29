@@ -12,9 +12,9 @@ from unittest.mock import patch
 
 from docx import Document
 
-from typeast import DiagnosticError, RenderEngine, hook, parser, plain, render_docx, renderer
+from typeast import DiagnosticError, RenderEngine, hook, parser, render_docx, renderer, toolkit
 from typeast.builtins import parse_markdown
-from typeast.workspace import WorkspaceEngine, check, inspect_pipeline, publish, render_bytes
+from typeast.workspace import WorkspaceEngine, parse, inspect_pipeline, publish, render_bytes
 from typeast.workspace.cli import main
 
 
@@ -111,7 +111,7 @@ Text
                 self.assertEqual(plan['queues']['post-publish'], ['audit'])
                 self.assertEqual(plan['queues']['post-parse'], ['stamp'])
                 with redirect_stdout(StringIO()) as console:
-                    main(['check', str(src), '--json'] + (['--profile', profile] if profile else []))
+                    main(['parse', str(src), '--json'] + (['--profile', profile] if profile else []))
                 self.assertEqual(json.loads(console.getvalue())['profile'], 'draft')
                 seen.clear()
                 docx = publish(src, skip_hooks={'git-review'}, profile=profile)
@@ -157,7 +157,7 @@ Text
         entry = self.write('entry.md', 'Text')
         for selection, code in [('absent', 'unknown_profile'), (' ', 'invalid_profile'), (False, 'invalid_profile')]:
             with self.subTest(selection=selection), self.assertRaises(DiagnosticError) as caught:
-                check(entry, profile=lambda available: selection)
+                parse(entry, profile=lambda available: selection)
             self.assertEqual(caught.exception.code, code)
         with self.assertRaisesRegex(TypeError, 'historical'):
             render_bytes(entry, historical=True)
@@ -183,7 +183,7 @@ Text
         args = {'build': {'profile': 'final', 'read-only': False, 'post-render': []},
                 'classes': ['sample'], 'title': 'cli', 'article': {'items': [], 'ok': False, 'v': 0}}
         before = deepcopy(args)
-        self.assertEqual(check(entry, overrides=args), entry)
+        self.assertEqual(parse(entry, overrides=args), entry)
         self.assertEqual(inspect_pipeline(entry, profile='draft', overrides=args)['profile'], 'draft')
         self.assertTrue(render_bytes(entry, overrides=args).startswith(b'PK'))
         self.assertEqual(seen[0], {'title': 'local', 'tag': 'local'})
@@ -226,15 +226,15 @@ Text
                             '  pre-render: [finish]\n---\nBody')
         engine = WorkspaceEngine(self.root, source)
         tree = engine.parse(source, overrides={'title': 'Editor'}, source_base=self.root.parent)
-        self.assertEqual(plain(tree['blocks']), 'Changed')
+        self.assertEqual(toolkit.plain(tree['blocks']), 'Changed')
         self.assertEqual(events, ['source'])
-        self.assertEqual(plain(tree['meta']['title']), 'Editor')
+        self.assertEqual(toolkit.plain(tree['meta']['title']), 'Editor')
         context = tree['meta']['typeast']['c']['context']['c']
-        self.assertEqual(plain(context['source']), source.relative_to(self.root.parent).as_posix())
+        self.assertEqual(toolkit.plain(context['source']), source.relative_to(self.root.parent).as_posix())
         build = tree['meta']['build']['c']
         self.assertNotIn('pre-parse', build)
-        self.assertEqual(plain(build['post-parse']), 'append')
-        self.assertEqual(plain(build['pre-render']), 'finish')
+        self.assertEqual(toolkit.plain(build['post-parse']), 'append')
+        self.assertEqual(toolkit.plain(build['pre-render']), 'finish')
         self.write('defaults.yml', 'build: {profile: edit}\nprofiles: {edit: {build: {output-subdir: changed}}}')
         path = publish(source, overrides={'title': 'Editor'}, skip_hooks={'git-review'})
         self.assertEqual(path.parent.name, 'changed')
@@ -245,9 +245,9 @@ Text
         source = self.write('source.md', '---\nprofiles: {compact: {build: {post-parse: [blank-compact]}}}\n'
                                          '---\n示 例\n')
         tree = RenderEngine().parse(source, profile='compact', overrides={'title': 'One=Two'})
-        self.assertEqual(plain(tree['meta']['build']['c']['post-parse']), 'blank-compact')
-        self.assertEqual(plain(tree['blocks']), '示 例')
-        self.assertEqual(plain(tree['meta']['title']), 'One=Two')
+        self.assertEqual(toolkit.plain(tree['meta']['build']['c']['post-parse']), 'blank-compact')
+        self.assertEqual(toolkit.plain(tree['blocks']), '示 例')
+        self.assertEqual(toolkit.plain(tree['meta']['title']), 'One=Two')
         for mode in ('rich', 'plain'):
             with self.subTest(mode=mode), redirect_stderr(StringIO()) as log, redirect_stdout(StringIO()):
                 main(['publish', str(source), '--skip-hook', 'git-review', '--progress', mode,
@@ -281,7 +281,7 @@ Text
                  '--set', 'custom.items=[1, false, null]', '--set', 'custom.meta={deep: yes}',
                  '--set', 'build.pre-publish=[git-review, record]', '--set', 'build.output-filename=ignored']
         with redirect_stdout(StringIO()) as check_json:
-            main(['check', str(source), '--json', *flags])
+            main(['parse', str(source), '--json', *flags])
         self.assertEqual(json.loads(check_json.getvalue())['profile'], 'proof')
         dest = self.root / 'selected.docx'
         with redirect_stdout(StringIO()) as plan_json:
@@ -302,20 +302,20 @@ Text
         entry = self.write('entry.md', 'Body')
         for arg in ('empty', 'a..b=false', '=1', 'a=[', 'x={a: 1, a: 2}', 'x=!!binary a'):
             with self.subTest(arg=arg), redirect_stdout(StringIO()) as out, self.assertRaises(SystemExit):
-                main(['check', str(entry), '--json', '--set', arg])
+                main(['parse', str(entry), '--json', '--set', arg])
             self.assertEqual(json.loads(out.getvalue())['diagnostics'][0]['code'], 'invalid_override')
         for value in (False, '', 1, None):
             with self.subTest(value=value), self.assertRaises(DiagnosticError) as raised:
-                check(entry, overrides={'build': {'profile': value}})
+                parse(entry, overrides={'build': {'profile': value}})
             self.assertEqual(raised.exception.code, 'invalid_profile')
         for arg in ('nope', {1: 2}, {'nested': {1: 3}}):
             with self.subTest(arg=arg), self.assertRaises(DiagnosticError):
-                check(entry, overrides=arg)
+                parse(entry, overrides=arg)
         with self.assertRaisesRegex(DiagnosticError, 'unknown build profile'):
-            check(entry, overrides={'build': {'profile': 'absent'}})
+            parse(entry, overrides={'build': {'profile': 'absent'}})
         bad = self.write('bad.md', '---\nprofiles: {draft: {build: {profile: final}}}\n---\nText')
         with self.assertRaises(DiagnosticError) as err:
-            check(bad)
+            parse(bad)
         self.assertEqual(err.exception.field, 'profiles.draft.build.profile')
 
     def test_direct_overrides_are_isolated_and_select_parser(self):
@@ -326,9 +326,9 @@ Text
         src = self.write('entry.md', '---\nprofiles: {one: {text: One}}\n---\nBody')
         engine = RenderEngine(custom)
         opts = {'parser': 'test', 'build': {'profile': 'one'}}
-        self.assertEqual(plain(engine.render(src, overrides=opts)['blocks']), 'One')
-        self.assertEqual(plain(engine.parse(src, overrides={**opts, 'text': 'Two'})['blocks']), 'Two')
-        self.assertEqual(plain(engine.render(src)['blocks']), 'Body')
+        self.assertEqual(toolkit.plain(engine.render(src, overrides=opts)['blocks']), 'One')
+        self.assertEqual(toolkit.plain(engine.parse(src, overrides={**opts, 'text': 'Two'})['blocks']), 'Two')
+        self.assertEqual(toolkit.plain(engine.render(src)['blocks']), 'Body')
         self.assertIsNone(engine.effective_profile)
 
     def test_scheduling_fields_cannot_be_changed_after_loading(self):

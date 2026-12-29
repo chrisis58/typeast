@@ -44,8 +44,13 @@ tree = WorkspaceEngine(Path.cwd(), source).parse(source)
 | 操作 | 执行到哪一步 |
 | --- | --- |
 | `engine.parse(source)` | 返回解析与组合后的 Pandoc 树。此时 ID 和资源路径已解析，尚未执行 AST Hook 或规则。 |
-| `typeast check manuscript/main.md` | 执行到 `post-parse` 并检查参数和规则匹配。跳过 `pre-render`、Transform、`defer` 等后续步骤，不生成 DOCX。 |
+| `typeast parse manuscript/main.md` | 执行 `pre-parse`、Parser 和 `post-parse`，检查 AST 结构和来源参数，在 `pre-render` 之前结束。显示入口路径。加 `--json` 可读取生效的 profile。 |
+| `typeast.workspace.parse(source)` | 执行相同阶段，返回原始入口路径。需要 Pandoc 树时用上面的 `engine.parse(source)`。 |
 | `engine.render(source)` | 继续执行 `pre-render`、Transform 规则和延迟回调，返回最终 Pandoc 树。此时尚未调用 Write 和 Layout。 |
+| `typeast render manuscript/main.md` | 继续写入 DOCX 并执行 `post-render`，将中间稿写到未占用的路径。 |
+| `typeast publish manuscript/main.md` | 继续执行至 `post-publish`，发布 DOCX 和构建报告。 |
+
+选择一条构建命令即可。每次调用都只执行一次前面的阶段。`typeast parse` 不生成 DOCX，也不预览规则。
 
 用 `typeast inspect pipeline manuscript/main.md --explain "Div.example"` 预览 `post-parse` 后的匹配。加上 `--final --json` 后，查询还会执行 `pre-render`、Transform 和延迟回调，插件可能产生副作用。`explain_post_parse` 保留预览，`explain` 显示最终 AST 上的 Write 和 Layout 候选。查询不生成 DOCX。
 
@@ -221,7 +226,7 @@ blocks
     └── Div #appendix--energy → Para → Math
 ```
 
-| 实例 | `parse()` 后的局部链接 | `render()` 后的文字 |
+| 实例 | `engine.parse()` 后的局部链接 | `engine.render()` 后的文字 |
 | --- | --- | --- |
 | `main` | `#energy` | 式 1 |
 | `appendix` | `#appendix--energy` | 式 2 |
@@ -292,7 +297,9 @@ for hit in view.select("Image, Link"):
 
 `data-docx-width` 和 `data-docx-height` 接受正数，单位可以是 `cm`、`mm`、`in`、`pt` 或 `px`。结构完整的 HTML 插图块和表格块会转换为 `Figure` 和 `Table` 节点。Typeast 保留单元格中支持的公式、文献引用和链接等 Markdown 内容。代码块中的 HTML 示例保持原样。
 
-相对路径以声明它的文件为起点。若 `parts/method.md` 中写有 `assets/plot.png`，相对于 `main.md` 的资源路径就是 `parts/assets/plot.png`。调用Transform 规则前，本地图片地址会转换为经过编码的绝对路径。DOCX 写出阶段会按输出目录调整本地附件链接。
+同一次 Markdown 读取中，解析器把常规 `<table>` 和 `<figure>` 块一起交给 Pandoc，只做一次 JSON → HTML → JSON 转换。通过 `.compose` 联合解析的章节也可以共用这次转换。含标题、`<base>` 或 HTML 脚注等可能影响其他块的内容会单独转换。若批量转换产生警告，或无法确认每个块及其行内内容的归属，解析器会逐块重试，便于定位出错的源文件。
+
+相对路径以声明它的文件为起点。若 `parts/method.md` 中写有 `assets/plot.png`，相对于 `main.md` 的资源路径就是 `parts/assets/plot.png`。调用 Transform 规则前，本地图片地址会转换为经过编码的绝对路径。DOCX 写出阶段会按输出目录调整本地附件链接。
 
 ## 在插件中复用 Markdown 解析能力
 
@@ -314,6 +321,31 @@ for hit in view.select("Image, Link"):
 | 按清单组合多个章节 | 从 `typeast.builtins` 导入 `assemble`，在解析器里返回 `assemble(ctx, children)`。它保留子模板的局部作用域和资源路径。详见[自定义清单](compose.zh-CN.md#自定义清单)。 |
 | 检查或修改组合后的全部块 | 注册 `@hook.post_parse` Hook，通过 `ctx.ast["blocks"]` 访问全文。其他解析器生成的 AST 同样适用。 |
 
+### 在插件中使用 `toolkit`
+
+用 `from typeast import toolkit` 导入无状态的辅助对象。读取插件参数后，用第二个参数标明出错的字段。
+
+| 任务 | 示例 |
+| --- | --- |
+| 校验开关和标签 | `toolkit.bool(value, "note.enabled")` 只接受布尔值。`toolkit.text(value, "note.label", nonempty=True)` 接受非空白文本或数字。 |
+| 校验配置结构 | `toolkit.mapping(options, "note", keys={"label", "tags"})` 校验字典及允许的键。`toolkit.list(tags, "note.tags")` 校验列表，元素由插件逐项检查。 |
+| 合并元数据 | `toolkit.merge_metadata(defaults, overrides)` 递归合并字典，列表整体替换。 |
+| 构造本地图片地址 | 先用 `path = toolkit.resource_path(ctx.path, "plot.png")` 相对于源文件解析路径，再用 `toolkit.image_target(path)` 为 Pandoc 的 `Image` 节点编码地址。 |
+
+用 `toolkit.plain` 提取标题中的文字，保留 AST 中的强调等格式。要写入 Pandoc 元数据，用 `toolkit.to_meta` 编码，读取时用 `toolkit.from_meta` 解码。下面的示例输出 `Field notes`。
+
+```python
+from pathlib import Path
+
+from typeast import toolkit
+from typeast.builtins import parse_markdown
+
+tree = parse_markdown("# Field *notes*", Path.cwd())
+title = toolkit.plain(tree["blocks"][0])
+tree["meta"]["title"] = toolkit.to_meta(title)
+print(toolkit.from_meta(tree["meta"]["title"]))
+```
+
 自定义 `@parser` 应返回完整的 Pandoc 文档，元数据使用 Pandoc 的带类型标记的节点。`build`、`parser`、`classes` 等控制字段保留在模板上。运行 `typeast inspect renderer --builtins` 可以查看可用的内置规则。使用 `typeast inspect renderer write::table-header --lang zh-CN` 查询表头规则。名称唯一时可省略类型，跨类型重名时 `ambiguous_rule` 会列出完整标识。
 
 ## 常见问题
@@ -325,4 +357,4 @@ for hit in view.select("Image, Link"):
 | 组合位置不合法 | 链接应独立成段，前后留空行，可放在文档顶层或 Div 内。列表、引用块和表格单元格中不能放组合链接。 |
 | 路径或属性不合法 | 使用不含协议、查询参数和片段的相对 `.md` 路径。花括号中只写 `.compose` 和可选的实例 `#id`。 |
 | 锚点有歧义 | 给不同对象分配唯一的 ID。同时检查实例 ID 和文件内部的 ID。 |
-| 引用没有编号 | 先用 `parse()` 查看目标节点，再检查入口的 `post-parse` 队列，以及[编号引用](numbered-references.zh-CN.md)要求的目标结构。 |
+| 引用没有编号 | 先用 `engine.parse()` 查看目标节点，再检查入口的 `post-parse` 队列，以及[编号引用](numbered-references.zh-CN.md)要求的目标结构。 |

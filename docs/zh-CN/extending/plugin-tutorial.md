@@ -41,7 +41,7 @@ name = "typeast-demo-notes"
 version = "0.1.0"
 readme = {text = "用于排版阅读提示并检查发布条件的 Typeast 插件。", content-type = "text/markdown"}
 requires-python = ">=3.10"
-dependencies = ["typeast>=0.2.0a7.dev0,<0.3", "python-docx>=1.1,<2"]
+dependencies = ["typeast>=0.2.0a8.dev0,<0.3", "python-docx>=1.1,<2"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -55,7 +55,7 @@ demo_notes = ["presets/**/*.yml", "presets/**/*.yaml"]
 将以下内容保存为 `src/demo_notes/handlers.py`。第一条规则插入标题并声明样式集。第二条规则缩进提示段的直接子段落，保留行内强调、链接和嵌套内容。
 
 ```python
-from typeast import CliOption, StyleSet, StyleSpec, renderer
+from typeast import CliOption, StyleSet, StyleSpec, renderer, toolkit
 
 TITLE = StyleSpec(
     "Guide Note Title",
@@ -70,9 +70,7 @@ NOTE_STYLES = StyleSet("guide.notes", (TITLE,))
                     cli={"--guide-label": CliOption("label", help="Default note label")})
 def render_note(ctx):
     fallback = ctx.meta.inject("guide.label", default="Note")
-    label = ctx.meta.param("label", fallback)
-    if not isinstance(label, str) or not label.strip():
-        raise ValueError(f"{ctx.path}: guide-note requires a nonempty text label")
+    label = toolkit.text(ctx.meta.param("label", fallback), "guide-note.label", nonempty=True)
     title = {"t": "Para", "c": [{"t": "Str", "c": label.strip()}]}
     body = ctx.node["c"][1]
     ctx.report["body_blocks"] = len(body)
@@ -91,6 +89,7 @@ def format_body(ctx):
 - `when="leave"` 表示先处理子节点。
 - `TITLE.wrap([title])` 将标题段落包裹在指定 Word 样式的 Pandoc Div 中。
 - `styles=(NOTE_STYLES,)` 声明样式集依赖，只要使用了 `guide-note` 就会自动激活。
+- [`toolkit.text`](../reference/python-api#toolkit) 接受字符串或数字。`nonempty=True` 会拒绝空白文本，错误中包含 `guide-note.label`。
 - `ctx.meta.param("label", fallback)` 读取 `params.transform.guide-note.label` 或局部标签。`ctx.meta.inject("guide.label", default="Note")` 提供共享回退值。普通字段通过 `ctx.meta.get("title")` 读取。详见[元数据与命令行参数](./metadata-and-cli)。
 
 ### 3. 注册两条规则与发布前校验
@@ -182,7 +181,7 @@ uv run typeast inspect renderer write::guide-body
 uv run typeast inspect styles guide.notes
 uv run typeast inspect hooks guide-check
 uv run typeast inspect pipeline manuscript/chapters/checklist.md --explain "Div.guide-note > Para" --json
-uv run typeast check manuscript/chapters/checklist.md
+uv run typeast parse manuscript/chapters/checklist.md
 uv run typeast publish manuscript/chapters/checklist.md
 ```
 
@@ -358,6 +357,6 @@ uv run typeast publish manuscript/main.md
 | `plugin_load_error` | 核对 `path = "src"`、包内导入以及 `module::callable` 工厂写法。遇到语法错误，按 `line` 和 `column` 定位到报告中的 Python 源文件。 |
 | `plugin_init_error` | 插件已导入。检查工厂入参、选项与 `install(engine)` 实现。运行 `typeast inspect renderer --json` 即可重新检查，无需构建文档。 |
 | 配置了 Hook 但从未执行 | 用 `uv run typeast inspect pipeline ... --profile ...` 检查 `queues`，确认声明在入口而非子模板，且未被 profile 清空。 |
-| `check` 通过但 `publish` 失败 | 先运行 `uv run typeast render manuscript/chapters/checklist.md -o preview.docx` 到新路径，区分渲染期错误与 `pre-publish` 阶段错误。 |
+| `parse` 通过但 `publish` 失败 | 先运行 `uv run typeast render manuscript/chapters/checklist.md -o preview.docx` 到新路径，区分渲染期错误与 `pre-publish` 阶段错误。 |
 | `layout_conflict` | 检查同一作用域链上的 `writes` 声明是否指向相同区域或彼此包含的区域。 |
 | 打成 wheel 安装后查不到帮助 | 检查 `[tool.setuptools.package-data]`、`docs="包名::路径.md"` 格式，并用 `python -m zipfile -l file.whl` 核对包内文件。 |

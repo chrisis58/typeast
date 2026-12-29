@@ -1,7 +1,7 @@
 """Default title for dynamic headers."""
 import re
 
-from typeast import nodes, plain, renderer
+from typeast import nodes, renderer, toolkit
 
 
 def running_title(text):
@@ -17,7 +17,7 @@ def _title(ctx):
             return running_title(str(value))
     headings = list(nodes(ctx.node['blocks'], 'Header'))
     heading = next((h for h in headings if h[0] == 1), headings[0] if headings else None)
-    return plain(heading[2]).strip() if heading else ctx.path.stem
+    return toolkit.plain(heading[2]).strip() if heading else ctx.path.stem
 
 
 @renderer.transform(':root', name='running-title', key='page.title', when='leave',

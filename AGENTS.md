@@ -5,12 +5,13 @@
 ## 1. 仓库与子包边界
 
 - **通用引擎定位**　本仓库维护通用引擎、内置扩展和工作区模板。实际应用示例集中在 [typeast-examples](https://github.com/chrisis58/typeast-examples)。禁止混入下游具体业务模板、个人路径或任何真实身份/机构信息。
+- **[单一构建生命周期](docs/zh-CN/guide/what-is-typeast.md#single-build-lifecycle)**　`parse`、`render` 和 `publish` 共用一条构建管线，由终止阶段控制执行范围。共同阶段的校验、诊断与计时保持一致，不重复执行。规则预览留给 `inspect pipeline`。
 - **测试隔离**　测试在各自的临时目录中创建所需的配置、原稿和输出。测试工作区生成时调用 `init_workspace(".", output_dir=...)` 或 `typeast init .`。
 - **子包隔离**（受 `tests/test_package_boundaries.py` 约束）：
   - `src/typeast/engine/` 只依赖核心内部模块和通用库，**不得导入根包 API、`typeast.builtins` 或 `typeast.workspace`**。自定义 Parser 及已有 AST 的静态查询不加载默认扩展和 Writer。
   - `src/typeast/builtins/` 中的内置扩展必须通过公开的 `engine.register(...)` 注册；注册不等于调度执行。
   - 遵循[公开 API 与依赖方向](docs/zh-CN/guide/what-is-typeast.md#public-api)的四条原则。通用插件接口从 `typeast` 导出，专用能力分别从 `typeast.builtins` 和 `typeast.workspace` 导出。用 `__all__` 声明公开名称，文档、离线帮助和模板中每个名称只使用一条导入路径。
-  - 规则使用 `@renderer.transform`、`@renderer.write` 和 `@renderer.layout`，生命周期回调使用 `@hook.pre_parse` 等装饰器。从 `typeast` 导入 `renderer` 和 `hook`。解析器、输入提供器继续使用 `@parser` 和 `@input_provider`。命名空间只组织装饰器，注册状态属于管线。同一阶段内各插件的规则名称必须唯一，通过 `key` 指定可相互覆盖的操作。
+  - 规则使用 `@renderer.transform`、`@renderer.write` 和 `@renderer.layout`，生命周期回调使用 `@hook.pre_parse` 等装饰器。从 `typeast` 导入 `renderer` 和 `hook`。解析器、输入提供器继续使用 `@parser` 和 `@input_provider`。从 `typeast` 导入 `toolkit`，用 `toolkit.text`、`toolkit.plain` 等函数校验参数和处理 Pandoc 内容。命名空间保持无状态，注册状态属于管线。同一阶段内各插件的规则名称必须唯一，通过 `key` 指定可相互覆盖的操作。
   - 用 `typeast inspect renderer` 查看渲染目录。Renderer 的规范标识为 `类型::名称`，查询时只在无歧义时可省略类型。JSON 中的 `identifier` 和单独引用始终使用完整标识，`name` 保留短名。`inspect pipeline` 的 `rules` 是选择器匹配计划。构建报告的 `renderer.transform`、`renderer.write` 和 `renderer.layout` 分别记录执行结果。通用 Pandoc 调用从 `typeast` 导入 `pandoc`。
   - `src/typeast/__init__.py` 只负责导出。默认装配放在 `src/typeast/_api.py`，Writer 使用显式传入的管线。用安装后的 wheel 验证隔离导入和自定义管线。
   - 核心渲染与基础 DOCX 导出不得依赖 Windows 或桌面 Word；Word 自动化逻辑隔离在 `requires_word=True` / `typeast[word]` 路径内。
@@ -40,12 +41,13 @@ uv run --no-sync python -m unittest discover -s tests -v
 
 ```sh
 uv run --project ../typeast --no-sync typeast init . --lang zh-CN
-uv run --project ../typeast --no-sync typeast check manuscript/main.md
+uv run --project ../typeast --no-sync typeast parse manuscript/main.md
 uv run --project ../typeast --no-sync typeast inspect pipeline manuscript/main.md --json
+uv run --project ../typeast --no-sync typeast render manuscript/main.md
 uv run --project ../typeast --no-sync typeast publish manuscript/main.md
 ```
 
-检查 `output/main.docx` 和 `output/main.build.json`。CLI JSON 与构建报告的 `schema_version` 独立维护，当前分别为 2 和 1。报告同时记录 `typeast_version`。完成后回到仓库根目录。不要在引擎仓库根目录运行 `typeast init .`。
+确认 `parse` 不生成产物，`render` 只生成 `output/intermediate/main.docx`，`publish` 生成 `output/main.docx` 和 `output/main.build.json`。CLI JSON 与构建报告的 `schema_version` 独立维护，当前分别为 2 和 1。报告同时记录 `typeast_version`。完成后回到仓库根目录。不要在引擎仓库根目录运行 `typeast init .`。
 
 ## 3. 内置帮助与 VitePress 文档站（SSOT）
 
@@ -66,7 +68,7 @@ uv run --no-sync typeast inspect renderer transform::running-title --builtins --
 
 | Starter | 生成内容 | 验收 |
 | --- | --- | --- |
-| `manuscript`（默认） | 原稿和共享样式，无本地源码、测试和打包后端 | 对 `manuscript/main.md` 执行 `check` 和 `publish` |
+| `manuscript`（默认） | 原稿和共享样式，无本地源码、测试和打包后端 | 对 `manuscript/main.md` 执行 `parse`、`render` 和 `publish` |
 | `plugin` | 独立 Python 插件包与隔离测试，无原稿目录 | 检查 `inspect renderer transform::reading-note`、`tests/test_plugin.py` 与插件 wheel |
 | `combined` | 原稿、本地插件与隔离测试，示例原稿匹配本地规则 | 同时检查原稿构建和插件测试 |
 

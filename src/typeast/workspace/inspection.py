@@ -219,22 +219,24 @@ class _PlanEngine(WorkspaceEngine):
                                    queues=queues))
         return template
 
-    def _parse_queue(self, build, stage):
-        # Only the entry owns queues, even after the parser has loaded children.
-        steps = super()._parse_queue(build, stage)
-        self.templates[0]['queues'][stage] = [name for name, _ in steps]
-        return steps
+    def _load_for_build(self, target, *, overrides=None, profile=None):
+        root, queues = super()._load_for_build(target, overrides=overrides, profile=profile)
+        self.templates[0]['queues'] = {stage: [name for name, _ in steps] for stage, steps in queues.items()}
+        return root, queues
 
-    def _validate_rules(self, parsed, *, preview=False):
-        result = super()._validate_rules(parsed, preview=preview)
-        root = result[0]
+    def preview(self, overrides):
+        """Only inspection speculates about all rule matches on the post-parse AST."""
+        parsed, _ = self._parse_document(self.entry, overrides=self._options(overrides))
+        self._plan_rules(parsed[2], ('transform', 'write', 'layout'), ast_stage='post-parse')
+        self._describe_schedule(parsed[0])
+
+    def _describe_schedule(self, root):
         self.templates[0].update(parser=root.parser, classes=root.params.get('classes', []))
         paths = [part['path'] for part in self.parts]
         self.ast_schedule = {
             stage: [dict(name=name, paths=paths) for name in self.templates[0]['queues'][stage]]
             for stage in ('post-parse', 'pre-render')
         }
-        return result
 
     def _prepare_render(self, parsed, steps):
         if self.query is not None:
@@ -242,7 +244,9 @@ class _PlanEngine(WorkspaceEngine):
             # frames also prevents Python from reusing the IDs of removed nodes.
             self._before = parsed[2].frames
             self._preview = self._matches(self._before, ('transform', 'write', 'layout'))
-        return super()._prepare_render(parsed, steps)
+        prepared = super()._prepare_render(parsed, steps)
+        self._describe_schedule(prepared[0])
+        return prepared
 
     def _matches(self, frames, stages):
         return {key: dict(path=str(frame.path), **self._index.explain(frame, stages))
@@ -323,7 +327,7 @@ def _inspect_plan(engine, source_root, version, selected, output, overrides, fin
     if final:
         engine.render(engine.entry, overrides=engine._options(overrides))
     else:
-        engine.check_assembly(overrides=overrides)
+        engine.preview(overrides)
     relative = engine.entry.relative_to(source_root)
     destination = (Path(output) if output else engine.output_path(relative, root=selected.original.root)).resolve()
     if destination.suffix.lower() != '.docx':

@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 from zipfile import is_zipfile
 
-from typeast import DiagnosticError, StyleSet, StyleSpec, Template, hook, parser, renderer
+from typeast import DiagnosticError, StyleSet, StyleSpec, Template, hook, parser, renderer, toolkit
 from typeast.builtins import assemble
 from typeast.workspace import configure_pandoc, inspect_extensions
 from typeast.workspace.cli import main
@@ -66,9 +66,9 @@ class InspectionTests(unittest.TestCase):
         for module, args, literal, status in [
             ('typeast', ['inspect', 'parsers', 'composable-markdown', '--builtins', '--lang', 'zh-CN'], '解析器', 0),
             ('typeast', ['inspect', 'renderer', 'running-title', '--builtins', '--lang', 'zh-CN'], '页眉标题', 0),
-            ('typeast', ['check', str(source)], '章节', 0),
+            ('typeast', ['parse', str(source)], '章节', 0),
             ('typeast', ['inspect', 'hooks', '未知步骤', '--builtins'], '未知步骤', 1),
-            ('typeast', ['check', str(source), '--profile', '未定义'], '未定义', 1),
+            ('typeast', ['parse', str(source), '--profile', '未定义'], '未定义', 1),
             ('typeast', ['init', '.', '--starter', '无效模板'], '无效模板', 2),
         ]:
             with self.subTest(module=module, args=args):
@@ -100,7 +100,13 @@ class InspectionTests(unittest.TestCase):
         for lang in ('en', 'zh-CN'):
             for kind, name, imports in (
                 ('parsers', 'composable-markdown', ('from typeast import nodes', 'from typeast import pandoc',
-                                                     'from typeast.builtins import composable_markdown')),
+                                                     'from typeast.builtins import composable_markdown',
+                                                     'from typeast import toolkit', 'toolkit.plain(',
+                                                     'toolkit.to_meta(', 'toolkit.from_meta(',
+                                                     'typeast parse manuscript/main.md', 'typeast.workspace.parse(source)',
+                                                     'typeast render manuscript/main.md', 'typeast publish manuscript/main.md')),
+                ('renderer', 'running-title', ('from typeast import TransformContext, renderer, toolkit',
+                                                'toolkit.text(')),
                 ('renderer', 'section', ('@renderer.transform(',)),
                 ('renderer', 'page-layout', ('@renderer.layout(',)),
                 ('hooks', 'blank-compact', ('@hook.post_parse(',)),
@@ -109,8 +115,17 @@ class InspectionTests(unittest.TestCase):
             ):
                 with self.subTest(lang=lang, name=name):
                     detail = inspect_extensions(kind, name=name, builtins=True, lang=lang)['detail']
+                    self.assertNotIn('typeast check', detail['documentation'])
                     for statement in imports:
                         self.assertIn(statement, detail['documentation'])
+
+    def test_both_parser_help_pages_cover_every_public_toolkit_method(self):
+        for lang in ('en', 'zh-CN'):
+            page = inspect_extensions('parsers', name='composable-markdown', builtins=True, lang=lang)
+            for name in dir(toolkit):
+                if not name.startswith('_'):
+                    with self.subTest(lang=lang, helper=name):
+                        self.assertIn(f'toolkit.{name}(', page['detail']['documentation'])
 
     def test_all_builtin_help_topics_have_chinese_translations(self):
         for kind in ('parsers', 'renderer', 'hooks'):
@@ -316,7 +331,7 @@ class InspectionTests(unittest.TestCase):
         plugin = SimpleNamespace(install=lambda engine: engine.register(local, other))
         self.source.write_text('---\nclasses: [local]\n---\nExample', encoding='utf-8')
         with patch('typeast.workspace.pipeline.load_callable', return_value=lambda root, options: plugin):
-            self.query('check', self.source)
+            self.query('parse', self.source)
             self.query('inspect', 'renderer', 'running-title', '--config', self.config)
             for group, name in [('renderer', 'local'), ('hooks', 'other')]:
                 catalog = self.query('inspect', group, '--config', self.config)
@@ -599,23 +614,23 @@ class InspectionTests(unittest.TestCase):
             self.assertFalse(custom.exists())
             self.assertFalse((self.root / 'output').exists())
 
-    def test_check_has_actionable_nested_diagnostics(self):
+    def test_parse_has_actionable_nested_diagnostics(self):
         self.config.write_text('[tool.typeast]\n', encoding='utf-8')
-        self.query('check', self.source)
+        self.query('parse', self.source)
         for text, code, field in [('classes: missing', 'invalid_classes', 'classes'),
                                   ('build: {pre-render: [missing]}', 'unknown_hook', 'build.pre-render'),
                                   ('build: {post-parse: [word-update]}', 'wrong_hook_stage', 'build.post-parse'),
                                   ('build: {pre-parse: typo}', 'invalid_queue', 'build.pre-parse')]:
             with self.subTest(text=text):
                 self.child.write_text('---\n' + text + '\n---\nExample', encoding='utf-8')
-                for command in [('check',), ('inspect', 'pipeline')]:
+                for command in [('parse',), ('inspect', 'pipeline')]:
                     # A child build becomes effective only when it is the entry.
                     if text.startswith('build:'):
                         self.query(*command, self.source)
                     target = self.child if text.startswith('build:') else self.source
                     error = self.query(*command, target, ok=False)
                     self.assertEqual((error['code'], error['field'], error['path']), (code, field, str(self.child)))
-        error = self.query('check', self.source, '--profile', 'unknown', ok=False)
+        error = self.query('parse', self.source, '--profile', 'unknown', ok=False)
         self.assertEqual(error['code'], 'unknown_profile')
 
     def test_nearest_workspace_skips_unrelated_projects_and_respects_explicit_config(self):
@@ -638,7 +653,7 @@ class InspectionTests(unittest.TestCase):
         self.assertEqual(explicit['output'], plan['output'])
         for content, code in [('[tool.typeast', 'invalid_toml'), ('[tool]\ntypeast = 1', 'invalid_workspace')]:
             project.write_text(content, encoding='utf-8')
-            error = self.query('check', source, ok=False)
+            error = self.query('parse', source, ok=False)
             self.assertEqual((error['code'], error['path']), (code, str(project)))
 
     def test_no_live_yaml_workspace_or_implicit_plugin_loading(self):
@@ -646,10 +661,10 @@ class InspectionTests(unittest.TestCase):
         legacy.write_text('plugins: [{factory: sample::plugin}]\n', encoding='utf-8')
         self.config.write_text('[project]\nname = "library"\n', encoding='utf-8')
         with patch('typeast.workspace.pipeline.load_callable') as loader:
-            self.assertEqual(self.query('check', self.source, ok=False)['code'], 'workspace_not_found')
+            self.assertEqual(self.query('parse', self.source, ok=False)['code'], 'workspace_not_found')
             self.config.unlink()
-            self.assertEqual(self.query('check', self.source, ok=False)['code'], 'workspace_not_found')
-            self.assertEqual(self.query('check', self.source, '--config', legacy, ok=False)['code'],
+            self.assertEqual(self.query('parse', self.source, ok=False)['code'], 'workspace_not_found')
+            self.assertEqual(self.query('parse', self.source, '--config', legacy, ok=False)['code'],
                              'invalid_workspace')
             self.assertEqual(self.query('inspect', '--config', legacy, ok=False)['code'], 'invalid_workspace')
             self.assertEqual(self.query('inspect', '--config', self.config, ok=False)['code'], 'workspace_not_found')
@@ -675,7 +690,7 @@ class InspectionTests(unittest.TestCase):
         ]:
             with self.subTest(text=text):
                 self.config.write_text('[tool.typeast]\n' + text, encoding='utf-8')
-                error = self.query('check', self.source, ok=False)
+                error = self.query('parse', self.source, ok=False)
                 self.assertEqual((error['code'], error['field'], error['path']), (code, field, str(self.config)))
 
     def test_plugin_load_and_init_errors_are_consistent_across_commands(self):
@@ -714,10 +729,10 @@ class InspectionTests(unittest.TestCase):
                     self.assertNotIn('line', detail)
                     self.assertNotIn('column', detail)
                     self.assertIn(str(error.__cause__), error.message)
-                for query in [('check', self.source), ('inspect', 'renderer', '--config', self.config),
+                for query in [('parse', self.source), ('inspect', 'renderer', '--config', self.config),
                               ('inspect', 'pipeline', self.source)]:
                     self.assertEqual(self.query(*query, ok=False), detail)
-                for cmd in (['publish'], ['render'], ['check'], ['inspect', 'pipeline']):
+                for cmd in (['publish'], ['render'], ['parse'], ['inspect', 'pipeline']):
                     args = [*cmd, '--config', str(self.config), '--help']
                     runs = [(args, 2)]
                     if cmd[0] in ('publish', 'render'):

@@ -113,7 +113,9 @@ def _check_images(blocks: list[dict[str, Any]]) -> None:
     for _, _, target in nodes(blocks, 'Image'):
         if relative_image(target[0]):
             raise DiagnosticError('invalid_ast', f'Transform returned relative image {target[0]!r}',
-                                  field='blocks', hint='Use image_target(resource_path(__file__, ...)) for a bundled image.')
+                                  field='blocks',
+                                  hint='Use toolkit.image_target(toolkit.resource_path(__file__, ...)) '
+                                       'for a bundled image.')
 
 
 def _queue_fields(stage):
@@ -306,10 +308,16 @@ class RenderPipeline:
         # A standalone validation has no live queue to consume or update.
         if source.parser is not None:
             self._require_parser(source.parser, source.path)
-        build = build_metadata(source.params, source.path)
-        for stage in ('pre-parse', 'post-parse', 'pre-render'):
-            if stage in build:
-                self._queue_steps(stage, build[stage])
+        self._ast_queues(source)
+
+    def _ast_queues(self, entry):
+        """Bind the entry's queues before any source or AST callback runs."""
+        build = build_metadata(entry.params, entry.path)
+        try:
+            return {stage: self._queue_steps(stage, build.get(stage, []))
+                    for stage in ('pre-parse', 'post-parse', 'pre-render')}
+        except DiagnosticError as error:
+            raise error.at(entry.path)
 
     def register_styles(self, *specs: StyleSet | StyleSpec) -> None:
         registry = self._styles.copy()
@@ -385,7 +393,7 @@ class RenderPipeline:
             raise DiagnosticError('unknown_parser', f'Unknown parser: {name!r}', field='parser', path=path,
                                   hint='List registered parsers with typeast inspect parsers.')
 
-    def _select_runtime(self, template, overrides, *, excluded=()):
+    def _select_runtime(self, template, overrides):
         """Check explicitly targeted extensions before running any callbacks."""
         owners = {'parser': self.parsers, 'hook': self._hooks}
         for stage in ('transform', 'write', 'layout'):
@@ -422,8 +430,8 @@ class RenderPipeline:
         # must have an owner in this build so mistakes fail before any callbacks.
         for name in sorted(requested):
             step = self._hooks[name]
-            if step.stage in excluded or not any(isinstance(build.get(key), list) and name in build[key]
-                                                  for key in _queue_fields(step.stage)):
+            if not any(isinstance(build.get(key), list) and name in build[key]
+                       for key in _queue_fields(step.stage)):
                 raise DiagnosticError('inactive_hook', f'{name} is not scheduled in build.{step.stage}',
                                       path=template.path, field=f'params.hook.{name}',
                                       hint=f'Schedule {name!r} in build.{step.stage} or remove the override.')
@@ -471,14 +479,20 @@ class RenderPipeline:
         if self.layout_plan:
             self.planned_layouts = self.layout_plan.describe()
 
-    def _validate_rules(self, parsed, *, preview=False):
-        root, tree, scopes = parsed
-        self.validate_parameters(scopes.root.path, root.params)
+    @staticmethod
+    def _declarations(parsed):
+        root, _, scopes = parsed
+        yield id(root), scopes.root.path, root.params
         for source in scopes.sources:
-            self.validate_parameters(source.source_path, source.params)
-        self._plan_rules(scopes, ('transform', 'write', 'layout') if preview else ('transform',),
-                         ast_stage='post-parse' if preview else 'pre-render')
-        return parsed
+            yield id(source), source.source_path, source.params
+
+    def _validate_declarations(self, parsed, previous=None):
+        for key, path, params in self._declarations(parsed):
+            if previous and key in previous:
+                old_path, old_params = previous[key]
+                if path == old_path and same_value(params, old_params):
+                    continue
+            self.validate_parameters(path, params)
 
     def _load_input(self, path, source):
         child = replace(source, path=path) if isinstance(source, Template) else path
@@ -509,10 +523,12 @@ class RenderPipeline:
             namespaces(params, path)
             provided(params, path)
 
-    def _prepare_source(self, template):
+    def _prepare_source(self, template, steps):
         try:
             build = build_metadata(template.params, template.path)
-            steps = self._parse_queue(build, "pre-parse")
+            declared = build.pop("pre-parse", [])
+            if steps is None:  # Direct parser output only needs source hooks.
+                steps = self._queue_steps("pre-parse", declared)
             self._entry_build = deepcopy(build)
             if not build:
                 template.params.pop("build", None)
@@ -566,9 +582,6 @@ class RenderPipeline:
                 self._native_meta = {'t': 'MetaMap', 'c': retained}
             return tree
 
-    def _parse_queue(self, build, stage):
-        return self._queue_steps(stage, build.pop(stage, []))
-
     def _queue_steps(self, stage, queue):
         """Resolve names without consuming a live queue or recording an inspection plan."""
         if not isinstance(queue, list):
@@ -603,39 +616,45 @@ class RenderPipeline:
         return root, tree, plan
 
     def _prepare_render(self, parsed, steps):
-        parsed = self._apply_ast_steps('pre-render', steps, parsed)
-        return self._validate_rules(parsed)
+        if steps:
+            # A pre-render hook may replace a source or edit nested values in place.
+            # Do not call parameter checks twice for an unchanged occurrence.
+            previous = {key: (path, deepcopy(params)) for key, path, params in self._declarations(parsed)}
+            parsed = self._apply_ast_steps('pre-render', steps, parsed)
+            self._validate_declarations(parsed, previous)
+        self._plan_rules(parsed[2], ('transform',), ast_stage='pre-render')
+        return parsed
 
     def _load_entry(self, target, *, overrides=None, profile=None):
         self._reset_execution()
         self._validate_extensions()
         return self._load(Path(target).resolve(), overrides=overrides, profile=profile)
 
-    def _parse_document(self, target, *, overrides=None, profile=None, run_pre_render=True):
+    def _load_for_build(self, target, *, overrides=None, profile=None):
         root = self._load_entry(target, overrides=overrides, profile=profile)
-        parsed, steps = self._parse_loaded_template(root)
-        if run_pre_render:
-            return self._prepare_render(parsed, steps)
-        return self._validate_rules(parsed, preview=True)
+        return root, self._ast_queues(root)
 
-    def _parse_loaded_template(self, root):
-        parsed = self._parse_source(root)
+    def _parse_document(self, target, *, overrides=None, profile=None):
+        loaded = self._load_for_build(target, overrides=overrides, profile=profile)
+        return self._parse_loaded_template(*loaded)
+
+    def _parse_loaded_template(self, root, queues):
+        """Complete PARSE without selecting rules against an intermediate tree."""
+        parsed = self._parse_source(root, queues['pre-parse'])
         root = parsed[0]
         build = build_metadata(root.params, root.path)
-        try:
-            ast_steps = {stage: self._parse_queue(build, stage) for stage in ('post-parse', 'pre-render')}
-        except DiagnosticError as error:
-            error.at(root.path)
-            raise
+        build.pop('post-parse', None)
+        build.pop('pre-render', None)
         if not build:
             root.params.pop('build', None)
         self._entry_build = deepcopy(build)
-        parsed = self._apply_ast_steps('post-parse', ast_steps['post-parse'], parsed)
-        return parsed, ast_steps['pre-render']
+        parsed = self._apply_ast_steps('post-parse', queues['post-parse'], parsed)
+        self._validate_declarations(parsed)
+        return parsed, queues['pre-render']
 
-    def _parse_source(self, root):
+    def _parse_source(self, root, steps=None):
         """Run the entry source hooks and parser. Only the parser assembles children."""
-        root = self._prepare_source(root)
+        root = self._prepare_source(root, steps)
         self._source = take_source(root.params, root.path)
         tree = self._parse_input(root)
         tree['meta'] = root.params
@@ -659,7 +678,8 @@ class RenderPipeline:
     def render(self, target: str | Path, *, overrides: Mapping | None = None,
                profile: str | ProfileSelector | None = None) -> dict[str, Any]:
         """Return the transformed Pandoc document without invoking any DOCX callbacks."""
-        return self._render_ast(self._parse_document(target, overrides=overrides, profile=profile))
+        parsed, steps = self._parse_document(target, overrides=overrides, profile=profile)
+        return self._render_ast(self._prepare_render(parsed, steps))
 
     def _render_metadata(self, tree):
         self._style_defaults(tree)

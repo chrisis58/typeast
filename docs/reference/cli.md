@@ -7,25 +7,29 @@
 | Command | Pipeline scope | Result |
 | --- | --- | --- |
 | `typeast init [PROJECT_SLUG]` | Bundled workspace starter | Creates a new workspace interactively or with explicit flags |
-| `typeast inspect` | Registered extensions | Input providers, parsers, rules, hooks and style sets |
-| `typeast inspect inputs\|parsers\|rules\|hooks [NAME]` | Category or item | Summary table or implementation and help |
-| `typeast inspect styles [NAME]` | Named style sets | Counts & users, or style keys & Python default definitions |
-| `typeast inspect pipeline entry.md` | Through `post-parse` and rule planning | Effective queues, sources, matched rules and publication plan |
-| `typeast check entry.md` | [Fast preflight](#preflight) | Checks assembly, cycles, parameters, rule selection and queues |
-| `typeast inspect pipeline entry.md --final` | Through the final AST | Executed transforms and the final Write and Layout plan |
+| `typeast parse entry.md` | [Through `post-parse`](#parse) | Assembles the AST, validates source parameters and reports the entry path |
 | `typeast render entry.md` | Through `post-render` | Intermediate DOCX (requires an unused path) |
 | `typeast publish entry.md` | Full pipeline (`pre-publish` + `post-publish`) | Final DOCX, matching `.build.json`, and post-publish actions |
+| `typeast inspect` | Registered extensions | Input providers, parsers, rules, hooks and style sets |
+| `typeast inspect inputs\|parsers\|renderer\|hooks [NAME]` | Category or item | Summary table or implementation and help |
+| `typeast inspect styles [NAME]` | Named style sets | Counts & users, or style keys & Python default definitions |
+| `typeast inspect pipeline entry.md` | Through `post-parse` and rule planning | Effective queues, sources, matched rules and publication plan |
+| `typeast inspect pipeline entry.md --final` | Through the final AST | Executed transforms and the final Write and Layout plan |
 | `typeast clean` | Workspace `output-dir` | Empties the directory. Preview with `--dry-run`. |
 
 Replace `entry.md` with the required Markdown template path, such as `manuscript/main.md`. `--config` selects only the workspace configuration. Omitting the template gives exit code `2`. See [Select a template](../guide/workspace-and-config#template-path).
 
-For a single `entry.md`, add an empty `[tool.typeast]` table to `pyproject.toml` in the same directory and run `typeast render entry.md -o preview.docx`. To render outside a workspace, use the [section Python API](./python-api#standalone-engine).
+For a single `entry.md`, add an empty `[tool.typeast]` table to `pyproject.toml` in the same directory and run `typeast render entry.md -o preview.docx`. To render outside a workspace, use the [standalone Python API](./python-api#standalone-engine).
 
-### Fast preflight {#preflight}
+### Run through PARSE {#parse}
 
-Run `typeast check manuscript/main.md --json` after an edit. It loads the workspace and effective queues, runs `pre-parse`, the parser and `post-parse`, then checks source parameters, AST structure and rule selection. A plugin can run code during parsing, parameter checks and layout planning. Keep those callbacks cheap and free of side effects.
+Choose one command per build. All three start at `INIT`. During `LOAD` Typeast resolves the profile, overrides and configured hook queues, including the names and phases of publication hooks. An unknown hook fails here even when it would run later. During `PARSE` Typeast runs `pre-parse`, the parser and `post-parse`, checks the AST and validates the source parameters. Keep plugin callbacks in these phases inexpensive.
 
-Preflight stops before `pre-render`. It runs no Transform, `defer`, Write or Layout bodies, generates no DOCX and starts no Word session. A successful check cannot guarantee a successful build. Use [final inspection](#inspect-final) for transformed content, `render` for native DOCX objects and `publish` for publication steps. To check only loaded configuration without parsing Markdown, call [`engine.validate_parameters(source)`](./python-api#validate-parameters).
+Use `typeast parse manuscript/main.md --json` after an edit. Success reports the original source path and effective profile. The assembled AST stays in memory. Typeast writes no output files, runs no Renderer and starts no Word session.
+
+`render` continues into `pre-render` and writes the intermediate DOCX after `post-render`. `publish` continues through `post-publish`. Neither requires an earlier command. A successful parse says nothing about later rule matches or DOCX output.
+
+Use `inspect pipeline` to preview rule matches on the parsed AST and [`--final`](#inspect-final) to inspect the transformed tree. For loaded configuration alone, call [`engine.validate_parameters(source)`](./python-api#validate-parameters) without parsing Markdown.
 
 ### Exit codes
 
@@ -33,34 +37,34 @@ Preflight stops before `pre-render`. It runs no Transform, `defer`, Write or Lay
 - `1` — command failed or lookup found no match
 - `2` — CLI argument / usage error
 
-For `init`, `check` and `inspect`, pass `--json` to read one UTF-8 JSON object from stdout on all three exit codes. A missing argument, invalid choice or option conflict returns `2` with `invalid_arguments` and a help hint in `diagnostics`. For example, `typeast check --json` lacks a template path. Retry with `typeast check manuscript/main.md --json`.
+For `init`, `parse` and `inspect`, pass `--json` to read one UTF-8 JSON object from stdout on all three exit codes. A missing argument, invalid choice or option conflict returns `2` with `invalid_arguments` and a help hint in `diagnostics`. For example, `typeast parse --json` lacks a template path. Retry with `typeast parse manuscript/main.md --json`.
 
 ## Common options
 
 | Option | Commands | Behavior |
 | --- | --- | --- |
 | `--config file.toml` | Workspace commands | Use only the selected file’s `[tool.typeast]` table. By default, search upward for a `pyproject.toml` with that table |
-| `--profile NAME` | `inspect pipeline`, `check`, `render`, `publish` | Select a profile in place of `build.profile` |
-| `--set KEY=VALUE` | `inspect pipeline`, `check`, `render`, `publish` | Override a dotted entry field with a YAML value. Repeat for multiple fields |
-| `--input PROVIDER:SELECTOR` | `inspect pipeline`, `check`, `render`, `publish` | Choose an input, such as `git:HEAD`. Defaults to working files |
-| `--skip-hook NAME` | `inspect pipeline`, `check`, `render`, `publish` | Remove a hook from this run, including appended entries. Repeat for more names |
+| `--profile NAME` | `inspect pipeline`, `parse`, `render`, `publish` | Select a profile in place of `build.profile` |
+| `--set KEY=VALUE` | `inspect pipeline`, `parse`, `render`, `publish` | Override a dotted entry field with a YAML value. Repeat for multiple fields |
+| `--input PROVIDER:SELECTOR` | `inspect pipeline`, `parse`, `render`, `publish` | Choose an input, such as `git:HEAD`. Defaults to working files |
+| `--skip-hook NAME` | `inspect pipeline`, `parse`, `render`, `publish` | Remove a hook from this run, including appended entries. Repeat for more names |
 | `-o, --output file.docx` | `inspect pipeline`, `render`, `publish` | Override final output path |
 | `--dry-run` | `clean` | List every file, link and subdirectory that would be removed |
 | `--explain SELECTOR` | `inspect pipeline` | Show matching nodes, candidate rules, specificity and selected rules |
 | `--final` | `inspect pipeline` | Run AST callbacks and inspect final matches. Pair with `--explain` to compare the two trees |
-| `--format {auto,rich,plain}` | `inspect`, `check`, `init`, `clean` | Choose how to display results and diagnostics |
-| `--json` | `init`, `inspect`, `check` | Emit a single UTF-8 JSON object (`schema_version: 2`) to stdout |
+| `--format {auto,rich,plain}` | `inspect`, `parse`, `init`, `clean` | Choose how to display results and diagnostics |
+| `--json` | `init`, `inspect`, `parse` | Emit a single UTF-8 JSON object (`schema_version: 2`) to stdout |
 | `--progress {auto,rich,plain}` | `publish`, `render` | Choose how to display progress on stderr |
 | `--quiet` | `publish`, `render` | Hide progress even with `--progress rich`. Results and errors remain visible. |
 
-`check --json` and `inspect pipeline --json` report the effective `profile`. See [entry overrides](../guide/workspace-and-config#entry-overrides) for precedence and quoting.
+`parse --json` and `inspect pipeline --json` report the effective `profile`. See [entry overrides](../guide/workspace-and-config#entry-overrides) for precedence and quoting.
 
 ```sh
-typeast check manuscript/main.md --set build.read-only=false --json
+typeast parse manuscript/main.md --set build.read-only=false --json
 typeast inspect pipeline manuscript/main.md --set 'build.pre-publish=[]' --set build.output-filename=proof
 ```
 
-Extensions can [declare typed CLI flags](../extending/metadata-and-cli) for their own `params` namespace. Use `typeast publish --config pyproject.toml --help` to list available flags. Use `typeast inspect renderer transform::reading-note --json` in a combined starter to see `detail.cli`. Flags and `--set` are applied in the order written. A local parameter can override the resulting default.
+Extensions can [declare typed CLI flags](../extending/metadata-and-cli) for their own `params` namespace. All three build commands accept the same extension flags and show them in `--help` with the same `--config`. Passing an option never schedules a hook or advances the build. An explicit hook option requires its owner in the configured queue. Flags and `--set` apply in the order written. A local parameter can override the resulting default. In a combined starter, run `typeast inspect renderer transform::reading-note --json` to see `detail.cli`.
 
 ## Result formatting
 
@@ -68,7 +72,7 @@ Extensions can [declare typed CLI flags](../extending/metadata-and-cli) for thei
 typeast inspect pipeline manuscript/main.md
 typeast inspect --format rich hooks --builtins
 typeast inspect hooks svg-rasterize --lang zh-CN --format plain
-typeast check manuscript/main.md --json
+typeast parse manuscript/main.md --json
 ```
 
 Use `--format` for command results and `--progress` for live builds. For `inspect`, the format flag works before or after the category or `pipeline`.
@@ -82,12 +86,12 @@ Use `--format` for command results and `--progress` for live builds. For `inspec
 Set `NO_COLOR` to keep the layout without colors. Redirected `inspect` output uses UTF-8 in all formats. `--json` takes precedence over `--format` and uses [CLI JSON schema 2](./build-report). `--help` still displays text help.
 
 - `init` lists the files written. Rich adds a directory tree and next steps for the selected starter. `--format` alone keeps interactive prompts.
-- `check` shows the source and profile on success. A failed check reports the diagnostic code, source, field and hint when available. Circular references appear as a path tree.
+- `parse` prints the source path on success. Rich and JSON also show the effective profile. Failures include a diagnostic code, source, field and hint when available. Rich displays circular references as a path tree.
 - `clean` reports the item count and output directory. The preview lists each path on stdout. Warnings and errors go to stderr in every format.
 
 ### Extension diagnostics {#extension-diagnostics}
 
-By default, `check --json` and `inspect pipeline --json` use the same preflight checks through `post-parse`. When a callback fails, look for `stage` and `extension` on its diagnostic. These fields are omitted for errors outside an extension. For example, a hook that writes a string in place of the first block produces a diagnostic like this in `diagnostics`.
+`parse --json` and `inspect pipeline --json` share the steps through `post-parse`. Only the inspection previews Renderer matches. A failed extension callback identifies its `stage` and `extension`. Errors outside extensions omit these fields. A hook that replaces a block with a string produces a diagnostic like this in `diagnostics`.
 
 ```json
 {
@@ -105,9 +109,9 @@ By default, `check --json` and `inspect pipeline --json` use the same preflight 
 
 For a rule or deferred callback failure, [`origin`](./build-report#rule-origin) identifies the rule match. `path` points to the file reported by the plugin or defaults to the source of that match.
 
-`check --json` also reports errors from layout declaration callbacks. During `render` or `publish`, the `defer` stage identifies deferred work or final AST validation. `invalid_docx` indicates a failed [DOCX package check](../extending/word-and-postprocess#docx-integrity). In Python, catch `typeast.DiagnosticError`, use `as_dict()` for the diagnostic and inspect `__cause__` for the original exception.
+`inspect pipeline` can report errors in Layout declarations while planning matches. During `render` or `publish`, the `defer` stage identifies deferred work or final AST validation. `invalid_docx` indicates a failed [DOCX package check](../extending/word-and-postprocess#docx-integrity). In Python, catch `typeast.DiagnosticError`, use `as_dict()` for the diagnostic and inspect `__cause__` for the original exception.
 
-For `--input git:HEAD~1`, pair the [input identity](./build-report#input-diagnostics) with the workspace-relative path. Plain and Rich errors display the revision. In `check --json` or `inspect pipeline --json`, read `diagnostics[].input`. During `publish`, `baseline` identifies errors in the revision opened by `git-review`.
+For `--input git:HEAD~1`, pair the [input identity](./build-report#input-diagnostics) with the workspace-relative path. Plain and Rich errors display the revision. In `parse --json` or `inspect pipeline --json`, read `diagnostics[].input`. During `publish`, `baseline` identifies errors in the revision opened by `git-review`.
 
 ## Build progress
 
@@ -121,7 +125,7 @@ typeast publish manuscript/main.md --quiet
 
 Both `publish` and `render` send progress to **stderr**. The default `auto` mode uses a live Rich display when stderr is an interactive terminal. If **stdout** is also an interactive terminal, the summary shows the DOCX path once and the CLI omits the extra `DOCX:` line.
 
-To capture the path, pipe or redirect stdout. For example, `> result.txt` saves one `DOCX: <path>` line on success while the live summary stays on the terminal. The CLI also prints this line to stdout with `--progress plain`, with `--quiet`, or when stderr is redirected, even with `--progress rich`. Progress never enters the JSON output of `init`, `inspect` or `check`.
+To capture the path, pipe or redirect stdout. For example, `> result.txt` saves one `DOCX: <path>` line on success while the live summary stays on the terminal. The CLI also prints this line to stdout with `--progress plain`, with `--quiet`, or when stderr is redirected, even with `--progress rich`. Progress never enters the JSON output of `init`, `inspect` or `parse`.
 
 - **`plain`** prints timestamped lines and repeats the current operation every five seconds while waiting. This is also the default when stderr is redirected or `TERM` is `dumb` or `unknown`.
 - **`rich`** shows the live view in a terminal. When redirected, it writes a static summary without cursor controls. Set `NO_COLOR` to disable colors.
@@ -210,7 +214,7 @@ In `--json` mode:
 
 ### Compare the two ASTs {#inspect-final}
 
-The default query and `check` preview rules after `post-parse`. For example, if a Transform adds `custom-style` to a table, the preview misses that new `table-header` match. Run `typeast inspect pipeline manuscript/main.md --final --explain "Table" --json` to compare both results in one invocation.
+By default, `inspect pipeline` previews rules after `post-parse`. If a Transform adds `custom-style` to a table, that preview misses the new `table-header` match. Run `typeast inspect pipeline manuscript/main.md --final --explain "Table" --json` to compare both results in one invocation.
 
 `--final` continues through `pre-render`, Transform and `defer`, validates the final AST and plans Write and Layout using the same target and parameter checks as a build. Plugins can perform I/O or populate caches. The engine stops before the Write and Layout handlers, `post-render`, Word and publication. It produces no DOCX or build report.
 

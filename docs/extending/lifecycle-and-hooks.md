@@ -16,7 +16,7 @@ engine.register(my_parser, my_transform, my_write, my_layout, my_hook)
 - [Type annotations](../reference/python-api#extension-typing) are optional. Annotate the first callback argument with the context for its phase, such as `ParserContext` or `PostParseContext`. For a method this argument follows `self`.
 - A registration error rolls back the batch. Give each rule a unique name within its stage across all plugins. Keep style keys unique.
 - Prefix extension names, `ctx.state` keys, and `StyleSet` names with your plugin namespace (e.g. `acme.body`, `acme-check`).
-- Keep imports, plugin constructors, and `pre-parse` / `post-parse` hooks fast and side-effect free—`typeast inspect` and `typeast check` invoke them.
+- Keep imports and plugin constructors inexpensive. All three builds and `inspect pipeline` execute the configured `pre-parse` and `post-parse` hooks. Keep those hooks fast and avoid side effects.
 
 ## Parsers and document sections
 
@@ -61,8 +61,8 @@ Decorators use underscores (`@hook.pre_parse`), while YAML `build` queues use hy
 
 | Decorator | YAML queue | Context & contract | Commands |
 | --- | --- | --- | --- |
-| `@hook.pre_parse(name)` | `build.pre-parse` | `PreParseContext` (`template`, `log`, `report`) → return same or new `Template` | `check`, `inspect pipeline`, `render`, `publish` |
-| `@hook.post_parse(name)` | `build.post-parse` | `PostParseContext` (`ast`, `resource_base`, `log`, `report`, `advance`) → edit AST in place | `check`, `inspect pipeline`, `render`, `publish` |
+| `@hook.pre_parse(name)` | `build.pre-parse` | `PreParseContext` (`template`, `log`, `report`) → return same or new `Template` | `parse`, `inspect pipeline`, `render`, `publish` |
+| `@hook.post_parse(name)` | `build.post-parse` | `PostParseContext` (`ast`, `resource_base`, `log`, `report`, `advance`) → edit AST in place | `parse`, `inspect pipeline`, `render`, `publish` |
 | `@hook.pre_render(name)` | `build.pre-render` | `PreRenderContext` (`ast`, `resource_base`, `log`, `report`, `advance`) → prepare AST/resources in place | `inspect pipeline --final`, `render`, `publish` |
 | `@hook.post_render(name)` | `build.post-render` | `PostRenderContext` (`data`, `log`, `report`) → return DOCX `bytes` | `render`, `publish` |
 | `@hook.pre_publish(name, requires_word=False, layout=False, read_only=False)` | `build.pre-publish` | `PrePublishContext` → return DOCX `bytes`, edit `ctx.document`, or return Word layout callback | `publish` |
@@ -211,21 +211,23 @@ Each check receives a tuple of classes, its own copy of the effective fields and
 
 A check that belongs to a document-wide layout can use `engine.register_parameter_check(validate_options, root_layout=page_defaults)` after registering that Layout. The callback runs for each source only if the layout wins at `:root`. Replacing it with a higher-priority rule of the same key also replaces its parameter policy. The root selection depends only on registered selectors and requires no document traversal. For checks that depend on matching a particular Div, use the Layout's `validate=` callback.
 
-Run [`engine.validate_parameters(source)`](../reference/python-api#validate-parameters) on a `LoadedSource` to check configuration alone. During preflight the same checks run once for the entry and once per composed source occurrence after `post-parse`. A render runs them after `pre-render`. Ordinary Divs do not trigger source checks. Pass an explicit `(path, params)` pair as two arguments to check an individual scope.
+Pass a `LoadedSource` to [`engine.validate_parameters(source)`](../reference/python-api#validate-parameters) to check configuration alone. To check an individual scope, pass `path` and `params` as two arguments.
+
+All builds run the same parameter checks after `post-parse`, once for the entry and once for each composed source occurrence. If `pre-render` changes a source path or its parameters, or adds or replaces an occurrence, Typeast checks the affected occurrences before Transform. Ordinary Divs do not trigger source checks.
 
 ### Assets & Pandoc image targets
 
 ```python
-from typeast import image_target, resource_path
+from typeast import toolkit
 
-LOGO = resource_path(__file__, "assets/logo.png")
-user_file = resource_path(ctx.path, value)
-pandoc_image = {"t": "Image", "c": [["", [], []], [], [image_target(LOGO), ""]]}
+LOGO = toolkit.resource_path(__file__, "assets/logo.png")
+user_file = toolkit.resource_path(ctx.path, value)
+pandoc_image = {"t": "Image", "c": [["", [], []], [], [toolkit.image_target(LOGO), ""]]}
 ```
 
 - Resolve packaged plugin assets against `__file__` and author files against `ctx.path`.
 - Before Transform, Typeast resolves local body images to encoded absolute paths. Queries, fragments, remote URLs and data URIs are preserved.
-- Use `image_target(path)` for local images created by a rule.
+- Use `toolkit.image_target(path)` for local images created by a rule.
 
 ## Extension metadata & packaged bilingual help
 

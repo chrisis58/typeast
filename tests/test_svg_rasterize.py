@@ -9,8 +9,8 @@ from zipfile import ZipFile
 
 from docx import Document
 from docx.shared import Cm
-from typeast import RenderEngine, image_target, nodes
-from typeast.workspace import publish, check, configure_pandoc, render
+from typeast import RenderEngine, nodes, toolkit
+from typeast.workspace import publish, parse, configure_pandoc, render
 from typeast.builtins.hooks.svg_rasterize import read_svg
 
 
@@ -150,8 +150,8 @@ class SvgRasterizeTests(unittest.TestCase):
         entry = self.write('body.md', f'---\n{QUEUE}---\n' + body)
         images = list(nodes(RenderEngine().render(entry), 'Image'))
         self.assertEqual([target[0] for _, _, target in images],
-                         ['https://example.invalid/vector.svg', image_target(entry.parent.resolve() / 'image.svg') + '#part',
-                          image_target(entry.parent.resolve() / 'image.png')])
+                         ['https://example.invalid/vector.svg', toolkit.image_target(entry.parent.resolve() / 'image.svg') + '#part',
+                          toolkit.image_target(entry.parent.resolve() / 'image.png')])
         disabled = self.write('disabled.md', '![SVG](missing.svg)\n')
         image, = nodes(RenderEngine().parse(disabled), 'Image')
         self.assertEqual(image[2][0], 'missing.svg')
@@ -159,7 +159,7 @@ class SvgRasterizeTests(unittest.TestCase):
     def test_rasterization_failure_names_the_svg(self):
         self.write_svg('flow.svg', 'width="4294967296"')
         entry = self.write('body.md', f'---\n{QUEUE}---\n![Flow](flow.svg)\n')
-        self.assertEqual(check(entry), entry)
+        self.assertEqual(parse(entry), entry)
         output = self.root / 'intermediate.docx'
         with self.assertRaisesRegex(ValueError, r'flow\.svg: cannot rasterize SVG'):
             render(entry, output=output)

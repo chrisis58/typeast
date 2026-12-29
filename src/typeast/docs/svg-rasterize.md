@@ -15,7 +15,7 @@ build:
 
 Enable this hook on the entry or in workspace defaults to process every chapter. Each queued invocation scans the entire AST once and converts each local file once. The report counts references in `references`, unique conversions in `converted` and repeated uses in `cache_hits`.
 
-Use `render` or `publish` to test image loading and conversion. `check` stops after parsing.
+Use `render` or `publish` to test image loading and conversion. `parse` stops after parsing.
 
 ## Set the PNG resolution
 

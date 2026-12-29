@@ -1,9 +1,9 @@
-"""Group decorator APIs and choose default extensions at the point of use."""
+"""Group extension APIs and choose default extensions at the point of use."""
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, Final
 
-from .engine import extensions as _extensions
+from .engine import extensions as _extensions, metadata as _metadata, resources as _resources
 from .engine.diagnostics import DiagnosticError
 from .engine.metadata import ProfileSelector
 from .engine.pipeline import RenderPipeline
@@ -33,8 +33,25 @@ class _Hook:
     post_publish = staticmethod(_extensions.post_publish)
 
 
+class _Toolkit:
+    """Stateless validation, Pandoc metadata, text and resource helpers for plugins."""
+
+    __slots__ = ()
+    bool = staticmethod(_metadata.metadata_bool)
+    text = staticmethod(_metadata.metadata_text)
+    mapping = staticmethod(_metadata.metadata_mapping)
+    list = staticmethod(_metadata.metadata_list)
+    merge_metadata = staticmethod(_metadata.merge_metadata)
+    to_meta = staticmethod(_metadata.to_meta)
+    from_meta = staticmethod(_metadata.from_meta)
+    plain = staticmethod(_metadata.plain)
+    resource_path = staticmethod(_resources.resource_path)
+    image_target = staticmethod(_resources.image_target)
+
+
 renderer: Final = _Renderer()
 hook: Final = _Hook()
+toolkit: Final = _Toolkit()
 
 
 class RenderEngine(RenderPipeline):
@@ -85,6 +102,6 @@ def render_docx(source: str | Path, *, engine: RenderPipeline | None = None, out
     source = Path(source).resolve()
     if engine is None:
         engine = RenderEngine()
-    parsed = engine._parse_document(source, overrides=overrides, profile=profile)
-    data = _render_docx_from_ast(parsed, engine=engine, output_dir=output_dir)
+    parsed, steps = engine._parse_document(source, overrides=overrides, profile=profile)
+    data = _render_docx_from_ast(engine._prepare_render(parsed, steps), engine=engine, output_dir=output_dir)
     return validate_docx(data, path=source)

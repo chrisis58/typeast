@@ -79,7 +79,7 @@ class LayoutTests(unittest.TestCase):
         engine.parse(source)
         self.assertEqual(calls, [])
         self.assertEqual(engine.active_style_sets, [])
-        engine._parse_document(source, run_pre_render=False)
+        engine.render(source)
         self.assertEqual(engine.active_style_sets, ['demo.layout'])
         data = render_docx(source, engine=engine)
         self.assertEqual(calls, [
@@ -268,24 +268,24 @@ profiles:
             with self.subTest(path=path), self.assertRaisesRegex(ValueError, 'Invalid layout write target'):
                 renderer.layout('.invalid', writes=(LayoutTarget.FOOTER, path))
 
-    def test_check_detects_overlaps_but_allows_siblings(self):
+    def test_final_plan_detects_overlaps_but_allows_siblings(self):
         @renderer.layout('.a', name='a', writes=LayoutTarget.HEADER)
         def a(ctx):
-            self.fail('check does not invoke Layout')
+            self.fail('AST planning does not invoke Layout')
 
         @renderer.layout('.b', name='b', writes=lambda p: (p['area'],))
         def b(ctx):
-            self.fail('check does not invoke Layout')
+            self.fail('AST planning does not invoke Layout')
 
         engine = RenderEngine(a, b)
         for area in ('header', 'header.style'):
             source = self.write('one.md', '---\nclasses: [a]\n---\n::: {.b area="' + area + '"}\nX\n:::')
             with self.assertRaisesRegex(ValueError, 'both write') as error:
-                engine._parse_document(source, run_pre_render=False)
+                engine.render(source)
             self.assertEqual(error.exception.code, 'layout_conflict')
-        source = self.write('ok.md', ':::: {.a}\n::: {.b area="footer"}\nText\n:::\n::::\n\n'
-                            '::: {.b area="header"}\nText\n:::')
-        engine._parse_document(source, run_pre_render=False)
+        source = self.write('ok.md', ':::: {.a .section}\n::: {.b area="footer"}\nText\n:::\n::::\n\n'
+                            '::: {.b .section area="header"}\nText\n:::')
+        engine.render(source)
         self.assertEqual([item['writes'] for item in engine.planned_layouts], [['header'], ['footer'], ['header']])
 
     def test_implicit_markdown_layout_inside_compose(self):

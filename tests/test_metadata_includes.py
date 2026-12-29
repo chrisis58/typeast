@@ -7,7 +7,7 @@ import unittest
 from zipfile import ZipFile
 
 from lxml import etree as ET
-from typeast import RenderEngine, Template, nodes, plain, render_docx
+from typeast import RenderEngine, Template, nodes, render_docx, toolkit
 from typeast.workspace import configure_pandoc
 
 
@@ -41,9 +41,9 @@ class MetadataIncludeTests(unittest.TestCase):
         self.write('style.yml', 'docx:\n  styles:\n    Normal:\n      size-pt: 9\n      bold: true\n  margin-cm: 3\nenabled: true\nitems: [one, two]\n')
         template = self.load('include: style.yml\ndocx:\n  styles:\n    Normal:\n      size-pt: 14\nenabled: false\nitems: []')
         docx = template.params['docx']
-        self.assertEqual(plain(docx['styles']['Normal']['size-pt']), '14')
+        self.assertEqual(toolkit.plain(docx['styles']['Normal']['size-pt']), '14')
         self.assertTrue(docx['styles']['Normal']['bold'])
-        self.assertEqual(plain(docx['margin-cm']), '3')
+        self.assertEqual(toolkit.plain(docx['margin-cm']), '3')
         self.assertEqual(template.params['enabled'], False)
         self.assertEqual(template.params['items'], [])
         self.assertNotIn('include', template.params)
@@ -53,11 +53,11 @@ class MetadataIncludeTests(unittest.TestCase):
         self.write('config/nested/colors.yml', 'theme: {color: blue, size: large}\nitems: [base]\n')
         self.write('last.YML', 'title: Last\ntheme: {color: red}\nitems: [last]\n')
         template = self.load('include: [config/base.yaml, last.YML]')
-        self.assertEqual(plain(template.params['title']), 'Last')
+        self.assertEqual(toolkit.plain(template.params['title']), 'Last')
         theme = template.params['theme']
-        self.assertEqual(plain(theme['color']), 'red')
-        self.assertEqual(plain(theme['size']), 'large')
-        self.assertEqual([plain(x) for x in template.params['items']], ['last'])
+        self.assertEqual(toolkit.plain(theme['color']), 'red')
+        self.assertEqual(toolkit.plain(theme['size']), 'large')
+        self.assertEqual([toolkit.plain(x) for x in template.params['items']], ['last'])
 
     def test_shared_dependency_is_allowed_without_false_cycle(self):
         self.write('shared.yml', 'shared: true')
@@ -102,14 +102,14 @@ class MetadataIncludeTests(unittest.TestCase):
         self.write('chapter.md', '# Included chapter\n\nBody')
         source = self.write('entry.md', '---\ninclude: assembly.yml\n---\n\n[Chapter](chapter.md){.compose}\n')
         tree = RenderEngine().render(source)
-        self.assertIn('Included chapter', [plain(header[2]) for header in nodes(tree['blocks'], 'Header')])
-        self.assertEqual(plain(tree['meta']['title']), 'Assembly')
+        self.assertIn('Included chapter', [toolkit.plain(header[2]) for header in nodes(tree['blocks'], 'Header')])
+        self.assertEqual(toolkit.plain(tree['meta']['title']), 'Assembly')
 
     def test_parse_resolves_includes_and_preserves_typed_metadata(self):
         self.write('style.yml', 'title: "001"\nitems: []\nflag: false\n')
         source = self.write('entry.md', '---\ninclude: style.yml\n---\n\n# Body\n')
         tree = RenderEngine().parse(source)
-        self.assertEqual(plain(tree['meta']['title']), '001')
+        self.assertEqual(toolkit.plain(tree['meta']['title']), '001')
         self.assertEqual(tree['meta']['flag'], {'t': 'MetaBool', 'c': False})
         self.assertEqual(tree['meta']['items'], {'t': 'MetaList', 'c': []})
         self.assertNotIn('include', tree['meta'])

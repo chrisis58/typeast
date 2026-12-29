@@ -86,4 +86,4 @@ typeast inspect renderer transform::section --builtins --lang zh-CN
 typeast inspect pipeline manuscript/main.md --final --explain Div.section --json
 ```
 
-`check` 和默认预览不执行 Transform。使用 `--final` 后，查看 `sections` 中保留的标记和 `layouts` 中的布局计划。如果出现 `partial_section`，说明布局或局部节设置在同一节内发生变化。可将范围边缘移到已有节边界，或者标记合适的 Div。原始内容中已有的 Word 分节要等写出 DOCX 时才能确认。
+`typeast parse` 和 `inspect pipeline` 默认预览不执行 Transform。使用 `--final` 后，查看 `sections` 中保留的标记和 `layouts` 中的布局计划。如果出现 `partial_section`，说明布局或局部节设置在同一节内发生变化。可将范围边缘移到已有节边界，或者标记合适的 Div。原始内容中已有的 Word 分节要等写出 DOCX 时才能确认。

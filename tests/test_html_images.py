@@ -3,7 +3,7 @@ from pathlib import Path
 import unittest
 
 from typeast.workspace import configure_pandoc
-from typeast import nodes, plain
+from typeast import nodes, toolkit
 from typeast.builtins import parse_markdown
 
 
@@ -26,7 +26,7 @@ class HtmlImageTests(unittest.TestCase):
         tree = parse_markdown(source, ROOT)
         image, cell_image = list(nodes(tree, 'Image'))
         self.assertEqual(dict(image[0][2]), {'width': '14cm', 'height': '180'})
-        self.assertEqual(plain(image[1]), 'A & B')
+        self.assertEqual(toolkit.plain(image[1]), 'A & B')
         self.assertEqual(image[2], ['fig.png', 'A > B'])
         self.assertEqual(dict(cell_image[0][2])['width'], '3cm')
         self.assertEqual(len(list(nodes(tree, 'Code'))), 1)

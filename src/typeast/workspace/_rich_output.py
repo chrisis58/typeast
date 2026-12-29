@@ -81,11 +81,13 @@ def print_workspace(console, result):
         console.print(Text('  typeast inspect renderer reading-note', style=ACCENT))
         console.print(Text('  python -m unittest discover -s tests -v', style=ACCENT))
     if result['entry']:
-        console.print(Text('  typeast check manuscript/main.md\n  typeast publish manuscript/main.md', style=ACCENT))
+        console.print(Text('  Choose a build command', style='dim'))
+        for command in ('parse', 'render', 'publish'):
+            console.print(Text(f'  typeast {command} manuscript/main.md', style=ACCENT))
 
 
-def print_check(console, result):
-    _success(console, 'Template check passed', result['source'])
+def print_parse(console, result):
+    _success(console, 'Template parsed', result['source'])
     console.print(Text(f"  Through post-parse  /  profile {result['profile'] or 'default'}", style='dim'))
 
 

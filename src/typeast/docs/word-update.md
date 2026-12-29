@@ -11,7 +11,7 @@ build:
 
 Run `typeast publish entry.md` to update fields and save the results. To keep existing steps, add the hook with `pre-publish-append`. Check whether a layout hook already updates fields to avoid running the same work twice.
 
-Both `check` and `render` skip the pre-publication queue.
+`parse` and `render` validate the configured hook names at LOAD. Only `publish` runs `word-update`.
 
 For a custom layout callback, use `from typeast.workspace import AppliedWordLayout`. Return `AppliedWordLayout(data)` after an in-place edit to the live document. The bytes mirror that edit for the next layout scan.
 

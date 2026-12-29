@@ -1,4 +1,4 @@
-"""Template preflight shares build configuration without generating output."""
+"""The PARSE endpoint shares build configuration without generating output."""
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
@@ -8,13 +8,12 @@ import unittest
 from unittest.mock import patch
 
 from typeast.builtins import assemble
-from typeast import parser
-from typeast import hook, renderer
+from typeast import hook, parser, renderer, workspace
 from typeast.workspace.cli import main
-from typeast.workspace import check
+from typeast.workspace import parse
 
 
-class CheckCommandTests(unittest.TestCase):
+class ParseCommandTests(unittest.TestCase):
     def setUp(self):
         workspace = TemporaryDirectory()
         self.addCleanup(workspace.cleanup)
@@ -26,7 +25,22 @@ class CheckCommandTests(unittest.TestCase):
         path.write_text(content, encoding='utf-8')
         return path
 
-    def test_check_uses_profile_plugins_includes_and_dynamic_children(self):
+    def test_parse_replaces_the_old_command_and_workspace_entry(self):
+        self.assertIs(workspace.parse, parse)
+        self.assertIn('parse', workspace.__all__)
+        self.assertNotIn('check', workspace.__all__)
+        self.assertFalse(hasattr(workspace, 'check'))
+        self.assertFalse(hasattr(workspace.WorkspaceEngine, 'check_assembly'))
+        with redirect_stderr(StringIO()), self.assertRaises(SystemExit) as caught:
+            main(['check', 'entry.md'])
+        self.assertEqual(caught.exception.code, 2)
+        with redirect_stdout(StringIO()) as output, self.assertRaises(SystemExit) as help_exit:
+            main(['parse', '--help'])
+        self.assertEqual(help_exit.exception.code, 0)
+        self.assertIn('post-parse', output.getvalue())
+        self.assertIn('pre-render', output.getvalue())
+
+    def test_parse_uses_profile_plugins_includes_and_dynamic_children(self):
         config = self.write('custom.toml', '[tool.typeast]\n'
                                            'source-root = "."\n'
                                            'plugins = [{ factory = "sample::plugin" }]\n')
@@ -48,15 +62,15 @@ class CheckCommandTests(unittest.TestCase):
 
         @hook.pre_render('render-step')
         def render_step(ctx):
-            self.fail('Check must not run render preparation')
+            self.fail('Parse must not run render preparation')
 
         @renderer.transform('.custom', name='custom', when='leave')
         def custom(ctx):
-            self.fail('Check must not render leaf parts')
+            self.fail('Parse must not render leaf parts')
 
         @hook.pre_publish('word-step', requires_word=True)
         def word_step(ctx):
-            self.fail('Check must not execute Word steps')
+            self.fail('Parse must not execute Word steps')
 
         def install(engine):
             engine.register(children, ast_step, render_step, custom, word_step)
@@ -66,11 +80,11 @@ class CheckCommandTests(unittest.TestCase):
                 patch('typeast.engine.docx_writer._render_docx_from_ast') as render_docx, \
                 patch('typeast.builtins.hooks.git_review.default_base') as git, \
                 patch('typeast.workspace.word.update_with_word') as word, redirect_stdout(StringIO()) as stdout:
-            main(['check', str(root), '--profile', 'preview', '--config', str(config)])
+            main(['parse', str(root), '--profile', 'preview', '--config', str(config)])
         loader.assert_called_once_with('sample::plugin')
         self.assertEqual(expanded, [root])
         self.assertEqual(parsed, ['Para'])
-        self.assertIn('Template check passed', stdout.getvalue())
+        self.assertIn('Template parsed', stdout.getvalue())
         render_docx.assert_not_called()
         git.assert_not_called()
         word.assert_not_called()
@@ -103,11 +117,11 @@ class CheckCommandTests(unittest.TestCase):
                 else:
                     self.write('child.md', nested)
                 with self.assertRaisesRegex(ValueError, error):
-                    check(root)
+                    parse(root)
 
     def test_invalid_profile_exits_with_diagnostic(self):
         root = self.write('entry.md', 'Text')
         with redirect_stderr(StringIO()) as stderr, self.assertRaises(SystemExit) as error:
-            main(['check', str(root), '--profile', 'missing'])
+            main(['parse', str(root), '--profile', 'missing'])
         self.assertEqual(error.exception.code, 1)
         self.assertIn("unknown build profile 'missing'", stderr.getvalue())

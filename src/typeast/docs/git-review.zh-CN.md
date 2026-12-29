@@ -25,7 +25,7 @@ typeast inspect hooks git-review --json
 
 `--diff-base` 和 `--diff-deletions` 由 Hook 自行声明，分别设置本次构建的 `params.hook.git-review.base` 与 `params.hook.git-review.deletions`。省略 `base` 时自动查找 HEAD。显式指定的版本必须能解析到提交。在 YAML 中给形似数字的提交哈希加引号。传入审阅参数不会把 Hook 加入队列。
 
-独立的 `git` 输入提供器打开目标版本。`check`、`render` 和 `inspect pipeline` 也支持 `--input git:HEAD`。如果只需发布该版本的内容，可同时传入 `--skip-hook git-review`。输出保存在当前工作区。上面比较两次提交的命令也可以用 Python 表达。
+独立的 `git` 输入提供器打开目标版本。`parse`、`render` 和 `inspect pipeline` 也支持 `--input git:HEAD`。如果只需发布该版本的内容，可同时传入 `--skip-hook git-review`。输出保存在当前工作区。上面比较两次提交的命令也可以用 Python 表达。
 
 ```python
 from typeast.workspace import publish
@@ -54,7 +54,7 @@ print(counts["changed_paragraphs"])
 可以在当前工作区单独检查出错的版本。
 
 ```sh
-typeast check layout.md --input git:HEAD~1 --json
+typeast parse layout.md --input git:HEAD~1 --json
 typeast inspect pipeline layout.md --input git:HEAD~1 --final --json
 ```
 

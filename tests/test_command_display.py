@@ -60,9 +60,9 @@ class CommandDisplayTests(unittest.TestCase):
         return patch('typeast.workspace.pipeline.load_callable', return_value=lambda *_: installed)
 
     def test_auto_uses_the_destination_of_each_message(self):
-        args = ('check', self.source)
+        args = ('parse', self.source)
         plain, errors = self.run_cli(*args, err=Terminal)
-        self.assertEqual(plain, f'Template check passed: {self.source}\n')
+        self.assertEqual(plain, f'Template parsed: {self.source}\n')
         self.assertEqual(errors, '')
         rich, _ = self.run_cli(*args, out=Terminal)
         self.assertIn('Through post-parse', rich)
@@ -182,7 +182,7 @@ class CommandDisplayTests(unittest.TestCase):
     def test_json_wins_without_changing_schema_or_reading_a_console(self):
         with patch('typeast.workspace.cli.console_for', side_effect=AssertionError):
             for args in [('inspect', '--builtins'), ('inspect', 'pipeline', self.source),
-                         ('check', self.source), ('inspect', 'hooks', 'missing', '--builtins')]:
+                         ('parse', self.source), ('inspect', 'hooks', 'missing', '--builtins')]:
                 with self.subTest(args=args):
                     status = int('missing' in args)
                     actual, err = self.run_cli(*args, '--json', '--format', 'rich',
@@ -201,9 +201,11 @@ class CommandDisplayTests(unittest.TestCase):
     def test_json_argument_errors_report_the_selected_query_and_exit_two(self):
         cases = [
             (['init', '.', '--starter', 'unknown', '--json'], 'init', '--starter'),
-            (['check', '--json'], 'check', 'source'),
-            (['check', self.source, '--set', '--json'], 'check', '--set'),
-            (['check', self.source, '--json', '--unknown'], 'check', '--unknown'),
+            (['parse', '--json'], 'parse', 'source'),
+            (['parse', self.source, '-o', 'out.docx', '--json'], 'parse', '-o'),
+            (['parse', self.source, '--keep-intermediate', '--json'], 'parse', '--keep-intermediate'),
+            (['parse', self.source, '--set', '--json'], 'parse', '--set'),
+            (['parse', self.source, '--json', '--unknown'], 'parse', '--unknown'),
             (['inspect', 'rules', '--json'], 'inspect', 'rules'),
             (['inspect', '--json', 'pipeline'], 'inspect pipeline', 'source'),
             (['inspect', 'pipeline', self.source, '--explain', '--json'], 'inspect pipeline', '--explain'),
@@ -233,18 +235,18 @@ class CommandDisplayTests(unittest.TestCase):
             raise ValueError('Invalid configuration')
 
         with patch('typeast.workspace.inspection.extension_registry', side_effect=broken_plugin) as load:
-            out, err = self.run_cli('check', '--config', self.config, '--help', '--json', status=2)
+            out, err = self.run_cli('parse', '--config', self.config, '--help', '--json', status=2)
             self.assertEqual(err, 'Loading plugin\n')
             diagnostic, = json.loads(out)['diagnostics']
             self.assertEqual(diagnostic['code'], 'invalid_arguments')
             self.assertIn('Invalid configuration', diagnostic['message'])
-            out, err = self.run_cli('check', '--config', '--help', '--json', status=2)
+            out, err = self.run_cli('parse', '--config', '--help', '--json', status=2)
             self.assertEqual(err, '')
             self.assertIn('--config', json.loads(out)['diagnostics'][0]['message'])
             load.assert_called_once()
 
     def test_json_does_not_replace_help_or_change_unrelated_usage_errors(self):
-        for args in (['check', '--json', '--help'], ['inspect', 'renderer', '--help', '--json']):
+        for args in (['parse', '--json', '--help'], ['inspect', 'renderer', '--help', '--json']):
             with self.subTest(args=args):
                 with redirect_stdout(StringIO()) as out, redirect_stderr(StringIO()) as err:
                     with self.assertRaises(SystemExit) as shown:
@@ -253,7 +255,7 @@ class CommandDisplayTests(unittest.TestCase):
                 self.assertIn('usage:', out.getvalue())
                 self.assertEqual(err.getvalue(), '')
         for args in (['init', '--starter', 'invalid'], ['inspect', 'pipeline'],
-                     ['check', '--format', 'bad', '--', '--json'],
+                     ['parse', '--format', 'bad', '--', '--json'],
                      ['clean', '--json'], ['publish', '--json'], ['render', '--json']):
             with self.subTest(args=args):
                 out, err = self.run_cli(*args, status=2)
@@ -262,18 +264,18 @@ class CommandDisplayTests(unittest.TestCase):
 
     def test_diagnostic_fields_cycles_and_plain_errors(self):
         self.source.write_text('---\nparser: not-a-parser\n---\nExample', encoding='utf-8')
-        out, err = self.run_cli('check', self.source, err=Terminal, status=1)
+        out, err = self.run_cli('parse', self.source, err=Terminal, status=1)
         self.assertEqual(out, '')
-        for part in ('Check failed', 'unknown_parser', 'Source', 'Field', 'Hint', 'not-a-parser'):
+        for part in ('Parse failed', 'unknown_parser', 'Source', 'Field', 'Hint', 'not-a-parser'):
             self.assertIn(part, err)
         self.source.write_text('[Again](report.md){.compose}', encoding='utf-8')
         _, err = self.run_cli('inspect', 'pipeline', self.source, '--format', 'rich', status=1)
         for part in ('Inspect failed', 'template_cycle', 'Circular template reference', 'Hint'):
             self.assertIn(part, err)
         self.assertGreaterEqual(err.count('report.md'), 2)
-        _, err = self.run_cli('check', self.source, '--format', 'plain', err=Terminal, status=1)
+        _, err = self.run_cli('parse', self.source, '--format', 'plain', err=Terminal, status=1)
         self.assertTrue(err.startswith('Error: '))
-        self.assertNotIn('Check failed', err)
+        self.assertNotIn('Parse failed', err)
 
     def test_document_commands_resolve_an_explicit_path_from_a_subdirectory(self):
         self.config.write_text('[tool.typeast]\nsource-root = "pages"\n',
@@ -288,7 +290,7 @@ class CommandDisplayTests(unittest.TestCase):
         self.addCleanup(os.chdir, Path.cwd())
         os.chdir(folder)
         relative = Path('../pages/start.md')
-        for args in (('check',), ('inspect', 'pipeline')):
+        for args in (('parse',), ('inspect', 'pipeline')):
             out, _ = self.run_cli(*args, relative, '--json')
             self.assertEqual(json.loads(out)['source'], str(entry))
         for command in ('render', 'publish'):
@@ -309,7 +311,7 @@ class CommandDisplayTests(unittest.TestCase):
         self.config.write_text('[tool.typeast]\nentry = "report.md"\n', encoding='utf-8')
         self.addCleanup(os.chdir, Path.cwd())
         os.chdir(self.root)
-        for args in (('check',), ('inspect', 'pipeline'), ('render',), ('publish',)):
+        for args in (('parse',), ('inspect', 'pipeline'), ('render',), ('publish',)):
             for options in ((), ('--config', self.config)):
                 with self.subTest(command=args, options=options):
                     out, err = self.run_cli(*args, *options, status=2)
@@ -323,7 +325,8 @@ class CommandDisplayTests(unittest.TestCase):
         self.assertEqual(err, '')
         for part in ('Workspace created', 'book-club', 'pyproject.toml', '[tool.typeast]', 'manuscript/', 'defaults.yml',
                      'src/', 'typeast_book_club_plugin/', 'renderer.py', 'AGENTS.md', 'tests/', 'test_plugin.py',
-                     'typeast check manuscript/main.md', 'typeast publish manuscript/main.md'):
+                     'typeast parse manuscript/main.md', 'typeast render manuscript/main.md',
+                     'typeast publish manuscript/main.md'):
             self.assertIn(part, out)
         _, err = self.run_cli(*args, '--format', 'rich', status=1)
         self.assertIn('output_exists', err)

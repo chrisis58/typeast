@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from docx import Document
+from typeast import DiagnosticError
 from typeast.workspace import publish
 
 
@@ -38,10 +39,10 @@ class LocalPluginTests(unittest.TestCase):
             self.assertEqual(doc.sections[0].header.paragraphs[0].text,
                              "{% if cookiecutter.language == 'zh-CN' %}读书会{% else %}Book club{% endif %}")
             self.assertEqual(doc.paragraphs[1].paragraph_format.left_indent.pt, 12)
-            output = publish(entry, overrides={"params": {"transform": {"reading-note": {"label": "Default"}}}})
+            output = publish(entry, overrides={"params": {"transform": {"reading-note": {"label": 42}}}})
             doc = Document(output)
             labels = [p.text for p in doc.paragraphs if p.style.name == "Reading Note Label"]
-            self.assertEqual(labels, ["Default", "Check"])
+            self.assertEqual(labels, ["42", "Check"])
             report = json.loads(output.with_suffix(".build.json").read_bytes())
             self.assertEqual(report["schema_version"], 1)
             self.assertTrue(report["typeast_version"])
@@ -51,6 +52,11 @@ class LocalPluginTests(unittest.TestCase):
                               if r["identifier"] == "transform::reading-note"], [1, 1])
             self.assertEqual([r["identifier"] for r in calls["write"]], ["write::note-body"] * 2)
             self.assertTrue(any("layout::reading-header" in scope for scope in calls["layout"]))
+            for invalid in ("   ", False):
+                with self.subTest(label=invalid), self.assertRaisesRegex(
+                    DiagnosticError, r"reading-note\.label must be nonempty text"
+                ):
+                    publish(entry, overrides={"params": {"transform": {"reading-note": {"label": invalid}}}})
 
 
 if __name__ == "__main__":

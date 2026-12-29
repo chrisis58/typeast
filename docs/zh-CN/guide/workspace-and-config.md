@@ -14,7 +14,7 @@ Typeast 将排版样式、构建队列与章节正文彻底分离：在根目录
 
 三种模板都会生成 `pyproject.toml`、`.gitignore`、双语 README 以及分目录的 `AGENTS.md`（加 `--lang zh-CN` 生成中文示例）。`--starter` 只决定初始文件，不会写入配置，原稿工作区随时可以[新增本地插件](#local-plugins)。
 
-三种模板新建的 `pyproject.toml` 都声明 `typeast>=0.2.0a7.dev0,<0.3`。插件和组合工作区通过 `renderer` [声明选择器规则](../reference/python-api#decorators)。已有项目运行 `init .` 会保留原来的依赖声明，请先核对 Typeast 版本。
+三种模板新建的 `pyproject.toml` 都声明 `typeast>=0.2.0a8.dev0,<0.3`。插件和组合工作区通过 `renderer` [声明选择器规则](../reference/python-api#decorators)，用 [`toolkit.text`](../reference/python-api#toolkit) 校验提示标签。已有项目运行 `init .` 会保留原来的依赖声明，请先核对 Typeast 版本。
 
 - **原稿 / 组合工作区**：运行 `typeast publish manuscript/main.md`。
 - **独立插件**：不生成原稿目录，用以下命令检查注册并运行隔离测试：
@@ -48,17 +48,17 @@ my-project/
 ::: code-group
 
 ```sh [uv]
-uv add "typeast>=0.2.0a7.dev0,<0.3"
+uv add "typeast>=0.2.0a8.dev0,<0.3"
 uv run typeast init . --lang zh-CN
 ```
 
 ```sh [Poetry 2]
-poetry add "typeast>=0.2.0a7.dev0,<0.3" --allow-prereleases
+poetry add "typeast>=0.2.0a8.dev0,<0.3" --allow-prereleases
 poetry run typeast init . --lang zh-CN
 ```
 
 ```sh [Conda / venv]
-python -m pip install --pre "typeast>=0.2.0a7.dev0,<0.3"
+python -m pip install --pre "typeast>=0.2.0a8.dev0,<0.3"
 typeast init . --lang zh-CN
 ```
 
@@ -71,7 +71,7 @@ typeast init . --lang zh-CN
 | 环境 | 安装依赖 | 发布 |
 | --- | --- | --- |
 | uv | 已有 `uv.lock` 用 `uv sync --locked`，否则用 `uv sync` | `uv run typeast publish manuscript/main.md` |
-| Conda / venv | 原稿用 `python -m pip install --pre "typeast>=0.2.0a7.dev0,<0.3"`；带本地插件用 `pip install -e .` | `typeast publish manuscript/main.md` |
+| Conda / venv | 原稿用 `python -m pip install --pre "typeast>=0.2.0a8.dev0,<0.3"`；带本地插件用 `pip install -e .` | `typeast publish manuscript/main.md` |
 | Poetry 2 | `poetry install --no-root` | `poetry run typeast publish manuscript/main.md` |
 
 ## `pyproject.toml` 中的 `[tool.typeast]`

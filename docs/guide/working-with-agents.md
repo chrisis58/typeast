@@ -5,7 +5,7 @@ description: How authors collaborate with AI coding agents in Typeast, plus a de
 
 # Working with AI Agents
 
-Typeast is **Agent Native** by design: manuscripts live in plain Markdown, formatting lives in declarative YAML, preflight and build inspection speak JSON, and authors can review agent edits either in Git or directly inside Word using [`git-review`](/builtins/git-review).
+Typeast is **Agent Native** by design. Manuscripts live in Markdown and formatting lives in declarative YAML. Both `parse` and `inspect` support JSON. Authors can review agent edits in Git or directly in Word using [`git-review`](/builtins/git-review).
 
 ## For authors: setting up collaboration
 
@@ -17,7 +17,7 @@ Typeast is **Agent Native** by design: manuscripts live in plain Markdown, forma
 | `manuscript/AGENTS.md` | Writing style, terminology, chapter organization, citation conventions, and facts agents must not alter |
 | `src/AGENTS.md` | Plugin architecture, `params`/`provide` conventions, preset packaging, and isolated test commands |
 
-Keep editorial authority with the author: let agents draft, reorganize, fix syntax/layout errors, and run `check` or `publish`, then review the final diff in Git or as Word comments/strikethroughs via `git-review`.
+Agents can draft, reorganize chapters, fix syntax or layout and run the build through the phase they need. Authors decide which changes to keep by reviewing the diff in Git or the Word annotations from `git-review`.
 
 ---
 
@@ -45,7 +45,7 @@ Use the workspace's configured runner: prefix with `uv run` for uv projects, `po
 
 ### 2. Command selection & non-interactive flags
 
-Every document command (`inspect pipeline`, `check`, `render`, `publish`) requires an explicit Markdown template path (omitting it exits with code `2`).
+Every document command (`inspect pipeline`, `parse`, `render`, `publish`) requires an explicit Markdown template path (omitting it exits with code `2`).
 
 | Task | Recommended command | Notes |
 | --- | --- | --- |
@@ -53,17 +53,17 @@ Every document command (`inspect pipeline`, `check`, `render`, `publish`) requir
 | Read exact extension help | `typeast inspect <kind> <name> --json` | Returns `detail.documentation`, `detail.cli`, `detail.styles` |
 | Inspect effective queues & rules | `typeast inspect pipeline <entry.md> --explain "Table" --json` | Shows `queues`, `parts`, `rules`, `explain`, `requires_word` after `post-parse` |
 | Trace final matches | `typeast inspect pipeline <entry.md> --final --explain "Table" --json` | Runs AST callbacks, which can have side effects. Compare `explain_post_parse` and `explain`. |
-| Fast preflight validation | `typeast check <entry.md> --json` | Checks the AST and rule plan without running rule callbacks |
+| Parse an edit | `typeast parse <entry.md> --json` | Runs through `post-parse` and checks AST structure and source parameters |
 | Fast DOCX render (no publish hooks) | `typeast render <entry.md> -o <new.docx> --progress plain` | Runs through `post-render`; target path must not exist yet |
 | Draft publication (skip Word/diff) | `typeast publish <entry.md> --profile draft --progress plain` | Use when workspace defines a `draft` profile |
 | Full publication | `typeast publish <entry.md> --progress plain` | Writes DOCX + `.build.json`; use `--skip-hook git-review` for a clean copy |
 | Preview cleanup | `typeast clean --dry-run` | Always preview before `typeast clean` |
 
-For a local edit, [check](../reference/cli#preflight) the chapter if it is a valid entry. Check the full entry when shared defaults, composition or cross-chapter references change. Use the same profile and overrides as the intended build. Run `--final` when the changed logic runs in Transform or `defer`.
+For a local edit, [parse](../reference/cli#parse) the chapter if it is a valid entry. Parse the full entry when shared defaults, composition or cross-chapter references change. Use the intended profile and overrides. Inspect rule matches with `inspect pipeline` and add `--final` for Transform or `defer` changes. If you need a DOCX, run `render` or `publish` directly. Each already includes PARSE.
 
 **Streams and exit codes:**
 
-- With `--json`, read one UTF-8 JSON object from stdout for `init`, `inspect` and `check` on exit codes `0`, `1` and `2`. The `schema_version` is `2`. Plugin output and warnings go to stderr.
+- With `--json`, read one UTF-8 JSON object from stdout for `init`, `inspect` and `parse` on exit codes `0`, `1` and `2`. The `schema_version` is `2`. Plugin output and warnings go to stderr.
 - Exit code `0` means success. On `1`, read `diagnostics` to investigate the failure or lookup miss. On `2`, follow the `invalid_arguments` hint and correct the command before changing the manuscript or configuration.
 - Match Renderers by their full `identifier`, such as `write::table-header`. A [build report](../reference/build-report) has its own `schema_version: 1` and records the installed `typeast_version`.
 - For `render` and `publish`: progress and warnings go to stderr; when stdout is redirected or `--progress plain` / `--quiet` is used, stdout prints `DOCX: <path>` on success.
@@ -72,7 +72,7 @@ For a local edit, [check](../reference/cli#preflight) the chapter if it is a val
 
 #### Structured errors (`--json` and `DiagnosticError`)
 
-When `check --json` or `inspect pipeline --json` returns `"ok": false`, read `diagnostics[]`:
+When `parse --json` or `inspect pipeline --json` returns `"ok": false`, read `diagnostics[]`:
 
 - **`code`**: stable machine-readable error class (see [Diagnostic codes](../reference/build-report#diagnostic-codes)).
 - Use `stage` and `extension` to locate failures in a parser, rule, hook, input provider, parameter check or deferred callback.
@@ -115,11 +115,11 @@ Typeast enforces the principle that **authors are responsible for their content*
 
 When building or modifying plugins under `src/`:
 
-- Import `renderer` and `hook` from `typeast`. Use the [decorator reference](../reference/python-api#decorators) to choose a selector rule or a queued hook.
+- Import `renderer`, `hook` and [`toolkit`](../reference/python-api#toolkit) from `typeast`. Use the [decorator reference](../reference/python-api#decorators) to choose a selector rule or a queued hook.
 
 - **Local loading**. Declare plugins under `[[tool.typeast.plugins]]`. Use relative imports such as `from .renderer import add_label` and register callbacks in `Plugin.install(engine)`.
 - **Metadata API**: Read ordinary fields via `ctx.meta.get(...)`, private options via `ctx.meta.param(...)`, and inherited values via `ctx.meta.inject(..., default=...)`. Declare typed CLI flags via `CliOption` on decorators and validate domain constraints for YAML/Python inputs too.
-- In `post-parse` and `pre-render`, use `ctx.select(...)`, edit `ctx.ast` in place and return `None`. Resolve assets with `resource_path(__file__, ...)` or `resource_path(ctx.path, ...)`. Encode generated `Image` targets with `image_target(path)`. A read-only hook must preserve `ctx.data`.
+- In `post-parse` and `pre-render`, use `ctx.select(...)`, edit `ctx.ast` in place and return `None`. Resolve assets with `toolkit.resource_path(__file__, ...)` or `toolkit.resource_path(ctx.path, ...)`. Encode generated `Image` targets with `toolkit.image_target(path)`. A read-only hook must preserve `ctx.data`.
 - **Packaging**: Include `presets/**/*.yml`, `docs/*.md`, and `assets/*` in `[tool.setuptools.package-data]`. Provide bilingual help (`topic.md` + `topic.zh-CN.md`) with `docs="pkg::docs/topic.md"`.
 - **Isolated testing**: Write `unittest` tests using `TemporaryDirectory()` and synthetic fixtures (never real author manuscripts). Before distributing a plugin, build a wheel (`uv build --wheel`), install it in a clean environment, and verify both `typeast inspect <kind> <name> --json` and `include: <pkg>::presets/...`.
 

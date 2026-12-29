@@ -11,7 +11,7 @@ from zipfile import ZipFile
 from docx import Document
 from docx.oxml.ns import qn
 from typeast import StyleSet, StyleSpec, render_docx, renderer
-from typeast.workspace import check, configure_pandoc, inspect_pipeline, publish, render, render_bytes, WorkspaceEngine
+from typeast.workspace import parse, configure_pandoc, inspect_pipeline, publish, render, render_bytes, WorkspaceEngine
 from typeast.workspace.config import find_root
 
 
@@ -37,7 +37,7 @@ class ConfigurableWorkspaceTests(unittest.TestCase):
     def test_document_api_requires_a_template_even_with_config(self):
         config = self.write('custom.toml', '[tool.typeast]\nentry = "pages/draft.md"\n')
         self.write('pages/draft.md', 'Draft\n')
-        for command in (check, inspect_pipeline, render_bytes, render, publish):
+        for command in (parse, inspect_pipeline, render_bytes, render, publish):
             with self.subTest(command=command.__name__), self.assertRaisesRegex(TypeError, 'source'):
                 command(config=config)
         self.assertFalse((self.root / 'output').exists())
@@ -46,7 +46,7 @@ class ConfigurableWorkspaceTests(unittest.TestCase):
         config = self.write('custom.toml', '[tool.typeast]\nsource-root = "pages"\noutput-dir = "results"\n')
         self.write('pages/pyproject.toml', '[tool.typeast]\nsource-root = "different"\n')
         entry = self.write('pages/draft.md', 'Draft\n')
-        self.assertEqual(check(entry, config=config), entry)
+        self.assertEqual(parse(entry, config=config), entry)
         self.assertEqual(inspect_pipeline(entry, config=config)['source'], str(entry))
         self.assertEqual(Document(BytesIO(render_bytes(entry, config=config))).paragraphs[0].text, 'Draft')
         self.assertEqual(render(entry, config=config), self.root / 'results/intermediate/draft.docx')

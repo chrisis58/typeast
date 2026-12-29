@@ -40,7 +40,7 @@ uvx typeast init . --lang zh-CN
 uv run typeast publish manuscript/main.md
 ```
 
-打开 `output/main.docx` 查看成品。修改 `manuscript/chapters/overview.md` 后，重新运行第二条命令即可更新文档。
+打开 `output/main.docx` 查看成品。修改 `manuscript/chapters/overview.md` 后，重新运行第二条命令即可更新文档。也可以把 `publish` 换成 `parse` 或 `render`，让同一次构建止于解析或生成中间 DOCX。
 
 [Conda、venv 和 Poetry 用法](https://chrisis58.github.io/typeast/zh-CN/guide/getting-started) · [选择工作区模板](https://chrisis58.github.io/typeast/zh-CN/guide/workspace-and-config#starters)
 
@@ -62,7 +62,7 @@ uv run typeast publish manuscript/main.md
 
 [愿景与设计原则](https://chrisis58.github.io/typeast/zh-CN/guide/what-is-typeast#design-principles) · [组合章节](https://chrisis58.github.io/typeast/zh-CN/guide/writing-and-composition) · [复用 YAML 预设](https://chrisis58.github.io/typeast/zh-CN/guide/workspace-and-config#package-presets) · [开发插件](https://chrisis58.github.io/typeast/zh-CN/extending/plugin-tutorial) · [参与贡献](CONTRIBUTING.zh-CN.md)
 
-**Agent Native** — 查阅 [AI Agent 协作指南](https://chrisis58.github.io/typeast/zh-CN/guide/working-with-agents)、[文档索引](https://chrisis58.github.io/typeast/zh-CN/llms.txt)或[完整文档](https://chrisis58.github.io/typeast/zh-CN/llms-full.txt)，运行 `typeast check manuscript/main.md --json` 检查原稿。作者可以[在 Word 中审阅改动](https://chrisis58.github.io/typeast/zh-CN/builtins/git-review)。
+**Agent Native** — 查阅 [AI Agent 协作指南](https://chrisis58.github.io/typeast/zh-CN/guide/working-with-agents)、[文档索引](https://chrisis58.github.io/typeast/zh-CN/llms.txt)或[完整文档](https://chrisis58.github.io/typeast/zh-CN/llms-full.txt)，运行 `typeast parse manuscript/main.md --json` 检查原稿。作者可以[在 Word 中审阅改动](https://chrisis58.github.io/typeast/zh-CN/builtins/git-review)。
 
 ## 许可证
 

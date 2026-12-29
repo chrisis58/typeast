@@ -33,7 +33,7 @@ Typeast 尤其适合**学位论文与研究报告**、**技术规格书**、**�
 
 ### 公开 API 与依赖方向 {#public-api}
 
-1. **统一公开入口**。从 `typeast` 导入 `renderer` 和 `hook`，分别声明选择器规则和生命周期回调。上下文类型和通用辅助函数也从根包导入。内置扩展和工作区分别有[专用入口](../reference/python-api#public-imports)。
+1. **统一公开入口**。从 `typeast` 导入 `renderer` 和 `hook`，分别声明选择器规则和生命周期回调。上下文类型和通用辅助对象 [`toolkit`](../reference/python-api#toolkit) 也从根包导入。内置扩展和工作区分别有[专用入口](../reference/python-api#public-imports)。
 2. **保持核心独立**。自定义解析器可以在空的 `RenderPipeline` 上运行，无需加载内置扩展或工作区。
 3. **由调用方选择默认配置**。`RenderEngine` 负责装配默认扩展。核心管线只执行收到的配置，尊重调用方显式选择的解析器和规则。
 4. **每个接口只推荐一条导入路径**。内部实现移动时，插件仍可沿用公开路径。示例、离线帮助和工作区模板使用同一种写法。
@@ -50,9 +50,15 @@ Typeast 尤其适合**学位论文与研究报告**、**技术规格书**、**�
 
 插件自行定义参数含义和业务约束。题注间距取值无效时，排版插件可以采用默认值、发出警告或报错。遇到缺失的文献时，引用插件也可以按项目要求处理。让使用参数的规则决定如何应对异常。
 
+### 单一构建生命周期 {#single-build-lifecycle}
+
+构建沿 `INIT → LOAD → PARSE → RENDER → PUBLISH` 依次执行。命令决定在哪个阶段结束。在输入、profile 和覆盖参数相同时，`parse`、`render` 和 `publish` 在共同经过的阶段执行相同的步骤。每次调用都从 `INIT` 开始。同一次构建直接把内存中的结果交给下一阶段，前面的阶段只执行一次。
+
+在具备所需信息时校验当前阶段的结果。任一阶段失败，构建立即停止。`inspect pipeline` 等预览按需执行，避免对后续阶段的推测阻断当前构建。
+
 ### 快速反馈（Fast Feedback） {#fast-feedback}
 
-作者和 Agent 应当能在生成 DOCX 之前发现章节链接断裂、配置拼写错误等明显问题。[`typeast check`](../reference/cli#preflight) 复用正常构建的解析和参数校验逻辑，基于解析后的 AST 预检规则。保持这条路径轻量。依赖转换结果、Word 对象或实际分页的检查留给相应阶段。预检通过只表示本次检查范围内未发现错误。
+作者和 Agent 修改章节后，可以用 [`typeast parse`](../reference/cli#parse) 发现组合链接断裂、参数无效和解析错误。命令完成 `post-parse` 和参数校验后就结束，不生成 DOCX。保持这些步骤轻量。规则匹配、Word 原生对象和分页需要在后续阶段检查。解析成功只说明当前阶段及之前的步骤已通过。
 
 ### 引擎维护执行上下文，插件管理数据的生命周期与来源 {#diagnostic-sources}
 
@@ -62,7 +68,7 @@ Typeast 尤其适合**学位论文与研究报告**、**技术规格书**、**�
 
 作者与 AI Agent 应当能从同一份原稿和配置复现构建、追溯每处改动并讨论结果——最终由作者决定保留哪些修改。
 
-作者在 `AGENTS.md` 中约定写作规则并运行 `typeast check manuscript/main.md`；Agent 加上 `--json` 获取结构化诊断；作者在 Git 中查看差异，或[通过 `git-review` 直接在 Word 中审阅](/zh-CN/builtins/git-review)。详见 [AI Agent 协作指南](./working-with-agents)。
+作者在 `AGENTS.md` 中约定写作规则。Agent 可以运行 `typeast parse manuscript/main.md --json` 获取结构化诊断。作者在 Git 中查看差异，或[通过 `git-review` 直接在 Word 中审阅](/zh-CN/builtins/git-review)。详见 [AI Agent 协作指南](./working-with-agents)。
 
 ## 工作区一览
 
@@ -97,12 +103,12 @@ build:
 [研究方法](chapters/methods.md){.compose}
 ```
 
-在工作区根目录，一条命令即可完成预检、草稿预览或正式发布：
+在工作区根目录，根据需要选择一条命令即可。
 
 ```sh
-typeast check manuscript/main.md                      # 预检组合链接、规则与队列
-typeast publish manuscript/main.md --profile draft    # 快速草稿（跳过 Word 与 Git 差异）
-typeast publish manuscript/main.md                    # 完整发布并生成 .build.json 报告
+typeast parse manuscript/main.md      # 组装 AST 并校验参数
+typeast render manuscript/main.md     # 将中间 DOCX 写入未占用的路径
+typeast publish manuscript/main.md    # 发布 DOCX 和 .build.json 报告
 ```
 
 ## 下一步

@@ -6,6 +6,8 @@
 这是一个可复用的 Typeast 插件包。它提供三条阅读规则。在 [renderer.py](src/{{ cookiecutter.__module }}/renderer.py) 中修改提示样式，在 [__init__.py](src/{{ cookiecutter.__module }}/__init__.py) 中注册扩展。测试使用临时原稿。
 {% else -%}
 在 [manuscript/chapters](manuscript/chapters/) 编写章节，在 [main.md](manuscript/main.md) 中安排顺序，在 [defaults.yml](manuscript/defaults.yml) 中调整共享样式。示例无需桌面 Word。
+
+每次构建选择一条命令即可。`parse` 执行至 `post-parse` 并校验来源参数，不写出文件。`render` 在 `post-render` 后写出中间 DOCX。`publish` 执行至 `post-publish`，发布最终 DOCX 和报告。每条命令都包含前面的阶段。默认中间稿路径 `output/intermediate/main.docx` 必须尚不存在。要保留已有草稿，可用 `-o` 指定新路径。
 {% endif %}
 {% if cookiecutter.starter != 'manuscript' -%}
 `transform::reading-note` 添加标签，`write::note-body` 缩进正文段落，`layout::reading-header` 设置 `.reading-page` 的页眉。阅读预设会为入口添加这个类名。
@@ -16,7 +18,7 @@
 
 请使用 Python 3.10+ 和 `{{ cookiecutter._typeast_requirement }}`。在已有 Python 项目中运行 `init .` 会保留原有依赖，请核对版本。选择一种环境，在项目根目录运行对应命令。
 
-脚本可为 `init`、`check` 或 `inspect` 添加 `--json`。即使命令失败，也可以从 stdout 读取单个 JSON 对象。退出码为 `2` 且诊断码为 `invalid_arguments` 时，先修正命令行参数。
+脚本可为 `init`、`parse` 或 `inspect` 添加 `--json`。即使命令失败，也可以从 stdout 读取单个 JSON 对象。退出码为 `2` 且诊断码为 `invalid_arguments` 时，先修正命令行参数。
 
 ### uv（推荐）
 
@@ -26,7 +28,8 @@ uv run typeast inspect renderer transform::reading-note
 uv run python -m unittest discover -s tests -v
 {% endif -%}
 {% if cookiecutter.starter != 'plugin' -%}
-uv run typeast check manuscript/main.md
+uv run typeast parse manuscript/main.md
+uv run typeast render manuscript/main.md
 uv run typeast publish manuscript/main.md
 {% endif -%}
 ```
@@ -43,7 +46,8 @@ typeast inspect renderer transform::reading-note
 python -m unittest discover -s tests -v
 {% endif -%}
 {% if cookiecutter.starter != 'plugin' -%}
-typeast check manuscript/main.md
+typeast parse manuscript/main.md
+typeast render manuscript/main.md
 typeast publish manuscript/main.md
 {% endif -%}
 ```
@@ -57,7 +61,8 @@ poetry run typeast inspect renderer transform::reading-note
 poetry run python -m unittest discover -s tests -v
 {% endif -%}
 {% if cookiecutter.starter != 'plugin' -%}
-poetry run typeast check manuscript/main.md
+poetry run typeast parse manuscript/main.md
+poetry run typeast render manuscript/main.md
 poetry run typeast publish manuscript/main.md
 {% endif -%}
 ```
@@ -80,9 +85,11 @@ poetry run typeast publish manuscript/main.md
 {% if cookiecutter.starter != 'manuscript' %}
 ## Python 导入路径
 
-从 `typeast` 导入 `renderer`。示例用 `@renderer.transform` 添加标签，用 `@renderer.write` 设置段落缩进，用 `@renderer.layout` 配置页眉。要处理整份 DOCX，可从同一个包导入 `hook`，用 `@hook.post_render` 声明回调。
+用 `from typeast import hook, renderer, toolkit` 导入装饰器和辅助工具。示例用 `@renderer.transform` 添加标签，用 `@renderer.write` 设置段落缩进，用 `@renderer.layout` 配置页眉。要处理整份 DOCX，用 `@hook.post_render` 声明回调。
 
 在 `Plugin.install(engine)` 中向宿主传入的管线注册装饰后的函数。规则由选择器匹配触发。同一阶段内的 `name` 必须唯一，需要相互覆盖的规则使用相同的 `key`。要执行已注册的 Hook，还需在入口或默认配置的 `build.post-render` 里列出它的名称。
+
+提示块规则通过 `ctx.meta.param("label", fallback)` 读取生效的标签，再用 `toolkit.text(..., nonempty=True)` 校验。标签可用文本或数字。空白字符串和布尔值会触发包含 `reading-note.label` 的错误。要提取 Pandoc 节点的文本，使用 `toolkit.plain(node)`。
 
 读取 Markdown 片段时用 `from typeast.builtins import parse_markdown`。调用 Pandoc 处理其他格式时用 `from typeast import pandoc`。[插件测试](tests/test_plugin.py) 用 `from typeast.workspace import publish` 发布临时工作区中的文稿。
 {% endif -%}

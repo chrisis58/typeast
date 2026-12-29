@@ -1,7 +1,7 @@
 """Render a labeled note while preserving the Markdown blocks inside it."""
 
 from typeast import (
-    CliOption, LayoutContext, LayoutTarget, StyleSet, StyleSpec, TransformContext, WriteContext, renderer,
+    CliOption, LayoutContext, LayoutTarget, StyleSet, StyleSpec, TransformContext, WriteContext, renderer, toolkit,
 )
 
 LABEL = StyleSpec(
@@ -18,9 +18,7 @@ NOTE_STYLES = StyleSet("reading.notes", styles=(LABEL,))
 def add_label(ctx: TransformContext) -> None:
     """Use a reading-note Div with an optional text label."""
     fallback = ctx.meta.inject("reading.label", default="{% if cookiecutter.language == 'zh-CN' %}提示{% else %}Note{% endif %}")
-    label = ctx.meta.param("label", fallback)
-    if not isinstance(label, str) or not label.strip():
-        raise ValueError(f"{ctx.path}: reading-note requires a nonempty label")
+    label = toolkit.text(ctx.meta.param("label", fallback), "reading-note.label", nonempty=True)
     title = {"t": "Para", "c": [{"t": "Str", "c": label.strip()}]}
     body = ctx.node["c"][1]
     ctx.report["body_blocks"] = len(body)

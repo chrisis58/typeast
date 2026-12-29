@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from typeast import DiagnosticError, RenderEngine, Template, hook, nodes, pandoc, parser, plain, renderer, to_meta
+from typeast import DiagnosticError, RenderEngine, Template, hook, nodes, pandoc, parser, renderer, toolkit
 from typeast.builtins import assemble, parse_markdown
 from typeast.workspace import WorkspaceEngine, configure_pandoc, inspect_extensions, inspect_pipeline, publish
 
@@ -34,14 +34,14 @@ class ParserTests(unittest.TestCase):
         references = json.loads(result)
         self.assertEqual(references[0]['id'], 'sample')
         tree = parse_markdown('See [@sample].', self.root)
-        tree['meta']['references'] = to_meta(references)
+        tree['meta']['references'] = toolkit.to_meta(references)
         rendered = json.loads(pandoc(('-f', 'json', '-t', 'json', '--citeproc'), str(self.root),
                                      json.dumps(tree).encode('utf8')))
-        self.assertIn('Sample', plain(rendered['blocks'][0]))
-        self.assertIn('2020', plain(rendered['blocks'][0]))
+        self.assertIn('Sample', toolkit.plain(rendered['blocks'][0]))
+        self.assertIn('2020', toolkit.plain(rendered['blocks'][0]))
         bibliography = rendered['blocks'][1]
         self.assertEqual(bibliography['c'][0][0], 'refs')
-        self.assertIn('a sample', plain(bibliography).casefold())
+        self.assertIn('a sample', toolkit.plain(bibliography).casefold())
 
     def test_public_pandoc_fails_on_warnings_unless_requested(self):
         command = ['-f', 'markdown', '-t', 'plain', '--citeproc']
@@ -55,7 +55,7 @@ class ParserTests(unittest.TestCase):
         entry = self.write('entry.md', '# Start\n\n::: {.page-layout .section}\n\n'
                            '[Inner](parts/inner.md){.compose}\n\n:::\n\nEnd')
         blocks = RenderEngine().render(entry)['blocks']
-        self.assertEqual([plain(block) for block in blocks], ['Start', 'Before\nChild\nAfter', 'End'])
+        self.assertEqual([toolkit.plain(block) for block in blocks], ['Start', 'Before\nChild\nAfter', 'End'])
         self.assertEqual(blocks[1]['c'][0][1], ['page-layout', 'section'])
 
     def test_ordinary_links_lists_and_code_are_not_directives(self):
@@ -67,7 +67,7 @@ class ParserTests(unittest.TestCase):
             self.assertEqual([b['t'] for b in blocks[:4]], ['Para', 'BulletList', 'Para', 'CodeBlock'])
             self.assertEqual([url for _, _, (url, _) in nodes(blocks, 'Link')], ['missing.md'] * 2)
             if tail:
-                self.assertEqual(plain(blocks[-1]), 'Included')
+                self.assertEqual(toolkit.plain(blocks[-1]), 'Included')
 
     def test_plain_docs_skip_html_rewrites_but_native_image_options_still_apply(self):
         from typeast.builtins.parsers import markdown_reader as reader
@@ -98,8 +98,8 @@ class ParserTests(unittest.TestCase):
         joint.assert_called_once()
         self.assertEqual(scan.call_count, 2)  # before Transform and on its final output
         self.assertEqual(blocks[0]['t'], 'Header')
-        self.assertEqual(plain(blocks[0]), '文档 1')
-        self.assertEqual(plain(blocks[1:]), 'Body\nBody')
+        self.assertEqual(toolkit.plain(blocks[0]), '文档 1')
+        self.assertEqual(toolkit.plain(blocks[1:]), 'Body\nBody')
 
     def test_literal_compose_uses_one_reader_and_never_loads_code_samples(self):
         from typeast.builtins.parsers import markdown_reader as reader
@@ -110,7 +110,7 @@ class ParserTests(unittest.TestCase):
                 with patch.object(reader, 'run_pandoc', wraps=reader.run_pandoc) as read:
                     tree = RenderEngine().parse(entry)
                 read.assert_called_once()
-                self.assertIn(sample, plain(tree['blocks']))
+                self.assertIn(sample, toolkit.plain(tree['blocks']))
 
     def test_instance_ids_survive_expansion_and_rebind_repeated_anchors(self):
         self.write('leaf.md', '# Title {#title}\n\n[Local](#title)')
@@ -144,7 +144,7 @@ class ParserTests(unittest.TestCase):
         self.write('child.md', 'See[^root].\n\n[Leaf](leaf.md){.compose}\n\n[^child]: Child note.')
         self.write('leaf.md', 'Also[^child].')
         notes = nodes(RenderEngine().parse(src), 'Note')
-        self.assertEqual([plain(item) for item in notes], ['Root note.', 'Child note.'])
+        self.assertEqual([toolkit.plain(item) for item in notes], ['Root note.', 'Child note.'])
         self.write('leaf.md', 'Unused')
         with self.assertRaisesRegex(DiagnosticError, 'not used'):
             RenderEngine().parse(src)
@@ -209,7 +209,7 @@ class ParserTests(unittest.TestCase):
         tree = RenderEngine().render(entry)
         self.assertEqual(tree['blocks'][0]['c'][0], ['', ['book'], []])
         self.assertEqual(tree['blocks'][0]['c'][1][0]['c'][0], ['front', ['part'], []])
-        self.assertEqual(plain(tree['blocks']), 'Body')
+        self.assertEqual(toolkit.plain(tree['blocks']), 'Body')
 
     def test_choice_errors_include_the_template_path(self):
         for field, code in [('parser: missing', 'unknown_parser'), ('parser: []', 'invalid_parser'),
@@ -255,7 +255,7 @@ class ParserTests(unittest.TestCase):
         self.write('leaf.md', 'Body')
         entry = self.write('entry.md', '---\nclasses: [wrapper]\n---\n[L](leaf.md){.compose}')
         container, = RenderEngine(wrapper).render(entry)['blocks']
-        self.assertEqual([plain(b) for b in container['c'][1]], ['Body', 'Tail'])
+        self.assertEqual([toolkit.plain(b) for b in container['c'][1]], ['Body', 'Tail'])
 
     def test_repeated_custom_sources_rebind_links_at_parse_time(self):
         class Plugin:
@@ -324,7 +324,7 @@ class ParserTests(unittest.TestCase):
                           'read-only: false, pre-publish: [close-output]}\n---\nBody')
         engine = WorkspaceEngine(self.root, path, {})
         engine.register(load_only)
-        engine.check_assembly()
+        engine._parse_document(engine.entry)
         self.assertEqual(engine.output_filename, 'desired.docx')
         self.assertFalse(engine.output_read_only)
         self.assertEqual([step.name for step in engine.pre_publish], ['close-output'])
@@ -362,7 +362,7 @@ class ParserTests(unittest.TestCase):
         source = self.write('entry.md', '[First](leaf.md){.compose}\n\n[Second](./leaf.md){.compose}')
         self.write('leaf.md', '---\nparser: collect\nitems: [value]\n---\nBody')
         engine = RenderEngine(collect)
-        self.assertEqual(plain(engine.render(source)['blocks']), 'BodyBody')
+        self.assertEqual(toolkit.plain(engine.render(source)['blocks']), 'BodyBody')
         self.assertEqual(values, ['value', 'value'])
 
     def test_cycle_detected_before_joint_reader_and_generated_templates_are_distinct(self):
@@ -381,7 +381,7 @@ class ParserTests(unittest.TestCase):
             return assemble(ctx, [Template(Path('virtual.md'), {}, text) for text in ('First', 'Second')])
 
         tree = RenderEngine(generated).render(root, overrides={'parser': 'generated'})
-        self.assertEqual(plain(tree['blocks']), 'FirstSecond')
+        self.assertEqual(toolkit.plain(tree['blocks']), 'FirstSecond')
 
     def test_parser_dispatch_checks_cycles_and_resolves_relative_paths(self):
         @parser('delegate')
@@ -392,7 +392,7 @@ class ParserTests(unittest.TestCase):
         self.write('sub/child.md', '---\nparser: delegate\n---\nleaf.md')
         self.write('sub/leaf.md', 'Text')
         engine = RenderEngine(delegate)
-        self.assertEqual(plain(engine.render(entry)['blocks']), 'Text')
+        self.assertEqual(toolkit.plain(engine.render(entry)['blocks']), 'Text')
         self.write('sub/leaf.md', '---\nparser: delegate\n---\n../entry.md')
         with self.assertRaisesRegex(DiagnosticError, 'Circular template reference'):
             engine.render(entry)

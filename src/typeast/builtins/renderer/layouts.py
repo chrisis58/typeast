@@ -1,5 +1,5 @@
 """Running headers and page numbering through ordinary public layout rules."""
-from typeast import DiagnosticError, LayoutTarget, metadata_text, renderer, to_meta
+from typeast import DiagnosticError, LayoutTarget, renderer, toolkit
 from ._pages import (group_layout, header_style_name, numbering, page_number_position, prepare_headers,
                      set_group_header, set_page_numbers, style_existing_header)
 
@@ -10,11 +10,11 @@ def validate_page_defaults(classes, params, path):
         field = 'docx.' + key
         try:
             if key == 'page-numbering':
-                numbering(to_meta(value), field)
+                numbering(toolkit.to_meta(value), field)
             elif key == 'page-number-position':
-                page_number_position(to_meta(value))
+                page_number_position(toolkit.to_meta(value))
             elif key in ('header-style', 'initial-header-style'):
-                header_style_name(to_meta(value), field)
+                header_style_name(toolkit.to_meta(value), field)
         except DiagnosticError:
             raise
         except ValueError as error:
@@ -22,7 +22,7 @@ def validate_page_defaults(classes, params, path):
 
 
 def validate_page(params):
-    group_layout(to_meta({k: v for k, v in params.items() if k in ('header', 'page-numbering')}), 'page-layout')
+    group_layout(toolkit.to_meta({k: v for k, v in params.items() if k in ('header', 'page-numbering')}), 'page-layout')
 
 
 def style_keys(params):
@@ -46,7 +46,7 @@ def page_targets(params):
 def default_styles(params):
     for name in ('header-style', 'initial-header-style'):
         if name in params['docx']:
-            yield metadata_text(params['docx'][name], 'docx.' + name)
+            yield toolkit.text(params['docx'][name], 'docx.' + name)
 
 
 @renderer.layout(':root', name='page-defaults', key='page.defaults', style_keys=default_styles,
@@ -59,7 +59,7 @@ def page_defaults(ctx):
     settings = ctx.state.setdefault('typeast.pages', PageSettings())
     section, index = ctx.section, ctx.section_index
     if ctx.is_first:
-        config = to_meta(ctx.docx)['c']
+        config = toolkit.to_meta(ctx.docx)['c']
         prepare_headers(ctx.document, config)
         if 'page-numbering' in config:
             settings.initial = numbering(config['page-numbering'], 'docx.page-numbering')
@@ -69,7 +69,7 @@ def page_defaults(ctx):
         if 'header-style' in config:
             settings.default_style = header_style_name(config['header-style'], 'docx.header-style')
 
-    local = to_meta(ctx.section_options)['c']
+    local = toolkit.to_meta(ctx.section_options)['c']
     settings.style = (header_style_name(local['header-style'], 'docx.header-style')
                       if 'header-style' in local else None)
     settings.local = (numbering(local['page-numbering'], 'docx.page-numbering')
@@ -105,7 +105,7 @@ def page_layout(ctx):
     missing = object()
     values = {key: value for key in ('header', 'page-numbering')
               if (value := ctx.meta.param(key, ctx.meta.get(key, missing))) is not missing}
-    numbers, header = group_layout(to_meta(values), 'page-layout')
+    numbers, header = group_layout(toolkit.to_meta(values), 'page-layout')
     if header:
         settings.header(ctx, header)
     if numbers:

@@ -22,12 +22,15 @@ header:
 [页面布局规则](layout.zh-CN.md)优先读取节导出的 `header-title`。要让每章有自己的标题，在每章的前置元数据中写入 `classes: [chapter, section]` 和 `title`。[内置 Transform](section.zh-CN.md) 标记逻辑节，下面的规则导出标题。
 
 ```python
-from typeast import TransformContext, renderer
+from typeast import TransformContext, renderer, toolkit
 
 @renderer.transform(".chapter")
 def chapter_title(ctx: TransformContext) -> None:
-    ctx.section.export("header-title", ctx.meta["title"])
+    title = toolkit.text(ctx.meta["title"], "title", nonempty=True)
+    ctx.section.export("header-title", title.strip())
 ```
+
+这里用 `toolkit.text` 校验章节的 `title`，允许文本和数字，拒绝空白字符串和布尔值。若要从 Pandoc 标题中提取文字，可像内置规则那样对标题的行内节点调用 `toolkit.plain`。
 
 在插件的 `install` 中调用 `engine.register(chapter_title)`。同一节重复导出同一个键会报错。原稿语法和多文件组合见 [Composable Markdown 解析器](composable-markdown.zh-CN.md)。
 

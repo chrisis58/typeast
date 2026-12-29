@@ -15,9 +15,10 @@
 5. 原稿能否保留当前规则用不到的类名和属性？
 6. 如果这一步失败，哪条执行契约能保护 AST、Word 对象映射或 DOCX 包的完整性？
 7. 使用参数的插件能否自行决定何时回退、警告或报错？
-8. `typeast check` 能否利用已有参数和解析后的 AST 提前发现错误？能否复用构建中的校验逻辑，避免执行渲染和发布步骤？
+8. `typeast parse` 能否利用已有参数和解析后的 AST 提前发现错误？能否复用构建中的校验逻辑，避免执行渲染和发布步骤？
 9. 引擎能否自动定位失败的规则或延迟回调？插件跨文件汇总数据时，是否将[每项数据的来源](docs/zh-CN/guide/what-is-typeast.md#diagnostic-sources)保留到需要报告错误的时候？
 10. 改动是否符合[公开 API 与依赖方向](docs/zh-CN/guide/what-is-typeast.md#public-api)的四条原则？核对公开入口、核心依赖、默认配置的选择位置，以及是否引入了重复的导入路径。
+11. 改动是否遵循[单一构建生命周期](docs/zh-CN/guide/what-is-typeast.md#single-build-lifecycle)？`parse`、`render` 和 `publish` 是否只执行一次共同经过的阶段，并在各自的终止阶段结束？
 
 ## 使用 uv 本地开发
 
@@ -39,8 +40,9 @@ uv sync --locked
 
 ```sh
 uv run --project ../typeast --no-sync typeast init . --lang zh-CN
-uv run --project ../typeast --no-sync typeast check manuscript/main.md
+uv run --project ../typeast --no-sync typeast parse manuscript/main.md
 uv run --project ../typeast --no-sync typeast inspect pipeline manuscript/main.md --json
+uv run --project ../typeast --no-sync typeast render manuscript/main.md
 uv run --project ../typeast --no-sync typeast publish manuscript/main.md
 ```
 
@@ -50,8 +52,9 @@ uv run --project ../typeast --no-sync typeast publish manuscript/main.md
 poetry init -n
 poetry add ../typeast
 poetry run typeast init . --lang zh-CN
-poetry run typeast check manuscript/main.md
+poetry run typeast parse manuscript/main.md
 poetry run typeast inspect pipeline manuscript/main.md --json
+poetry run typeast render manuscript/main.md
 poetry run typeast publish manuscript/main.md
 ```
 
@@ -60,12 +63,13 @@ poetry run typeast publish manuscript/main.md
 ```sh
 python -m pip install -e ../typeast
 typeast init . --lang zh-CN
-typeast check manuscript/main.md
+typeast parse manuscript/main.md
 typeast inspect pipeline manuscript/main.md --json
+typeast render manuscript/main.md
 typeast publish manuscript/main.md
 ```
 
-打开 `output/main.docx` 查看成品，并核对构建报告 `output/main.build.json`。完整应用案例见 [typeast-examples](https://github.com/chrisis58/typeast-examples)。
+确认 `parse` 不写出文件，`render` 只生成 `output/intermediate/main.docx`。执行 `publish` 后，打开 `output/main.docx` 查看成品，并核对构建报告 `output/main.build.json`。完整应用案例见 [typeast-examples](https://github.com/chrisis58/typeast-examples)。
 
 ### 验证工作区模板
 
@@ -117,7 +121,7 @@ uv run --no-sync typeast inspect renderer transform::running-title --builtins --
 
 ## 架构边界
 
-- `src/typeast/__init__.py` 只负责导出，公开名称写入 `__all__`。参考文档、离线帮助和模板使用同一条导入路径。
+- `src/typeast/__init__.py` 只负责导出，公开名称写入 `__all__`。参考文档、离线帮助和模板使用同一条导入路径。通用校验、文本和路径工具通过 `from typeast import toolkit` 提供。
 - `src/typeast/engine/` 不依赖根包 API、`typeast.builtins` 或 `typeast.workspace`。Writer 接收显式传入的管线。
 - `src/typeast/_api.py` 负责选择默认实现。验证自定义解析器和 `read_source(source, tree)` 能在没有导入默认扩展和 DOCX Writer 时运行。
 - `src/typeast/builtins/` 中的内置扩展统一通过公开的 `engine.register(...)` 注册。

@@ -10,7 +10,7 @@ from unittest.mock import patch
 from typeast import DiagnosticError
 from typeast.workspace.clean import clean
 from typeast.workspace.locking import publish_lock
-from typeast.workspace import check, inspect_extensions, inspect_pipeline, publish, render
+from typeast.workspace import parse, inspect_extensions, inspect_pipeline, publish, render
 
 
 def fake_export(source, target, **kwargs):
@@ -41,7 +41,7 @@ class ExportPdfTests(unittest.TestCase):
             self.assertIn('post-publish: [export-pdf]', detail['documentation'])
             self.assertTrue(inspect_pipeline(self.source, profile='pdf')['requires_word'])
             self.assertFalse(inspect_pipeline(self.source)['requires_word'])
-            check(self.source, profile='pdf')
+            parse(self.source, profile='pdf')
             render(self.source, profile='pdf')
             publish(self.source)
             export.assert_not_called()

@@ -100,11 +100,11 @@ publish(
 
 ## Document input providers (`@input_provider`)
 
-Input selection (`--input PROVIDER:SELECTOR`) is decoupled from publication hooks. For example, the built-in `git` input provider lets you inspect, check, render, or compare any commit—independently of [`git-review`](../builtins/git-review):
+Input selection (`--input PROVIDER:SELECTOR`) is decoupled from publication hooks. For example, the built-in `git` input provider lets you inspect, parse, render, or compare any commit independently of [`git-review`](../builtins/git-review).
 
 ```sh
 typeast inspect inputs
-typeast check manuscript/main.md --input git:HEAD
+typeast parse manuscript/main.md --input git:HEAD
 typeast publish manuscript/main.md --input git:HEAD --diff-base HEAD~1
 typeast publish manuscript/main.md --skip-hook git-review
 ```

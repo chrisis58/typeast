@@ -94,7 +94,7 @@ Call `ctx.section.mark()` once during Transform on `:root` or a document-level D
 
 The [`section` Transform](/builtins/section) matches only `Div.section` and sets `exclusive=True`. A heading or span with the same class does not mark a section. Marking the same node twice or nesting a mark inside or around an exclusive range raises `section_overlap`. Adjacent chapters share a boundary. The Writer skips empty ranges and preserves existing Word sections.
 
-Exports belong to the nearest surviving mark, or the document if there is none. `typeast inspect pipeline manuscript/main.md --final --json` lists these marks under `sections` after deferred edits. Static `check` does not execute Transform.
+Exports belong to the nearest surviving mark, or the document if there is none. `typeast inspect pipeline manuscript/main.md --final --json` lists these marks under `sections` after deferred edits. `typeast parse` stops before Transform.
 
 #### Reuse a chapter in one document {#chapter-reuse}
 

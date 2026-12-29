@@ -1,5 +1,5 @@
 """Complex header rules are a policy of the built-in table rule."""
-from typeast import renderer, to_meta
+from typeast import renderer, toolkit
 from typeast.engine.docx_options import numeric
 
 
@@ -41,7 +41,7 @@ def table_header(ctx):
     options = ctx.styles.get(name, {}).get('table', {})
     if 'header-border-bottom-pt' not in options:
         return
-    rule_width = numeric(to_meta(options['header-border-bottom-pt']),
+    rule_width = numeric(toolkit.to_meta(options['header-border-bottom-pt']),
                          'docx.styles.' + name + '.table.header-border-bottom-pt', zero=True)
     table = ctx.native._tbl
     headers = []

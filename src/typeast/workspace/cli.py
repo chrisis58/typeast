@@ -11,7 +11,7 @@ from ._versions import CLI_SCHEMA_VERSION
 from .scaffold import STARTERS, _create_workspace
 
 
-_QUERY_COMMANDS = ('init', 'check', 'inspect')
+_QUERY_COMMANDS = ('init', 'parse', 'inspect')
 CONFIG_HELP = 'TOML file with [tool.typeast] (default: search upward for pyproject.toml)'
 
 
@@ -39,15 +39,13 @@ def _help_options(argv, parser_class):
     source = next((Path(s) for s in argv if not s.startswith('-') and s.lower().endswith('.md')), Path.cwd())
     with redirect_stdout(sys.stderr if '--json' in argv else sys.stdout):
         engine = extension_registry(source, config=args.config)
-    if argv[0] == 'render':
-        return {flag: option for flag, option in engine.cli_options.items()
-                if option.kind != 'hook' or engine._hooks[option.name].stage not in ('pre-publish', 'post-publish')}
     return engine.cli_options
 
 
-def _document_arguments(command, *, config_default=None):
+def _document_arguments(command, *, output=True, config_default=None):
     _source_argument(command)
-    command.add_argument('-o', '--output', type=Path, help='Override the configured DOCX path')
+    if output:
+        command.add_argument('-o', '--output', type=Path, help='Override the configured DOCX path')
     command.add_argument('--config', type=Path, default=config_default, help=CONFIG_HELP)
     _entry_options(command)
 
@@ -113,10 +111,10 @@ def _query(args):
             no_input=no_input,
             overwrite=args.overwrite,
         )
-    if args.command == 'check':
-        from .pipeline import _checked_entry
-        path, profile = _checked_entry(args.source, config=args.config, profile=args.profile,
-                                       **_runtime_options(args))
+    if args.command == 'parse':
+        from .pipeline import _parse_entry
+        path, profile = _parse_entry(args.source, config=args.config, profile=args.profile,
+                                     **_runtime_options(args))
         return dict(source=str(path), profile=profile)
     from .inspection import _pipeline_plan, inspect_extensions
     if args.kind == 'pipeline':
@@ -179,9 +177,9 @@ def _run_query(args):
         if args.command == 'init':
             from ._rich_output import print_workspace
             print_workspace(console, result)
-        elif args.command == 'check':
-            from ._rich_output import print_check
-            print_check(console, result)
+        elif args.command == 'parse':
+            from ._rich_output import print_parse
+            print_parse(console, result)
         else:
             from ._rich_inspection import print_inspection
             print_inspection(console, args.kind, result)
@@ -189,8 +187,8 @@ def _run_query(args):
         print('Workspace created: ' + result['path'])
         for name in result['files']:
             print('  ' + name)
-    elif args.command == 'check':
-        print('Template check passed: ' + result['source'])
+    elif args.command == 'parse':
+        print('Template parsed: ' + result['source'])
     else:
         from .inspection import format_inspection
         with redirect_stdout(output_stream(sys.stdout)):
@@ -214,7 +212,8 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
             _write_json(command, error=error)
             self.exit(2)
 
-    parser = Parser(description='Build Markdown using workspace configuration')
+    parser = Parser(description='Build Markdown in a workspace. Choose parse, render or publish '
+                                'to stop at the corresponding phase of one build.')
     commands = parser.add_subparsers(dest='command', required=True)
     init = commands.add_parser('init', help='Create a new workspace from the bundled starter template')
     _format_argument(init)
@@ -232,23 +231,21 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
                       help='Replace conflicting starter files (init . always preserves pyproject.toml)')
     init.add_argument('--json', action='store_true',
                       help='Emit structured JSON output (implies --no-input)')
-    b = commands.add_parser('publish', help='Render, publish and run the configured post-publish actions')
-    _document_arguments(b)
-    b.add_argument('--keep-intermediate', action='store_true',
-                   help='Save the DOCX produced by post-render before publishing')
-    _progress_arguments(b)
-    render = commands.add_parser('render', help='Render and process an intermediate DOCX without publishing')
+    parse = commands.add_parser(
+        'parse', help='Run through post-parse and validate source parameters',
+        description='Load the workspace, assemble the document, run post-parse hooks and validate parameters. '
+                    'Stops before pre-render. Use inspect pipeline to preview rule matches.')
+    _document_arguments(parse, output=False)
+    _format_argument(parse)
+    parse.add_argument('--json', action='store_true', help='Emit structured diagnostics')
+    render = commands.add_parser('render', help='Run through post-render and write an intermediate DOCX')
     _document_arguments(render)
     _progress_arguments(render)
-    check = commands.add_parser(
-        'check', help='Preflight assembly, parameters and rule selection through post-parse',
-        description='Parse the entry through post-parse, check parameters and preview matching rules. '
-                    'Stops before pre-render and does not write a DOCX.')
-    _format_argument(check)
-    _source_argument(check)
-    check.add_argument('--config', type=Path, help=CONFIG_HELP)
-    _entry_options(check)
-    check.add_argument('--json', action='store_true', help='Emit structured diagnostics')
+    publish = commands.add_parser('publish', help='Run through post-publish and save the DOCX and build report')
+    _document_arguments(publish)
+    publish.add_argument('--keep-intermediate', action='store_true',
+                         help='Save the DOCX produced by post-render before publishing')
+    _progress_arguments(publish)
     inspect = commands.add_parser('inspect', help='List extensions or preview a publication pipeline')
     _format_argument(inspect)
     inspect.add_argument('--config', type=Path, help=CONFIG_HELP)
@@ -283,13 +280,13 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     c.add_argument('--dry-run', action='store_true', help='List files, links and directories without removing them')
     c.add_argument('--config', type=Path, help=CONFIG_HELP)
     registry = None
-    if (options and (options[0] in ('publish', 'render', 'check') or (options[0] == 'inspect' and 'pipeline' in options))
+    if (options and (options[0] in ('parse', 'render', 'publish') or (options[0] == 'inspect' and 'pipeline' in options))
             and ('-h' in options or '--help' in options)):
         try:
             registry = _help_options(options, Parser)
         except (ValueError, ImportError, OSError) as error:
             parser.error(str(error))
-    for command in (b, render, check, plan):
+    for command in (parse, render, publish, plan):
         add_assignments(command, argv, registry=registry)
     parser.parse_args(argv, namespace=args)
     if args.command == 'inspect' and args.builtins and (args.config or args.kind == 'pipeline'):

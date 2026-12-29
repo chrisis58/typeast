@@ -8,7 +8,7 @@ import unittest
 from docx import Document
 from docx.shared import Pt
 
-from typeast import RenderEngine, StyleSet, StyleSpec, hook, plain, render_docx, renderer
+from typeast import RenderEngine, StyleSet, StyleSpec, hook, render_docx, renderer, toolkit
 from typeast.workspace import configure_pandoc
 
 
@@ -149,7 +149,7 @@ class StyleSetTests(unittest.TestCase):
         @renderer.transform('.reader', name='reader', when='leave')
         def reader(ctx):
             options = ctx.styles['Note']
-            self.assertEqual(plain(options['size-pt']), '10')
+            self.assertEqual(toolkit.plain(options['size-pt']), '10')
             return None
 
         @renderer.transform('.writer', name='writer', when='leave', styles=(self.group,))

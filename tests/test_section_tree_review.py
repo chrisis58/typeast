@@ -54,8 +54,8 @@ class SectionTreeReviewTests(unittest.TestCase):
 
     def test_planned_and_reported_indices_match_with_implicit_markdown(self):
         source = self.write('---\nclasses: [show]\n---\nLead\n\n::: {.leaf}\n\nChild\n\n:::\n\nTail')
-        self.engine._parse_document(source, run_pre_render=False)
-        planned, = [frame.index for frame in self.engine.scopes.frames.values()
+        (_, _, scopes), _ = self.engine._parse_document(source)
+        planned, = [frame.index for frame in scopes.frames.values()
                     if frame.matches('Div.leaf')]
         render_docx(source, engine=self.engine)
         actual, = [row for row in self.engine.trace.rules if row['name'] == 'leaf']
@@ -72,7 +72,7 @@ class SectionTreeReviewTests(unittest.TestCase):
                 '+-----------------------+')
         for name, text in [('note', note), ('cell', cell)]:
             with self.subTest(location=name):
-                self.engine._parse_document(self.write(text), run_pre_render=False)
+                self.engine._parse_document(self.write(text))
                 with self.assertRaises(ValueError) as error:
                     self.engine.render(self.write(text))
                 self.assertEqual(error.exception.code, 'invalid_section_boundary')

@@ -14,7 +14,7 @@ from typeast import (
     render_docx, renderer,
 )
 from typeast.builtins import parse_markdown
-from typeast.workspace import check, inspect_extensions, inspect_pipeline, publish, render, render_bytes
+from typeast.workspace import parse, inspect_extensions, inspect_pipeline, publish, render, render_bytes
 from typeast.workspace.cli import main
 
 
@@ -263,19 +263,17 @@ profiles: {proof: {provide: {theme: {ink: purple}}}}
         self.handlers.append(record)
         self.write('entry.md', '---\nbuild: {pre-parse: [example]}\n'
                    'params: {hook: {example: {base: saved, factor: 1.25}}}\n---\nText.')
-        self.cli('check', self.entry)
-        self.cli('check', '--revision', '0123456', self.entry, '--weight=3', '--factor', '2.25',
+        self.cli('parse', self.entry)
+        self.cli('parse', '--revision', '0123456', self.entry, '--weight=3', '--factor', '2.25',
                  '--visible=false', '--set', 'params.hook.example.style.weight=8')
         self.cli('inspect', 'pipeline', self.entry, '--set', 'params.hook.example.base=old', '--revision=0001234')
         self.assertEqual(values, [('saved', None, 1.25, None), ('0123456', 8, 2.25, False),
                                   ('0001234', None, 1.25, None)])
-        help_text, _ = self.cli('publish', '--config', self.config, '--help')
-        self.assertIn('--revision REV', help_text)
-        self.assertIn('params.hook.example.base', help_text)
-        self.assertIn('--diff-base', help_text)
-        render_help, _ = self.cli('render', self.entry, '--help')
-        self.assertIn('--revision REV', render_help)
-        self.assertNotIn('--diff-base', render_help)
+        for command in ('parse', 'render', 'publish'):
+            help_text, _ = self.cli(command, '--config', self.config, '--help')
+            self.assertIn('--revision REV', help_text)
+            self.assertIn('params.hook.example.base', help_text)
+            self.assertIn('--diff-base', help_text)
         for fmt in ('plain', 'rich'):
             output, _ = self.cli('inspect', 'hooks', 'example', '--config', self.config, '--format', fmt)
             self.assertIn('--revision', output)
@@ -284,7 +282,7 @@ profiles: {proof: {provide: {theme: {ink: purple}}}}
         self.assertEqual(details['--weight']['choices'], [3, 4])
         self.assertEqual(details['--revision']['type'], 'str')
         for bad in ('--weight=1', '--factor=inf', '--visible=auto', '--unknown=1', '--revis=hash'):
-            out, _ = self.cli('check', self.entry, '--json', bad, status=1)
+            out, _ = self.cli('parse', self.entry, '--json', bad, status=1)
             error = json.loads(out)['diagnostics'][0]
             self.assertEqual(error['field'], bad.partition('=')[0])
         self.assertEqual(len(values), 3)
@@ -319,6 +317,23 @@ profiles: {proof: {provide: {theme: {ink: purple}}}}
                 engine.render(self.entry)
             self.assertEqual(caught.exception.code, 'invalid_params')
 
+    def test_publication_options_are_loaded_consistently_but_only_executed_by_publish(self):
+        calls = []
+
+        @hook.pre_publish('stamp', cli={'--stamp': CliOption('text')})
+        def stamp(ctx):
+            calls.append(ctx.meta.param('text'))
+            return ctx.data
+
+        self.handlers.append(stamp)
+        self.write('entry.md', '---\nbuild: {pre-publish: [stamp]}\n---\nText.')
+        for command in ('parse', 'render', 'publish'):
+            with self.subTest(command=command):
+                self.cli(command, self.entry, '--stamp', 'sample')
+                self.assertEqual(calls, ['sample'] if command == 'publish' else [])
+                _, err = self.cli(command, self.entry, '--skip-hook', 'stamp', '--stamp', 'inactive', status=1)
+                self.assertIn('not scheduled', err)
+
     def test_skip_hook_filters_each_queue_and_never_implicitly_enables_a_hook(self):
         def forbidden(ctx):
             self.fail('unexpected callback')
@@ -332,9 +347,9 @@ profiles: {proof: {provide: {theme: {ink: purple}}}}
         self.assertFalse(any(plan['queues'].values()))
         self.cli('publish', self.entry, '--quiet', *(arg for n in names for arg in ('--skip-hook', n)))
         with self.assertRaisesRegex(TypeError, 'skip_hooks'):
-            check(self.entry, skip_hooks='first')
+            parse(self.entry, skip_hooks='first')
         with self.assertRaisesRegex(DiagnosticError, 'Unknown hook'):
-            check(self.entry, skip_hooks=['typo'])
+            parse(self.entry, skip_hooks=['typo'])
         with self.assertRaisesRegex(DiagnosticError, 'not scheduled'):
             publish(self.entry, skip_hooks=names, overrides={'params': {'hook': {'last': {'value': 2}}}})
 
@@ -412,7 +427,7 @@ profiles: {proof: {provide: {theme: {ink: purple}}}}
         self.assertEqual(Document(output).paragraphs[0].text, 'A-new')
         report = json.loads(output.with_suffix('.build.json').read_bytes())
         self.assertEqual(report['input'], {'provider': 'draft', 'identity': 'new'})
-        self.assertEqual(check(self.entry, input='draft:test'), self.entry)
+        self.assertEqual(parse(self.entry, input='draft:test'), self.entry)
         plan = inspect_pipeline(self.entry, input='draft:test')
         self.assertEqual((plan['source'], plan['config']), (str(self.entry), str(self.config)))
         self.assertEqual(plan['output'], str(output))
@@ -516,7 +531,7 @@ profiles: {proof: {provide: {theme: {ink: purple}}}}
         self.handlers.append(archive)
         for selector in ('missing', 'unknown:1', 'archive:', True):
             with self.assertRaises(DiagnosticError):
-                check(self.entry, input=selector)
+                parse(self.entry, input=selector)
         with self.assertRaisesRegex(DiagnosticError, 'not enabled'):
             publish(self.entry, input='archive:older')
         self.assertFalse(any(args.args[0] == 'other::Plugin' for args in self.loader.call_args_list))
@@ -541,7 +556,7 @@ profiles: {proof: {provide: {theme: {ink: purple}}}}
         self.assertIs(engine._hooks['git-review'].callback, git_review)
         self.assertEqual(engine.cli_options['--diff-base'].path, 'params.hook.git-review.base')
         self.assertEqual(engine.cli_options['--diff-base'].option.parse('--diff-base', '0123456'), '0123456')
-        for api in (check, render, render_bytes, inspect_pipeline, publish):
+        for api in (parse, render, render_bytes, inspect_pipeline, publish):
             args = inspect.signature(api).parameters
             self.assertTrue({'input', 'skip_hooks', 'overrides'} <= args.keys())
             self.assertFalse({'diff_base', 'diff_target', 'diff_deletions', 'no_diff'} & args.keys())
@@ -572,7 +587,7 @@ profiles: {proof: {provide: {theme: {ink: purple}}}}
         for selector in ('open', 'close'):
             with self.subTest(selector=selector):
                 with self.assertRaises(DiagnosticError) as caught:
-                    check(self.entry, input='temp:' + selector)
+                    parse(self.entry, input='temp:' + selector)
                 error = caught.exception
                 self.assertEqual((error.stage, error.extension, error.path), ('input', 'temp', 'entry.md'))
                 key = 'selector' if selector == 'open' else 'identity'
@@ -585,7 +600,7 @@ profiles: {proof: {provide: {theme: {ink: purple}}}}
     def test_plugin_initialization_and_parameter_checks_identify_the_callback(self):
         with patch('typeast.workspace.pipeline.load_callable', return_value=lambda root, options: 1/0):
             with self.assertRaises(DiagnosticError) as caught:
-                check(self.entry)
+                parse(self.entry)
         error = caught.exception
         self.assertEqual((error.stage, error.extension, error.path), ('plugin', 'sample::Plugin', str(self.config)))
         self.assertEqual((error.code, error.field), ('plugin_init_error', 'plugins[0]'))

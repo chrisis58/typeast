@@ -100,11 +100,11 @@ publish(
 
 ## 文档输入提供器（`@input_provider`）
 
-内容选择（`--input PROVIDER:SELECTOR`）与发布 Hook 解耦。例如内置 `git` 提供器让你无需启用 [`git-review`](../builtins/git-review) 也能直接检查、渲染或对比任意提交：
+内容选择（`--input PROVIDER:SELECTOR`）与发布 Hook 解耦。例如内置 `git` 提供器让你无需启用 [`git-review`](../builtins/git-review) 也能直接查询、解析、渲染或对比任意提交。
 
 ```sh
 typeast inspect inputs
-typeast check manuscript/main.md --input git:HEAD
+typeast parse manuscript/main.md --input git:HEAD
 typeast publish manuscript/main.md --input git:HEAD --diff-base HEAD~1
 typeast publish manuscript/main.md --skip-hook git-review
 ```

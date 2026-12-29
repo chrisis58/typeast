@@ -28,6 +28,7 @@ def to_meta(value: Any, *, native: dict[str, Any] | None = None) -> dict[str, An
 
 
 def plain(value: object) -> str:
+    """Extract plain text from Pandoc nodes, inline lists or scalar text and numbers."""
     if type(value) in (str, int, float):
         return str(value)
     if isinstance(value, list):
@@ -77,6 +78,7 @@ def merge_parser_meta(params, native):
 
 
 def metadata_mapping(node: object, where: str, keys: Iterable[str] | None = None) -> dict[str, Any]:
+    """Require a dictionary and optionally restrict the allowed keys."""
     if not isinstance(node, dict):
         raise ValueError(f"{where} must be a mapping")
     if keys is not None:
@@ -87,18 +89,21 @@ def metadata_mapping(node: object, where: str, keys: Iterable[str] | None = None
 
 
 def metadata_list(node: object, where: str) -> list[Any]:
+    """Require a list without coercing strings or other iterables."""
     if not isinstance(node, list):
         raise ValueError(f"{where} must be a list")
     return node
 
 
 def metadata_bool(node: object, where: str) -> bool:
+    """Require a boolean. Strings and numbers are rejected."""
     if not isinstance(node, bool):
         raise ValueError(f"{where} must be boolean")
     return node
 
 
 def metadata_text(node: object, where: str, *, nonempty: bool = False) -> str:
+    """Read a string or number as text. With nonempty=True, reject whitespace-only text."""
     if type(node) not in (str, int, float) or (nonempty and not str(node).strip()):
         label = "nonempty text" if nonempty else "text or a number"
         raise ValueError(f"{where} must be {label}")
