@@ -8,7 +8,7 @@ from zipfile import ZipFile
 from lxml import etree as ET
 from PIL import Image
 
-from typeast import DiagnosticError, RenderEngine, nodes, plain, post_parse, render_docx, transform
+from typeast import DiagnosticError, RenderEngine, hook, nodes, plain, render_docx, renderer
 from typeast.workspace import check, init_workspace, inspect_extensions
 
 
@@ -135,7 +135,7 @@ $$
                             '[Two](child.md){.compose #two}\n')
         indices = []
 
-        @transform('.part')
+        @renderer.transform('.part')
         def part(ctx):
             entries = ctx.meta.inject('numbered-references', default=())
             indices.append([(row['id'], row['kind'], row['number']) for row in entries])
@@ -177,7 +177,7 @@ $$
     def test_other_anchors_and_other_providers_are_untouched(self):
         seen = []
 
-        @post_parse('observe')
+        @hook.post_parse('observe')
         def observe(ctx):
             seen.append(ctx.meta.inject('theme.color', default=None))
             seen.append([dict(item) for item in ctx.meta.inject('numbered-references', default=())])

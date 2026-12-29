@@ -31,6 +31,23 @@ def run_demo(root, script):
 
 
 class HelpExampleTests(unittest.TestCase):
+    def test_pipeline_diagrams_show_the_public_rule_decorators(self):
+        for suffix in ('', '.zh-CN'):
+            pipeline = files('typeast').joinpath('docs', f'pipeline{suffix}.svg')
+            overview = DOCS / 'public/images' / f'markdown-to-docx{suffix}.svg'
+            diagrams = [pipeline]
+            if overview.is_file():
+                diagrams.append(overview)
+            for diagram in diagrams:
+                with self.subTest(diagram=diagram.name):
+                    svg = ET.fromstring(diagram.read_bytes())
+                    labels = [element.text for element in svg.findall('.//{*}text') if element.text]
+                    self.assertIn('@parser', labels)
+                    self.assertEqual([label for label in labels if label.startswith('@renderer.')],
+                                     ['@renderer.transform', '@renderer.write', '@renderer.layout'])
+                    if diagram == pipeline:
+                        self.assertIn('ParameterLoader', labels)
+
     def test_site_and_offline_examples_import_only_public_names(self):
         import typeast
         from typeast import builtins, workspace
@@ -72,6 +89,41 @@ class HelpExampleTests(unittest.TestCase):
 
 @unittest.skipUnless((DOCS / 'extending').is_dir(), 'Site source is outside the source distribution')
 class DocumentationTests(unittest.TestCase):
+    def test_namespaced_rules_match_each_note_and_hooks_run_only_when_queued(self):
+        for lang, suffix in (('', ''), ('zh-CN', '.zh-CN')):
+            with self.subTest(lang=lang), TemporaryDirectory() as temp:
+                root = init_workspace('.', output_dir=temp, lang=lang or 'en')
+                page = (DOCS / lang / 'reference/python-api.md').read_text(encoding='utf8')
+                rules, = snippets(page.split('{#decorators}')[1].split('\n### ')[0], 'python')
+                help_page = files('typeast').joinpath('docs', f'blank-compact{suffix}.md').read_text(encoding='utf8')
+                counter, = snippets(help_page, 'python')
+                plugin = root / 'src/notes'
+                plugin.mkdir(parents=True)
+                (plugin / '__init__.py').write_text(
+                    rules + '\n' + counter + '\nclass Plugin:\n'
+                    '    def __init__(self, root, options): pass\n'
+                    '    def install(self, engine):\n'
+                    '        engine.register(count_paragraphs, measure_docx, count_spaces)\n', encoding='utf8')
+                with (root / 'pyproject.toml').open('a', encoding='utf8') as project:
+                    project.write('\n[[tool.typeast.plugins]]\nfactory = "notes::Plugin"\npath = "src"\n')
+                entry = root / 'manuscript/main.md'
+                entry.write_text('::: note\n一 二\n\nA B\n:::\n\n::: note\nC D\n:::\n', encoding='utf8')
+                output = publish(entry)
+                report = json.loads(output.with_suffix('.build.json').read_bytes())
+                counts = [r['report']['paragraphs'] for r in report['rules'] if r['name'] == 'count-paragraphs']
+                self.assertEqual(counts, [2, 1])
+                self.assertFalse(report['hooks'].get('post-render'))
+                self.assertFalse(report['hooks'].get('post-parse'))
+
+                output = publish(entry, overrides={'build': {'post-parse': ['blank-compact', 'count-spaces'],
+                                                            'post-render': ['measure-docx']}})
+                report = json.loads(output.with_suffix('.build.json').read_bytes())
+                compact, spaces = report['hooks']['post-parse']
+                self.assertIn('blank-compact', compact)
+                self.assertEqual(spaces['count-spaces']['report']['spaces'], 2)
+                measure, = report['hooks']['post-render']
+                self.assertEqual(measure['measure-docx']['report']['bytes'], output.stat().st_size)
+
     def test_pipeline_example_removes_drafts_and_reads_heading_payloads(self):
         for lang in ('', 'zh-CN'):
             with self.subTest(lang=lang), TemporaryDirectory() as temp:

@@ -6,7 +6,7 @@ Choose the import path by the work you want to do. Each package lists its public
 
 | Task | Example |
 | --- | --- |
-| Write a plugin, query an AST or render a file | `from typeast import RenderEngine, TransformContext, nodes, transform` |
+| Write a plugin, query an AST or render a file | `from typeast import RenderEngine, TransformContext, hook, nodes, renderer` |
 | Use the built-in Markdown reader or compare DOCX files | `from typeast.builtins import parse_markdown, compare_docx` |
 | Load project settings or publish an entry | `from typeast.workspace import WorkspaceEngine, publish` |
 
@@ -237,14 +237,14 @@ A malformed declaration raises `DiagnosticError`. For example, if a Div in `main
 The next example uses the fragment reader in a custom parser, removes drafts and collects heading nodes and their payloads.
 
 ```python
-from typeast import ParserContext, RenderPipeline, TransformContext, nodes, parser, select, transform
+from typeast import ParserContext, RenderPipeline, TransformContext, nodes, parser, renderer, select
 from typeast.builtins import parse_markdown
 
 @parser("source")
 def source(ctx: ParserContext) -> dict[str, object]:
     return parse_markdown(ctx.template.body, ctx.template.path.parent)
 
-@transform("Div.draft")
+@renderer.transform("Div.draft")
 def omit_drafts(ctx: TransformContext) -> list[dict[str, object]]:
     return []
 
@@ -258,11 +258,39 @@ A single registered parser is the implicit default. With multiple parsers, set `
 
 `typeast.nodes(tree, kind)` yields each matching node's `c` value in document order. A tag without `c`, such as `Space`, `SoftBreak` or `HorizontalRule`, yields one `None` per occurrence. For example, `sum(1 for _ in nodes(tree, "Space"))` counts space nodes.
 
-## Extension decorators & types (`typeast`)
+## Extension decorators & types (`typeast`) {#decorators}
 
-Import extension building blocks directly from top-level `typeast`:
+Import `renderer` and `hook` from `typeast`. Both are stateless objects that group decorators. Each pipeline owns its registrations.
 
-- **Decorators** `input_provider`, `parser`, `transform`, `write`, `layout`, `pre_parse`, `post_parse`, `pre_render`, `post_render`, `pre_publish`, `post_publish`
+| Purpose | Decorators |
+| --- | --- |
+| Match nodes and sections | `@renderer.transform`, `@renderer.write`, `@renderer.layout` |
+| Run before or after parsing | `@hook.pre_parse`, `@hook.post_parse` |
+| Run before or after rendering | `@hook.pre_render`, `@hook.post_render` |
+| Run before or after publication | `@hook.pre_publish`, `@hook.post_publish` |
+| Read a source or provide a build input | `@parser`, `@input_provider` |
+
+The rule below counts paragraphs in each note. The hook measures the complete DOCX once per queued invocation.
+
+```python
+from typeast import PostRenderContext, TransformContext, hook, renderer
+
+
+@renderer.transform("Div.note", name="count-paragraphs")
+def count_paragraphs(ctx: TransformContext) -> None:
+    ctx.report["paragraphs"] = len(ctx.select("Para"))
+
+
+@hook.post_render("measure-docx")
+def measure_docx(ctx: PostRenderContext) -> bytes:
+    ctx.report["bytes"] = len(ctx.data)
+    return ctx.data
+```
+
+In `Plugin.install(engine)`, call `engine.register(count_paragraphs, measure_docx)`. The selector activates the rule. To run the hook, put `post-render: [measure-docx]` under `build`. Its settings belong in `params.hook.measure-docx`. Options for the rule belong in `params.transform.count-paragraphs`. These keys follow the stage and extension names.
+
+### Other public types and functions
+
 - **Options and styles** `CliOption`, `Metadata`, `BuildInput`, `StyleSpec`, `StyleSet`, `LayoutTarget`
 - **Contexts and results** `Template`, `LoadedSource`, `SourceView`, `SourceMatch`, `ParserContext`, `TransformContext`, `WriteContext`, `LayoutContext`, `PreParseContext`, `PostParseContext`, `PreRenderContext`, `PostRenderContext`, `PrePublishContext`, `PostPublishContext`, `PostPublishResult`, `DiagnosticError`, `ProgressEvent`
 - **Engine and helpers** `RenderEngine`, `RenderPipeline`, `render_docx`, `ParameterLoader`, `read_source`, `select`, `nodes`, `plain`, `resource_path`, `image_target`
@@ -276,10 +304,10 @@ The Typeast wheel includes `py.typed`. Select the Python environment that contai
 This example marks each chapter on exit and exports the table count. Use `.chapter` alone here so the built-in `.section` rule does not mark the same node twice.
 
 ```python
-from typeast import TransformContext, transform
+from typeast import TransformContext, renderer
 
 
-@transform("Div.chapter", when="leave")
+@renderer.transform("Div.chapter", when="leave")
 def finish_chapter(ctx: TransformContext) -> None:
     ctx.section.mark(page_break="before")
     ctx.section.export("table-count", len(ctx.select("Table")))
@@ -289,7 +317,7 @@ Save the example as `rules.py`. If mypy is installed in that environment, run `p
 
 | Option | Values accepted by the type hint | Default |
 | --- | --- | --- |
-| `transform(when=...)` | `"enter"`, `"leave"` | `"enter"` |
+| `renderer.transform(when=...)` | `"enter"`, `"leave"` | `"enter"` |
 | `ctx.section.mark(page_break=...)` | `"none"`, `"before"`, `"after"`, `"all"` | `"none"` |
 | `StyleSpec(kind=...)` | `"paragraph"`, `"character"`, `"table"`, `None` | `None` |
 | `hit.meta_for(stage, name)` | `"parser"`, `"transform"`, `"write"`, `"layout"`, `"hook"` | Required |

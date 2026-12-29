@@ -12,10 +12,7 @@ from unittest.mock import patch
 
 from docx import Document
 
-from typeast import (
-    DiagnosticError, RenderEngine, parser, plain, post_parse, post_publish, post_render, pre_parse,
-    pre_publish, pre_render, render_docx, transform,
-)
+from typeast import DiagnosticError, RenderEngine, hook, parser, plain, render_docx, renderer
 from typeast.builtins import parse_markdown
 from typeast.workspace import WorkspaceEngine, check, inspect_pipeline, publish, render_bytes
 from typeast.workspace.cli import main
@@ -44,7 +41,7 @@ class EntryOptionsTests(unittest.TestCase):
     def test_default_profile_and_entry_snapshot_agree_across_consumers(self):
         seen = []
 
-        @pre_parse('normalize')
+        @hook.pre_parse('normalize')
         def normalize(ctx):
             return replace(ctx.template, params={**ctx.template.params, 'label': 'normalized'})
 
@@ -53,23 +50,23 @@ class EntryOptionsTests(unittest.TestCase):
             seen.append(('parser', ctx.profile))
             return parse_markdown(ctx.template.body, ctx.template.path.parent)
 
-        @post_parse('stamp')
+        @hook.post_parse('stamp')
         def stamp(ctx):
             ctx.ast['meta']['details'] = {'status': 'parsed'}
             ctx.ast['blocks'].append({'t': 'Para', 'c': [{'t': 'Str', 'c': 'Stamp'}]})
 
-        @pre_render('ready')
+        @hook.pre_render('ready')
         def ready(ctx):
             ctx.ast['meta']['details']['status'] = 'ready'
 
-        @transform('.note', name='note', when='leave')
+        @renderer.transform('.note', name='note', when='leave')
         def note(ctx):
             self.assertEqual(ctx.meta['label'], 'normalized')
             self.assertEqual(ctx.meta['details']['status'], 'ready')
             self.assertEqual(ctx.meta.inject('theme', default=None), 'local')
             return None
 
-        @pre_publish('observe')
+        @hook.pre_publish('observe')
         def observe(ctx):
             self.assertEqual(ctx.meta.inject('theme', default=None), 'local')
             seen.append(('before', ctx.profile, dict(ctx.meta)))
@@ -77,7 +74,7 @@ class EntryOptionsTests(unittest.TestCase):
             ctx.meta['details'].clear()
             return ctx.data
 
-        @post_publish('audit')
+        @hook.post_publish('audit')
         def audit(ctx):
             seen.append(('after', ctx.profile))
 
@@ -172,7 +169,7 @@ Text
         self.write('included.yml', 'article: {shared: included, defaults: 2}\n')
         seen = []
 
-        @transform('.sample', name='sample', when='leave')
+        @renderer.transform('.sample', name='sample', when='leave')
         def sample(ctx):
             seen.append(dict(ctx.meta))
             return None
@@ -210,17 +207,17 @@ Text
     def test_parse_stops_before_ast_hooks_and_keeps_pending_queues(self):
         events = []
 
-        @pre_parse('source')
+        @hook.pre_parse('source')
         def transform(ctx):
             events.append('source')
             return replace(ctx.template, body='Changed')
 
-        @post_parse('append')
+        @hook.post_parse('append')
         def append(ctx):
             events.append('append')
             ctx.ast['blocks'].append({'t': 'Para', 'c': [{'t': 'Str', 'c': 'Tail'}]})
 
-        @pre_render('finish')
+        @hook.pre_render('finish')
         def finish(ctx):
             events.append('finish')
 
@@ -265,13 +262,13 @@ Text
         expected = {'label': 'false', 'date': '2026-01-01', 'items': [1, False, None], 'meta': {'deep': 'yes'}}
         calls = []
 
-        @transform('.typed', name='typed', when='leave')
+        @renderer.transform('.typed', name='typed', when='leave')
         def typed(ctx):
             self.assertEqual(ctx.meta['custom'], expected)
             calls.append(ctx.meta['title'])
             return None
 
-        @pre_publish('record')
+        @hook.pre_publish('record')
         def record(ctx):
             opt = ctx.meta
             self.assertNotIn('build', opt)
@@ -335,14 +332,14 @@ Text
         self.assertIsNone(engine.effective_profile)
 
     def test_scheduling_fields_cannot_be_changed_after_loading(self):
-        @post_render('first')
+        @hook.post_render('first')
         def first(ctx):
             return ctx.data
 
         def change(params):
             params['build']['post-render'].append('first')
 
-        @pre_parse('rewrite')
+        @hook.pre_parse('rewrite')
         def rewrite(ctx):
             params = dict(ctx.template.params)
             change(params)
@@ -353,15 +350,15 @@ Text
             change(ctx.template.params)
             return parse_markdown(ctx.template.body, ctx.template.path.parent)
 
-        @post_parse('reschedule')
+        @hook.post_parse('reschedule')
         def reschedule(ctx):
             ctx.ast['meta']['build']['read-only'] = 1
 
-        @pre_render('replace')
+        @hook.pre_render('replace')
         def replace_all(ctx):
             ctx.ast['meta'] = {'label': 'oops'}
 
-        @pre_render('add-profile')
+        @hook.pre_render('add-profile')
         def add_profile(ctx):
             ctx.ast['meta']['profiles'] = {'other': {}}
 

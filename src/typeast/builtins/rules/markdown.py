@@ -1,7 +1,7 @@
 """Default title for dynamic headers."""
 import re
 
-from typeast import nodes, plain, transform
+from typeast import nodes, plain, renderer
 
 
 def running_title(text):
@@ -20,9 +20,9 @@ def _title(ctx):
     return plain(heading[2]).strip() if heading else ctx.path.stem
 
 
-@transform(':root', name='running-title', key='page.title', when='leave',
-           summary='Derive a default running title from Markdown metadata or the first heading.',
-           docs='typeast::docs/running-title.md')
+@renderer.transform(':root', name='running-title', key='page.title', when='leave',
+                    summary='Derive a default running title from Markdown metadata or the first heading.',
+                    docs='typeast::docs/running-title.md')
 def running_header(ctx):
     ctx.state['typeast.title'] = _title(ctx)
     if isinstance(ctx.node['meta'].get('header-title'), str):

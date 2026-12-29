@@ -4,8 +4,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from typeast.builtins import assemble
-from typeast import (RenderEngine, TransformContext, Template, plain, post_parse,
-                     parser, pre_parse, transform, select)
+from typeast import RenderEngine, Template, TransformContext, hook, parser, plain, renderer, select
 from typeast.workspace import WorkspaceEngine, configure_pandoc
 
 
@@ -33,7 +32,7 @@ class RulePipelineTests(unittest.TestCase):
         def repeat(ctx):
             return assemble(ctx, [child, child])
 
-        @post_parse('suffix')
+        @hook.post_parse('suffix')
         def suffix(ctx):
             for paragraph in ctx.select('Para'):
                 paragraph['c'].append({'t': 'Str', 'c': '!'})
@@ -78,12 +77,12 @@ class RulePipelineTests(unittest.TestCase):
     def test_each_rule_receives_its_own_context(self):
         calls = []
 
-        @transform('.node')
+        @renderer.transform('.node')
         def node(ctx: TransformContext):
             calls.append(ctx)
             return None
 
-        @transform('.child', name='child')
+        @renderer.transform('.child', name='child')
         def child(ctx: TransformContext):
             calls.append(ctx)
             return None
@@ -100,12 +99,12 @@ class RulePipelineTests(unittest.TestCase):
     def test_nested_compose_expands_once_and_processes_whole_parts_in_order(self):
         events = []
 
-        @transform('.leaf')
+        @renderer.transform('.leaf')
         def leaf(ctx):
             events.append(('transform', plain(ctx.meta['name']), hasattr(ctx, 'layout_groups')))
 
         def recorder(name):
-            @pre_parse(name)
+            @hook.pre_parse(name)
             def append(ctx):
                 events.append((name, ctx.template.path.name))
                 self.assertIn('[Nested](nested/inner.md)', ctx.template.body)
@@ -162,7 +161,7 @@ build:
     def test_bare_pipeline_does_not_assign_semantics_to_expand(self):
         from typeast import RenderPipeline
 
-        @pre_parse('expand')
+        @hook.pre_parse('expand')
         def replace_source(ctx):
             self.assertFalse(hasattr(ctx, 'expand'))
             self.assertFalse(hasattr(ctx, 'parts'))
@@ -179,13 +178,13 @@ build:
         from typeast.builtins import parse_markdown
         seen = []
 
-        @pre_parse('select')
+        @hook.pre_parse('select')
         def select(ctx):
             self.assertEqual(set(vars(ctx)), {'template', 'log', 'report', 'meta'})
             self.assertFalse(hasattr(ctx, 'params') or hasattr(ctx, 'inject'))
             return replace(ctx.template, body='Changed', parser='custom')
 
-        @pre_parse('rewrite')
+        @hook.pre_parse('rewrite')
         def rewrite(ctx):
             ctx.template.body += ' twice'
             return ctx.template
@@ -218,7 +217,7 @@ build:
             def __init__(self, prefix):
                 self.prefix = prefix
 
-            @transform('.bound', name='bound')
+            @renderer.transform('.bound', name='bound')
             def render_note(self, ctx):
                 ctx.node['c'][1][0]['c'][0]['c'] = self.prefix + plain(ctx.node['c'][1][0])
                 return None
@@ -229,14 +228,14 @@ build:
 
     def test_workspace_loads_declared_plugin_only(self):
         self.write('rules.py', 'raise AssertionError("Do not scan unrelated scripts")')
-        self.write('src/example/__init__.py', """from typeast import parser, pre_parse, transform
+        self.write('src/example/__init__.py', """from typeast import hook, parser, renderer
 from typeast.builtins import parse_markdown
 
-@transform('.file-rule')
+@renderer.transform('.file-rule')
 def punctuate(ctx):
     ctx.node['c'][1][0]['c'].append({'t': 'Str', 'c': '.'})
 
-@pre_parse('external')
+@hook.pre_parse('external')
 def prepare(ctx):
     ctx.template.body = 'Configured extension'
     return ctx.template
@@ -258,7 +257,7 @@ class Plugin:
         self.assertEqual([plain(block) for block in engine.render(root)['blocks']], ['Configured extension.'])
 
     def test_resolves_profile_classes_after_merging_and_preserves_child_class(self):
-        @transform('.uppercase', name='uppercase')
+        @renderer.transform('.uppercase', name='uppercase')
         def uppercase(ctx):
             ctx.node['c'][1][0]['c'][0]['c'] = plain(ctx.node['c'][1][0]['c'][0]).upper()
             return None
@@ -275,7 +274,7 @@ class Plugin:
         self.assertEqual([plain(block) for block in engine.render(root)['blocks']], ['CHILD'])
 
     def test_composed_class_profile_selects_the_same_rule_as_a_standalone_file(self):
-        @transform('Div.preview > Para')
+        @renderer.transform('Div.preview > Para')
         def mark(ctx):
             ctx.node['c'].append({'t': 'Str', 'c': '!'})
 
@@ -290,7 +289,9 @@ class Plugin:
         import typeast
         from typeast import engine
 
-        for name in ('renderer', 'RendererContext', 'template_alias', 'edit_bindings'):
+        self.assertFalse(callable(typeast.renderer))
+        self.assertFalse(hasattr(engine, 'renderer'))
+        for name in ('Renderer', 'RendererContext', 'template_alias', 'edit_bindings'):
             self.assertFalse(hasattr(typeast, name))
             self.assertFalse(hasattr(engine, name))
         engine = RenderEngine()
@@ -313,7 +314,7 @@ class Plugin:
         self.assertEqual(plain(tree['blocks']).count('—'), 3)
 
     def test_parse_omits_consumed_source_queue(self):
-        @pre_parse('append-tail')
+        @hook.pre_parse('append-tail')
         def append_tail(ctx):
             ctx.template.body = ctx.template.body.rstrip() + ' tail'
             return ctx.template

@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from typeast import (
     DiagnosticError, ParameterLoader, RenderEngine, RenderPipeline, SourceMatch, SourceView, Template,
-    parser, post_parse, read_source, select, transform,
+    hook, parser, read_source, renderer, select,
 )
 from typeast.builtins import parse_markdown
 from typeast.workspace import WorkspaceEngine, init_workspace
@@ -301,7 +301,7 @@ A footnote.[^data]
 ''')
         seen = []
 
-        @transform(':root, Div.part')
+        @renderer.transform(':root, Div.part')
         def collect(ctx):
             seen.append((ctx.path, ctx.meta.get('database')))
 
@@ -350,7 +350,7 @@ After
 ''')
         visits = []
 
-        @transform(':root, Div.part')
+        @renderer.transform(':root, Div.part')
         def collect(ctx):
             visits.append((ctx.path, ctx.meta['filters'], ctx.meta.param('weight'),
                            ctx.meta.inject('ink', default=None)))
@@ -575,11 +575,11 @@ weight: 2
     def test_existing_engine_retains_its_queues_state_trace_and_effective_profile(self):
         calls = []
 
-        @post_parse('observe')
+        @hook.post_parse('observe')
         def observe(ctx):
             calls.append('hook')
 
-        @transform(':root')
+        @renderer.transform(':root')
         def count(ctx):
             calls.append('rule')
             ctx.state['visited'] = True
@@ -634,7 +634,7 @@ profiles: {draft: {enabled: false}}
         self.assertFalse((self.root / 'output/main.docx').exists())
         visits = []
 
-        @transform(':root, Div.note')
+        @renderer.transform(':root, Div.note')
         def collect(ctx):
             visits.append((ctx.path, dict(ctx.meta)))
 
@@ -668,12 +668,12 @@ flag: visible
 ''')
         visits = []
 
-        @post_parse('move')
+        @hook.post_parse('move')
         def move(ctx):
             parent, = ctx.select('Div.parent')
             ctx.ast['blocks'].append(parent['c'][1].pop())
 
-        @transform('Div.child')
+        @renderer.transform('Div.child')
         def collect(ctx):
             visits.append((ctx.path, ctx.meta['flag'], len(ctx.select('CodeBlock'))))
 

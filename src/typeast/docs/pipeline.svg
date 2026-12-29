@@ -60,9 +60,10 @@
     </g>
     <g id="RENDER" class="stage">
       <rect x="726" y="64" width="212" height="128" rx="12" fill="#EEF4FF" stroke="#8399C9" stroke-width="2"/>
-      <text x="832" y="106" font-size="31" font-weight="700" fill="#1B1F24" text-anchor="middle">RENDER</text>
-      <text x="832" y="144" font-size="26" font-weight="700" fill="#236B4B" text-anchor="middle">@transform</text>
-      <text x="832" y="175" font-size="22" fill="#236B4B" text-anchor="middle">@write · @layout</text>
+      <text x="832" y="97" font-size="29" font-weight="700" fill="#1B1F24" text-anchor="middle">RENDER</text>
+      <text x="832" y="124" font-size="18" font-weight="700" fill="#236B4B" text-anchor="middle">@renderer.transform</text>
+      <text x="832" y="150" font-size="18" font-weight="700" fill="#236B4B" text-anchor="middle">@renderer.write</text>
+      <text x="832" y="176" font-size="18" font-weight="700" fill="#236B4B" text-anchor="middle">@renderer.layout</text>
     </g>
   </g>
 
@@ -112,7 +113,7 @@
       <g id="LOAD" class="stage">
         <rect x="371" y="373" width="169" height="78" rx="11" fill="#F2F4F7" stroke="#99A0AA" stroke-width="2"/>
         <text x="455" y="406" font-size="25" font-weight="700" fill="#1B1F24" text-anchor="middle">LOAD</text>
-        <text x="455" y="436" font-size="21" fill="#236B4B" text-anchor="middle">template_alias</text>
+        <text x="455" y="436" font-size="18" fill="#236B4B" text-anchor="middle">ParameterLoader</text>
       </g>
     </g>
     <path d="M564 334V472" stroke="#D5DAE1" stroke-width="1.8"/>

@@ -9,8 +9,10 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
-from typeast import (DiagnosticError, ParameterLoader, RenderEngine, RenderPipeline, Template, layout, parser,
-                     post_parse, pre_render, read_source, render_docx, transform)
+from typeast import (
+    DiagnosticError, ParameterLoader, RenderEngine, RenderPipeline, Template, hook, parser, read_source,
+    render_docx, renderer,
+)
 from typeast.workspace import WorkspaceEngine, check, init_workspace, inspect_pipeline, render_bytes
 from typeast.workspace.cli import main
 
@@ -31,11 +33,11 @@ class ParameterValidationTests(unittest.TestCase):
         def literal(ctx):
             self.fail('parser called')
 
-        @post_parse('unused')
+        @hook.post_parse('unused')
         def unused(ctx):
             self.fail('hook called')
 
-        @layout(':root', docx_keys=('watermark',), validate=lambda params: self.fail('layout plan'))
+        @renderer.layout(':root', docx_keys=('watermark',), validate=lambda params: self.fail('layout plan'))
         def mark(ctx):
             self.fail('layout called')
 
@@ -196,15 +198,15 @@ docx: {watermark: sample}
         engine = WorkspaceEngine(self.root, self.entry)
         seen = []
 
-        @post_parse('label')
+        @hook.post_parse('label')
         def label(ctx):
             ctx.ast['meta']['value'] = 2
 
-        @pre_render('prepare')
+        @hook.pre_render('prepare')
         def prepare(ctx):
             ctx.ast['meta']['value'] = 3
 
-        @transform('Div.item')
+        @renderer.transform('Div.item')
         def item(ctx):
             ctx.defer(lambda: seen.append('defer'))
 
@@ -229,7 +231,7 @@ docx: {watermark: sample}
             engine.validate_parameters(loaded)
         self.assertEqual(unknown.exception.field, 'docx.custom-option')
 
-        @layout('Div.dynamic', docx_keys=('custom-option',))
+        @renderer.layout('Div.dynamic', docx_keys=('custom-option',))
         def dynamic(ctx):
             self.fail('unmatched layout called')
 
@@ -253,11 +255,11 @@ docx: {watermark: sample}
 
         events = []
 
-        @layout('Div.card', key='page.defaults')
+        @renderer.layout('Div.card', key='page.defaults')
         def local(ctx):
             self.fail('a local selector cannot replace the root layout')
 
-        @layout('Document', key='page.defaults', docx_keys=('page-numbering',))
+        @renderer.layout('Document', key='page.defaults', docx_keys=('page-numbering',))
         def replacement(ctx):
             events.append(ctx.docx['page-numbering'])
 
@@ -278,7 +280,7 @@ docx: {watermark: sample}
         self.assertEqual(events, ['custom'] * 4)
 
     def test_default_page_validation_belongs_to_the_builtin_not_the_core(self):
-        @layout(':root', docx_keys=('page-numbering',))
+        @renderer.layout(':root', docx_keys=('page-numbering',))
         def custom(ctx):
             self.fail('static check called a layout')
 

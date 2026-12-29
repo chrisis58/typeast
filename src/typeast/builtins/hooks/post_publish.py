@@ -2,12 +2,12 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from typeast import PostPublishResult, post_publish
+from typeast import PostPublishResult, hook
 
 
-@post_publish('export-pdf', requires_word=True,
-              summary='Export the published DOCX as a PDF using desktop Word.',
-              docs='typeast::docs/export-pdf.md')
+@hook.post_publish('export-pdf', requires_word=True,
+                   summary='Export the published DOCX as a PDF using desktop Word.',
+                   docs='typeast::docs/export-pdf.md')
 def export_pdf(ctx):
     """Publish the PDF only after Word has finished writing it."""
     from typeast.workspace.word import export_pdf_with_word
@@ -26,7 +26,7 @@ def export_pdf(ctx):
     return PostPublishResult('Exported PDF with Word', (target,))
 
 
-@post_publish('open-output', docs='typeast::docs/output.md')
+@hook.post_publish('open-output', docs='typeast::docs/output.md')
 def open_published_output(ctx):
     """Open the published file using its actual output path."""
     from typeast.workspace.open_output import open_path

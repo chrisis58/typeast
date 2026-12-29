@@ -83,7 +83,7 @@ link-citations: true
 ```
 
 - **在 Word 中获得类 LaTeX 的参考文献体验**：更换 `csl` 即可在著者-年制与顺序编码制（`[1], [2]`，如 IEEE、GB/T 7714）之间切换，也支持按 `--profile` 切换。
-- **自定义引用规则**。可在 `post-parse` 中分析全文引用，或用 `@transform("Cite")` 处理各个引用节点。
+- **自定义引用规则**。可在 `post-parse` 中分析全文引用，或用 `@renderer.transform("Cite")` 处理各个引用节点。
 
 ## 复杂 HTML 表格（`<table>`）
 

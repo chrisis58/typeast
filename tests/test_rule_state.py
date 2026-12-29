@@ -8,7 +8,7 @@ import unittest
 from docx import Document
 
 import typeast
-from typeast import DiagnosticError, RenderEngine, layout, render_docx, transform, write
+from typeast import DiagnosticError, RenderEngine, render_docx, renderer
 
 
 class RuleStateTests(unittest.TestCase):
@@ -26,9 +26,9 @@ class RuleStateTests(unittest.TestCase):
         self.assertNotIn('RuleOrigin', typeast.__all__)
         self.assertFalse(hasattr(typeast.engine, 'RuleOrigin'))
         for register, stage, failure, code in (
-            (transform, 'transform', DiagnosticError('unknown_key', 'Missing key', field='key'), 'unknown_key'),
-            (write, 'write', OSError('Cannot read file'), 'io_error'),
-            (layout, 'layout', ValueError('Bad spacing'), 'layout_failed'),
+            (renderer.transform, 'transform', DiagnosticError('unknown_key', 'Missing key', field='key'), 'unknown_key'),
+            (renderer.write, 'write', OSError('Cannot read file'), 'io_error'),
+            (renderer.layout, 'layout', ValueError('Bad spacing'), 'layout_failed'),
         ):
             with self.subTest(stage=stage):
                 @register('Div.card')
@@ -64,7 +64,7 @@ class RuleStateTests(unittest.TestCase):
                 self.assertIn('Div#before', trace['error'])
 
     def test_deferred_diagnostic_uses_the_registering_occurrence_even_after_removal(self):
-        @transform('Div.item')
+        @renderer.transform('Div.item')
         def collect(ctx):
             key = ctx.node['c'][0][0]
 
@@ -98,11 +98,11 @@ class RuleStateTests(unittest.TestCase):
         nested = self.entry.with_name('nested.md')
         nested.write_text('::: {#inside .ref}\n\nText\n\n:::', encoding='utf8')
 
-        @transform('Div.ref')
+        @renderer.transform('Div.ref')
         def validate(ctx):
             raise LookupError('Unknown label')
 
-        @transform(':root')
+        @renderer.transform(':root')
         def load(ctx):
             ctx.defer(lambda: RenderEngine(validate).render(nested))
 
@@ -117,7 +117,7 @@ class RuleStateTests(unittest.TestCase):
         events = []
         locals_seen = []
 
-        @transform('Div.card')
+        @renderer.transform('Div.card')
         def start(ctx):
             self.assertEqual(ctx.local, {})
             ctx.local['steps'] = ['start']
@@ -127,13 +127,13 @@ class RuleStateTests(unittest.TestCase):
             ctx.section.mark()
             ctx.section.export('label', 'Chapter')
 
-        @transform('Div.card')
+        @renderer.transform('Div.card')
         def prepare(ctx):
             ctx.local['steps'].append('prepare')
             ctx.node['c'][0][1].append('ready')
             return ctx.node
 
-        @transform('Div.card', when='leave')
+        @renderer.transform('Div.card', when='leave')
         def finish(ctx):
             ctx.local['steps'].append('leave')
 
@@ -143,17 +143,17 @@ class RuleStateTests(unittest.TestCase):
                     't': 'CodeBlock', 'c': [['', ['typeast-params'], []], 'size: 12']})
             ctx.defer(late)
 
-        @write('Div.ready')
+        @renderer.write('Div.ready')
         def first(ctx):
             self.assertIs(ctx.local, locals_seen[-1])
             self.assertEqual(ctx.meta.param('size'), 12)
             ctx.local['steps'].append('first')
 
-        @write('Div.ready')
+        @renderer.write('Div.ready')
         def second(ctx):
             ctx.local['steps'].append('second')
 
-        @layout('Div.ready')
+        @renderer.layout('Div.ready')
         def apply(ctx):
             self.assertIs(ctx.local, locals_seen[-1])
             self.assertEqual(ctx.exports['label'], 'Chapter')
@@ -168,25 +168,25 @@ class RuleStateTests(unittest.TestCase):
     def test_outer_layout_keeps_one_state_across_sections_while_children_are_independent(self):
         events = []
 
-        @transform(':root')
+        @renderer.transform(':root')
         def start(ctx):
             ctx.local['written'] = []
             ctx.local['sections'] = []
             ctx.state['root'] = ctx.local
 
-        @write('.sheet > Para')
+        @renderer.write('.sheet > Para')
         def write_text(ctx):
             self.assertIs(ctx.state['root'], ctx.root.state)
             ctx.root.state['written'].append(ctx.native.text)
             ctx.closest('.sheet').state['text'] = ctx.native.text
 
-        @layout(':root')
+        @renderer.layout(':root')
         def document(ctx):
             self.assertIs(ctx.local, ctx.state['root'])
             self.assertEqual(ctx.local['written'], ['One', 'Two'])
             ctx.local['sections'].append(ctx.section_index)
 
-        @layout('Div.sheet')
+        @renderer.layout('Div.sheet')
         def page(ctx):
             self.assertNotIn('visited', ctx.local)
             ctx.local['visited'] = True
@@ -199,34 +199,34 @@ class RuleStateTests(unittest.TestCase):
     def test_returning_a_wrapper_keeps_the_original_child_and_changes_its_ancestry(self):
         events = []
 
-        @transform('Para')
+        @renderer.transform('Para')
         def wrap(ctx):
             ctx.local['label'] = 'inner'
             ctx.section.export('label', 'exported')
             return {'t': 'Div', 'c': [['', ['generated'], []], [ctx.node]]}
 
-        @transform('Para', when='leave')
+        @renderer.transform('Para', when='leave')
         def leave(ctx):
             self.fail('the original was nested in a new wrapper during enter')
 
-        @transform('Str')
+        @renderer.transform('Str')
         def inside(ctx):
             self.fail('replacement subtrees must not trigger another Transform pass')
 
-        @write('.generated > Para')
+        @renderer.write('.generated > Para')
         def child(ctx):
             parent = ctx.closest('.generated')
             self.assertEqual(parent.state, {})
             parent.state['child'] = ctx.local['label']
             events.append('child')
 
-        @write('Div.generated')
+        @renderer.write('Div.generated')
         def parent(ctx):
             self.assertEqual(ctx.local, {'child': 'inner'})
             ctx.local['seen'] = True
             events.append('parent')
 
-        @layout('Div.generated')
+        @renderer.layout('Div.generated')
         def page(ctx):
             self.assertEqual(ctx.local, {'child': 'inner', 'seen': True})
             self.assertEqual(ctx.exports['label'], 'exported')
@@ -238,25 +238,25 @@ class RuleStateTests(unittest.TestCase):
     def test_replacement_and_deepcopy_keep_neither_local_state_nor_exports(self):
         events = []
 
-        @transform('Div#same', when='leave')
+        @renderer.transform('Div#same', when='leave')
         def replace(ctx):
             ctx.local['old'] = True
             ctx.section.export('old', 1)
             ctx.defer(lambda: ctx.state.update(deferred=ctx.local['old']))
             return deepcopy(ctx.node)
 
-        @transform('Para')
+        @renderer.transform('Para')
         def original_child(ctx):
             ctx.local['old'] = True
 
-        @write('Div#same > Para, Div#same')
+        @renderer.write('Div#same > Para, Div#same')
         def observe(ctx):
             self.assertEqual(ctx.local, {})
             self.assertTrue(ctx.state['deferred'])
             ctx.local['written'] = ctx.node['t']
             events.append(ctx.node['t'])
 
-        @layout('Div#same')
+        @renderer.layout('Div#same')
         def page(ctx):
             self.assertNotIn('old', ctx.exports)
             self.assertEqual(ctx.local, {'written': 'Div'})
@@ -268,7 +268,7 @@ class RuleStateTests(unittest.TestCase):
     def test_defer_moves_original_and_inserts_copy_at_the_original_position(self):
         events = []
 
-        @transform('.from > Para')
+        @renderer.transform('.from > Para')
         def mark(ctx):
             ctx.local['saved'] = 'original'
             source = ctx.closest('.from').node
@@ -279,7 +279,7 @@ class RuleStateTests(unittest.TestCase):
                 source['c'][1][:] = [deepcopy(ctx.node)]
             ctx.defer(move)
 
-        @write('.from > Para, .to > Para')
+        @renderer.write('.from > Para, .to > Para')
         def read(ctx):
             owner = ctx.closest('.from, .to')
             events.append((owner.node['c'][0][1][0], ctx.native.text, ctx.local.get('saved'),
@@ -292,17 +292,17 @@ class RuleStateTests(unittest.TestCase):
     def test_removed_node_has_no_final_scope_but_its_deferred_work_still_runs(self):
         events = []
 
-        @transform('Div.hide')
+        @renderer.transform('Div.hide')
         def drop(ctx):
             ctx.local['saved'] = 7
             ctx.defer(lambda: events.append(ctx.local['saved']))
             return []
 
-        @write('.hide')
+        @renderer.write('.hide')
         def unexpected(ctx):
             self.fail('removed nodes must not be written')
 
-        @write('Para')
+        @renderer.write('Para')
         def show(ctx):
             self.assertEqual(ctx.local, {})
             events.append(ctx.native.text)
@@ -313,19 +313,19 @@ class RuleStateTests(unittest.TestCase):
     def test_leave_only_replaces_the_original_among_new_siblings(self):
         seen = []
 
-        @transform('Para')
+        @renderer.transform('Para')
         def surround(ctx):
             ctx.local['saved'] = True
             before, after = deepcopy(ctx.node), deepcopy(ctx.node)
             before['c'][0]['c'], after['c'][0]['c'] = 'Before', 'After'
             return [before, ctx.node, after]
 
-        @transform('Para', when='leave')
+        @renderer.transform('Para', when='leave')
         def remove_or_replace(ctx):
             self.assertTrue(ctx.local['saved'])
             return [] if remove else deepcopy(ctx.node)
 
-        @write('Para')
+        @renderer.write('Para')
         def read(ctx):
             self.assertEqual(ctx.local, {})
             seen.append(ctx.native.text)
@@ -339,7 +339,7 @@ class RuleStateTests(unittest.TestCase):
     def test_duplicating_the_same_node_or_a_shallow_copy_fails_and_resets_on_next_build(self):
         mode = 'alias'
 
-        @transform('Para')
+        @renderer.transform('Para')
         def repeat(ctx):
             self.assertEqual(ctx.local, {})
             self.assertEqual(ctx.state, {})
@@ -350,7 +350,7 @@ class RuleStateTests(unittest.TestCase):
                 return [ctx.node, dict(ctx.node)]
             return [ctx.node, deepcopy(ctx.node)]
 
-        @write('Para')
+        @renderer.write('Para')
         def stamp(ctx):
             ctx.native.add_run(' original' if ctx.local else ' copy')
 

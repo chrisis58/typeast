@@ -42,7 +42,8 @@ class WorkspaceTemplateTests(unittest.TestCase):
                     root = init_workspace(".", output_dir=self.temp_dir() / "sample", starter=starter, lang=lang)
                     project = root / "pyproject.toml"
                     data = parse_project_toml(project.read_bytes(), project)
-                    self.assertIn("typeast>=0.2.0a6.dev0,<0.3", data["project"]["dependencies"])
+                    minimum = "0.2.0a6.dev0" if starter == "manuscript" else "0.2.0a7.dev0"
+                    self.assertIn(f"typeast>={minimum},<0.3", data["project"]["dependencies"])
                     self.assertFalse((root / "workspace.yml").exists())
                     settings = load_config(root)
                     self.assertNotIn("entry", settings)
@@ -74,6 +75,8 @@ class WorkspaceTemplateTests(unittest.TestCase):
                         self.assertEqual("uv run typeast publish manuscript/main.md" in guide, writing)
                         self.assertEqual("uv run typeast clean --dry-run" in guide, writing)
                         self.assertEqual("src/" in guide, coding)
+                        for decorator in ("@renderer.transform", "@renderer.write", "@renderer.layout", "@hook.post_render"):
+                            self.assertEqual(decorator in guide, coding)
                         self.assertEqual("typeast.builtins" in guide, coding)
                         self.assertEqual("typeast.workspace" in guide, coding)
                         self.assertEqual("python -m unittest discover -s tests" in guide, coding)
@@ -98,6 +101,10 @@ class WorkspaceTemplateTests(unittest.TestCase):
                             code = (root / "src" / module / file).read_text("utf-8")
                             self.assertIn("from typeast import", code)
                             self.assertNotIn("typeast.engine", code)
+                        for path in (root / "AGENTS.md", root / "src/AGENTS.md"):
+                            guide = path.read_text("utf-8")
+                            self.assertIn("@renderer.transform", guide)
+                            self.assertIn("@hook.post_render", guide)
                         self.assertIn("from typeast.workspace import publish",
                                       (root / "tests/test_plugin.py").read_text("utf-8"))
                         self.run_cli(root, "inspect", "rules", "reading-note")

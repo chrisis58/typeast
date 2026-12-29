@@ -7,7 +7,7 @@ from struct import unpack_from
 from urllib.parse import unquote, urlsplit
 from urllib.request import url2pathname
 
-from typeast import nodes, pre_render
+from typeast import hook, nodes
 
 from ..parsers.html_images import image_dimensions
 
@@ -100,7 +100,7 @@ def rasterize_png(path, svg, options):
         raise ValueError(f'{path}: cannot rasterize SVG: {exc}') from exc
 
 
-@pre_render('svg-rasterize', docs='typeast::docs/svg-rasterize.md')
+@hook.pre_render('svg-rasterize', docs='typeast::docs/svg-rasterize.md')
 def svg_rasterize(ctx):
     """Rasterize referenced SVG images for DOCX embedding."""
     images = {}

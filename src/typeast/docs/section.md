@@ -67,9 +67,9 @@ Use the public API for custom selectors. Register this function with `engine.reg
 Typeast ships `py.typed`. With `ctx: TransformContext`, an editor can suggest `Literal` values for `when` (`"enter"` or `"leave"`) and `page_break` (`"none"`, `"before"`, `"after"` or `"all"`). Pass ordinary strings. In Markdown the attribute is `page-break`. Python still validates the arguments at runtime.
 
 ```python
-from typeast import TransformContext, transform
+from typeast import TransformContext, renderer
 
-@transform("Div.chapter")
+@renderer.transform("Div.chapter")
 def chapter(ctx: TransformContext) -> None:
     ctx.section.mark(exclusive=True, page_break="before")
     ctx.section.export("header-title", ctx.meta["title"])

@@ -1,5 +1,5 @@
 """Running headers and page numbering through ordinary public layout rules."""
-from typeast import DiagnosticError, LayoutTarget, layout, metadata_text, to_meta
+from typeast import DiagnosticError, LayoutTarget, metadata_text, renderer, to_meta
 from ._pages import (group_layout, header_style_name, numbering, page_number_position, prepare_headers,
                      set_group_header, set_page_numbers, style_existing_header)
 
@@ -49,9 +49,9 @@ def default_styles(params):
             yield metadata_text(params['docx'][name], 'docx.' + name)
 
 
-@layout(':root', name='page-defaults', key='page.defaults', style_keys=default_styles,
-        docx_keys=('initial-header-style', 'header-style', 'page-numbering', 'page-number-position'),
-        summary='Apply document header and page numbering defaults.', docs='typeast::docs/layout.md')
+@renderer.layout(':root', name='page-defaults', key='page.defaults', style_keys=default_styles,
+                 docx_keys=('initial-header-style', 'header-style', 'page-numbering', 'page-number-position'),
+                 summary='Apply document header and page numbering defaults.', docs='typeast::docs/layout.md')
 def page_defaults(ctx):
     """Run before local layout rules. Numbering can continue over several physical sections."""
     from docx.oxml.ns import qn
@@ -97,8 +97,8 @@ def page_defaults(ctx):
         settings.number(section, settings.initial[0] or 'decimal', None, index)
 
 
-@layout('.page-layout', name='page-layout', key='page.layout', writes=page_targets, validate=validate_page,
-        style_keys=style_keys, summary='Set a running header or page numbering.', docs='typeast::docs/layout.md')
+@renderer.layout('.page-layout', name='page-layout', key='page.layout', writes=page_targets, validate=validate_page,
+                 style_keys=style_keys, summary='Set a running header or page numbering.', docs='typeast::docs/layout.md')
 def page_layout(ctx):
     settings = ctx.state.setdefault('typeast.pages', PageSettings())
     settings.style_written = LayoutTarget.HEADER_STYLE in ctx.written

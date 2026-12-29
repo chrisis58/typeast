@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from typeast import RenderEngine, nodes, plain, post_parse, pre_parse
+from typeast import RenderEngine, hook, nodes, plain
 from typeast.builtins import parse_markdown
 from typeast.workspace import configure_pandoc
 
@@ -112,13 +112,13 @@ $$
     def test_nested_queue_compacts_before_next_step_and_retains_shared_definitions(self):
         observed = []
 
-        @pre_parse('before')
+        @hook.pre_parse('before')
         def before(ctx):
             observed.append(ctx.template.body)
             ctx.template.body = ctx.template.body.replace('Inner', 'Changed')
             return ctx.template
 
-        @post_parse('after')
+        @hook.post_parse('after')
         def after(ctx):
             blocks = [node['c'][1] for node in ctx.sources if not any(b['t'] == 'Div' for b in node['c'][1])]
             observed.append(tuple(plain(body) for body in blocks))
@@ -144,7 +144,7 @@ $$
         self.assertEqual([plain(note) for note in nodes(tree['blocks'], 'Note')], ['脚注 内容。'])
 
     def test_source_step_after_ast_step_is_rejected(self):
-        @pre_parse('rewrite')
+        @hook.pre_parse('rewrite')
         def rewrite(ctx):
             self.fail('an invalid mixed queue must not execute')
 

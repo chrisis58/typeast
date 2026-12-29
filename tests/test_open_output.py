@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from typeast import pre_parse
+from typeast import hook
 from typeast.workspace import open_output
 from typeast.workspace.cli import main
 from typeast.workspace.pipeline import initialize_workspace
@@ -33,7 +33,7 @@ class OutputActionTests(unittest.TestCase):
     def test_load_resolves_classes_and_profile_before_hooks_close_and_open_output(self):
         events = []
 
-        @pre_parse('prepare')
+        @hook.pre_parse('prepare')
         def prepare(ctx):
             events.append(('prepare', ctx.template.path))
             return ctx.template

@@ -23,10 +23,10 @@ The template loader recognizes opening YAML directly. The [built-in parser](/bui
 | Task | API |
 | --- | --- |
 | Read another source format | `@parser` returns a Pandoc document. |
-| Count headings, insert blocks or attach a style | `@transform` works on a matched AST node. |
-| Format a native Word table or paragraph range | `@write` receives selected DOCX objects after conversion. |
+| Count headings, insert blocks or attach a style | `@renderer.transform` works on a matched AST node. |
+| Format a native Word table or paragraph range | `@renderer.write` receives selected DOCX objects after conversion. |
 | Give a chapter its own section | Use [`.section`](/builtins/section) or call `ctx.section.mark()` in Transform. The Writer creates the breaks after Write. |
-| Set running headers, page numbers or margins | `@layout` receives a physical Word section. |
+| Set running headers, page numbers or margins | `@renderer.layout` receives a physical Word section. |
 | Run a document-wide pass, review changes or export a PDF | Choose a [hook](./lifecycle-and-hooks) at the appropriate boundary. |
 
 ## Make a reading card {#reading-card}
@@ -36,20 +36,20 @@ Run this example in an empty directory with Typeast installed. It writes `card.m
 ```python
 from pathlib import Path
 from docx.shared import RGBColor
-from typeast import LayoutTarget, RenderEngine, layout, render_docx, transform, write
+from typeast import LayoutTarget, RenderEngine, render_docx, renderer
 
-@transform(":root")
+@renderer.transform(":root")
 def add_label(ctx):
     label = {"t": "Para", "c": [{"t": "Str", "c": "This week"}]}
     ctx.node["blocks"].insert(0, {"t": "Div", "c": [["", ["label"], []], [label]]})
 
-@write("Div.label > Para")
+@renderer.write("Div.label > Para")
 def color_label(ctx):
     for run in ctx.native.runs:
         run.bold = True
         run.font.color.rgb = RGBColor.from_string("174B67")
 
-@layout(":root", writes=LayoutTarget.HEADER)
+@renderer.layout(":root", writes=LayoutTarget.HEADER)
 def club(ctx):
     ctx.section.header.paragraphs[0].text = "Book club"
 

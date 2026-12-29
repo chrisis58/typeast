@@ -15,7 +15,7 @@ docx:
 
 Assign `custom-style="Results"` to the Table, for example in a Transform rule that selects `Table.results`. For a multi-level header, a short line marks a parent cell above its child columns. The bottom rule follows the final header row and respects vertical merges.
 
-To implement a different policy, register `@write("Table.results", key="table.header")` and edit `ctx.native`, a python-docx Table. The selection is made on the final AST. See [the parser reference](composable-markdown.md) for table IDs.
+To implement a different policy, register `@renderer.write("Table.results", key="table.header")` and edit `ctx.native`, a python-docx Table. The selection is made on the final AST. See [the parser reference](composable-markdown.md) for table IDs.
 
 ## Diagnose a table match
 

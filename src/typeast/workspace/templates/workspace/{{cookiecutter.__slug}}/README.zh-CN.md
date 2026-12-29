@@ -74,7 +74,9 @@ poetry run typeast publish manuscript/main.md
 {% if cookiecutter.starter != 'manuscript' %}
 ## Python 导入路径
 
-从 `typeast` 导入装饰器和相应的上下文类型。插件的 `add_label(ctx: TransformContext)` 在宿主传给 `Plugin.install(engine)` 的管线中执行。直接向该管线注册规则，即可沿用宿主选定的解析器、规则和配置。
+从 `typeast` 导入 `renderer`。示例用 `@renderer.transform` 添加标签，用 `@renderer.write` 设置段落缩进，用 `@renderer.layout` 配置页眉。要处理整份 DOCX，可从同一个包导入 `hook`，用 `@hook.post_render` 声明回调。
+
+在 `Plugin.install(engine)` 中向宿主传入的管线注册装饰后的函数。规则由选择器匹配触发。要执行已注册的 Hook，还需在入口或默认配置的 `build.post-render` 里列出它的名称。
 
 读取 Markdown 片段时用 `from typeast.builtins import parse_markdown`。[插件测试](tests/test_plugin.py) 用 `from typeast.workspace import publish` 发布临时工作区中的文稿。
 {% endif -%}

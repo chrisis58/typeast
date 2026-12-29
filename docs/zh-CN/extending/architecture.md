@@ -23,10 +23,10 @@ Typeast 将 **Markdown** 解析成 **Pandoc 抽象语法树（AST）**，再生�
 | 任务 | 接口 |
 | --- | --- |
 | 读取其他格式的输入 | `@parser` 返回 Pandoc 文档。 |
-| 统计标题、插入正文、添加样式属性 | `@transform` 处理匹配的 AST 节点。 |
-| 设置原生 Word 表格或一组段落 | `@write` 在格式转换后接收对应的 DOCX 对象。 |
+| 统计标题、插入正文、添加样式属性 | `@renderer.transform` 处理匹配的 AST 节点。 |
+| 设置原生 Word 表格或一组段落 | `@renderer.write` 在格式转换后接收对应的 DOCX 对象。 |
 | 单独为一章分节 | 用 [`.section`](/zh-CN/builtins/section) 或在 Transform 中调用 `ctx.section.mark()`。Writer 在 Write 之后完成分节。 |
-| 设置页眉、页码或页边距 | `@layout` 接收物理节。 |
+| 设置页眉、页码或页边距 | `@renderer.layout` 接收物理节。 |
 | 全文扫描、差异审阅、导出 PDF | 在合适的边界接入[生命周期 Hook](./lifecycle-and-hooks)。 |
 
 ## 制作读书卡片 {#reading-card}
@@ -36,20 +36,20 @@ Typeast 将 **Markdown** 解析成 **Pandoc 抽象语法树（AST）**，再生�
 ```python
 from pathlib import Path
 from docx.shared import RGBColor
-from typeast import LayoutTarget, RenderEngine, layout, render_docx, transform, write
+from typeast import LayoutTarget, RenderEngine, render_docx, renderer
 
-@transform(":root")
+@renderer.transform(":root")
 def add_label(ctx):
     label = {"t": "Para", "c": [{"t": "Str", "c": "本周共读"}]}
     ctx.node["blocks"].insert(0, {"t": "Div", "c": [["", ["label"], []], [label]]})
 
-@write("Div.label > Para")
+@renderer.write("Div.label > Para")
 def color_label(ctx):
     for run in ctx.native.runs:
         run.bold = True
         run.font.color.rgb = RGBColor.from_string("174B67")
 
-@layout(":root", writes=LayoutTarget.HEADER)
+@renderer.layout(":root", writes=LayoutTarget.HEADER)
 def club(ctx):
     ctx.section.header.paragraphs[0].text = "读书会"
 

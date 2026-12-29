@@ -12,7 +12,7 @@ Run commands from the project root. Read `[tool.typeast]` in `pyproject.toml` fi
 {% if cookiecutter.starter != 'manuscript' %}
 ## Plugins
 
-- Import rule decorators and context types from `typeast`. Use `typeast.builtins` for Markdown helpers and `typeast.workspace` for publication.
+- Use `from typeast import hook, renderer`. Match nodes with `@renderer.transform`, `@renderer.write` or `@renderer.layout`. Queue document callbacks such as `@hook.post_render` by their declared name. Use `typeast.builtins` for Markdown helpers and `typeast.workspace` for publication.
 - Ship `src/{{ cookiecutter.__module }}/presets/reading.yml` with the plugin. Test its `include` from the consumer workspace.
 - Keep runtime values in the extension’s `params.<kind>.<name>` namespace. Check declared CLI flags with `typeast inspect rules reading-note`.
 - Read `src/AGENTS.md` before editing `src/{{ cookiecutter.__module }}/` or `tests/`. Register extensions in `__init__.py`.
@@ -35,7 +35,7 @@ With uv, use `uv sync --locked` for a checked-in lockfile. With Poetry, run `poe
 {% if cookiecutter.starter != 'manuscript' %}
 ## 插件
 
-- 从 `typeast` 导入规则装饰器和上下文类型，从 `typeast.builtins` 导入 Markdown 辅助函数，用 `typeast.workspace` 发布文档。
+- 用 `from typeast import hook, renderer` 导入装饰器。选择器规则用 `@renderer.transform`、`@renderer.write` 或 `@renderer.layout` 声明。文档回调用 `@hook.post_render` 等装饰器声明，按名称加入队列。从 `typeast.builtins` 导入 Markdown 辅助函数，用 `typeast.workspace` 发布文档。
 - 随插件分发 `src/{{ cookiecutter.__module }}/presets/reading.yml`，在使用插件的工作区验证 `include` 引用。
 - 扩展参数放在 `params.<类别>.<名称>` 下。通过 `typeast inspect rules reading-note` 核对声明的命令行选项。
 - 编辑 `src/{{ cookiecutter.__module }}/` 或 `tests/` 前阅读 `src/AGENTS.md`。在 `__init__.py` 注册扩展。

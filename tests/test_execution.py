@@ -8,8 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from typeast import (
-    DiagnosticError, RenderEngine, RenderPipeline, image_target, nodes, plain, post_parse, post_publish,
-    post_render, pre_parse, pre_publish, pre_render, transform,
+    DiagnosticError, RenderEngine, RenderPipeline, hook, image_target, nodes, plain, renderer,
 )
 from typeast.workspace import check, configure_pandoc, inspect_pipeline, publish
 
@@ -39,13 +38,13 @@ class ExecutionTests(unittest.TestCase):
             yield
 
     def test_build_report_records_exports_per_invocation_separately_from_report(self):
-        @transform('.frame', name='frame', when='leave')
+        @renderer.transform('.frame', name='frame', when='leave')
         def frame(ctx):
             ctx.report['count'] = 1
             ctx.section.export({'title': '反馈', 'flags': [False, None, 3]})
             return None
 
-        @transform('.empty', name='empty', when='leave')
+        @renderer.transform('.empty', name='empty', when='leave')
         def empty(ctx):
             return None
 
@@ -79,13 +78,13 @@ Untouched
 ''')
         seen = []
 
-        @transform('.mark', name='mark', when='leave')
+        @renderer.transform('.mark', name='mark', when='leave')
         def mark(ctx):
             seen.append(('mark', plain(ctx.node['c'][1])))
             ctx.node['c'][1][0]['c'][0]['c'] = 'New'
             return None
 
-        @transform('.frame', name='frame', when='leave')
+        @renderer.transform('.frame', name='frame', when='leave')
         def frame(ctx):
             seen.append((plain(ctx.meta['kind']), plain(ctx.node['c'][1])))
             return None
@@ -111,18 +110,18 @@ Untouched
         entry = self.write('book.md', '[A](leaf.md){.compose}\n\n[B](plain.md){.compose}\n\n[C](leaf.md){.compose}\n')
         calls = []
 
-        @transform('.chapter', name='chapter', when='leave')
+        @renderer.transform('.chapter', name='chapter', when='leave')
         def chapter(ctx):
             calls.append('chapter')
             ctx.report['chapter'] = True
             return None
 
-        @transform('.frame', name='frame', when='leave')
+        @renderer.transform('.frame', name='frame', when='leave')
         def frame(ctx):
             calls.append('frame')
             return None
 
-        @transform('.note', name='note', when='leave')
+        @renderer.transform('.note', name='note', when='leave')
         def note(ctx):
             calls.append(plain(ctx.node['c'][1]))
             ctx.report['text'] = plain(ctx.node['c'][1])
@@ -151,13 +150,13 @@ Untouched
             nonlocal now
             now += seconds
 
-        @transform('.outer', name='outer', when='leave')
+        @renderer.transform('.outer', name='outer', when='leave')
         def outer(ctx):
             advance(2)
             ctx.defer(lambda: advance(11))
             return None
 
-        @transform('.inner', name='inner', when='leave')
+        @renderer.transform('.inner', name='inner', when='leave')
         def inner(ctx):
             advance(5)
             return None
@@ -172,11 +171,11 @@ Untouched
     def test_failed_child_preserves_tree_without_running_parent(self):
         source = self.write('doc.md', '---\nclasses: [outer]\n---\n::: {.broken}\nText\n:::\n')
 
-        @transform('.outer', name='outer', when='leave')
+        @renderer.transform('.outer', name='outer', when='leave')
         def outer(ctx):
             self.fail('unreachable')
 
-        @transform('.broken', name='broken', when='leave')
+        @renderer.transform('.broken', name='broken', when='leave')
         def broken(ctx):
             ctx.report['count'] = 1
             raise ValueError('invalid content')
@@ -216,7 +215,7 @@ Text
 ''')
         seen = []
 
-        @transform('.card', name='card', when='leave')
+        @renderer.transform('.card', name='card', when='leave')
         def card(ctx):
             seen.append((dict(ctx.meta), plain(ctx.node['c'][1])))
             self.assertIsNone(ctx.meta.inject('tags', default=None))
@@ -275,7 +274,7 @@ Body
 ''')
         seen = []
 
-        @transform('.card', name='card', when='leave')
+        @renderer.transform('.card', name='card', when='leave')
         def card(ctx):
             seen.append((plain(ctx.meta['kind']), ctx.meta['tags'],
                          ctx.meta['enabled'], plain(ctx.node['c'][1])))
@@ -327,7 +326,7 @@ profiles:
 ''')
         seen = []
 
-        @post_parse('observe')
+        @hook.post_parse('observe')
         def observe(ctx):
             self.assertEqual(ctx.ast['meta']['title'], 'Draft')
             first, second = ctx.sources
@@ -336,7 +335,7 @@ profiles:
             first.params['look']['color'] = 'green'
             first.params['items'].append('only first')
 
-        @transform('.card', name='card', when='leave')
+        @renderer.transform('.card', name='card', when='leave')
         def card(ctx):
             self.assertEqual(ctx.path, self.root / 'leaf.md')
             self.assertEqual(ctx.meta.inject('edition', default=None), 'Draft')
@@ -381,7 +380,7 @@ typeast: {context: {source: "more/file.md"}}
 ''')
         paths = []
 
-        @transform('.panel', name='panel', when='leave')
+        @renderer.transform('.panel', name='panel', when='leave')
         def panel(ctx):
             paths.append(ctx.path.relative_to(self.root).as_posix())
             self.assertEqual(ctx.meta, {})
@@ -431,13 +430,13 @@ example: x
 
 :::
 """)
-        @post_parse('edit')
+        @hook.post_parse('edit')
         def edit(ctx):
             first, second = ctx.select('.card')
             first.params.update(number=True, flags=[False], size=2.0)
             first.params['copied'] = first.params['flags']
 
-        @transform('.card', name='card', when='leave')
+        @renderer.transform('.card', name='card', when='leave')
         def card(ctx):
             if 'number' in ctx.meta:
                 self.assertIs(ctx.meta['number'], True)
@@ -475,7 +474,7 @@ typeast: {context: {source: more/file.md}}
                          [image_target(self.root.resolve() / 'defs/pic.png')])
 
     def test_invalid_yaml_parameters_fail_before_dispatch(self):
-        @transform('.card', name='card', when='leave')
+        @renderer.transform('.card', name='card', when='leave')
         def card(ctx):
             self.fail('invalid parameters should fail before dispatch')
 
@@ -496,7 +495,7 @@ typeast: {context: {source: more/file.md}}
         source = self.write('source.md', '::: {#note .card kind="tip"}\n\n```{.yaml .typeast-params}\nimportant: true\n```\n\nBody\n:::\n')
         seen = []
 
-        @transform('.card', name='card', when='leave')
+        @renderer.transform('.card', name='card', when='leave')
         def card(ctx):
             seen.append((plain(ctx.meta['kind']), ctx.meta['important']))
             return None
@@ -511,17 +510,17 @@ typeast: {context: {source: more/file.md}}
                             '---\n[Leaf](leaf.md){.compose}\n')
         seen = []
 
-        @post_parse('first')
+        @hook.post_parse('first')
         def first(ctx):
             attrs = ctx.sources[0]['c'][0]
             attrs[1].append('card')
             attrs[2].append(['kind', 'before'])
 
-        @pre_render('second')
+        @hook.pre_render('second')
         def second(ctx):
             ctx.sources[0]['c'][0][2][0][1] = 'after'
 
-        @transform('.card', name='card', when='leave')
+        @renderer.transform('.card', name='card', when='leave')
         def card(ctx):
             seen.append(plain(ctx.meta['kind']))
             return None
@@ -543,19 +542,19 @@ typeast: {context: {source: more/file.md}}
         self.write('leaf.md', '---\nclasses: [leaf]\nvalue: original\n---\nBody\n')
         seen = []
 
-        @post_parse('change')
+        @hook.post_parse('change')
         def change(ctx):
             ctx.ast['meta'] = {**ctx.ast['meta'], 'value': 'updated', 'provide': {'value': 'updated'}}
             for source in ctx.sources:
                 source.params['value'] = 'updated'
 
-        @pre_render('observe')
+        @hook.pre_render('observe')
         def observe(ctx):
             self.assertEqual(ctx.meta['value'], 'updated')
             for source in ctx.sources:
                 self.assertEqual(source.params['value'], 'updated')
 
-        @transform('.leaf', name='leaf', when='leave')
+        @renderer.transform('.leaf', name='leaf', when='leave')
         def leaf(ctx):
             seen.append((plain(ctx.meta['value']), ctx.meta.inject('value', default=None)))
             return None
@@ -571,7 +570,7 @@ typeast: {context: {source: more/file.md}}
         self.write('leaf.md', 'Body')
         source = self.write('root.md', '---\nbuild: {post-parse: [invalid]}\n---\n[child](leaf.md){.compose}')
 
-        @post_parse('invalid')
+        @hook.post_parse('invalid')
         def invalid(ctx):
             ctx.sources[0].params = []
 
@@ -582,7 +581,7 @@ typeast: {context: {source: more/file.md}}
 
     def test_custom_markdown_bound_method_and_reset_before_failed_load(self):
         class Plugin:
-            @transform('.markdown', name='markdown', when='leave')
+            @renderer.transform('.markdown', name='markdown', when='leave')
             def markdown(self, ctx):
                 ctx.report['bound'] = True
                 return None
@@ -614,7 +613,7 @@ typeast: {context: {source: more/file.md}}
                           '  pre-render: [svg-rasterize, observe]\n---\n[a](nested.md){.compose}\n\n[b](leaf.md){.compose}\n')
         calls = []
 
-        @post_parse('stamp')
+        @hook.post_parse('stamp')
         def stamp(ctx):
             self.assertFalse(hasattr(ctx, 'parts'))
             self.assertEqual(len(ctx.ast['blocks']), 2)
@@ -623,7 +622,7 @@ typeast: {context: {source: more/file.md}}
             ctx.ast['meta']['stamp'] = str(len(calls))
             ctx.report['n'] = len(calls)
 
-        @pre_render('observe')
+        @hook.pre_render('observe')
         def observe(ctx):
             self.assertEqual(plain(ctx.ast['meta']['stamp']), '2')
             self.assertTrue(all(t[0].startswith('data:image/png') for _, _, t in nodes(ctx.ast, 'Image')))
@@ -657,19 +656,19 @@ Two
 ''')
         logs = []
 
-        @pre_parse('prepare')
+        @hook.pre_parse('prepare')
         def prepare(ctx):
             ctx.report['characters'] = len(ctx.template.body)
             ctx.log.info('ready')
             return ctx.template
 
-        @transform('.box', name='box', when='leave')
+        @renderer.transform('.box', name='box', when='leave')
         def box(ctx):
             ctx.report['text'] = plain(ctx.node['c'][1])
             ctx.log.warning('example')
             return None
 
-        @post_render('formatting')
+        @hook.post_render('formatting')
         def formatting(ctx):
             self.assertFalse(ctx.report)
             ctx.report['bytes'] = len(ctx.data)
@@ -678,13 +677,13 @@ Two
             ctx.log.debug('%s', 'formatted')
             return ctx.data
 
-        @pre_publish('review')
+        @hook.pre_publish('review')
         def review(ctx):
             self.assertFalse(hasattr(ctx, 'build_fields'))
             ctx.report['ready'] = True
             return ctx.data
 
-        @post_publish('inspect')
+        @hook.post_publish('inspect')
         def inspect(ctx):
             self.assertFalse(ctx.report)
             ctx.report['bytes'] = ctx.docx.stat().st_size

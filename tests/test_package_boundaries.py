@@ -74,7 +74,7 @@ class PackageBoundaryTests(unittest.TestCase):
                 self.assertTrue(hasattr(package, name), (package, name))
         self.assertTrue(set(typeast.__all__).isdisjoint(builtins.__all__ + workspace.__all__))
         self.assertTrue(set(workspace.__all__).isdisjoint(builtins.__all__))
-        self.assertTrue({'nodes', 'transform', 'RenderEngine', 'RenderPipeline', 'read_source', 'render_docx',
+        self.assertTrue({'nodes', 'renderer', 'hook', 'RenderEngine', 'RenderPipeline', 'read_source', 'render_docx',
                          'from_meta', 'to_meta', 'merge_metadata'} <= set(typeast.__all__))
         self.assertEqual(set(builtins.__all__), {'assemble', 'composable_markdown', 'parse_markdown', 'compare_docx'})
         self.assertFalse(hasattr(workspace, "build"))
@@ -95,6 +95,47 @@ class PackageBoundaryTests(unittest.TestCase):
         self.assertTrue(all(r.source == 'typeast.builtins' for r in default.rules))
         self.assertNotIn("git-review", default._hooks)
         self.assertIn("git-review", workspace.WorkspaceEngine(ROOT, None, config={})._hooks)
+
+    def test_decorators_have_one_public_path_and_no_shared_registration_state(self):
+        from types import ModuleType
+
+        import typeast
+        from typeast import RenderPipeline, hook, renderer
+        from typeast.engine import extensions
+
+        for group, names in (
+            (renderer, ('transform', 'write', 'layout')),
+            (hook, ('pre_parse', 'post_parse', 'pre_render', 'post_render', 'pre_publish', 'post_publish')),
+        ):
+            self.assertNotIsInstance(group, ModuleType)
+            self.assertFalse(callable(group))
+            self.assertEqual({n for n in dir(group) if not n.startswith('_')}, set(names))
+            with self.assertRaises(AttributeError):
+                group.state = {}
+            for name in names:
+                with self.subTest(name=name):
+                    self.assertIs(getattr(group, name), getattr(extensions, name))
+                    self.assertNotIn(name, typeast.__all__)
+                    self.assertFalse(hasattr(typeast, name))
+                    with self.assertRaises(ImportError):
+                        exec(f'from typeast import {name}', {})
+        self.assertIs(typeast.parser, extensions.parser)
+        self.assertIs(typeast.input_provider, extensions.input_provider)
+
+        @renderer.transform('Div.note')
+        def label(ctx):
+            pass
+
+        @hook.post_render('count')
+        def count(ctx):
+            pass
+
+        configured = RenderPipeline(label, count)
+        empty = RenderPipeline()
+        self.assertEqual([r.declaration.name for r in configured.rules], ['label'])
+        self.assertIn('count', configured._hooks)
+        self.assertEqual(empty.rules, ())
+        self.assertNotIn('count', empty._hooks)
 
     def test_core_imports_stay_inside_the_engine_even_for_local_imports(self):
         import ast
@@ -172,7 +213,15 @@ sys.modules["typeast.builtins"] = None
 sys.modules["pypandoc"] = None
 for name in ('typeast.engine.docx_writer', 'typeast.workspace', 'lxml', 'PIL', 'resvg_py', 'docx'):
     sys.modules[name] = None
-from typeast import LoadedSource, ParameterLoader, RenderPipeline, Template, parser, read_source
+from typeast import LoadedSource, ParameterLoader, RenderPipeline, Template, hook, parser, read_source, renderer
+
+@renderer.transform('Para')
+def paragraph(ctx):
+    pass
+
+@hook.post_parse('review')
+def review(ctx):
+    pass
 
 @parser("literal")
 def literal(ctx):
@@ -186,7 +235,7 @@ loader = ParameterLoader()
 source = loader.load(path)
 assert isinstance(source, LoadedSource)
 assert source.body == original and source.declared == source.params == {}
-tree = RenderPipeline(literal, parameter_loader=loader).parse(path)
+tree = RenderPipeline(literal, paragraph, review, parameter_loader=loader).parse(path)
 view = read_source(source, tree)
 assert view.select(':root')[0].node is tree
 assert view.parameters == ((path, {}),)

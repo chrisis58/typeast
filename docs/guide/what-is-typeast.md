@@ -33,7 +33,7 @@ Domain-specific rules belong in plugins built on tools the community already kno
 
 ### Keep the public API easy to find {#public-api}
 
-1. **Use a common entry point.** Plugin authors import decorators, context types and shared helpers from `typeast`. The [Python API reference](../reference/python-api#public-imports) also covers the two specialized packages.
+1. **Use a common entry point.** Plugins import `renderer` for selector rules and `hook` for lifecycle callbacks from `typeast`, alongside context types and shared helpers. The [Python API reference](../reference/python-api#public-imports) also covers the two specialized packages.
 2. **Keep the core independent.** A custom parser can run on an empty `RenderPipeline` without loading the built-in extensions or a workspace.
 3. **Let the caller choose defaults.** `RenderEngine` registers the standard extensions. The core runs the pipeline it receives, including a caller's choice of parser.
 4. **Recommend one import path per name.** A plugin can keep the same imports when the implementation moves. Use the same paths in examples, offline help and starter projects.

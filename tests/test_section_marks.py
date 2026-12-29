@@ -8,7 +8,7 @@ import unittest
 
 from docx import Document
 from docx.enum.section import WD_SECTION
-from typeast import DiagnosticError, RenderEngine, layout, render_docx, transform, write
+from typeast import DiagnosticError, RenderEngine, render_docx, renderer
 from typeast.workspace import check, configure_pandoc, inspect_extensions, inspect_pipeline, publish
 
 
@@ -69,15 +69,15 @@ class SectionMarkTests(unittest.TestCase):
     def test_section_is_a_transform_and_write_runs_before_layout(self):
         seen = []
 
-        @transform('Div.chapter')
+        @renderer.transform('Div.chapter')
         def label(ctx):
             ctx.section.export('title', ctx.meta['title'])
 
-        @write('Div.chapter')
+        @renderer.write('Div.chapter')
         def edit(ctx):
             seen.append(('write', [p.text for p in ctx.elements]))
 
-        @layout(':root')
+        @renderer.layout(':root')
         def apply(ctx):
             seen.append(('layout', ctx.section_index, ctx.exports['title']))
 
@@ -107,7 +107,7 @@ class SectionMarkTests(unittest.TestCase):
                 self.assertEqual([s.start_type for s in doc.sections[1:]], [WD_SECTION.CONTINUOUS])
 
     def test_inactive_layout_has_no_coverage_requirement(self):
-        @layout('.banner', docx_keys=('optional-setting',))
+        @renderer.layout('.banner', docx_keys=('optional-setting',))
         def optional(ctx):
             self.fail('layout must wait for its option')
 
@@ -117,7 +117,7 @@ class SectionMarkTests(unittest.TestCase):
     def test_native_breaks_bound_whole_sections_and_absorb_adjacent_requests(self):
         seen = []
 
-        @layout('.banner')
+        @renderer.layout('.banner')
         def record(ctx):
             seen.append(ctx.section_index)
 
@@ -138,7 +138,7 @@ class SectionMarkTests(unittest.TestCase):
         self.assertFalse(seen)
 
     def test_exclusive_ranges_reject_custom_marks_in_both_directions_and_on_the_same_node(self):
-        @transform('.chapter')
+        @renderer.transform('.chapter')
         def chapter(ctx):
             ctx.section.mark()
 
@@ -149,7 +149,7 @@ class SectionMarkTests(unittest.TestCase):
                 self.doc(sample, chapter)
             self.assertEqual((caught.exception.code, caught.exception.stage), ('section_overlap', 'transform'))
 
-        @transform(':root')
+        @renderer.transform(':root')
         def twice(ctx):
             ctx.section.mark()
             ctx.section.mark()
@@ -159,7 +159,7 @@ class SectionMarkTests(unittest.TestCase):
         self.assertEqual(caught.exception.code, 'section_overlap')
 
     def test_surviving_mark_and_reported_request_have_separate_lifetimes(self):
-        @transform('.part')
+        @renderer.transform('.part')
         def replace(ctx):
             ctx.section.mark(page_break='before')
             return deepcopy(ctx.node)
@@ -190,7 +190,7 @@ class SectionMarkTests(unittest.TestCase):
     def test_layout_can_span_whole_sections_but_cannot_split_one(self):
         calls = []
 
-        @layout('.banner')
+        @renderer.layout('.banner')
         def title(ctx):
             calls.append((ctx.section_index, ctx.is_first))
 
@@ -251,7 +251,7 @@ class SectionMarkTests(unittest.TestCase):
         self.assertEqual(len(Document(BytesIO(render_docx(entry))).sections), 3)
 
     def test_overlap_uses_the_final_ancestry_after_deferred_moves(self):
-        @transform(':root', when='leave')
+        @renderer.transform(':root', when='leave')
         def move(ctx):
             def nest():
                 blocks = ctx.node['blocks']
@@ -264,19 +264,19 @@ class SectionMarkTests(unittest.TestCase):
         self.assertEqual(caught.exception.match['ast_stage'], 'final')
 
     def test_root_and_child_marks_keep_distinct_exports_without_replaying_outer_breaks(self):
-        @transform(':root')
+        @renderer.transform(':root')
         def root(ctx):
             ctx.section.mark(page_break='all')
             ctx.section.export('part', 'document')
 
-        @transform('.inner')
+        @renderer.transform('.inner')
         def child(ctx):
             ctx.section.mark()
             ctx.section.export('part', 'inner')
 
         seen = []
 
-        @layout(':root')
+        @renderer.layout(':root')
         def log(ctx):
             seen.append(ctx.exports['part'])
 
@@ -285,18 +285,18 @@ class SectionMarkTests(unittest.TestCase):
         self.assertEqual(seen, ['document', 'inner', 'document'])
 
     def test_marks_follow_retained_objects_and_exports_after_defer(self):
-        @transform('Div.item')
+        @renderer.transform('Div.item')
         def prepare(ctx):
             ctx.section.mark()
             ctx.section.export('title', ctx.meta['title'])
 
-        @transform(':root', when='leave')
+        @renderer.transform(':root', when='leave')
         def move(ctx):
             ctx.defer(lambda: ctx.node['blocks'].reverse())
 
         observed = []
 
-        @layout(':root')
+        @renderer.layout(':root')
         def headers(ctx):
             observed.append(ctx.exports['title'])
 
@@ -307,7 +307,7 @@ class SectionMarkTests(unittest.TestCase):
 
     def test_removed_replaced_and_copied_nodes_start_with_no_marks(self):
         for mode in ('remove', 'replace', 'copy'):
-            @transform('.item', when='leave')
+            @renderer.transform('.item', when='leave')
             def change(ctx):
                 ctx.section.mark(exclusive=True)
                 if mode == 'remove':
@@ -321,7 +321,7 @@ class SectionMarkTests(unittest.TestCase):
                 self.assertEqual(len(doc.sections), 3 if mode == 'copy' else 1)
 
     def test_mark_is_closed_before_defer_and_arguments_are_checked(self):
-        @transform(':root')
+        @renderer.transform(':root')
         def late(ctx):
             ctx.defer(ctx.section.mark)
 
@@ -329,7 +329,7 @@ class SectionMarkTests(unittest.TestCase):
             self.doc('Text', late)
         self.assertEqual(caught.exception.stage, 'defer')
         for kwargs in (dict(exclusive=1), dict(page_break=True), dict(page_break='both'), dict(page_break=None)):
-            @transform(':root')
+            @renderer.transform(':root')
             def invalid(ctx):
                 ctx.section.mark(**kwargs)
 

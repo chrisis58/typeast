@@ -10,8 +10,8 @@ from unittest.mock import patch
 
 from docx import Document
 from typeast import (
-    BuildInput, CliOption, DiagnosticError, Metadata, RenderEngine, input_provider, layout, parser,
-    post_parse, post_publish, post_render, pre_parse, pre_publish, pre_render, render_docx, transform,
+    BuildInput, CliOption, DiagnosticError, Metadata, RenderEngine, hook, input_provider, parser,
+    render_docx, renderer,
 )
 from typeast.builtins import parse_markdown
 from typeast.workspace import check, inspect_extensions, inspect_pipeline, publish, render, render_bytes
@@ -74,7 +74,7 @@ class ExtensionOptionsTests(unittest.TestCase):
         def flag(stage):
             return {'--' + stage: CliOption('value')}
 
-        @pre_parse('sample', cli=flag('source'))
+        @hook.pre_parse('sample', cli=flag('source'))
         def source(ctx):
             observe(ctx, 'source')
             ctx.template.params['title'] = 'parsed'
@@ -86,35 +86,36 @@ class ExtensionOptionsTests(unittest.TestCase):
             observe(ctx, 'reader')
             return parse_markdown(ctx.template.body, ctx.template.path.parent)
 
-        @post_parse('ast', cli=flag('ast'))
+        @hook.post_parse('ast', cli=flag('ast'))
         def ast(ctx):
             observe(ctx, 'ast')
             ctx.ast['meta']['title'] = 'ready'
 
-        @pre_render('prepare', cli=flag('prepare'))
+        @hook.pre_render('prepare', cli=flag('prepare'))
         def prepare(ctx):
             observe(ctx, 'prepare')
 
-        @transform('.sample', name='sample', when='leave', cli=flag('content'))
+        @renderer.transform('.sample', name='sample', when='leave', cli=flag('content'))
         def content(ctx):
             observe(ctx, 'content')
             ctx.section.mark()
 
-        @layout('.sample', name='sample', cli=flag('page'), validate=lambda values: self.assertEqual(values['value'], 'page'))
+        @renderer.layout('.sample', name='sample', cli=flag('page'),
+                         validate=lambda values: self.assertEqual(values['value'], 'page'))
         def page(ctx):
             observe(ctx, 'page')
 
-        @post_render('bytes', cli=flag('bytes'))
+        @hook.post_render('bytes', cli=flag('bytes'))
         def after_render(ctx):
             observe(ctx, 'bytes')
             return ctx.data
 
-        @pre_publish('publish', cli=flag('release'))
+        @hook.pre_publish('publish', cli=flag('release'))
         def before_publish(ctx):
             observe(ctx, 'release')
             return ctx.data
 
-        @post_publish('done', cli=flag('done'))
+        @hook.post_publish('done', cli=flag('done'))
         def done(ctx):
             observe(ctx, 'done')
 
@@ -145,7 +146,7 @@ Hello
     def test_local_values_are_typed_isolated_and_more_specific_than_the_run(self):
         results = []
 
-        @transform('.note', name='note', when='leave', cli={'--label': CliOption('label')})
+        @renderer.transform('.note', name='note', when='leave', cli={'--label': CliOption('label')})
         def note(ctx):
             results.append((ctx.meta.param('label'), ctx.meta.param('edge.enabled', 'missing'),
                             ctx.meta.param('edge.size'), ctx.meta.inject('ink', default='black')))
@@ -197,7 +198,7 @@ Three
             visits.append(('parser', ctx.meta.inject('ink', default=None), ctx.meta.param('size')))
             return parse_markdown(ctx.template.body, ctx.template.path.parent)
 
-        @transform('.leaf', name='leaf', when='leave')
+        @renderer.transform('.leaf', name='leaf', when='leave')
         def draw(ctx):
             visits.append(('transform', ctx.meta.inject('ink', default=None), ctx.meta.param('size')))
             return None
@@ -219,7 +220,7 @@ Three
             visits.append(('source', ctx.meta.inject('theme.ink', default=None)))
             return parse_markdown(ctx.template.body, ctx.template.path.parent)
 
-        @transform('.body', name='body', when='leave')
+        @renderer.transform('.body', name='body', when='leave')
         def body(ctx):
             visits.append(('content', ctx.meta.inject('theme.ink', default=None)))
             return None
@@ -249,7 +250,7 @@ profiles: {proof: {provide: {theme: {ink: purple}}}}
     def test_declared_value_types_order_help_and_inspection(self):
         values = []
 
-        @pre_parse('example', cli={
+        @hook.pre_parse('example', cli={
             '--revision': CliOption('base', metavar='REV', help='Revision to compare'),
             '--weight': CliOption('style.weight', type=int, choices=(3, 4)),
             '--factor': CliOption('factor', type=float),
@@ -289,7 +290,7 @@ profiles: {proof: {provide: {theme: {ink: purple}}}}
         self.assertEqual(len(values), 3)
 
     def test_registration_is_atomic_and_invalid_namespaces_fail_before_dispatch(self):
-        @transform('.one', name='one', when='leave', cli={'--value': CliOption('a')})
+        @renderer.transform('.one', name='one', when='leave', cli={'--value': CliOption('a')})
         def one(ctx):
             return None
 
@@ -304,14 +305,14 @@ profiles: {proof: {provide: {theme: {ink: purple}}}}
         self.assertEqual(engine.cli_options['--value'].path, 'params.transform.one.a')
         for flag in ('--final', '--explain', '--set', '--input', '--profile', '--skip-hook', '--output', '-v', 'value', '--bad.value'):
             with self.subTest(flag=flag), self.assertRaises(ValueError):
-                transform('Div', name='invalid', cli={flag: CliOption('value')})(lambda ctx: None)
+                renderer.transform('Div', name='invalid', cli={flag: CliOption('value')})(lambda ctx: None)
         for key in ('.base', 'x..y', 'x y', '', 'x.'):
             with self.assertRaises(ValueError):
                 CliOption(key)
         with self.assertRaises(TypeError):
             CliOption('value', type=list)
         with self.assertRaises(TypeError):
-            transform('Div', name='invalid', cli={'--wrong': 'value'})(lambda ctx: None)
+            renderer.transform('Div', name='invalid', cli={'--wrong': 'value'})(lambda ctx: None)
         for params in ('[]', '{other: {}}', '{hook: []}', '{transform: {one: null}}'):
             self.write('entry.md', f'---\nparams: {params}\n---\nText')
             with self.assertRaises(DiagnosticError) as caught:
@@ -322,7 +323,7 @@ profiles: {proof: {provide: {theme: {ink: purple}}}}
         def forbidden(ctx):
             self.fail('unexpected callback')
 
-        for stage, decorator in [('first', pre_parse), ('last', pre_publish), ('after', post_publish)]:
+        for stage, decorator in [('first', hook.pre_parse), ('last', hook.pre_publish), ('after', hook.post_publish)]:
             self.handlers.append(decorator(stage)(lambda ctx: forbidden(ctx)))
         self.write('entry.md', '---\nbuild: {pre-parse: [first], pre-publish-append: [last], '
                    'post-publish: [after]}\nparams: {hook: {last: {value: 1}}}\n---\nTest.')
@@ -338,7 +339,7 @@ profiles: {proof: {provide: {theme: {ink: purple}}}}
             publish(self.entry, skip_hooks=names, overrides={'params': {'hook': {'last': {'value': 2}}}})
 
     def test_standalone_engine_rejects_an_unscheduled_hook_option(self):
-        @pre_parse('echo', cli={'--echo': CliOption('label')})
+        @hook.pre_parse('echo', cli={'--echo': CliOption('label')})
         def echo(ctx):
             self.fail('a CLI option must not schedule a hook')
 
@@ -346,7 +347,7 @@ profiles: {proof: {provide: {theme: {ink: purple}}}}
             RenderEngine(echo).render(self.entry, overrides={'params': {'hook': {'echo': {'label': 'x'}}}})
 
     def test_registered_transform_accepts_python_overrides(self):
-        @transform('.custom', name='custom', when='leave', cli={'--line': CliOption('line')})
+        @renderer.transform('.custom', name='custom', when='leave', cli={'--line': CliOption('line')})
         def draw(ctx):
             return [{'t': 'Para', 'c': [{'t': 'Str', 'c': ctx.meta.param('line')}]}]
 
@@ -358,7 +359,7 @@ profiles: {proof: {provide: {theme: {ink: purple}}}}
         self.assertEqual(Document(BytesIO(data)).paragraphs[0].text, '0123456')
 
     def test_extension_flag_is_available_to_workspace_plugins(self):
-        @transform('.label', name='label', when='leave', cli={'--extension': CliOption('suffix')})
+        @renderer.transform('.label', name='label', when='leave', cli={'--extension': CliOption('suffix')})
         def label(ctx):
             return [{'t': 'Para', 'c': [{'t': 'Str', 'c': ctx.meta.param('suffix')}]}]
 
@@ -388,12 +389,12 @@ profiles: {proof: {provide: {theme: {ink: purple}}}}
                 finally:
                     closed.append(folder)
 
-        @transform('.label', name='label', when='leave', cli={'--prefix': CliOption('prefix')})
+        @renderer.transform('.label', name='label', when='leave', cli={'--prefix': CliOption('prefix')})
         def label(ctx):
             ctx.node['c'][1][0]['c'].insert(0, {'t': 'Str', 'c': ctx.meta.param('prefix', '')})
             return None
 
-        @pre_publish('compare')
+        @hook.pre_publish('compare')
         def compare(ctx):
             published.append(ctx.input.identity)
             self.assertEqual(ctx.input.original.config, self.config)
@@ -442,12 +443,12 @@ profiles: {proof: {provide: {theme: {ink: purple}}}}
                 (root / 'part.md').write_text('::: bad\nText\n:::', encoding='utf8')
                 yield host.relocate(root, provider='edition', identity='resolved-' + name)
 
-        @transform('Div.bad')
+        @renderer.transform('Div.bad')
         def broken(ctx):
             raise DiagnosticError('bad_section', f'{ctx.path}: invalid section', field='mode', path=ctx.path,
                                   hint=f'Check {ctx.path.as_posix()} and {self.config}')
 
-        @pre_publish('compare')
+        @hook.pre_publish('compare')
         def compare(ctx):
             return ctx.render_bytes(input='edition:v1', role='reference')
 
@@ -486,7 +487,7 @@ profiles: {proof: {provide: {theme: {ink: purple}}}}
                 (root / host.source.name).write_text('---\nbuild: {post-publish: [reject]}\n---\nText')
                 yield host.relocate(root, provider='edition', identity=name)
 
-        @post_publish('reject')
+        @hook.post_publish('reject')
         def reject(ctx):
             raise DiagnosticError('invalid_result', f'Check {roots[-1] / "entry.md"}', path=ctx.docx)
 
@@ -563,7 +564,7 @@ profiles: {proof: {provide: {theme: {ink: purple}}}}
             if selector == 'close':
                 raise KeyError('close')
 
-        @transform('.bad', name='bad', when='leave')
+        @renderer.transform('.bad', name='bad', when='leave')
         def bad(ctx):
             raise KeyError('render')
 

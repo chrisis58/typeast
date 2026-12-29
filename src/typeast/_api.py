@@ -1,14 +1,40 @@
-"""Choose default extensions only when a caller requests them."""
+"""Group decorator APIs and choose default extensions at the point of use."""
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
+from .engine import extensions as _extensions
 from .engine.diagnostics import DiagnosticError
 from .engine.metadata import ProfileSelector
 from .engine.pipeline import RenderPipeline
 from .engine.source_parameters import LoadedSource, ParameterLoader, SourceView
 from .engine.styles import StyleSet
 from .engine.template import Template
+
+
+class _Renderer:
+    """Declare selector rules for AST transformation, DOCX writing and section layout."""
+
+    __slots__ = ()
+    transform = staticmethod(_extensions.transform)
+    write = staticmethod(_extensions.write)
+    layout = staticmethod(_extensions.layout)
+
+
+class _Hook:
+    """Declare callbacks for the six build lifecycle queues."""
+
+    __slots__ = ()
+    pre_parse = staticmethod(_extensions.pre_parse)
+    post_parse = staticmethod(_extensions.post_parse)
+    pre_render = staticmethod(_extensions.pre_render)
+    post_render = staticmethod(_extensions.post_render)
+    pre_publish = staticmethod(_extensions.pre_publish)
+    post_publish = staticmethod(_extensions.post_publish)
+
+
+renderer: Final = _Renderer()
+hook: Final = _Hook()
 
 
 class RenderEngine(RenderPipeline):

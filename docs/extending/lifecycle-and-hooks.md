@@ -6,7 +6,7 @@ Every callback context exposes `ctx.meta` (`get`, `param`, `inject`). See [Metad
 
 ## Registration basics
 
-Load the plugin through `[[tool.typeast.plugins]]`. Use top-level imports from `typeast` and register its callbacks together in `Plugin.install(engine)`.
+Load the plugin through `[[tool.typeast.plugins]]`. Use `from typeast import hook, renderer` for lifecycle callbacks and selector rules. Register the decorated functions together in `Plugin.install(engine)`. The [decorator reference](../reference/python-api#decorators) lists each entry point.
 
 ```python
 engine.register(my_parser, my_transform, my_write, my_layout, my_hook)
@@ -57,16 +57,16 @@ def report(ctx: ParserContext) -> dict[str, object]:
 
 ## Lifecycle hook stages
 
-Decorators use underscores (`@pre_parse`), while YAML `build` queues use hyphens (`build.pre-parse`). Every hook receives one positional `ctx` argument:
+Decorators use underscores (`@hook.pre_parse`), while YAML `build` queues use hyphens (`build.pre-parse`). Every hook receives one positional `ctx` argument:
 
 | Decorator | YAML queue | Context & contract | Commands |
 | --- | --- | --- | --- |
-| `@pre_parse(name)` | `build.pre-parse` | `PreParseContext` (`template`, `log`, `report`) → return same or new `Template` | `check`, `inspect pipeline`, `render`, `publish` |
-| `@post_parse(name)` | `build.post-parse` | `PostParseContext` (`ast`, `resource_base`, `log`, `report`, `advance`) → edit AST in place | `check`, `inspect pipeline`, `render`, `publish` |
-| `@pre_render(name)` | `build.pre-render` | `PreRenderContext` (`ast`, `resource_base`, `log`, `report`, `advance`) → prepare AST/resources in place | `inspect pipeline --final`, `render`, `publish` |
-| `@post_render(name)` | `build.post-render` | `PostRenderContext` (`data`, `log`, `report`) → return DOCX `bytes` | `render`, `publish` |
-| `@pre_publish(name, requires_word=False, layout=False, read_only=False)` | `build.pre-publish` | `PrePublishContext` → return DOCX `bytes`, edit `ctx.document`, or return Word layout callback | `publish` |
-| `@post_publish(name, requires_word=False)` | `build.post-publish` | `PostPublishContext` (`workspace`, `profile`, `docx`, `build_report`, `log`, `report`) → return `None` or `PostPublishResult` | `publish` |
+| `@hook.pre_parse(name)` | `build.pre-parse` | `PreParseContext` (`template`, `log`, `report`) → return same or new `Template` | `check`, `inspect pipeline`, `render`, `publish` |
+| `@hook.post_parse(name)` | `build.post-parse` | `PostParseContext` (`ast`, `resource_base`, `log`, `report`, `advance`) → edit AST in place | `check`, `inspect pipeline`, `render`, `publish` |
+| `@hook.pre_render(name)` | `build.pre-render` | `PreRenderContext` (`ast`, `resource_base`, `log`, `report`, `advance`) → prepare AST/resources in place | `inspect pipeline --final`, `render`, `publish` |
+| `@hook.post_render(name)` | `build.post-render` | `PostRenderContext` (`data`, `log`, `report`) → return DOCX `bytes` | `render`, `publish` |
+| `@hook.pre_publish(name, requires_word=False, layout=False, read_only=False)` | `build.pre-publish` | `PrePublishContext` → return DOCX `bytes`, edit `ctx.document`, or return Word layout callback | `publish` |
+| `@hook.post_publish(name, requires_word=False)` | `build.post-publish` | `PostPublishContext` (`workspace`, `profile`, `docx`, `build_report`, `log`, `report`) → return `None` or `PostPublishResult` | `publish` |
 
 ### Frozen entry configuration
 
@@ -77,10 +77,10 @@ Typeast resolves the profile, output paths and hook queues at load time. A `pre-
 Use `ctx.select("Div.note")` to select nodes in the whole tree. Use `ctx.sources` for per-occurrence source data in `post-parse` or `pre-render`.
 
 ```python
-from typeast import PostParseContext, post_parse
+from typeast import PostParseContext, hook
 
 
-@post_parse("trim-labels")
+@hook.post_parse("trim-labels")
 def trim_labels(ctx: PostParseContext) -> None:
     for source in ctx.sources:
         label = source.params.get("label")
@@ -113,15 +113,15 @@ Typeast adds the matched rule, selector, node and source path to errors in Trans
 **One callback per match.** Suppose `book.md` declares `known: [alpha]` and composes a chapter with `[@missing]`. In this example, `engine.render("book.md")` reports the chapter and the `Cite` node that registered the check. The callback can raise an ordinary exception or a `DiagnosticError` with a specific code and field.
 
 ```python
-from typeast import DiagnosticError, RenderEngine, transform
+from typeast import DiagnosticError, RenderEngine, renderer
 
 
-@transform(":root")
+@renderer.transform(":root")
 def load_keys(ctx):
     ctx.state["known"] = set(ctx.meta.get("known", []))
 
 
-@transform("Cite")
+@renderer.transform("Cite")
 def check_references(ctx):
     keys = [item["citationId"] for item in ctx.node["c"][0]]
     known = ctx.state["known"]
@@ -141,10 +141,10 @@ engine = RenderEngine(load_keys, check_references)
 **One callback for the whole book.** A plugin that batches values decides how to retain their sources. Here `collect` saves `ctx.path` with each key. Passing `path=path` identifies the chapter containing the bad key. The diagnostic still records `stage="defer"` and the `:root` registration. Without that explicit path, it would point to `book.md`.
 
 ```python
-from typeast import DiagnosticError, RenderEngine, transform
+from typeast import DiagnosticError, RenderEngine, renderer
 
 
-@transform(":root")
+@renderer.transform(":root")
 def check_references(ctx):
     references = ctx.state["references"] = []
     known = set(ctx.meta.get("known", []))
@@ -158,7 +158,7 @@ def check_references(ctx):
     ctx.defer(finish)
 
 
-@transform("Cite")
+@renderer.transform("Cite")
 def collect(ctx):
     for item in ctx.node["c"][0]:
         ctx.state["references"].append((item["citationId"], ctx.path))
@@ -172,7 +172,7 @@ engine = RenderEngine(check_references, collect)
 Define Word styles with `StyleSpec` and group them into a named `StyleSet`:
 
 ```python
-from typeast import StyleSet, StyleSpec, TransformContext, transform
+from typeast import StyleSet, StyleSpec, TransformContext, renderer
 
 BODY = StyleSpec(
     "Example Body",
@@ -183,7 +183,7 @@ BODY = StyleSpec(
 BODY_STYLES = StyleSet("example.body", styles=(BODY,))
 
 
-@transform("Div.example", when="leave", styles=(BODY_STYLES,))
+@renderer.transform("Div.example", when="leave", styles=(BODY_STYLES,))
 def apply_body_style(ctx: TransformContext) -> None:
     blocks = ctx.node["c"][1]
     blocks[:] = [BODY.wrap(blocks[:])]
@@ -232,7 +232,10 @@ pandoc_image = {"t": "Image", "c": [["", [], []], [], [image_target(LOGO), ""]]}
 All decorators accept optional `summary` (shown in `typeast inspect` tables) and `docs` (`importable_package::relative/path.md`, loaded lazily on named lookup):
 
 ```python
-@transform(
+from typeast import renderer
+
+
+@renderer.transform(
     "Div.callout", name="callout",
     summary="Format a note as a styled callout.",
     docs="my_plugin::docs/callout.md",

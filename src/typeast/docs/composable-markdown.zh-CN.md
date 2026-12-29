@@ -238,7 +238,7 @@ blocks
 :::
 ```
 
-节点保留 ID、类名和字符串属性。匹配 `@transform("Div.example")` 的规则可以通过 `ctx.meta.param("level")` 读取局部参数。未匹配的 Div 也会保留内容和属性。
+节点保留 ID、类名和字符串属性。匹配 `@renderer.transform("Div.example")` 的规则可以通过 `ctx.meta.param("level")` 读取局部参数。未匹配的 Div 也会保留内容和属性。
 
 - 在文件的前置元数据中写 `classes: [chapter]`，入口和被组合的章节都会产生 `Div.chapter`。
 - 需要保留参数类型时，在正文 Div 开头放一个 `{.yaml .typeast-params}` 代码块。只有第一个参数块会被消费，紧跟的代码示例保留在正文中。
@@ -311,7 +311,7 @@ for hit in view.select("Image, Link"):
 | 解析整份原稿 | 用 `engine.parse(path)` 加载入口并调用选中的解析器，查看组合后的块。 |
 | 在自定义解析器里解析一个子模板 | 先调用 `child = ctx.load_template("parts/method.md")`，再调用 `ctx.parse(child)`。子模板使用自己的解析器，自己的构建队列不会执行。 |
 | 按清单组合多个章节 | 从 `typeast.builtins` 导入 `assemble`，在解析器里返回 `assemble(ctx, children)`。它保留子模板的局部作用域和资源路径。详见[自定义清单](compose.zh-CN.md#自定义清单)。 |
-| 检查或修改组合后的全部块 | 注册 `@post_parse` Hook，通过 `ctx.ast["blocks"]` 访问全文。其他解析器生成的 AST 同样适用。 |
+| 检查或修改组合后的全部块 | 注册 `@hook.post_parse` Hook，通过 `ctx.ast["blocks"]` 访问全文。其他解析器生成的 AST 同样适用。 |
 
 自定义 `@parser` 应返回完整的 Pandoc 文档，元数据使用 Pandoc 的带类型标记的节点。`build`、`parser`、`classes` 等控制字段保留在模板上。运行 `typeast inspect rules --builtins` 可以查看可用的内置规则。
 

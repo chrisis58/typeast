@@ -2,6 +2,8 @@
 
 A plugin registers a collection of rules. Each rule combines a selector, an execution stage and a Python function. The same document can use all the built-in rules and several workspace plugins. An ordinary paragraph does not need a matching rule for Pandoc to write it.
 
+Use `from typeast import renderer` to declare rules. `@renderer.transform` operates on the AST, `@renderer.write` edits matching Word objects, and `@renderer.layout` configures complete sections. For a whole-document step, choose a [lifecycle hook](../reference/python-api#decorators).
+
 ## Select the content
 
 ```markdown
@@ -47,19 +49,19 @@ Use Pandoc type names with their original case. Selectors support type, ID, clas
 Edit `ctx.node` in place and return `None`, or replace a content node by returning a node or a list of nodes. Return `[]` to remove it. Blocks must stay blocks and inlines must stay inlines. Edit `:root` in place. Replacing a subtree on entry skips the removed descendants and their leave callbacks. Put a replacement last among the rules for that event. Returning or reusing one mutable object in two positions is an error.
 
 ```python
-from typeast import TransformContext, transform
+from typeast import TransformContext, renderer
 
-@transform("Div.chapter")
+@renderer.transform("Div.chapter")
 def start_chapter(ctx: TransformContext) -> None:
     ctx.local["tables"] = 0
 
-@transform(".chapter Table")
+@renderer.transform(".chapter Table")
 def count_table(ctx: TransformContext) -> None:
     chapter = ctx.closest(".chapter")
     if chapter is not None:
         chapter.state["tables"] += 1
 
-@transform("Div.chapter", when="leave")
+@renderer.transform("Div.chapter", when="leave")
 def finish_chapter(ctx: TransformContext) -> None:
     ctx.report["tables"] = ctx.local["tables"]
 ```
@@ -71,9 +73,9 @@ For nested chapters each table increments the nearest chapter only. Add all thre
 ```python
 from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.table import Table
-from typeast import WriteContext, write
+from typeast import WriteContext, renderer
 
-@write(".chapter Table", key="table.alignment")
+@renderer.write(".chapter Table", key="table.alignment")
 def align(ctx: WriteContext) -> None:
     table = ctx.native
     if isinstance(table, Table):
@@ -173,14 +175,14 @@ Reusing an object in two positions raises `ambiguous_node`. Use `copy.deepcopy` 
 These two rules share a paragraph count on one Div. Write matches after Transform adds `counted`. If another rule later copies the Div, the copy matches too, with no saved count.
 
 ```python
-from typeast import TransformContext, WriteContext, transform, write
+from typeast import TransformContext, WriteContext, renderer
 
-@transform("Div.note", when="leave")
+@renderer.transform("Div.note", when="leave")
 def count_paragraphs(ctx: TransformContext) -> None:
     ctx.local["notes.count"] = len(ctx.select("Para"))
     ctx.node["c"][0][1].append("counted")
 
-@write("Div.note.counted")
+@renderer.write("Div.note.counted")
 def report_count(ctx: WriteContext) -> None:
     if "notes.count" in ctx.local:
         ctx.report["paragraphs"] = ctx.local["notes.count"]

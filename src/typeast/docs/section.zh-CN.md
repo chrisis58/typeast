@@ -67,9 +67,9 @@ Div 与文档根之间只允许有其他 Div。在 frontmatter 中声明 `classe
 Typeast 随包提供 `py.typed`。标注 `ctx: TransformContext` 后，编辑器可以根据 `Literal` 提示 `when` 的 `"enter"`、`"leave"` 和 `page_break` 的 `"none"`、`"before"`、`"after"`、`"all"`。调用时仍传普通字符串，Markdown 属性仍写作 `page-break`。Python 会照常执行运行时校验。
 
 ```python
-from typeast import TransformContext, transform
+from typeast import TransformContext, renderer
 
-@transform("Div.chapter")
+@renderer.transform("Div.chapter")
 def chapter(ctx: TransformContext) -> None:
     ctx.section.mark(exclusive=True, page_break="before")
     ctx.section.export("header-title", ctx.meta["title"])

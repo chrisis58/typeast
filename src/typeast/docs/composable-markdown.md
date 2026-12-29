@@ -237,7 +237,7 @@ Text.
 :::
 ```
 
-The node keeps its ID, class and string attribute. A rule such as `@transform("Div.example")` can read `ctx.meta.param("level")`. An unmatched Div keeps its contents and attributes.
+The node keeps its ID, class and string attribute. A rule such as `@renderer.transform("Div.example")` can read `ctx.meta.param("level")`. An unmatched Div keeps its contents and attributes.
 
 - To apply classes to a file, write `classes: [chapter]` in its front matter. Both an entry and a composed chapter expose a `Div.chapter`.
 - Start an authored Div with a `{.yaml .typeast-params}` code block for typed parameters. Only the first block is consumed. The next code sample remains visible.
@@ -310,7 +310,7 @@ Choose the entry point by how much of the document you have.
 | Parse a complete manuscript | Use `engine.parse(path)` to load the entry, apply the selected parser and inspect the assembled blocks. |
 | Parse one child in a custom parser | Call `child = ctx.load_template("parts/method.md")` and `ctx.parse(child)`. The child runs its selected parser. Its own build queues stay inactive. |
 | Assemble a list of chapters | Return `assemble(ctx, children)` from your parser. Import `assemble` from `typeast.builtins`. It retains the children’s scopes, resources and layout. See [custom lists](compose.md#custom-lists). |
-| Inspect or edit all assembled blocks | Register a `@post_parse` hook and use `ctx.ast["blocks"]`. This also works for input from other parsers. |
+| Inspect or edit all assembled blocks | Register a `@hook.post_parse` hook and use `ctx.ast["blocks"]`. This also works for input from other parsers. |
 
 A custom `@parser` returns a complete Pandoc document with tagged metadata. Keep `build`, `parser`, `classes` and other control fields on the template. Use `typeast inspect rules --builtins` to see which rules can consume the result.
 

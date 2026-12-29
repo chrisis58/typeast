@@ -20,9 +20,9 @@ header:
 The [page layout rule](layout.md) reads an explicit `header-title` section export first. To give each chapter its own title, put `classes: [chapter, section]` and `title` in each chapter’s front matter. The [built-in Transform](section.md) marks the section. The rule below exports the title.
 
 ```python
-from typeast import TransformContext, transform
+from typeast import TransformContext, renderer
 
-@transform(".chapter")
+@renderer.transform(".chapter")
 def chapter_title(ctx: TransformContext) -> None:
     ctx.section.export("header-title", ctx.meta["title"])
 ```

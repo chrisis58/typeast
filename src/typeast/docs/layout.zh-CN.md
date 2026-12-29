@@ -98,14 +98,14 @@ Pandoc 可能在入口 Div 前生成标题块。要把标题块也纳入布局�
 用 `TransformContext` 标记逻辑节，用 `LayoutContext` 修改生成的 Word 节。类型检查器能区分两种 `ctx.section` 对象。`writes` 支持标准 `LayoutTarget` 值、`"project.banner"` 等插件自定义名称，也支持根据参数计算写入目标的回调。
 
 ```python
-from typeast import LayoutContext, LayoutTarget, TransformContext, layout, transform
+from typeast import LayoutContext, LayoutTarget, TransformContext, renderer
 
-@transform("Div.chapter")
+@renderer.transform("Div.chapter")
 def label(ctx: TransformContext) -> None:
     ctx.section.mark(page_break="before")
     ctx.section.export("label", ctx.meta.get("title", ctx.path.stem))
 
-@layout("Div.chapter", writes=LayoutTarget.HEADER)
+@renderer.layout("Div.chapter", writes=LayoutTarget.HEADER)
 def chapter_header(ctx: LayoutContext) -> None:
     header = ctx.section.header
     header.is_linked_to_previous = False

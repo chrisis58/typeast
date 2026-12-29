@@ -1,10 +1,10 @@
 """Compare the current DOCX with the rendered baseline of a Git snapshot."""
-from typeast import CliOption, DiagnosticError, pre_publish
+from typeast import CliOption, DiagnosticError, hook
 
 from ..git_input import clean_worktree_commit, commit, default_base, repository_root
 
 
-@pre_publish('git-review', docs='typeast::docs/git-review.md', cli={
+@hook.pre_publish('git-review', docs='typeast::docs/git-review.md', cli={
     '--diff-base': CliOption('base', metavar='COMMIT', help='Compare against a Git revision (default HEAD)'),
     '--diff-deletions': CliOption('deletions', choices=('comments', 'strike'),
                                   help='Show deletions in comments or red strikethrough'),

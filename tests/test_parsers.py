@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from typeast import DiagnosticError, RenderEngine, Template, nodes, parser, plain, pre_parse, transform
+from typeast import DiagnosticError, RenderEngine, Template, hook, nodes, parser, plain, renderer
 from typeast.builtins import assemble, parse_markdown
 from typeast.workspace import WorkspaceEngine, configure_pandoc, inspect_extensions, inspect_pipeline, publish
 
@@ -216,7 +216,7 @@ class ParserTests(unittest.TestCase):
                 self.assertEqual(engine.trace.parsers[0]['invalid']['status'], 'failed')
 
     def test_pre_parse_must_return_template(self):
-        @pre_parse('bad')
+        @hook.pre_parse('bad')
         def bad(ctx):
             return ctx.template.body
 
@@ -225,7 +225,7 @@ class ParserTests(unittest.TestCase):
             RenderEngine(bad).render(path)
 
     def test_custom_transform_consumes_the_composed_tree(self):
-        @transform('.wrapper', name='wrapper', when='leave')
+        @renderer.transform('.wrapper', name='wrapper', when='leave')
         def wrapper(ctx):
             ctx.node['c'][1].append({'t': 'Para', 'c': [{'t': 'Str', 'c': 'Tail'}]})
             return None

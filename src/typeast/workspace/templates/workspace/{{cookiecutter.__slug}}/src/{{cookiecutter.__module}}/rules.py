@@ -1,8 +1,7 @@
 """Render a labeled note while preserving the Markdown blocks inside it."""
 
 from typeast import (
-    CliOption, LayoutContext, LayoutTarget, StyleSet, StyleSpec, TransformContext, WriteContext,
-    layout, transform, write,
+    CliOption, LayoutContext, LayoutTarget, StyleSet, StyleSpec, TransformContext, WriteContext, renderer,
 )
 
 LABEL = StyleSpec(
@@ -13,9 +12,9 @@ LABEL = StyleSpec(
 NOTE_STYLES = StyleSet("reading.notes", styles=(LABEL,))
 
 
-@transform("Div.reading-note", name="reading-note", when="leave", styles=(NOTE_STYLES,),
-           summary="Add a styled label above a note.",
-           cli={"--note-label": CliOption("label", metavar="TEXT", help="Default reading note label")})
+@renderer.transform("Div.reading-note", name="reading-note", when="leave", styles=(NOTE_STYLES,),
+                    summary="Add a styled label above a note.",
+                    cli={"--note-label": CliOption("label", metavar="TEXT", help="Default reading note label")})
 def add_label(ctx: TransformContext) -> None:
     """Use a reading-note Div with an optional text label."""
     fallback = ctx.meta.inject("reading.label", default="{% if cookiecutter.language == 'zh-CN' %}提示{% else %}Note{% endif %}")
@@ -28,7 +27,7 @@ def add_label(ctx: TransformContext) -> None:
     body.insert(0, LABEL.wrap([title]))
 
 
-@write("Div.reading-note > Para", name="note-body", summary="Indent each note paragraph.")
+@renderer.write("Div.reading-note > Para", name="note-body", summary="Indent each note paragraph.")
 def format_body(ctx: WriteContext) -> None:
     from docx.shared import Pt
     from docx.text.paragraph import Paragraph
@@ -38,8 +37,8 @@ def format_body(ctx: WriteContext) -> None:
         paragraph.paragraph_format.left_indent = Pt(12)
 
 
-@layout("Div.reading-page", name="reading-header", writes=LayoutTarget.HEADER_CONTENT,
-        summary="Set the reading group header.")
+@renderer.layout("Div.reading-page", name="reading-header", writes=LayoutTarget.HEADER_CONTENT,
+                 summary="Set the reading group header.")
 def reading_header(ctx: LayoutContext) -> None:
     header = ctx.section.header
     header.is_linked_to_previous = False

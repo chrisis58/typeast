@@ -20,9 +20,9 @@ header:
 [页面布局规则](layout.zh-CN.md)优先读取节导出的 `header-title`。要让每章有自己的标题，在每章的前置元数据中写入 `classes: [chapter, section]` 和 `title`。[内置 Transform](section.zh-CN.md) 标记逻辑节，下面的规则导出标题。
 
 ```python
-from typeast import TransformContext, transform
+from typeast import TransformContext, renderer
 
-@transform(".chapter")
+@renderer.transform(".chapter")
 def chapter_title(ctx: TransformContext) -> None:
     ctx.section.export("header-title", ctx.meta["title"])
 ```

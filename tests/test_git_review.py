@@ -777,7 +777,7 @@ class GitReviewTests(unittest.TestCase):
         self.assertIn('新', marked(parts(output.read_bytes())['word/document.xml']))
 
     def test_snapshot_skips_removed_publication_hooks_and_compares_preceding_changes(self):
-        from typeast import post_render, pre_publish
+        from typeast import hook
         from types import SimpleNamespace
 
         self.write('pyproject.toml', '[tool.typeast]\n'
@@ -790,12 +790,12 @@ class GitReviewTests(unittest.TestCase):
         target = self.commit()
         events = []
 
-        @post_render('finish')
+        @hook.post_render('finish')
         def finish(ctx):
             events.append('finish')
             return ctx.data
 
-        @pre_publish('stamp')
+        @hook.pre_publish('stamp')
         def stamp(ctx):
             events.append('stamp')
             doc = Document(BytesIO(ctx.data))

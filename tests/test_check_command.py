@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from typeast.builtins import assemble
 from typeast import parser
-from typeast import post_parse, pre_publish, pre_render, transform
+from typeast import hook, renderer
 from typeast.workspace.cli import main
 from typeast.workspace import check
 
@@ -41,20 +41,20 @@ class CheckCommandTests(unittest.TestCase):
             expanded.append(ctx.template.path)
             return assemble(ctx, [Path('child.md')])
 
-        @post_parse('ast-step')
+        @hook.post_parse('ast-step')
         def ast_step(ctx):
             node, = ctx.select('Div.custom')
             parsed.append(node['c'][1][0]['t'])
 
-        @pre_render('render-step')
+        @hook.pre_render('render-step')
         def render_step(ctx):
             self.fail('Check must not run render preparation')
 
-        @transform('.custom', name='custom', when='leave')
+        @renderer.transform('.custom', name='custom', when='leave')
         def custom(ctx):
             self.fail('Check must not render leaf parts')
 
-        @pre_publish('word-step', requires_word=True)
+        @hook.pre_publish('word-step', requires_word=True)
         def word_step(ctx):
             self.fail('Check must not execute Word steps')
 

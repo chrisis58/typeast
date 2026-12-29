@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from docx import Document
-from typeast import DiagnosticError, RenderEngine, post_render, pre_publish
+from typeast import DiagnosticError, RenderEngine, hook
 from typeast.workspace import publish, render_bytes, WorkspaceEngine
 from typeast.builtins.git_input import snapshot as git_snapshot
 from typeast.workspace.word import update_with_word
@@ -95,7 +95,7 @@ profiles:
     def test_registered_order_does_not_control_byte_and_word_handoffs(self):
         events = []
 
-        def byte(name, declaration=pre_publish):
+        def byte(name, declaration=hook.pre_publish):
             @declaration(name)
             def run(ctx):
                 events.append(name)
@@ -105,14 +105,14 @@ profiles:
         document = object()
 
         def word(name):
-            @pre_publish(name, requires_word=True)
+            @hook.pre_publish(name, requires_word=True)
             def run(ctx):
                 self.assertIs(ctx.document, document)
                 events.append(name)
                 return ctx.data + name.encode()
             return run
 
-        @pre_publish('layout', requires_word=True, layout=True)
+        @hook.pre_publish('layout', requires_word=True, layout=True)
         def layout(ctx):
             self.assertIsNone(ctx.document)
             events.append('layout-factory')
@@ -137,7 +137,7 @@ profiles:
 
         entry = self.write('entry.md', '---\nbuild:\n  post-render: [plain-a]\n  pre-publish: [once-a, once-b, plain-b, layout, final]\nprofiles: {draft: {build: {pre-publish: [once-a, plain-b]}}}\n---\nEntry')
         handlers = [byte('final'), layout, byte('plain-b'),
-                    word('once-b'), word('once-a'), byte('plain-a', post_render)]
+                    word('once-b'), word('once-a'), byte('plain-a', hook.post_render)]
         with self.plugin(*handlers), patch('typeast.workspace.word.update_with_word', side_effect=update):
             output = publish(entry, skip_hooks={'git-review'})
             self.assertEqual(events, ['plain-a', 'open-2', 'once-a', 'once-b', 'plain-b',
@@ -151,12 +151,12 @@ profiles:
     def test_only_entry_queue_runs_and_empty_list_disables_defaults_and_legacy_word(self):
         events = []
 
-        @post_render('parent')
+        @hook.post_render('parent')
         def parent(ctx):
             events.append('parent')
             return ctx.data
 
-        @post_render('child')
+        @hook.post_render('child')
         def child(ctx):
             events.append('child')
             return ctx.data
@@ -194,12 +194,12 @@ profiles:
     def test_explicit_git_review_runs_at_selected_position(self):
         calls = []
 
-        @post_render('before')
+        @hook.post_render('before')
         def before(ctx):
             calls.append('before')
             return ctx.data + b'before'
 
-        @pre_publish('after')
+        @hook.pre_publish('after')
         def after(ctx):
             calls.append('after')
             self.assertTrue(ctx.data.endswith(b'before-review'))
@@ -242,7 +242,7 @@ profiles:
         entry = self.write('entry.md', '---\nbuild: {post-render: [finish], pre-publish: [unknown], '
                            'post-publish: [missing]}\n---\nText')
 
-        @post_render('finish')
+        @hook.post_render('finish')
         def finish(ctx):
             return ctx.data + b'finished'
 
@@ -262,21 +262,21 @@ Text
         calls = []
         writes = []
 
-        @post_render('start')
+        @hook.post_render('start')
         def start(ctx):
             self.assertIsInstance(ctx.data, bytes)
             self.assertEqual(set(vars(ctx)), {'data', 'log', 'report', 'meta'})
             ctx.report['count'] = 1
             return ctx.data
 
-        @pre_publish('observe', read_only=True)
+        @hook.pre_publish('observe', read_only=True)
         def observe(ctx):
             self.assertEqual(ctx.writers, ('write', 'write'))
             self.assertEqual(ctx.meta['settings'], {'color': 'blue'})
             calls.append(ctx.destination)
             return ctx.data
 
-        @pre_publish('write')
+        @hook.pre_publish('write')
         def write(ctx):
             self.assertIsNone(ctx.document)
             self.assertEqual(ctx.meta['settings'], {'color': 'blue'})
@@ -297,7 +297,7 @@ Text
         self.assertEqual([r['write']['report']['n'] for r in records[1:]], [1, 2])
 
     def test_read_only_hook_declaration_is_enforced(self):
-        @pre_publish('observe', read_only=True)
+        @hook.pre_publish('observe', read_only=True)
         def observe(ctx):
             return ctx.data + b'unexpected'
 
@@ -308,7 +308,7 @@ Text
         self.assertEqual((error.code, error.stage, error.extension), ('read_only_violation', 'pre-publish', 'observe'))
         self.assertFalse((self.root / 'output').exists())
         with self.assertRaisesRegex(ValueError, 'only byte hooks'):
-            pre_publish('unsafe', requires_word=True, read_only=True)
+            hook.pre_publish('unsafe', requires_word=True, read_only=True)
 
     def test_empty_named_queue_skips_automatic_git_diff_and_rejects_explicit_request(self):
         def git(*args):
@@ -344,7 +344,7 @@ Text
     def test_entry_metadata_does_not_depend_on_which_hooks_run(self):
         seen = []
 
-        @pre_publish('observe')
+        @hook.pre_publish('observe')
         def observe(ctx):
             from typeast import plain
             meta = ctx.meta

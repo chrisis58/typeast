@@ -14,6 +14,8 @@ Run `typeast init .` in an empty directory (defaults to `--starter manuscript`).
 
 All three create `pyproject.toml`, `.gitignore`, bilingual READMEs, and scoped `AGENTS.md` files (add `--lang zh-CN` for Chinese samples). `--starter` only picks the initial files—it is never saved in config, so you can [add a local plugin](#local-plugins) to a manuscript workspace anytime.
 
+The Plugin and Combined starters use [selector rules](../reference/python-api#decorators) from `renderer`. Their generated packages require `typeast>=0.2.0a7.dev0,<0.3`. When initializing an existing project, check the dependency in that project because `init` preserves it.
+
 - **Manuscript / Combined**: run `typeast publish manuscript/main.md`.
 - **Plugin**: no manuscript is generated; verify registration and run isolated tests with:
 

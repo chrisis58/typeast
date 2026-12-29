@@ -13,10 +13,10 @@ Every parser, rule and hook receives a read-only `Metadata` view at `ctx.meta`. 
 Supply `cli={...}` to a parser, Transform, Write, Layout or hook decorator. Each long option writes to the extension’s private `params` namespace.
 
 ```python
-from typeast import CliOption, transform
+from typeast import CliOption, renderer
 
 
-@transform(
+@renderer.transform(
     "Div.reading-note", name="reading-note", when="leave",
     cli={"--note-label": CliOption("label", metavar="TEXT", help="Default note label")},
 )
@@ -81,7 +81,7 @@ publish(
 
 ### Reading `ctx.meta`
 
-- `ctx.meta` is a read-only snapshot of ordinary fields (`ctx.meta["author"]["name"]`), excluding control keys (`build`, `docx`, `profiles`, `params`, `provide`). Whole-document hooks see the entry; edit `ctx.template` in `@pre_parse` or `ctx.ast` in AST hooks to propagate changes downstream.
+- `ctx.meta` is a read-only snapshot of ordinary fields (`ctx.meta["author"]["name"]`), excluding control keys (`build`, `docx`, `profiles`, `params`, `provide`). Whole-document hooks see the entry; edit `ctx.template` in `@hook.pre_parse` or `ctx.ast` in AST hooks to propagate changes downstream.
 - `param(key, default=None)` and `inject(key, *, default)` accept dotted paths, fall back only on missing keys, and preserve explicit `null`, `false`, `0`, and `""`. Injected mappings are read-only and lists become tuples.
 
 ### Validation & hook scheduling
@@ -111,7 +111,7 @@ Register a custom context manager with `@input_provider` to support additional c
 
 ```python
 from contextlib import contextmanager
-from typeast import BuildInput, input_provider, pre_publish
+from typeast import BuildInput, hook, input_provider
 
 
 @input_provider("edition")
@@ -123,7 +123,7 @@ def edition(original: BuildInput, selector: str):
     yield original.relocate(root, provider="edition", identity=selector)
 
 
-@pre_publish("measure-edition", read_only=True)
+@hook.pre_publish("measure-edition", read_only=True)
 def measure_edition(ctx):
     previous = ctx.render_bytes(input="edition:approved", profile=ctx.profile, role="reference")
     ctx.report["previous_bytes"] = len(previous)

@@ -2,7 +2,7 @@
 import re
 import unicodedata
 
-from typeast import post_parse
+from typeast import hook
 
 
 BOUNDARY = '\x00'
@@ -116,7 +116,7 @@ def compact_blocks(value):
             compact_blocks(content)
 
 
-@post_parse('blank-compact', docs='typeast::docs/blank-compact.md')
+@hook.post_parse('blank-compact', docs='typeast::docs/blank-compact.md')
 def blank_compact(ctx):
     """Remove ordinary spaces beside Chinese text and punctuation."""
     compact_blocks(ctx.ast["blocks"])

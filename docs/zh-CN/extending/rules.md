@@ -2,6 +2,8 @@
 
 一个插件可以注册多条规则。每条规则由选择器、执行阶段与 Python 函数组成。文档可以同时使用内置规则和多个工作区插件。普通段落即使没有匹配任何规则，Pandoc 也能照常写入 Word。
 
+用 `from typeast import renderer` 导入规则装饰器。`@renderer.transform` 操作 AST，`@renderer.write` 修改匹配的 Word 对象，`@renderer.layout` 设置完整节的版式。处理整份文档时可使用[生命周期 Hook](../reference/python-api#decorators)。
+
 ## 选择内容
 
 ```markdown
@@ -47,19 +49,19 @@ Pandoc 类型名区分大小写。支持类型、ID、类名、属性存在或�
 可以原地修改 `ctx.node` 并返回 `None`，也可以返回一个节点或节点列表替换当前内容节点，返回 `[]` 即删除。块只能替换为块，行内节点只能替换为行内节点。`:root` 只能原地修改。进入节点时替换子树，被移除的后代及其离开回调会跳过。同一事件的替换操作应放在最后。同一可变对象放在两个位置会报错。
 
 ```python
-from typeast import TransformContext, transform
+from typeast import TransformContext, renderer
 
-@transform("Div.chapter")
+@renderer.transform("Div.chapter")
 def start_chapter(ctx: TransformContext) -> None:
     ctx.local["tables"] = 0
 
-@transform(".chapter Table")
+@renderer.transform(".chapter Table")
 def count_table(ctx: TransformContext) -> None:
     chapter = ctx.closest(".chapter")
     if chapter is not None:
         chapter.state["tables"] += 1
 
-@transform("Div.chapter", when="leave")
+@renderer.transform("Div.chapter", when="leave")
 def finish_chapter(ctx: TransformContext) -> None:
     ctx.report["tables"] = ctx.local["tables"]
 ```
@@ -71,9 +73,9 @@ def finish_chapter(ctx: TransformContext) -> None:
 ```python
 from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.table import Table
-from typeast import WriteContext, write
+from typeast import WriteContext, renderer
 
-@write(".chapter Table", key="table.alignment")
+@renderer.write(".chapter Table", key="table.alignment")
 def align(ctx: WriteContext) -> None:
     table = ctx.native
     if isinstance(table, Table):
@@ -173,14 +175,14 @@ Transform、Write、Layout 共享下列规则接口。两个 RENDER Hook 各自�
 下面两条规则在同一个 Div 上传递段落数。Transform 加上 `counted` 后，Write 才会匹配。若其他规则随后复制了这个 Div，副本也能匹配，但没有原节点的计数。
 
 ```python
-from typeast import TransformContext, WriteContext, transform, write
+from typeast import TransformContext, WriteContext, renderer
 
-@transform("Div.note", when="leave")
+@renderer.transform("Div.note", when="leave")
 def count_paragraphs(ctx: TransformContext) -> None:
     ctx.local["notes.count"] = len(ctx.select("Para"))
     ctx.node["c"][0][1].append("counted")
 
-@write("Div.note.counted")
+@renderer.write("Div.note.counted")
 def report_count(ctx: WriteContext) -> None:
     if "notes.count" in ctx.local:
         ctx.report["paragraphs"] = ctx.local["notes.count"]

@@ -10,7 +10,7 @@ from zipfile import ZipFile
 
 from docx import Document
 from docx.oxml.ns import qn
-from typeast import StyleSet, StyleSpec, render_docx, transform
+from typeast import StyleSet, StyleSpec, render_docx, renderer
 from typeast.workspace import check, configure_pandoc, inspect_pipeline, publish, render, render_bytes, WorkspaceEngine
 from typeast.workspace.config import find_root
 
@@ -173,14 +173,15 @@ docx:
             'line-spacing-pt': 20, 'font-latin': 'Times New Roman', 'font-east-asian': '宋体',
         })
 
-        @transform('.style-reader', name='style-reader', when='leave')
+        @renderer.transform('.style-reader', name='style-reader', when='leave')
         def reader(ctx):
             definition = ctx.styles[style.key]
             self.assertEqual(ctx.styles.display_name(style), '测试正文')
             self.assertNotIn('line-spacing-pt', definition)
             return None
 
-        @transform('.style-writer', name='style-writer', when='leave', styles=(StyleSet('plugin.body', (style,)),))
+        @renderer.transform('.style-writer', name='style-writer', when='leave',
+                            styles=(StyleSet('plugin.body', (style,)),))
         def writer(ctx):
             return [style.wrap(ctx.node['c'][1])]
 
@@ -225,9 +226,9 @@ docx:
         self.write('pyproject.toml', '[tool.typeast]\n'
                                      'source-root = "manuscripts"\n'
                                      'plugins = [{ factory = "custom::processor" }]\n')
-        from typeast import post_render
+        from typeast import hook
 
-        @post_render('sample')
+        @hook.post_render('sample')
         def finish(ctx):
             document = Document(BytesIO(ctx.data))
             document.core_properties.subject = 'processed by application'
@@ -244,9 +245,9 @@ docx:
 
     def test_transform_only_plugin_needs_no_postprocessing_hooks(self):
         from docx import Document
-        self.write('src/custom/__init__.py', """from typeast import transform
+        self.write('src/custom/__init__.py', """from typeast import renderer
 
-@transform(".custom", name="custom", when="leave")
+@renderer.transform(".custom", name="custom", when="leave")
 def replace_text(ctx):
     return [{"t": "Para", "c": [{"t": "Str", "c": "Custom transform output"}]}]
 

@@ -13,10 +13,10 @@
 在解析器、Transform、Write、Layout 或 Hook 的装饰器上传入 `cli={...}`。每个长选项写入对应扩展的 `params` 命名空间。
 
 ```python
-from typeast import CliOption, transform
+from typeast import CliOption, renderer
 
 
-@transform(
+@renderer.transform(
     "Div.reading-note", name="reading-note", when="leave",
     cli={"--note-label": CliOption("label", metavar="TEXT", help="Default note label")},
 )
@@ -81,7 +81,7 @@ publish(
 
 ### 读取 `ctx.meta`
 
-- `ctx.meta` 是当前节点普通字段的只读快照（支持 `ctx.meta["author"]["name"]`），不含控制字段（`build`、`docx`、`profiles`、`params`、`provide`）。整篇文档 Hook 看到的是入口；在 `@pre_parse` 修改 `ctx.template` 或在 AST Hook 修改 `ctx.ast` 可传递至后续阶段。
+- `ctx.meta` 是当前节点普通字段的只读快照（支持 `ctx.meta["author"]["name"]`），不含控制字段（`build`、`docx`、`profiles`、`params`、`provide`）。整篇文档 Hook 看到的是入口；在 `@hook.pre_parse` 修改 `ctx.template` 或在 AST Hook 修改 `ctx.ast` 可传递至后续阶段。
 - `param(key, default=None)` 与 `inject(key, *, default)` 均支持点号路径，仅在键缺失时使用默认值，保留显式 `null`、`false`、`0` 和 `""`。注入的映射为只读，列表转为元组。
 
 ### 校验与 Hook 调度
@@ -111,7 +111,7 @@ typeast publish manuscript/main.md --skip-hook git-review
 
 ```python
 from contextlib import contextmanager
-from typeast import BuildInput, input_provider, pre_publish
+from typeast import BuildInput, hook, input_provider
 
 
 @input_provider("edition")
@@ -123,7 +123,7 @@ def edition(original: BuildInput, selector: str):
     yield original.relocate(root, provider="edition", identity=selector)
 
 
-@pre_publish("measure-edition", read_only=True)
+@hook.pre_publish("measure-edition", read_only=True)
 def measure_edition(ctx):
     previous = ctx.render_bytes(input="edition:approved", profile=ctx.profile, role="reference")
     ctx.report["previous_bytes"] = len(previous)

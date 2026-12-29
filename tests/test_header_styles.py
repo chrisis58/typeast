@@ -7,7 +7,7 @@ import unittest
 
 from docx import Document
 import yaml
-from typeast import RenderEngine, render_docx, select, transform
+from typeast import RenderEngine, render_docx, renderer, select
 from typeast.workspace import configure_pandoc
 
 
@@ -30,7 +30,7 @@ class HeaderStyleTests(unittest.TestCase):
             'front': {'page-numbering': {'format': 'upperRoman', 'start': 1}},
             'english': {'header': {'style': 'Header EN'}},
             'review': {'header': {'left': 'Anonymous'}}}
-        @transform('.chapter')
+        @renderer.transform('.chapter')
         def title(ctx):
             ctx.section.mark(page_break='all')
             ctx.section.export('header-title', ctx.meta['header-title'])

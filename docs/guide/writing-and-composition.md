@@ -82,7 +82,7 @@ link-citations: true
 ```
 
 - **LaTeX-grade sorting & numbering in Word**: Switch between author-year and numeric citation-order styles (`[1], [2]`) by swapping `csl`—or per `--profile`.
-- For custom citation policies, analyze references in a `post-parse` hook or handle individual nodes with `@transform("Cite")`.
+- For custom citation policies, analyze references in a `post-parse` hook or handle individual nodes with `@renderer.transform("Cite")`.
 
 ## Complex HTML tables (`<table>`)
 

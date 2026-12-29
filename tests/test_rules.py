@@ -7,7 +7,7 @@ from zipfile import ZipFile
 
 from docx import Document
 
-from typeast import DiagnosticError, RenderEngine, layout, plain, render_docx, select, transform, write
+from typeast import DiagnosticError, RenderEngine, plain, render_docx, renderer, select
 from typeast.builtins import parse_markdown
 from typeast.workspace import check, inspect_extensions, inspect_pipeline, publish
 
@@ -58,25 +58,25 @@ class RuleTests(unittest.TestCase):
                          'table', 'page-layout', 'Div > Prara', '.a + .b', '.a :not(.b)', '[x*=v]', 'Div[x="missing]', '>*'):
             with self.subTest(selector=selector):
                 with self.assertRaises(DiagnosticError) as error:
-                    transform(selector)
+                    renderer.transform(selector)
                 self.assertEqual((error.exception.code, error.exception.field), ('invalid_selector', 'selector'))
 
     def test_specificity_is_per_matching_branch_and_callbacks_are_deduplicated(self):
         actions = []
 
-        @transform('Div, #elsewhere', key='color')
+        @renderer.transform('Div, #elsewhere', key='color')
         def base(ctx):
             actions.append('base')
 
-        @transform('.chapter, Div.chapter, Div > Div', key='color')
+        @renderer.transform('.chapter, Div.chapter, Div > Div', key='color')
         def chapter(ctx):
             actions.append('chapter')
 
-        @transform('#focus', key='color')
+        @renderer.transform('#focus', key='color')
         def focus(ctx):
             actions.append('focus')
 
-        @transform('.chapter, Div.chapter')
+        @renderer.transform('.chapter, Div.chapter')
         def extra(ctx):
             actions.append('extra')
 
@@ -88,19 +88,19 @@ class RuleTests(unittest.TestCase):
     def test_keys_are_local_to_one_stage_and_timing(self):
         events = []
 
-        @transform('.note', key='a')
+        @renderer.transform('.note', key='a')
         def enter(ctx):
             events.append('enter')
 
-        @transform('.note', key='a', when='leave')
+        @renderer.transform('.note', key='a', when='leave')
         def leave(ctx):
             events.append('leave')
 
-        @write('.note', key='a')
+        @renderer.write('.note', key='a')
         def native(ctx):
             events.append('write')
 
-        @layout('.note', key='a')
+        @renderer.layout('.note', key='a')
         def page(ctx):
             events.append('layout')
 
@@ -108,11 +108,11 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(events, ['enter', 'leave', 'write', 'layout'])
 
     def test_equal_priority_conflict_fails_before_any_transform(self):
-        @transform('.item', key='style')
+        @renderer.transform('.item', key='style')
         def first(ctx):
             self.fail()
 
-        @transform('[tone]', key='style')
+        @renderer.transform('[tone]', key='style')
         def other(ctx):
             self.fail()
 
@@ -125,13 +125,13 @@ class RuleTests(unittest.TestCase):
     def test_state_and_metadata_are_local_to_each_occurrence_and_build(self):
         observations = []
 
-        @transform('.chapter')
+        @renderer.transform('.chapter')
         def start(ctx):
             ctx.state['n'] = ctx.state.get('n', 0) + 1
             ctx.local['chapter'] = ctx.state['n']
             ctx.local['labels'] = []
 
-        @transform('.chapter > Para')
+        @renderer.transform('.chapter > Para')
         def contents(ctx):
             chapter = ctx.closest('.chapter')
             self.assertIs(ctx.closest('Para').node, ctx.node)
@@ -141,20 +141,20 @@ class RuleTests(unittest.TestCase):
             chapter.state['labels'].append(plain(ctx.node))
             ctx.local['label'] = ctx.meta.param('prefix')
 
-        @transform('.chapter', when='leave')
+        @renderer.transform('.chapter', when='leave')
         def leave(ctx):
             self.assertEqual(ctx.local['labels'], ['Body'])
             ctx.section.mark(page_break='all')
             ctx.section.export('n', ctx.local['chapter'])
             ctx.defer(lambda: observations.append(('defer', ctx.local['chapter'])))
 
-        @write('.chapter Para')
+        @renderer.write('.chapter Para')
         def stamp(ctx):
             n = ctx.closest('.chapter').state['chapter']
             observations.append(('write', n))
             ctx.native.add_run(f" {ctx.local['label']}{n}")
 
-        @layout('.chapter')
+        @renderer.layout('.chapter')
         def page(ctx):
             observations.append(('layout', ctx.exports['n']))
             self.assertEqual(ctx.local['chapter'], ctx.exports['n'])
@@ -175,11 +175,11 @@ class RuleTests(unittest.TestCase):
         def observe(stage, ctx):
             seen.append((stage, ctx.meta.param('label'), ctx.meta.param('size')))
 
-        @transform('Div.note', name='label')
+        @renderer.transform('Div.note', name='label')
         def before(ctx):
             observe('transform', ctx)
 
-        @write('Div.note > Para', name='label')
+        @renderer.write('Div.note > Para', name='label')
         def after(ctx):
             observe('write', ctx)
 
@@ -232,21 +232,21 @@ Entry
     def test_new_nodes_are_only_inputs_to_subsequent_phases(self):
         events = []
 
-        @transform('.replace')
+        @renderer.transform('.replace')
         def generate(ctx):
             events.append('replace')
             return [dict(t='Div', c=[['', ['result'], []], [paragraph('New')]])]
 
-        @transform('.replace Para, .result')
+        @renderer.transform('.replace Para, .result')
         def stale(ctx):
             self.fail('removed children and newly generated nodes are not revisited')
 
-        @write('.result > Para')
+        @renderer.write('.result > Para')
         def decorate(ctx):
             events.append('write')
             ctx.native.add_run(' text')
 
-        @layout('.result')
+        @renderer.layout('.result')
         def plan(ctx):
             events.append('layout')
 
@@ -264,9 +264,9 @@ Entry
             plugin = self.root / 'src' / name
             plugin.mkdir(parents=True)
             (plugin / '__init__.py').write_text(f"""
-from typeast import write
+from typeast import renderer
 
-@write({selector!r}, key="pagination.keep-together")
+@renderer.write({selector!r}, key="pagination.keep-together")
 def {name}(ctx):
     ctx.elements[0].add_run(" {name}")
 
@@ -302,17 +302,17 @@ class Plugin:
     def test_bookmarks_and_styles_survive_and_private_markers_are_removed(self):
         events = []
 
-        @write('Header')
+        @renderer.write('Header')
         def header(ctx):
             events.append(('heading', ctx.native.text))
             ctx.native.runs[0].bold = True
 
-        @write('Table#results, Table')
+        @renderer.write('Table#results, Table')
         def table(ctx):
             events.append(('table', ctx.native.cell(0, 0).text))
             ctx.native.cell(0, 0).text = 'Label'
 
-        @write('.group')
+        @renderer.write('.group')
         def group(ctx):
             events.append(('range', len(ctx.elements)))
             self.assertEqual(ctx.elements[-1].cell(0, 0).text, 'Label')
@@ -339,7 +339,7 @@ class Plugin:
         self.source('![Overview](plot.png){#chart}\n\nOther text.')
         seen = []
 
-        @write('Figure#chart')
+        @renderer.write('Figure#chart')
         def caption(ctx):
             image, title = ctx.elements
             seen.append((image.text, title.text))
@@ -350,7 +350,7 @@ class Plugin:
         self.assertEqual(len(doc.inline_shapes), 1)
         self.assertEqual([p.text for p in doc.paragraphs], ['', 'Overview (draft)', 'Other text.'])
 
-        @write('Figure Plain')
+        @renderer.write('Figure Plain')
         def partial(ctx):
             self.fail('figure children are not separate DOCX ranges')
 
@@ -364,7 +364,7 @@ class Plugin:
         expected = Document(BytesIO(render_docx(self.entry)))
         seen = []
 
-        @write('BulletList, OrderedList, BlockQuote, Plain')
+        @renderer.write('BulletList, OrderedList, BlockQuote, Plain')
         def watch(ctx):
             if ctx.node['t'] == 'Plain':
                 self.assertIs(ctx.native, ctx.elements[0])
@@ -381,7 +381,7 @@ class Plugin:
         self.assertEqual(formatting(doc), formatting(expected))
 
     def test_write_failure_has_stage_name_and_composed_path(self):
-        @write('Para')
+        @renderer.write('Para')
         def broken(ctx):
             raise LookupError('field missing')
 
@@ -397,7 +397,7 @@ class Plugin:
         self.assertEqual(engine.trace.rules[-1]['status'], 'failed')
 
     def test_write_must_edit_native_objects_in_place(self):
-        @write('Para')
+        @renderer.write('Para')
         def invalid(ctx):
             return ctx.native
 
@@ -407,7 +407,7 @@ class Plugin:
 
     def test_unmappable_targets_are_diagnosed_before_conversion(self):
         for selector, text in [('Str', 'Body'), ('Note Para', 'Text[^a]\n\n[^a]: note')]:
-            @write(selector)
+            @renderer.write(selector)
             def unsafe(ctx):
                 self.fail()
             with self.subTest(selector=selector), self.assertRaises(DiagnosticError) as error:
@@ -426,13 +426,13 @@ class Plugin:
         package = self.root / 'src' / 'example'
         package.mkdir(parents=True)
         (package / '__init__.py').write_text("""
-from typeast import write, transform
+from typeast import renderer
 
-@write("Para", name="note")
+@renderer.write("Para", name="note")
 def stamp(ctx):
     pass
 
-@transform("Para", name="note")
+@renderer.transform("Para", name="note")
 def change(ctx):
     pass
 

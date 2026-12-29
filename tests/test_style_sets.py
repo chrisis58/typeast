@@ -8,8 +8,7 @@ import unittest
 from docx import Document
 from docx.shared import Pt
 
-from typeast import (RenderEngine, StyleSet, StyleSpec, plain, pre_render,
-                     render_docx, transform)
+from typeast import RenderEngine, StyleSet, StyleSpec, hook, plain, render_docx, renderer
 from typeast.workspace import configure_pandoc
 
 
@@ -46,17 +45,17 @@ class StyleSetTests(unittest.TestCase):
             StyleSet('invalid', ('note',))
         for invalid in ('demo.note', ('demo.note',), (self.note,)):
             with self.assertRaisesRegex(TypeError, 'StyleSet'):
-                transform('.bad', name='bad', styles=invalid)(lambda ctx: None)
+                renderer.transform('.bad', name='bad', styles=invalid)(lambda ctx: None)
 
     def test_shared_reference_nested_div_multiple_selectors_and_reuse(self):
         calls = []
 
-        @transform('.note', name='note', when='leave', styles=(self.group, self.group))
+        @renderer.transform('.note', name='note', when='leave', styles=(self.group, self.group))
         def note(ctx):
             calls.append('note')
             return [self.note.wrap(ctx.node['c'][1])]
 
-        @transform('.box, .panel', name='box', when='leave', styles=(self.group,))
+        @renderer.transform('.box, .panel', name='box', when='leave', styles=(self.group,))
         def box(ctx):
             calls.append('box')
 
@@ -79,11 +78,11 @@ class StyleSetTests(unittest.TestCase):
         group = StyleSet('alpha.style', (self.note, spaced))
         other = StyleSet('other', (self.note, spaced, StyleSpec('Normal', 'paragraph', options={'size-pt': 38})))
 
-        @transform('.alpha', name='alpha', when='leave', styles=(group,))
+        @renderer.transform('.alpha', name='alpha', when='leave', styles=(group,))
         def alpha(ctx):
             return None
 
-        @transform('.beta', name='beta', when='leave', styles=(other,))
+        @renderer.transform('.beta', name='beta', when='leave', styles=(other,))
         def beta(ctx):
             return None
 
@@ -104,7 +103,7 @@ class StyleSetTests(unittest.TestCase):
         self.assertEqual(doc.styles['Note'].font.size.pt, 12)
 
     def test_composition_preserves_leaf_styles_across_nested_assemblies(self):
-        @transform('.note', name='note', when='leave', styles=(self.group,))
+        @renderer.transform('.note', name='note', when='leave', styles=(self.group,))
         def note(ctx):
             return None
 
@@ -121,7 +120,7 @@ class StyleSetTests(unittest.TestCase):
         engine = RenderEngine(self.group)
         for other in (StyleSet('demo.note', (StyleSpec('Other'),)),
                       StyleSet('demo.other', (StyleSpec('Note', 'character'),))):
-            @transform('.bad', name='bad', when='leave', styles=(other,))
+            @renderer.transform('.bad', name='bad', when='leave', styles=(other,))
             def bad(ctx):
                 return None
 
@@ -133,7 +132,7 @@ class StyleSetTests(unittest.TestCase):
         self.assertEqual(engine.active_style_sets, ['demo.note', 'demo.other'])
 
     def test_global_registration_wins_in_both_orders(self):
-        @transform('.note', name='note', when='leave', styles=(self.group,))
+        @renderer.transform('.note', name='note', when='leave', styles=(self.group,))
         def note(ctx):
             return None
 
@@ -147,13 +146,13 @@ class StyleSetTests(unittest.TestCase):
             self.assertEqual(engine.active_style_sets, ['demo.note'])
 
     def test_composition_resolves_later_dependencies_before_first_part(self):
-        @transform('.reader', name='reader', when='leave')
+        @renderer.transform('.reader', name='reader', when='leave')
         def reader(ctx):
             options = ctx.styles['Note']
             self.assertEqual(plain(options['size-pt']), '10')
             return None
 
-        @transform('.writer', name='writer', when='leave', styles=(self.group,))
+        @renderer.transform('.writer', name='writer', when='leave', styles=(self.group,))
         def writer(ctx):
             return None
 
@@ -167,11 +166,11 @@ class StyleSetTests(unittest.TestCase):
     def test_style_activation_for_a_class_created_by_pre_render(self):
         group = StyleSet('file.style', (StyleSpec('File', 'paragraph'),))
 
-        @transform('.file', name='file', when='leave', styles=(group,))
+        @renderer.transform('.file', name='file', when='leave', styles=(group,))
         def file_style(ctx):
             pass
 
-        @pre_render('bind')
+        @hook.pre_render('bind')
         def bind(ctx):
             ctx.ast['blocks'] = [{'t': 'Div', 'c': [['', ['file'], []], ctx.ast['blocks']]}]
 

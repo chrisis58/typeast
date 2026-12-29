@@ -6,7 +6,7 @@ import unittest
 
 from docx import Document
 from docx.enum.section import WD_SECTION
-from typeast import RenderEngine, layout, render_docx, transform
+from typeast import RenderEngine, render_docx, renderer
 from typeast.workspace import configure_pandoc
 
 
@@ -35,17 +35,17 @@ class SectionTests(unittest.TestCase):
     def test_invalid_declarations(self):
         for options in (dict(section=True), dict(section=False), dict(page_break='all'), dict(page_break=None)):
             with self.subTest(options=options), self.assertRaises(TypeError):
-                layout('.example', **options)
+                renderer.layout('.example', **options)
         with self.assertRaises(TypeError):
-            transform('.removed', expands=True)
+            renderer.transform('.removed', expands=True)
         with self.assertRaises(TypeError):
-            layout('removed', per_part=True)
+            renderer.layout('removed', per_part=True)
 
     def test_section_sides_and_edge_deduplication(self):
         new, same = WD_SECTION.NEW_PAGE, WD_SECTION.CONTINUOUS
         for mode, expected in (('all', [new, new]), ('none', [same, same]),
                                ('before', [new, same]), ('after', [same, new])):
-            @transform('.sheet')
+            @renderer.transform('.sheet')
             def sheet(ctx):
                 ctx.section.mark(page_break=mode)
 
@@ -58,7 +58,7 @@ class SectionTests(unittest.TestCase):
                 self.assertFalse(doc._element.xpath('.//w:br[@w:type="page"]'))
 
     def test_unselected_groups_preserve_a_single_section(self):
-        @transform('.sheet')
+        @renderer.transform('.sheet')
         def sheet(ctx):
             self.fail('unmatched rule')
 
@@ -69,11 +69,11 @@ class SectionTests(unittest.TestCase):
     def test_pagination_is_per_occurrence_and_child_classes_can_opt_in(self):
         seen = []
 
-        @transform('.sheet[split=yes]')
+        @renderer.transform('.sheet[split=yes]')
         def mark(ctx):
             ctx.section.mark()
 
-        @layout('.sheet[split=yes]')
+        @renderer.layout('.sheet[split=yes]')
         def separate(ctx):
             seen.append(ctx.section_index)
 
@@ -83,7 +83,7 @@ class SectionTests(unittest.TestCase):
         self.assertEqual(seen, [1])
 
     def test_nested_compose_and_inline_classes_keep_sections(self):
-        @transform('Div.chapter')
+        @renderer.transform('Div.chapter')
         def chapter(ctx):
             ctx.section.mark()
 
@@ -97,7 +97,7 @@ class SectionTests(unittest.TestCase):
     def test_section_data_is_merged_read_only_and_cannot_be_written_late(self):
         seen, writers = [], []
 
-        @transform('.contribute')
+        @renderer.transform('.contribute')
         def contribute(ctx):
             self.assertFalse(hasattr(ctx.section, 'exports'))
             writers.append(ctx.section)
@@ -106,14 +106,14 @@ class SectionTests(unittest.TestCase):
             value.append(2)
             return None
 
-        @layout('.show')
+        @renderer.layout('.show')
         def show(ctx):
             seen.append(dict(ctx.exports))
             self.assertFalse(hasattr(ctx, 'export'))
             with self.assertRaises(TypeError):
                 ctx.exports['a'] = 3
 
-        @transform('.group')
+        @renderer.transform('.group')
         def group(ctx):
             ctx.section.mark()
 
@@ -131,7 +131,7 @@ class SectionTests(unittest.TestCase):
         cyclic = []
         cyclic.append(cyclic)
         for bad in (cyclic, {1: 'invalid'}, float('inf'), object()):
-            @transform('.fail')
+            @renderer.transform('.fail')
             def fail(ctx):
                 ctx.section.export('ok', 1)
                 ctx.section.export('bad', bad)
@@ -146,19 +146,19 @@ class SectionTests(unittest.TestCase):
     def test_exit_restores_parent_and_scopes_layout_per_physical_section(self):
         calls = []
 
-        @layout('.outer')
+        @renderer.layout('.outer')
         def outer(ctx):
             calls.append(('outer', ctx.section_index, ctx.is_first, ctx.exports.get('name')))
 
-        @transform('.inner')
+        @renderer.transform('.inner')
         def mark(ctx):
             ctx.section.mark(page_break='all')
 
-        @layout('.inner')
+        @renderer.layout('.inner')
         def inner(ctx):
             calls.append(('inner', ctx.section_index, ctx.is_first, ctx.exports.get('name')))
 
-        @transform('Div[name]')
+        @renderer.transform('Div[name]')
         def names(ctx):
             ctx.section.export('name', ctx.meta['name'])
 
@@ -168,7 +168,7 @@ class SectionTests(unittest.TestCase):
                                  ('inner', 1, True, 'B'), ('outer', 2, False, 'A')])
 
     def test_duplicate_parent_and_descendant_export_fails_in_ast_and_docx(self):
-        @transform('Div')
+        @renderer.transform('Div')
         def contribute(ctx):
             ctx.section.export('same', 1)
 
@@ -183,12 +183,12 @@ class SectionTests(unittest.TestCase):
     def test_removed_node_does_not_leak_exports_to_following_sibling(self):
         seen = []
 
-        @transform('.omit')
+        @renderer.transform('.omit')
         def omit(ctx):
             ctx.section.export('removed', 1)
             return []
 
-        @layout(':root')
+        @renderer.layout(':root')
         def observe(ctx):
             seen.append(dict(ctx.exports))
 
@@ -197,7 +197,7 @@ class SectionTests(unittest.TestCase):
         self.assertEqual(seen, [{}])
 
     def test_duplicate_object_cannot_be_silently_reused_as_two_sections(self):
-        @transform('.repeat', when='leave')
+        @renderer.transform('.repeat', when='leave')
         def repeat(ctx):
             return ctx.node['c'][1] * 2
 
@@ -205,7 +205,7 @@ class SectionTests(unittest.TestCase):
             self.doc('---\nclasses: [repeat]\n---\n' + div('chapter'), repeat)
 
     def test_nested_layout_is_not_implicit_in_a_transform(self):
-        @transform('.chapter')
+        @renderer.transform('.chapter')
         def chapter(ctx):
             ctx.state['count'] = ctx.state.get('count', 0) + 1
 
@@ -215,15 +215,15 @@ class SectionTests(unittest.TestCase):
     def test_identical_selectors_in_distinct_layout_rules_share_one_boundary(self):
         calls = []
 
-        @transform('Div.note')
+        @renderer.transform('Div.note')
         def mark(ctx):
             ctx.section.mark()
 
-        @layout('Div.note')
+        @renderer.layout('Div.note')
         def notes(ctx):
             calls.append(ctx.section_index)
 
-        @layout('.note')
+        @renderer.layout('.note')
         def second(ctx):
             calls.append(ctx.section_index)
 

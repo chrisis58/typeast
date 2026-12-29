@@ -6,8 +6,10 @@ import unittest
 from unittest.mock import Mock, patch
 
 import typeast
-from typeast import (DiagnosticError, LoadedSource, ParameterLoader, RenderEngine, RenderPipeline,
-                     Template, parser, read_source, transform)
+from typeast import (
+    DiagnosticError, LoadedSource, ParameterLoader, RenderEngine, RenderPipeline, Template, parser,
+    read_source, renderer,
+)
 from typeast.workspace import WorkspaceEngine
 
 
@@ -182,7 +184,7 @@ Text
         self.assertEqual(loader.load(child).params['name'], 'Other')
         visits = []
 
-        @transform('Div.part')
+        @renderer.transform('Div.part')
         def capture(ctx):
             visits.append((ctx.path, ctx.meta['name']))
 

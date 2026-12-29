@@ -1,5 +1,5 @@
 """Complex header rules are a policy of the built-in table rule."""
-from typeast import to_meta, write
+from typeast import renderer, to_meta
 from typeast.engine.docx_options import numeric
 
 
@@ -30,8 +30,8 @@ def add_inset_header_rule(cell, width):
     indent.set(qn('w:right'), '60')
 
 
-@write('Table[custom-style]', name='table-header', key='table.header',
-       summary='Draw group rules for styled, multi-level table headers.', docs='typeast::docs/table-header.md')
+@renderer.write('Table[custom-style]', name='table-header', key='table.header',
+                summary='Draw group rules for styled, multi-level table headers.', docs='typeast::docs/table-header.md')
 def table_header(ctx):
     """Draw header and subgroup rules without cutting vertically merged cells."""
     from docx.oxml import OxmlElement

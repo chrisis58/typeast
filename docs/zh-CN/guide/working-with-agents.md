@@ -92,7 +92,7 @@ Typeast 坚持**作者对内容负责**的设计原则。每次 `publish` 完成
 | `status` | 应为 `"completed"`。若为 `"failed"`，说明成品写出后某个 `post_publish` 动作失败，请查看 `post_publish` 中的 `error` 与 `diagnostic`。 |
 | `warnings` | 核心 Writer 发出的非阻断诊断（例如 `invalid_image` 表示内嵌图片为空、无法解码或 SVG 有误）。**切勿私自删除图片或伪造替代图**——将 `field`（DOCX 媒体部件）和 `message`（源文件线索）明确汇报给作者核查。 |
 | `word_toc_update` | `"pending"` 表示目录仍需桌面 Word 刷新（`word-update`）；`"not-applicable"` 表示文档不含目录。 |
-| `word_navigation` | 默认 `"not-run"`；配置了发布后导航检查 Hook 时记录 `"passed"`、`"failed"` 或 `"not-applicable"`。 |
+| `word_navigation` | 默认 `"not-run"`；由 `@hook.post_publish` 声明的导航检查可记录 `"passed"`、`"failed"` 或 `"not-applicable"`。 |
 | `hooks` 与 `post_publish` | 确认预期 Hook 已按顺序执行，检查各自 `report` 统计与派生产物 `outputs`。 |
 | `stage_timings_seconds` | 五个连续阶段耗时（`INIT`、`LOAD`、`PARSE`、`RENDER`、`PUBLISH`），其和与 `elapsed_seconds` 一致。 |
 
@@ -112,6 +112,8 @@ Typeast 坚持**作者对内容负责**的设计原则。每次 `publish` 完成
 ### 5. 插件与预设开发自查清单
 
 修改或新建 `src/` 下的插件时，逐项核对：
+
+- 从 `typeast` 导入 `renderer` 和 `hook`。对照[装饰器参考](../reference/python-api#decorators)，按需选择匹配节点的规则或进入队列的 Hook。
 
 - **加载本地插件**。在 `[[tool.typeast.plugins]]` 中声明插件，包内使用相对导入，例如 `from .rules import add_label`，通过 `Plugin.install(engine)` 注册回调。
 - **统一元数据接口**：普通字段用 `ctx.meta.get(...)`，扩展专用参数用 `ctx.meta.param(...)`，共享继承值用 `ctx.meta.inject(..., default=...)`。命令行选项通过装饰器 `cli={"--flag": CliOption(...)}` 声明，同时对来自 YAML/Python 的参数执行同样的业务校验。

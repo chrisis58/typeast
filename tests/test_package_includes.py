@@ -16,9 +16,9 @@ from typeast.workspace import WorkspaceEngine, check, inspect_pipeline, publish
 from typeast.workspace.cli import main
 
 
-PLUGIN = '''from typeast import post_parse
+PLUGIN = '''from typeast import hook
 
-@post_parse("annotate")
+@hook.post_parse("annotate")
 def annotate(ctx):
     label = ctx.meta.param("label", "default")
     ctx.ast["blocks"].append({"t": "Para", "c": [{"t": "Str", "c": label}]})

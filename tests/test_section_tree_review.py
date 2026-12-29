@@ -3,23 +3,23 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from typeast import RenderEngine, layout, render_docx, transform
+from typeast import RenderEngine, render_docx, renderer
 from typeast.workspace import configure_pandoc
 
 
-@transform('.box', name='box', when='leave')
+@renderer.transform('.box', name='box', when='leave')
 def box(ctx):
     ctx.section.mark()
 
 
-@transform('.leaf', name='leaf', when='leave')
+@renderer.transform('.leaf', name='leaf', when='leave')
 def leaf(ctx):
     ctx.section.mark(page_break='all')
     ctx.section.export('label', 'child')
     return None
 
 
-@transform('.page', name='page', when='leave')
+@renderer.transform('.page', name='page', when='leave')
 def page(ctx):
     ctx.section.mark(page_break='all')
 
@@ -35,7 +35,7 @@ class SectionTreeReviewTests(unittest.TestCase):
         self.root = Path(folder.name).resolve()
         self.calls = []
 
-        @layout('.show', name='show')
+        @renderer.layout('.show', name='show')
         def show(ctx):
             self.calls.append((ctx.section_index, ctx.is_first, dict(ctx.exports)))
 
@@ -79,7 +79,7 @@ class SectionTreeReviewTests(unittest.TestCase):
                 self.assertEqual((error.exception.stage, error.exception.extension), ('transform', 'page'))
 
     def test_custom_heading_exports_survive_nested_compose(self):
-        @transform('Header')
+        @renderer.transform('Header')
         def title(ctx):
             ctx.section.export(ctx.node['c'][1][0], ctx.node['c'][2][0]['c'])
 

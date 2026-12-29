@@ -19,8 +19,7 @@ from docx import Document
 
 from typeast import (
     DiagnosticError, PostParseContext, PostPublishContext, PostPublishResult, PostRenderContext,
-    PreParseContext, PrePublishContext, PreRenderContext, post_parse, post_publish, post_render, pre_parse,
-    pre_publish, pre_render, transform,
+    PreParseContext, PrePublishContext, PreRenderContext, hook, renderer,
 )
 from typeast.workspace.cli import main
 from typeast.workspace import WorkspaceEngine, check, publish, render, render_bytes
@@ -50,7 +49,7 @@ class PublishLifecycleTests(unittest.TestCase):
     def test_clean_skips_publication_in_another_process(self):
         self.write_template('build: {post-publish: [pause]}')
 
-        @post_publish('pause')
+        @hook.post_publish('pause')
         def pause(ctx):
             other = self.output.with_name('unrelated.docx')
             other.write_bytes(b'other')
@@ -72,7 +71,7 @@ class PublishLifecycleTests(unittest.TestCase):
     def test_invalid_plugin_report_preserves_previous_publication(self):
         self.write_template('build: {post-render: [bad-report]}')
 
-        @post_render('bad-report')
+        @hook.post_render('bad-report')
         def bad_report(ctx):
             ctx.report['bad'] = {'nested': self.source}
             return ctx.data
@@ -121,11 +120,11 @@ class PublishLifecycleTests(unittest.TestCase):
         self.output.write_bytes(b'old')
         seen = []
 
-        @post_publish('unused')
+        @hook.post_publish('unused')
         def unused(ctx):
             self.fail('Profile must replace the default queue')
 
-        @post_publish('inspect')
+        @hook.post_publish('inspect')
         def inspect(ctx):
             seen.append(ctx)
             self.assertTrue(ctx.docx.is_file())
@@ -165,11 +164,11 @@ class PublishLifecycleTests(unittest.TestCase):
             doc.save(output)
             return output.getvalue()
 
-        @post_render('layout')
+        @hook.post_render('layout')
         def layout(ctx):
             return append_paragraph(ctx.data, 'Render stage')
 
-        @pre_publish('seal')
+        @hook.pre_publish('seal')
         def seal(ctx):
             return append_paragraph(ctx.data, 'Publish stage')
 
@@ -206,7 +205,7 @@ class PublishLifecycleTests(unittest.TestCase):
         self.write_template('build: {post-render: [], pre-publish: [entry-check]}')
         events = []
 
-        @pre_publish('entry-check')
+        @hook.pre_publish('entry-check')
         def entry_check(ctx):
             events.append('entry-check')
             return ctx.data
@@ -221,7 +220,7 @@ class PublishLifecycleTests(unittest.TestCase):
         self.write_template('build: {pre-publish: [reject]}')
         final = self.output.parent / 'intermediate' / 'entry.docx'
 
-        @pre_publish('reject')
+        @hook.pre_publish('reject')
         def reject(ctx):
             raise RuntimeError('pre-publish failed')
 
@@ -236,29 +235,29 @@ class PublishLifecycleTests(unittest.TestCase):
                             'post-render: [finish], pre-publish: [write-step]}')
         clock = 100.0
 
-        @post_parse('parse-step')
+        @hook.post_parse('parse-step')
         def parse_step(ctx):
             nonlocal clock
             clock += 2
 
-        @pre_render('prepare')
+        @hook.pre_render('prepare')
         def prepare(ctx):
             nonlocal clock
             clock += 3
 
-        @transform('.timed', name='timed', when='leave')
+        @renderer.transform('.timed', name='timed', when='leave')
         def timed(ctx):
             nonlocal clock
             clock += 4
             return None
 
-        @post_render('finish')
+        @hook.post_render('finish')
         def finish(ctx):
             nonlocal clock
             clock += 5
             return ctx.data
 
-        @pre_publish('write-step')
+        @hook.pre_publish('write-step')
         def write_step(ctx):
             nonlocal clock
             clock += 6
@@ -287,7 +286,7 @@ class PublishLifecycleTests(unittest.TestCase):
         calls = []
         clock = 100.0
 
-        @post_publish('check-links')
+        @hook.post_publish('check-links')
         def check_links(ctx):
             nonlocal clock
             calls.append(json.loads(ctx.build_report.read_bytes()))
@@ -331,11 +330,11 @@ class PublishLifecycleTests(unittest.TestCase):
     def test_no_targets_and_an_interrupted_check_do_not_claim_navigation_passed(self):
         self.write_template('build: {post-publish: [check-links]}')
 
-        @post_publish('check-links')
+        @hook.post_publish('check-links')
         def no_targets(ctx):
             ctx.report['word_navigation'] = 'not-applicable'
 
-        @post_publish('check-links')
+        @hook.post_publish('check-links')
         def interrupted(ctx):
             ctx.report['word_navigation'] = 'passed'
             raise RuntimeError('check interrupted')
@@ -352,13 +351,13 @@ class PublishLifecycleTests(unittest.TestCase):
         self.write_template('build: {post-publish: [links, bookmarks, open-output]}')
         clock = 10
 
-        @post_publish('links')
+        @hook.post_publish('links')
         def links(ctx):
             nonlocal clock
             clock += 1
             ctx.report['word_navigation'] = 'passed'
 
-        @post_publish('bookmarks')
+        @hook.post_publish('bookmarks')
         def bookmarks(ctx):
             nonlocal clock
             clock += 3
@@ -383,7 +382,7 @@ class PublishLifecycleTests(unittest.TestCase):
     def test_post_publish_check_chooses_its_own_outputs(self):
         self.write_template('build: {post-publish: [check-headings]}')
 
-        @post_publish('check-headings')
+        @hook.post_publish('check-headings')
         def check_headings(ctx):
             document = Document(ctx.docx)
             headings = [p.text for p in document.paragraphs if p.style.name.startswith('Heading')]
@@ -410,7 +409,7 @@ class PublishLifecycleTests(unittest.TestCase):
         second.write_text('# Second\n', encoding='utf-8')
         entered, release = Event(), Event()
 
-        @post_publish('pause')
+        @hook.post_publish('pause')
         def pause(ctx):
             entered.set()
             self.assertTrue(release.wait(20))
@@ -516,7 +515,7 @@ class PublishLifecycleTests(unittest.TestCase):
     def test_post_publish_failure_stops_queue_and_keeps_published_files(self):
         self.write_template('build: {post-publish: [reject, open-output]}')
 
-        @post_publish('reject')
+        @hook.post_publish('reject')
         def reject(ctx):
             self.assertTrue(ctx.docx.exists())
             self.assertTrue(ctx.build_report.exists())
@@ -543,7 +542,7 @@ class PublishLifecycleTests(unittest.TestCase):
     def test_invalid_post_publish_stats_do_not_corrupt_report(self):
         self.write_template('build: {post-publish: [invalid-stats]}')
 
-        @post_publish('invalid-stats')
+        @hook.post_publish('invalid-stats')
         def invalid(ctx):
             ctx.report['value'] = float('nan')
 
@@ -556,15 +555,15 @@ class PublishLifecycleTests(unittest.TestCase):
         self.assertEqual(report['post_publish'][0]['status'], 'failed')
 
     def test_check_rejects_custom_hooks_in_the_wrong_queues(self):
-        @post_render('edit-docx')
+        @hook.post_render('edit-docx')
         def edit_docx(ctx):
             self.fail('Check only validates DOCX hooks')
 
-        @pre_publish('seal-docx')
+        @hook.pre_publish('seal-docx')
         def seal_docx(ctx):
             self.fail('Check only validates DOCX hooks')
 
-        @post_publish('inspect-docx')
+        @hook.post_publish('inspect-docx')
         def inspect_docx(ctx):
             self.fail('Check only validates publication hooks')
 
@@ -583,15 +582,15 @@ class PublishLifecycleTests(unittest.TestCase):
                         check(self.source)
 
     def test_invalid_mixed_batch_does_not_register_any_handlers(self):
-        @transform('.new-transform', name='new-transform', when='leave')
+        @renderer.transform('.new-transform', name='new-transform', when='leave')
         def new_transform(ctx):
             return None
 
-        @post_publish('test-report')
+        @hook.post_publish('test-report')
         def report(ctx):
             return None
 
-        @pre_render('blank-compact')
+        @hook.pre_render('blank-compact')
         def duplicate(ctx):
             self.fail('Must not replace the built-in hook')
 
@@ -612,40 +611,40 @@ class PublishLifecycleTests(unittest.TestCase):
                             '  post-publish: [trace-report]')
         calls = []
 
-        @pre_parse('trace-source')
+        @hook.pre_parse('trace-source')
         def source_step(ctx):
             self.assertIsInstance(ctx, PreParseContext)
             self.assertFalse(hasattr(ctx, "engine"))
             calls.append('pre-parse')
             return ctx.template
 
-        @post_parse('trace-ast')
+        @hook.post_parse('trace-ast')
         def parse_step(ctx):
             self.assertIsInstance(ctx, PostParseContext)
             self.assertFalse(hasattr(ctx, "engine"))
             self.assertTrue(ctx.ast['blocks'])
             calls.append('post-parse')
 
-        @pre_render('trace-prepare')
+        @hook.pre_render('trace-prepare')
         def prepare_step(ctx):
             self.assertIsInstance(ctx, PreRenderContext)
             self.assertFalse(hasattr(ctx, "engine"))
             self.assertTrue(ctx.ast['blocks'])
             calls.append('pre-render')
 
-        @transform('.trace-render', name='trace-render', when='leave')
+        @renderer.transform('.trace-render', name='trace-render', when='leave')
         def render_part(ctx):
             calls.append('render')
             return None
 
-        @post_render('trace-docx')
+        @hook.post_render('trace-docx')
         def docx_step(ctx):
             self.assertIsInstance(ctx, PostRenderContext)
             self.assertFalse(hasattr(ctx, "engine"))
             calls.append('post-render')
             return ctx.data
 
-        @pre_publish('trace-publish')
+        @hook.pre_publish('trace-publish')
         def publish_step(ctx):
             self.assertIsInstance(ctx, PrePublishContext)
             self.assertFalse(hasattr(ctx, "engine"))
@@ -653,7 +652,7 @@ class PublishLifecycleTests(unittest.TestCase):
             calls.append('pre-publish')
             return ctx.data
 
-        @post_publish('trace-report')
+        @hook.post_publish('trace-report')
         def report_step(ctx):
             self.assertIsInstance(ctx, PostPublishContext)
             self.assertFalse(hasattr(ctx, "engine"))
@@ -697,7 +696,7 @@ class PublishLifecycleTests(unittest.TestCase):
     def test_invalid_post_render_never_reaches_memory_file_or_publication(self):
         self.write_template('build: {post-render: [corrupt]}')
 
-        @post_render('corrupt')
+        @hook.post_render('corrupt')
         def corrupt(ctx):
             return b'not a zip'
 
@@ -718,7 +717,7 @@ class PublishLifecycleTests(unittest.TestCase):
         files = [self.output, self.output.with_suffix('.build.json')]
         original = [p.read_bytes() for p in files]
         self.assertTrue(Document(self.output).paragraphs)
-        for stage, decorator in [('post-render', post_render), ('pre-publish', pre_publish)]:
+        for stage, decorator in [('post-render', hook.post_render), ('pre-publish', hook.pre_publish)]:
             @decorator('truncate')
             def truncate(ctx):
                 data = BytesIO()
@@ -740,8 +739,8 @@ class PublishLifecycleTests(unittest.TestCase):
                 self.assertEqual([p.read_bytes() for p in files], original)
 
     def test_post_render_pre_and_post_publish_preserve_innermost_diagnostics(self):
-        for stage, decorator in [('post-render', post_render), ('pre-publish', pre_publish),
-                                 ('post-publish', post_publish)]:
+        for stage, decorator in [('post-render', hook.post_render), ('pre-publish', hook.pre_publish),
+                                 ('post-publish', hook.post_publish)]:
             @decorator('explode')
             def explode(ctx):
                 raise KeyError('missing')
@@ -758,15 +757,15 @@ class PublishLifecycleTests(unittest.TestCase):
                 self.assertEqual(self.output.exists(), stage == 'post-publish')
 
     def test_word_session_preserves_the_failing_callback_and_closes_on_error(self):
-        @pre_publish('bad-action', requires_word=True)
+        @hook.pre_publish('bad-action', requires_word=True)
         def action(ctx):
             return b'cannot reopen'
 
-        @pre_publish('later', requires_word=True)
+        @hook.pre_publish('later', requires_word=True)
         def later(ctx):
             self.fail('Word must not consume a broken replacement')
 
-        @pre_publish('paginate', requires_word=True, layout=True)
+        @hook.pre_publish('paginate', requires_word=True, layout=True)
         def paginate(ctx):
             def fail(data, document):
                 raise OSError('resource unavailable')
@@ -803,11 +802,11 @@ class PublishLifecycleTests(unittest.TestCase):
 
     @unittest.skipUnless(os.environ.get('TYPEAST_TEST_WORD') == '1', 'Requires Windows desktop Word')
     def test_desktop_word_releases_the_file_before_reporting_invalid_docx(self):
-        @pre_publish('invalid', requires_word=True)
+        @hook.pre_publish('invalid', requires_word=True)
         def invalid(ctx):
             return b'not a document'
 
-        @pre_publish('later', requires_word=True)
+        @hook.pre_publish('later', requires_word=True)
         def later(ctx):
             self.fail('invalid replacement reached another action')
 
@@ -824,7 +823,7 @@ class PublishLifecycleTests(unittest.TestCase):
         self.assertEqual([p.read_bytes() for p in files], previous)
 
     def test_pagination_checks_changed_bytes_and_keeps_options(self):
-        @pre_publish('paginate', requires_word=True, layout=True)
+        @hook.pre_publish('paginate', requires_word=True, layout=True)
         def paginate(ctx):
             def fix(data, document):
                 return b'broken document'

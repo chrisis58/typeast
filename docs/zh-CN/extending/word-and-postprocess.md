@@ -4,14 +4,14 @@
 
 ## 字节后处理器（`post-render` 与 `pre-publish`）
 
-- **`@post_render`**：跨平台的 DOCX XML 或样式收尾，在 `typeast render` 预览与正式发布中同时生效。
-- **`@pre_publish`**：仅在 `typeast publish` 运行的终稿校验、Git 差异比对或桌面 Word 步骤。
+- **`@hook.post_render`**：跨平台的 DOCX XML 或样式收尾，在 `typeast render` 预览与正式发布中同时生效。
+- **`@hook.pre_publish`**：仅在 `typeast publish` 运行的终稿校验、Git 差异比对或桌面 Word 步骤。
 
 ```python
-from typeast import PostRenderContext, post_render
+from typeast import PostRenderContext, hook
 
 
-@post_render("inspect-size", summary="Record intermediate DOCX byte size.")
+@hook.post_render("inspect-size", summary="Record intermediate DOCX byte size.")
 def inspect_size(ctx: PostRenderContext) -> bytes:
     ctx.report["bytes"] = len(ctx.data)
     return ctx.data
@@ -23,7 +23,7 @@ def inspect_size(ctx: PostRenderContext) -> bytes:
 | `pre-publish` | `ctx.data`、`ctx.entry`、`ctx.meta`、`ctx.input`、`ctx.render_bytes`、`ctx.state`、`ctx.profile`、`ctx.destination`、`ctx.config_path`、`ctx.writers`、`ctx.document`（常规 Word 步骤为已打开 COM 文档，其余为 `None`）、`ctx.log`、`ctx.report` |
 | `post-publish` | `ctx.meta`、`ctx.workspace`、`ctx.profile`、`ctx.docx`（实际发布 `Path`）、`ctx.build_report`（实际 `.build.json` `Path`）、`ctx.log`、`ctx.report` |
 
-- 只读校验或外部动作（如 `close-output`）应声明 `@pre_publish("name", read_only=True)`；若返回改动后的字节流会导致发布失败，且不可与 `requires_word=True` 共用。
+- 只读校验或外部动作（如 `close-output`）应声明 `@hook.pre_publish("name", read_only=True)`；若返回改动后的字节流会导致发布失败，且不可与 `requires_word=True` 共用。
 - 在 `pre-publish` 中可通过 `ctx.render_bytes(input="git:HEAD", profile=ctx.profile)` 独立渲染另一输入到 `post-render` 而不落盘。详见[元数据与命令行参数](./metadata-and-cli)。
 - 执行顺序完全由入口 `build` 队列决定，与插件注册顺序无关。
 
@@ -41,10 +41,10 @@ Typeast 会校验生成的 DOCX，以及字节 Hook 或 Word 步骤返回的每�
 ### 常规 Word 动作
 
 ```python
-from typeast import pre_publish
+from typeast import hook
 
 
-@pre_publish("adjust-fields", requires_word=True)
+@hook.pre_publish("adjust-fields", requires_word=True)
 def adjust_fields(ctx):
     # 就地编辑 ctx.document 并返回 None，或返回替换后的 DOCX bytes。
     return None
@@ -54,14 +54,14 @@ def adjust_fields(ctx):
 
 ### 迭代式 Word 排版与域更新（`layout=True`）
 
-`@layout` 规则在渲染阶段设置节属性。需要 Word 实际分页结果时，例如跨页续表补题注并同步目录页码，使用 `@pre_publish(..., requires_word=True, layout=True)`。
+`@renderer.layout` 规则在渲染阶段设置节属性。需要 Word 实际分页结果时，例如跨页续表补题注并同步目录页码，使用 `@hook.pre_publish(..., requires_word=True, layout=True)`。
 
 ```python
-from typeast import pre_publish
+from typeast import hook
 from typeast.workspace import AppliedWordLayout
 
 
-@pre_publish("my-word-layout", requires_word=True, layout=True)
+@hook.pre_publish("my-word-layout", requires_word=True, layout=True)
 def my_word_layout(ctx):
     def paginate(saved_bytes, document):
         # 返回值：
@@ -81,7 +81,7 @@ def my_word_layout(ctx):
 
 逐项操作用时（`word_export.timings_seconds`）、轮次统计（`passes`、`field_update_passes`）与每轮结果（`pass_history`）均记入[构建报告](../reference/build-report)。Word 自动化报错会在 `field` 中标出具体操作（如 `word.initial_pagination`、`word.save`）。
 
-## 发布后动作（`@post_publish`）
+## 发布后动作（`@hook.post_publish`）
 
 发布后动作在 DOCX（`ctx.docx`）与初始 `.build.json`（`ctx.build_report`）落盘后执行。
 
@@ -91,10 +91,13 @@ def my_word_layout(ctx):
 
 ### 记录导航验收结果 {#navigation-checks}
 
-在 `@post_publish` 中核验成品的内部链接与书签，并将状态写入 `ctx.report["word_navigation"]`：
+在 `@hook.post_publish` 中核验成品的内部链接与书签，并将状态写入 `ctx.report["word_navigation"]`：
 
 ```python
-@post_publish("check-links")
+from typeast import hook
+
+
+@hook.post_publish("check-links")
 def check_links(ctx):
     count, missing = check_targets(ctx.docx)
     ctx.report["targets"] = count
@@ -108,14 +111,14 @@ def check_links(ctx):
 
 ### 用同一套规则检查新成品与已有 DOCX {#document-checks}
 
-将检查逻辑写成独立函数，既可接入 `@post_publish`，也能作为独立脚本复验已有文件：
+将检查逻辑写成独立函数，既可接入 `@hook.post_publish`，也能作为独立脚本复验已有文件：
 
 ```python
 from pathlib import Path
 import sys
 
 from docx import Document
-from typeast import PostPublishResult, post_publish
+from typeast import PostPublishResult, hook
 
 
 def check_headings(path):
@@ -126,7 +129,7 @@ def check_headings(path):
     return count
 
 
-@post_publish("check-headings")
+@hook.post_publish("check-headings")
 def check_report(ctx):
     ctx.report["headings"] = check_headings(ctx.docx)
     return PostPublishResult("标题检查通过")
@@ -136,7 +139,7 @@ if __name__ == "__main__":
     print(check_headings(Path(sys.argv[1])))
 ```
 
-在 `Plugin.install(engine)` 中注册 `check_report` 并加入入口 `build.post-publish`（如需在写盘前阻断，改用 `read_only=True` 的 `@pre_publish`）。复验已有文件时直接运行 `python src/my_plugin/checks.py output/report.docx`。
+在 `Plugin.install(engine)` 中注册 `check_report` 并加入入口 `build.post-publish`（如需在写盘前阻断，改用 `read_only=True` 的 `@hook.pre_publish`）。复验已有文件时直接运行 `python src/my_plugin/checks.py output/report.docx`。
 
 ## 输出锁与原子发布
 

@@ -10,8 +10,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from typeast import (CliOption, DiagnosticError, input_provider, layout, post_parse, post_render, pre_publish,
-                     pre_render, transform, write)
+from typeast import CliOption, DiagnosticError, hook, input_provider, renderer
 from typeast.workspace import check, inspect_pipeline, render_bytes
 from typeast.workspace.cli import main
 
@@ -53,16 +52,16 @@ class FinalInspectionTests(unittest.TestCase):
     def test_final_inspection_runs_the_ast_callbacks_once_and_only_plans_the_docx_steps(self):
         calls = []
 
-        @post_parse('initial')
+        @hook.post_parse('initial')
         def initial(ctx):
             calls.append('post-parse')
 
-        @pre_render('prepare')
+        @hook.pre_render('prepare')
         def prepare(ctx):
             calls.append('pre-render')
             ctx.select('Div.original')[0]['c'][0][1].append('prepared')
 
-        @transform('Div.prepared', name='decorate', cli={'--tone': CliOption('tone')})
+        @renderer.transform('Div.prepared', name='decorate', cli={'--tone': CliOption('tone')})
         def decorate(ctx):
             calls.append(('transform', ctx.meta.param('tone')))
             ctx.local['secret'] = object()
@@ -76,23 +75,23 @@ class FinalInspectionTests(unittest.TestCase):
                 ctx.node['c'][0][1].extend(['ready', 'keep-together'])
             ctx.defer(done)
 
-        @transform('.ready')
+        @renderer.transform('.ready')
         def not_revisited(ctx):
             self.fail('a generated match must not be reported as an executed transform')
 
-        @write('Div.ready', name='mark', key='pagination.keep-together')
+        @renderer.write('Div.ready', name='mark', key='pagination.keep-together')
         def mark(ctx):
             self.fail('unexpected write')
 
-        @layout('.ready', name='chapter', writes=('footer',))
+        @renderer.layout('.ready', name='chapter', writes=('footer',))
         def chapter(ctx):
             self.fail('unexpected layout')
 
-        @post_render('finish')
+        @hook.post_render('finish')
         def finish(ctx):
             self.fail('unexpected post-render')
 
-        @pre_publish('publish-step', requires_word=True)
+        @hook.pre_publish('publish-step', requires_word=True)
         def publish_step(ctx):
             self.fail('unexpected pre-publish')
 
@@ -141,11 +140,11 @@ class FinalInspectionTests(unittest.TestCase):
                          {'mark': 'highest_priority', 'keep-together': 'builtin', 'chapter': 'only_match'})
 
     def test_same_id_and_same_index_do_not_imply_identity(self):
-        @transform('#item')
+        @renderer.transform('#item')
         def copy(ctx):
             return deepcopy(ctx.node)
 
-        @write('#item')
+        @renderer.write('#item')
         def target(ctx):
             self.fail('not during inspection')
 
@@ -166,11 +165,11 @@ class FinalInspectionTests(unittest.TestCase):
             self.assertNotIn('through post-parse', text)
 
     def test_moved_original_in_a_new_parent_is_linked_even_if_the_query_matches_only_one_side(self):
-        @transform('Div.original')
+        @renderer.transform('Div.original')
         def wrap(ctx):
             return {'t': 'Div', 'c': [['', ['outer'], []], [ctx.node]]}
 
-        @write('.outer > .original')
+        @renderer.write('.outer > .original')
         def child(ctx):
             pass
 
@@ -190,15 +189,15 @@ class FinalInspectionTests(unittest.TestCase):
         self.assertIn(f"final node {item['index']}", text)
 
     def test_conflicting_preview_can_be_resolved_by_transform_without_blocking_final_inspection(self):
-        @transform('#item')
+        @renderer.transform('#item')
         def rename(ctx):
             ctx.node['c'][0][1].clear()
 
-        @write('.original', key='border')
+        @renderer.write('.original', key='border')
         def by_class(ctx):
             pass
 
-        @write('[role]', key='border')
+        @renderer.write('[role]', key='border')
         def by_role(ctx):
             pass
 
@@ -217,15 +216,15 @@ class FinalInspectionTests(unittest.TestCase):
         self.assertTrue(winner['selected'])
 
     def test_pre_render_conflict_reports_transform_candidates_and_respects_skipped_hooks(self):
-        @pre_render('prepare')
+        @hook.pre_render('prepare')
         def prepare(ctx):
             ctx.select('#item')[0]['c'][0][1].append('late')
 
-        @transform('.original', key='tag')
+        @renderer.transform('.original', key='tag')
         def first(ctx):
             pass
 
-        @transform('.late', key='tag')
+        @renderer.transform('.late', key='tag')
         def second(ctx):
             self.fail('conflicts must fail before traversal')
 
@@ -245,15 +244,15 @@ class FinalInspectionTests(unittest.TestCase):
         self.assertNotIn('explain_post_parse', result)
 
     def test_real_write_conflict_reports_the_same_final_node_and_candidates_as_render(self):
-        @transform('Div.original')
+        @renderer.transform('Div.original')
         def decorate(ctx):
             ctx.defer(lambda: ctx.node['c'][0][1].append('special'))
 
-        @write('.original', key='format')
+        @renderer.write('.original', key='format')
         def base(ctx):
             pass
 
-        @write('.special', key='format')
+        @renderer.write('.special', key='format')
         def override(ctx):
             pass
 
@@ -277,7 +276,7 @@ class FinalInspectionTests(unittest.TestCase):
             self.assertIn('override (.special)', text)
 
     def test_unsupported_write_target_shows_note_ancestry_before_callback(self):
-        @write('.original Para')
+        @renderer.write('.original Para')
         def rejected(ctx):
             self.fail('unsupported target must be diagnosed before writer callbacks')
 
@@ -298,7 +297,7 @@ class FinalInspectionTests(unittest.TestCase):
     def test_invalid_selector_and_default_inspection_do_not_run_transform_or_defer(self):
         calls = []
 
-        @transform('#item')
+        @renderer.transform('#item')
         def failure(ctx):
             calls.append('run')
 
@@ -332,7 +331,7 @@ class FinalInspectionTests(unittest.TestCase):
                 (root / 'two.md').write_text('::: {#here .ref secret="hidden"}\n\nPrivate text\n\n:::', encoding='utf8')
                 yield original.relocate(root, provider='draft', identity=selector)
 
-        @transform('.start')
+        @renderer.transform('.start')
         def resolve(ctx):
             state = ctx.state
 
@@ -341,7 +340,7 @@ class FinalInspectionTests(unittest.TestCase):
                                       field='citationId', hint='Check the database.')
             ctx.defer(finish)
 
-        @transform('Div.ref')
+        @renderer.transform('Div.ref')
         def collect(ctx):
             ctx.state['ref_path'] = ctx.path
 
@@ -379,12 +378,12 @@ class FinalInspectionTests(unittest.TestCase):
                 (root / 'part.md').write_text('---\nclasses: [card]\n---\nHello', encoding='utf8')
                 yield original.relocate(root, provider='draft', identity=selector)
 
-        @transform('Div.card')
+        @renderer.transform('Div.card')
         def card(ctx):
             ctx.section.mark()
             ctx.node['c'][0][1].append('changed')
 
-        @write('.changed > Para')
+        @renderer.write('.changed > Para')
         def underline(ctx):
             pass
 
@@ -405,7 +404,7 @@ class FinalInspectionTests(unittest.TestCase):
         self.assertEqual(next(t['calls'] for t in result['transforms'] if t['name'] == 'card'), 2)
         self.assertEqual(next(t['matches'] for t in result['rules'] if t['name'] == 'underline'), 2)
 
-        @layout('.changed Para')
+        @renderer.layout('.changed Para')
         def invalid(ctx):
             pass
 

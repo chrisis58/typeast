@@ -11,26 +11,26 @@ from typing import Literal, get_args, get_type_hints
 import unittest
 
 import typeast
-from typeast import DiagnosticError, TransformContext, transform
+from typeast import DiagnosticError, TransformContext, hook, renderer
 from typeast.engine.extensions import Rule
 from typeast.engine.sections import SectionMark
 
 
 class ExtensionTypingTests(unittest.TestCase):
     def test_type_hints_and_runtime_choices_agree(self):
-        when = get_type_hints(transform)['when']
+        when = get_type_hints(renderer.transform)['when']
         self.assertEqual(when, Literal['enter', 'leave'])
         self.assertEqual(get_type_hints(Rule)['when'], when | None)
-        self.assertEqual(inspect.signature(transform).parameters['when'].default, 'enter')
+        self.assertEqual(inspect.signature(renderer.transform).parameters['when'].default, 'enter')
         for timing in get_args(when):
             def handler(ctx: TransformContext) -> None:
                 pass
 
-            callback = transform('.chapter', when=timing)(handler)
+            callback = renderer.transform('.chapter', when=timing)(handler)
             self.assertIs(callback, handler)
             self.assertEqual(callback.__typeast_rule__.when, timing)
         with self.assertRaisesRegex(ValueError, 'enter.*leave'):
-            transform('.chapter', when='exit')
+            renderer.transform('.chapter', when='exit')
 
         writer = get_type_hints(TransformContext)['section']
         page_break = get_type_hints(writer.mark)['page_break']
@@ -44,9 +44,9 @@ class ExtensionTypingTests(unittest.TestCase):
         self.assertEqual((caught.exception.code, caught.exception.field), ('invalid_section_mark', 'page_break'))
 
     def test_decorators_describe_their_options_and_return_the_original_callable(self):
-        for decorate in (typeast.parser, typeast.input_provider, transform, typeast.write, typeast.layout,
-                         typeast.pre_parse, typeast.post_parse, typeast.pre_render, typeast.post_render,
-                         typeast.pre_publish, typeast.post_publish):
+        for decorate in (typeast.parser, typeast.input_provider, renderer.transform, renderer.write, renderer.layout,
+                         hook.pre_parse, hook.post_parse, hook.pre_render, hook.post_render,
+                         hook.pre_publish, hook.post_publish):
             with self.subTest(decorator=decorate.__name__):
                 hints = get_type_hints(decorate)
                 self.assertEqual(set(hints), {*inspect.signature(decorate).parameters, 'return'})
@@ -62,10 +62,10 @@ class ExtensionTypingTests(unittest.TestCase):
 from pathlib import Path
 from docx.table import Table
 from typeast import (
-    CliOption, LayoutContext, LayoutTarget, ParserContext, PreRenderContext,
+    CliOption, LayoutContext, LayoutTarget, ParserContext, PostRenderContext, PreRenderContext,
     RenderEngine, RenderPipeline, SourceMatch, StyleSet, StyleSpec, TransformContext, WriteContext,
-    from_meta, layout, merge_metadata, metadata_bool, metadata_list, metadata_mapping, metadata_text,
-    nodes, parser, pre_render, to_meta, transform, write,
+    from_meta, hook, merge_metadata, metadata_bool, metadata_list, metadata_mapping, metadata_text,
+    nodes, parser, renderer, to_meta,
 )
 from typeast.builtins import assemble, compare_docx, composable_markdown, parse_markdown
 from typeast.workspace import AppliedWordLayout
@@ -75,7 +75,7 @@ heading = StyleSpec("heading", kind="paragraph")
 styles = StyleSet("study", (heading,))
 
 
-@transform("Div.chapter", styles=[styles], cli={"--level": CliOption("level", type=int)})
+@renderer.transform("Div.chapter", styles=[styles], cli={"--level": CliOption("level", type=int)})
 def open_chapter(ctx: TransformContext) -> None:
     ctx.section.mark(page_break="before", exclusive=True)
     ctx.section.export("label", ctx.path.stem)
@@ -94,7 +94,7 @@ def open_chapter(ctx: TransformContext) -> None:
 
 
 class Rules:
-    @transform("Div.chapter", when="leave")
+    @renderer.transform("Div.chapter", when="leave")
     def close_chapter(self, ctx: TransformContext) -> None:
         ctx.local["count"] = len(ctx.select("Table"))
         ctx.root.state["path"] = ctx.path
@@ -106,14 +106,14 @@ class Rules:
                 book.state["last"] = ctx.path
 
 
-@write("Table")
+@renderer.write("Table")
 def table(ctx: WriteContext) -> None:
     block = ctx.native
     if isinstance(block, Table):
         block.autofit = False
 
 
-@layout("Div.chapter", writes=[LayoutTarget.HEADER, "custom.target"])
+@renderer.layout("Div.chapter", writes=[LayoutTarget.HEADER, "custom.target"])
 def apply(ctx: LayoutContext) -> None:
     ctx.section.header.is_linked_to_previous = False
     ctx.report["label"] = ctx.exports.get("label")
@@ -124,14 +124,21 @@ def parse_one(ctx: ParserContext) -> dict[str, object]:
     return ctx.parse(ctx.load_template("part.md"))
 
 
-@pre_render("images")
+@hook.pre_render("images")
 def images(ctx: PreRenderContext) -> None:
     ctx.advance("Images", 0, len(ctx.select("Image")), path=Path("part.md"))
 
 
+@hook.post_render("measure")
+def measure(ctx: PostRenderContext) -> None:
+    ctx.report["bytes"] = len(ctx.data)
+
+
 def check(ctx: TransformContext, hit: SourceMatch) -> None:
     rules = Rules()
-    pipeline: RenderPipeline = RenderEngine(open_chapter, rules.close_chapter, table, apply, parse_one, images)
+    pipeline: RenderPipeline = RenderEngine(
+        open_chapter, rules.close_chapter, table, apply, parse_one, images, measure,
+    )
     list(nodes(pipeline.parse(ctx.path), "Table"))
     fields = metadata_mapping(from_meta(to_meta({"title": "Introduction"})), "fields")
     metadata_text(merge_metadata(fields, {})["title"], "title")
@@ -140,7 +147,10 @@ def check(ctx: TransformContext, hit: SourceMatch) -> None:
     RenderPipeline(composable_markdown)
     rules.close_chapter(ctx)
     hit.meta_for("transform", "open_chapter")
-    transform("Div", when="exit")  # type: ignore[arg-type]
+    renderer.transform("Div", when="exit")  # type: ignore[arg-type]
+    renderer.writer("Table")  # type: ignore[attr-defined]
+    hook.transform("Div")  # type: ignore[attr-defined]
+    measure(ctx)  # type: ignore[arg-type]
     rules.close_chapter("wrong")  # type: ignore[arg-type]
     hit.meta_for("typo", "open_chapter")  # type: ignore[arg-type]
     StyleSpec("caption", kind="inline")  # type: ignore[arg-type]
@@ -160,7 +170,7 @@ def check(ctx: TransformContext, hit: SourceMatch) -> None:
                 samples[f"{language}_{Path(topic).name.replace('-', '_')}_{i}.py"] = example
 
         for lang, suffix in (('en', ''), ('zh', '.zh-CN')):
-            for topic in ('section', 'layout', 'running-title', 'compose'):
+            for topic in ('section', 'layout', 'running-title', 'compose', 'blank-compact'):
                 page = files('typeast').joinpath('docs').joinpath(f'{topic}{suffix}.md').read_text(encoding='utf8')
                 add_examples(lang, topic, page)
             # The standalone documentation site is intentionally absent from the sdist.

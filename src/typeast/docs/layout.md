@@ -98,14 +98,14 @@ After `defer`, the final AST determines which [Transform marks](section.md) surv
 Use `TransformContext` to mark a section and `LayoutContext` to edit the resulting Word section. A type checker can distinguish the two `ctx.section` objects. `writes` accepts standard `LayoutTarget` values, plugin-defined names such as `"project.banner"` and callbacks that calculate targets from options.
 
 ```python
-from typeast import LayoutContext, LayoutTarget, TransformContext, layout, transform
+from typeast import LayoutContext, LayoutTarget, TransformContext, renderer
 
-@transform("Div.chapter")
+@renderer.transform("Div.chapter")
 def label(ctx: TransformContext) -> None:
     ctx.section.mark(page_break="before")
     ctx.section.export("label", ctx.meta.get("title", ctx.path.stem))
 
-@layout("Div.chapter", writes=LayoutTarget.HEADER)
+@renderer.layout("Div.chapter", writes=LayoutTarget.HEADER)
 def chapter_header(ctx: LayoutContext) -> None:
     header = ctx.section.header
     header.is_linked_to_previous = False

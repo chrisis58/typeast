@@ -10,6 +10,7 @@
   - `src/typeast/engine/` 只依赖核心内部模块和通用库，**不得导入根包 API、`typeast.builtins` 或 `typeast.workspace`**。自定义 Parser 及已有 AST 的静态查询不加载默认扩展和 Writer。
   - `src/typeast/builtins/` 中的内置扩展必须通过公开的 `engine.register(...)` 注册；注册不等于调度执行。
   - 遵循[公开 API 与依赖方向](docs/zh-CN/guide/what-is-typeast.md#public-api)的四条原则。通用插件接口从 `typeast` 导出，专用能力分别从 `typeast.builtins` 和 `typeast.workspace` 导出。用 `__all__` 声明公开名称，文档、离线帮助和模板中每个名称只使用一条导入路径。
+  - 规则使用 `@renderer.transform`、`@renderer.write` 和 `@renderer.layout`，生命周期回调使用 `@hook.pre_parse` 等装饰器。从 `typeast` 导入 `renderer` 和 `hook`。解析器、输入提供器继续使用 `@parser` 和 `@input_provider`。命名空间只组织装饰器，注册状态属于管线。
   - `src/typeast/__init__.py` 只负责导出。默认装配放在 `src/typeast/_api.py`，Writer 使用显式传入的管线。用安装后的 wheel 验证隔离导入和自定义管线。
   - 核心渲染与基础 DOCX 导出不得依赖 Windows 或桌面 Word；Word 自动化逻辑隔离在 `requires_word=True` / `typeast[word]` 路径内。
 

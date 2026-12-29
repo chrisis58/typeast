@@ -122,13 +122,13 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(defaults['docx']['b']['x'], 'old')
 
     def test_rule_and_scoped_style_registration_is_atomic(self):
-        from typeast import RenderEngine, StyleSet, StyleSpec, transform
+        from typeast import RenderEngine, StyleSet, StyleSpec, renderer
 
         engine = RenderEngine()
         initial = engine.rules
         style = StyleSpec('Synthetic Note', 'paragraph')
 
-        @transform('.synthetic-note', styles=(StyleSet('notes', (style,)),))
+        @renderer.transform('.synthetic-note', styles=(StyleSet('notes', (style,)),))
         def note(ctx):
             pass
 

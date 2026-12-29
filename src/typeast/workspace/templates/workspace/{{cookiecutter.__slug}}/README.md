@@ -74,7 +74,9 @@ Add `include: typeast::presets/review.yml` to `manuscript/defaults.yml` for a `r
 {% if cookiecutter.starter != 'manuscript' %}
 ## Python imports
 
-Import decorators and their context types from `typeast`. In this plugin, `add_label(ctx: TransformContext)` runs inside the pipeline passed to `Plugin.install(engine)`. Register your rules on that pipeline to keep the host's parser, rules and settings.
+Import `renderer` from `typeast`. The example uses `@renderer.transform` for the label, `@renderer.write` for paragraph indentation and `@renderer.layout` for the header. To run a callback on the whole DOCX, import `hook` and declare it with `@hook.post_render`.
+
+Register the decorated functions on the pipeline passed to `Plugin.install(engine)`. Selectors activate rules. To schedule a registered hook, list its name under `build.post-render` in the entry or its defaults.
 
 Use `from typeast.builtins import parse_markdown` for a Markdown fragment. The [plugin test](tests/test_plugin.py) uses `from typeast.workspace import publish` to render a temporary workspace.
 {% endif -%}

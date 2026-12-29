@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from typeast import StyleSet, StyleSpec, post_parse, pre_publish, pre_render, transform
+from typeast import StyleSet, StyleSpec, hook, renderer
 from typeast.workspace import inspect_pipeline
 from typeast.workspace.cli import main
 from typeast.workspace.locking import publish_lock
@@ -93,7 +93,7 @@ class CommandDisplayTests(unittest.TestCase):
     def test_narrow_catalog_rule_styles_and_literal_plugin_text(self):
         styles = StyleSet('sample.body', (StyleSpec('Body', options={'size-pt': 12}),))
 
-        @transform('.note', name='中文', styles=(styles,), summary='Keep [red]literal[/red] text.')
+        @renderer.transform('.note', name='中文', styles=(styles,), summary='Keep [red]literal[/red] text.')
         def example(ctx):
             return None
 
@@ -130,15 +130,15 @@ class CommandDisplayTests(unittest.TestCase):
     def test_pipeline_shows_actual_queues_and_stops_at_post_parse(self):
         calls = []
 
-        @post_parse('normalize')
+        @hook.post_parse('normalize')
         def normalize(ctx):
             calls.append('post-parse')
 
-        @pre_render('later')
+        @hook.pre_render('later')
         def later(ctx):
             self.fail('unexpected pre-render')
 
-        @pre_publish('refresh', requires_word=True)
+        @hook.pre_publish('refresh', requires_word=True)
         def refresh(ctx):
             self.fail('unexpected Word invocation')
 
@@ -340,7 +340,7 @@ class CommandDisplayTests(unittest.TestCase):
     def test_plugin_pipeline_rule_and_layout(self):
         self.source.write_text('---\nclasses: [book, page-layout]\n'
                                'header: {text: Running title}\n---\nBody', encoding='utf-8')
-        @transform('.book')
+        @renderer.transform('.book')
         def book(ctx):
             self.fail('Preview must not transform the document')
 

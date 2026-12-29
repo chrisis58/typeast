@@ -3,7 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from typeast import RenderEngine, post_parse, transform
+from typeast import RenderEngine, hook, renderer
 from typeast.workspace import WorkspaceEngine, configure_pandoc
 
 
@@ -34,7 +34,7 @@ provide:
 Text
 ''')
 
-        @transform('.probe', name='probe', when='leave')
+        @renderer.transform('.probe', name='probe', when='leave')
         def probe(ctx):
             self.assertFalse(hasattr(ctx, 'document_meta'))
             self.assertEqual(ctx.meta, {'local': 'here'})
@@ -85,13 +85,13 @@ Outer
 ''')
         seen = []
 
-        @post_parse('change')
+        @hook.post_parse('change')
         def change(ctx):
             ctx.ast['meta']['provide']['theme']['size'] = 12
             parent, = ctx.select('Div[name=parent]')
             parent.params['provide']['theme']['ink'] = 'green'
 
-        @transform('.probe', name='probe', when='leave')
+        @renderer.transform('.probe', name='probe', when='leave')
         def probe(ctx):
             seen.append((ctx.meta['name'], ctx.meta.inject('theme', default=None)))
             return None
@@ -135,7 +135,7 @@ profiles:
 ''')
         seen = []
 
-        @transform('.probe', name='probe', when='leave')
+        @renderer.transform('.probe', name='probe', when='leave')
         def probe(ctx):
             theme = ctx.meta.inject('theme', default={})
             seen.append((theme['ink'], theme['size'], theme['font']))
@@ -153,7 +153,7 @@ profiles:
     def test_replacement_survives_embedding(self):
         seen = []
 
-        @transform('.probe', name='probe', when='leave')
+        @renderer.transform('.probe', name='probe', when='leave')
         def probe(ctx):
             seen.append(ctx.meta.inject('theme', default=None))
             return None
@@ -181,7 +181,7 @@ profiles:
                            'profiles: {draft: {provide: {theme: {ink: red}}}}\n---\nText')
         seen = []
 
-        @transform('.probe', name='probe', when='leave')
+        @renderer.transform('.probe', name='probe', when='leave')
         def probe(ctx):
             seen.append(ctx.meta.inject('theme', default=None))
             return None

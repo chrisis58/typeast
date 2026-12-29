@@ -1,12 +1,9 @@
 """Public API for Typeast plugins and standalone rendering."""
-from ._api import RenderEngine, read_source, render_docx
+from ._api import RenderEngine, hook, read_source, render_docx, renderer
 from .engine.diagnostics import DiagnosticError
 from .engine.docx_hooks import PostRenderContext, PrePublishContext
 from .engine.execution import ProgressEvent
-from .engine.extensions import (
-    LayoutTarget, input_provider, layout, parser, post_parse, post_publish, post_render,
-    pre_parse, pre_publish, pre_render, transform, write,
-)
+from .engine.extensions import LayoutTarget, input_provider, parser
 from .engine.inputs import BuildInput
 from .engine.layouts import LayoutContext
 from .engine.metadata import (
@@ -29,8 +26,7 @@ __all__ = [
     "ParameterLoader", "ParserContext", "PostParseContext", "PostPublishContext", "PostPublishResult",
     "PostRenderContext", "PreParseContext", "PrePublishContext", "PreRenderContext", "ProgressEvent",
     "RenderEngine", "RenderPipeline", "SourceMatch", "SourceView", "StyleSet", "StyleSpec", "Template",
-    "TransformContext", "WriteContext", "from_meta", "image_target", "input_provider", "layout", "merge_metadata",
+    "TransformContext", "WriteContext", "from_meta", "hook", "image_target", "input_provider", "merge_metadata",
     "metadata_bool", "metadata_list", "metadata_mapping", "metadata_text", "nodes", "parser", "plain",
-    "post_parse", "post_publish", "post_render", "pre_parse", "pre_publish", "pre_render", "read_source",
-    "render_docx", "resource_path", "select", "to_meta", "transform", "write",
+    "read_source", "render_docx", "renderer", "resource_path", "select", "to_meta",
 ]

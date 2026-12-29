@@ -10,16 +10,16 @@ from docx import Document
 from docx.oxml.ns import qn
 import yaml
 
-from typeast import RenderEngine, select, render_docx, transform
+from typeast import RenderEngine, render_docx, renderer, select
 from typeast.workspace import publish, configure_pandoc
 
 
-@transform('.chapter', name='chapter-section')
+@renderer.transform('.chapter', name='chapter-section')
 def chapter_section(ctx):
     ctx.section.mark(page_break='all')
 
 
-@transform('.chapter', name='chapter', when='leave')
+@renderer.transform('.chapter', name='chapter', when='leave')
 def chapter(ctx):
     ctx.section.export('header-title', ctx.meta['header-title'])
     return None
@@ -175,7 +175,7 @@ class PageNumberingTests(unittest.TestCase):
         book = self.write('book.md', body=page_layout('{}', '[Group](group.md){.compose}'))
         calls = []
 
-        @transform('Para')
+        @renderer.transform('Para')
         def observe(ctx):
             calls.append((ctx.path, hasattr(ctx, 'layout_groups')))
 

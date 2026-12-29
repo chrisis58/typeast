@@ -8,18 +8,19 @@ import unittest
 from unittest.mock import patch
 
 from docx import Document
-from typeast import (LayoutContext, LayoutTarget, RenderEngine, StyleSet, StyleSpec,
-                     layout, render_docx, transform)
+from typeast import (
+    LayoutContext, LayoutTarget, RenderEngine, StyleSet, StyleSpec, render_docx, renderer,
+)
 from typeast.engine.execution import ExecutionTrace
 from typeast.workspace import configure_pandoc, inspect_pipeline, publish
 
 
-@transform('.chapter', name='chapter-section')
+@renderer.transform('.chapter', name='chapter-section')
 def chapter_section(ctx):
     ctx.section.mark(page_break='all')
 
 
-@transform('.chapter', name='chapter', when='leave')
+@renderer.transform('.chapter', name='chapter', when='leave')
 def chapter(ctx):
     ctx.section.export('header-title', ctx.path.stem.upper())
     return None
@@ -44,7 +45,7 @@ class LayoutTests(unittest.TestCase):
         calls = []
         styles = StyleSet('demo.layout', (StyleSpec('Label', 'paragraph', options={'bold': True}),))
 
-        @layout('.label', name='label', styles=(styles,))
+        @renderer.layout('.label', name='label', styles=(styles,))
         def label(ctx):
             self.assertIsInstance(ctx, LayoutContext)
             self.assertEqual(len(ctx.document.sections), 3)
@@ -109,7 +110,7 @@ class LayoutTests(unittest.TestCase):
                        'elapsed_seconds': 0.625, 'report': {'0': {'ok': False}}}}])
 
     def test_failure_records_the_attempted_section_and_partial_reports(self):
-        @layout('.guard', name='guard')
+        @renderer.layout('.guard', name='guard')
         def guard(ctx):
             ctx.report['checked'] = ctx.section_index
             if not ctx.is_first:
@@ -151,11 +152,11 @@ class LayoutTests(unittest.TestCase):
     def test_providers_and_profiles_in_composed_layouts(self):
         seen = []
 
-        @layout('.demo', name='demo')
+        @renderer.layout('.demo', name='demo')
         def demo(ctx):
             seen.append((ctx.meta, ctx.meta.inject('outer', default=None), ctx.meta.inject('inner', default=None)))
 
-        @transform('.leaf', name='leaf', when='leave')
+        @renderer.transform('.leaf', name='leaf', when='leave')
         def leaf(ctx):
             self.assertEqual(ctx.meta.inject('inner', default=None), 2)
             return None
@@ -183,7 +184,7 @@ profiles:
         self.assertEqual(seen, [({'simple': 'text', 'options': [1, 2]}, 'one', 2)])
 
     def test_local_layout_exit_and_validation(self):
-        @layout(".test", name="test", writes="footer")
+        @renderer.layout(".test", name="test", writes="footer")
         def label(ctx):
             ctx.section.footer.is_linked_to_previous = False
             ctx.section.footer.paragraphs[0].text = ctx.meta["text"]
@@ -201,7 +202,7 @@ profiles:
             self.assertEqual(caught.exception.code, error)
 
     def test_layout_cannot_return_replacement(self):
-        @layout('.bad', name='bad')
+        @renderer.layout('.bad', name='bad')
         def bad(ctx):
             return b'wrong'
 
@@ -214,14 +215,14 @@ profiles:
     def test_same_node_reads_shared_local_params_and_preserves_layout_in_composed_templates(self):
         seen = []
 
-        @transform('.text', name='text', when='leave')
+        @renderer.transform('.text', name='text', when='leave')
         def text(ctx):
             seen.append(('text', dict(ctx.meta)))
             with self.assertRaises(TypeError):
                 ctx.meta['label'] = 'changed'
             return None
 
-        @layout('.note', name='note', writes=('header',))
+        @renderer.layout('.note', name='note', writes=('header',))
         def note(ctx):
             seen.append(('note', ctx.meta))
 
@@ -234,11 +235,11 @@ profiles:
         self.assertEqual(seen, [('text', {'label': 'same'}), ('note', {'label': 'same'})] * 3)
 
     def test_standard_and_custom_targets_share_plain_paths(self):
-        @layout('.mark', name='mark', writes=(LayoutTarget.HEADER_STYLE, 'header.style', 'acme.watermark'))
+        @renderer.layout('.mark', name='mark', writes=(LayoutTarget.HEADER_STYLE, 'header.style', 'acme.watermark'))
         def mark(ctx):
             pass
 
-        @layout('.stamp', name='stamp', writes=lambda params: (LayoutTarget.FOOTER, params['area']))
+        @renderer.layout('.stamp', name='stamp', writes=lambda params: (LayoutTarget.FOOTER, params['area']))
         def stamp(ctx):
             pass
 
@@ -263,14 +264,14 @@ profiles:
     def test_invalid_custom_paths_are_rejected(self):
         for path in ('', 'acme..logo', '.logo', 'acme.', 'acme logo'):
             with self.subTest(path=path), self.assertRaisesRegex(ValueError, 'Invalid layout write target'):
-                layout('.invalid', writes=(LayoutTarget.FOOTER, path))
+                renderer.layout('.invalid', writes=(LayoutTarget.FOOTER, path))
 
     def test_check_detects_overlaps_but_allows_siblings(self):
-        @layout('.a', name='a', writes=LayoutTarget.HEADER)
+        @renderer.layout('.a', name='a', writes=LayoutTarget.HEADER)
         def a(ctx):
             self.fail('check does not invoke Layout')
 
-        @layout('.b', name='b', writes=lambda p: (p['area'],))
+        @renderer.layout('.b', name='b', writes=lambda p: (p['area'],))
         def b(ctx):
             self.fail('check does not invoke Layout')
 
@@ -288,7 +289,7 @@ profiles:
     def test_implicit_markdown_layout_inside_compose(self):
         seen = []
 
-        @layout('.probe', name='probe')
+        @renderer.layout('.probe', name='probe')
         def probe(ctx):
             seen.append(ctx.meta['header-title'])
 
@@ -300,7 +301,7 @@ profiles:
         self.assertEqual(seen, ['Override'] * 2)
 
     def test_layouts_cannot_change_section_topology(self):
-        @layout('.bad', name='bad')
+        @renderer.layout('.bad', name='bad')
         def bad(ctx):
             ctx.document.add_section()
 
@@ -312,7 +313,7 @@ profiles:
     def test_explicit_style_dependency_and_styleref_cache(self):
         group = StyleSet('demo.heading', (StyleSpec('Demo Header', 'paragraph'),))
 
-        @transform('.other', name='other', when='leave', styles=(group,))
+        @renderer.transform('.other', name='other', when='leave', styles=(group,))
         def other(ctx):
             return None
 
@@ -328,7 +329,7 @@ profiles:
     def test_layout_exit_ends_special_header_and_footer_stories(self):
         keys = ('first_page_header', 'first_page_footer', 'even_page_header', 'even_page_footer')
 
-        @layout('.special', name='special')
+        @renderer.layout('.special', name='special')
         def special(ctx):
             ctx.document.settings.odd_and_even_pages_header_footer = True
             ctx.section.different_first_page_header_footer = True
@@ -344,7 +345,7 @@ profiles:
             self.assertEqual([getattr(s, key).paragraphs[0].text for s in doc.sections], [key, ''])
 
     def test_native_sections_do_not_repeat_part_start(self):
-        @transform('.multi', name='multi', when='leave')
+        @renderer.transform('.multi', name='multi', when='leave')
         def multi(ctx):
             xml = '<w:p><w:pPr><w:sectPr/></w:pPr></w:p>'
             body = ctx.node['c'][1]
@@ -367,12 +368,12 @@ profiles:
             self.assertEqual(section._sectPr.xpath('./w:pgNumType/@w:start'), ['8'])
 
     def test_disjoint_header_writers_preserve_native_content_and_style(self):
-        @layout('.native-content', name='native-content', writes=LayoutTarget.HEADER_CONTENT)
+        @renderer.layout('.native-content', name='native-content', writes=LayoutTarget.HEADER_CONTENT)
         def content(ctx):
             ctx.section.header.is_linked_to_previous = False
             ctx.section.header.paragraphs[0].text = 'Label'
 
-        @layout('.native-style', name='native-style', writes=LayoutTarget.HEADER_STYLE)
+        @renderer.layout('.native-style', name='native-style', writes=LayoutTarget.HEADER_STYLE)
         def style(ctx):
             ctx.section.header.is_linked_to_previous = False
             ctx.section.header.paragraphs[0].style = 'Label Style'
@@ -389,7 +390,7 @@ profiles:
             self.assertEqual((p.text, p.style.name), ('Label', 'Label Style'))
 
     def test_missing_dynamic_target_is_a_parameter_diagnostic(self):
-        @layout('.custom', name='custom', writes=lambda params: (params['target'],))
+        @renderer.layout('.custom', name='custom', writes=lambda params: (params['target'],))
         def custom(ctx):
             pass
 
@@ -401,7 +402,7 @@ profiles:
         seen = []
         shared = {'items': [{'value': 'before'}]}
 
-        @transform('.multi', name='multi', when='leave')
+        @renderer.transform('.multi', name='multi', when='leave')
         def multi(ctx):
             ctx.defer(lambda: shared['items'][0].update(value='after'))
             xml = '<w:p><w:pPr><w:sectPr/></w:pPr></w:p>'
@@ -409,7 +410,7 @@ profiles:
             body = ctx.node['c'][1]
             body.extend([{'t': 'RawBlock', 'c': ['openxml', xml]}, *deepcopy(body)])
 
-        @layout('.probe', name='probe')
+        @renderer.layout('.probe', name='probe')
         def probe(ctx):
             with self.assertRaises(TypeError):
                 ctx.exports['items'][0]['value'] = 'bad'
@@ -429,12 +430,12 @@ profiles:
         self.assertEqual(engine.trace.rules[0]['exports'], {'items': [{'value': 'before'}]})
 
     def test_group_reads_the_current_section_even_inside_a_dynamic_header(self):
-        @layout('.group', name='group')
+        @renderer.layout('.group', name='group')
         def group(ctx):
             self.assertEqual(ctx.meta.inject('note', default=None), 'shared')
             self.assertEqual(ctx.exports['note'], 'local')
 
-        @transform('.source', name='source', when='leave')
+        @renderer.transform('.source', name='source', when='leave')
         def source(ctx):
             ctx.section.export({'note': 'local'})
             return None
@@ -451,7 +452,7 @@ profiles:
         for result in ([None], ([],), ([], {}, {}), (None, {}), ([], []), ([], None),
                        ([], {2: 'key'}), ([], {'x': [object()]}), ([], {'x': float('nan')}),
                        ([], {'x': float('inf')}), ([], recursive)):
-            @transform('.broken', name='broken', when='leave')
+            @renderer.transform('.broken', name='broken', when='leave')
             def broken(ctx):
                 return result
             engine = RenderEngine(broken)
@@ -465,12 +466,12 @@ profiles:
     def test_descendant_exports_are_shared_and_recomputed_on_each_render(self):
         seen = []
 
-        @transform('.inner', name='inner', when='leave')
+        @renderer.transform('.inner', name='inner', when='leave')
         def inner(ctx):
             ctx.section.export({'note': 'nested'})
             return None
 
-        @transform('.outer', name='outer', when='leave')
+        @renderer.transform('.outer', name='outer', when='leave')
         def outer(ctx):
             ctx.section.mark(page_break='all')
             n = ctx.state.get('n', 0)
@@ -478,11 +479,11 @@ profiles:
             ctx.section.export({'label': f'value-{n}'})
             return None
 
-        @transform('.plain', name='plain', when='leave')
+        @renderer.transform('.plain', name='plain', when='leave')
         def plain(ctx):
             return None
 
-        @layout('.labels', name='labels')
+        @renderer.layout('.labels', name='labels')
         def labels(ctx):
             seen.append(dict(ctx.exports))
 
@@ -513,12 +514,12 @@ profiles:
     def test_group_reads_same_exports_when_chapters_create_sections(self):
         calls = []
 
-        @layout('.outer', name='outer')
+        @renderer.layout('.outer', name='outer')
         def outer(ctx):
             self.assertEqual(ctx.exports['header-title'], 'AB'[ctx.section_index])
             calls.append(ctx.section_index)
 
-        @layout('.inner', name='inner')
+        @renderer.layout('.inner', name='inner')
         def inner(ctx):
             self.assertEqual(ctx.exports['header-title'], 'AB'[ctx.section_index])
 

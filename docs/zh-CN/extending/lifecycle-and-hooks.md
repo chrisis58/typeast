@@ -6,7 +6,7 @@
 
 ## 统一注册原则
 
-使用 `[[tool.typeast.plugins]]` 加载插件。从 `typeast` 顶层导入装饰器和上下文类型，在 `Plugin.install(engine)` 中统一注册回调。
+通过 `[[tool.typeast.plugins]]` 加载插件。用 `from typeast import hook, renderer` 导入生命周期 Hook 和选择器规则的装饰器，在 `Plugin.install(engine)` 中统一注册装饰后的函数。各阶段的入口见[装饰器参考](../reference/python-api#decorators)。
 
 ```python
 engine.register(my_parser, my_transform, my_write, my_layout, my_hook)
@@ -57,16 +57,16 @@ def report(ctx: ParserContext) -> dict[str, object]:
 
 ## 六阶段生命周期 Hook
 
-Python 装饰器使用下划线（`@pre_parse`），YAML `build` 队列使用连字符（`build.pre-parse`）。每个 Hook 按位置接收单个参数 `ctx`：
+Python 装饰器使用下划线（`@hook.pre_parse`），YAML `build` 队列使用连字符（`build.pre-parse`）。每个 Hook 按位置接收单个参数 `ctx`：
 
 | 装饰器 | YAML 队列 | 上下文与返回值契约 | 触发命令 |
 | --- | --- | --- | --- |
-| `@pre_parse(name)` | `build.pre-parse` | `PreParseContext`（`template`、`log`、`report`）→ 返回当前或新 `Template` | `check`、`inspect pipeline`、`render`、`publish` |
-| `@post_parse(name)` | `build.post-parse` | `PostParseContext`（`ast`、`resource_base`、`log`、`report`、`advance`）→ 就地修改 AST | `check`、`inspect pipeline`、`render`、`publish` |
-| `@pre_render(name)` | `build.pre-render` | `PreRenderContext`（`ast`、`resource_base`、`log`、`report`、`advance`）→ 渲染前准备 AST 与资源 | `inspect pipeline --final`、`render`、`publish` |
-| `@post_render(name)` | `build.post-render` | `PostRenderContext`（`data`、`log`、`report`）→ 返回 DOCX `bytes` | `render`、`publish` |
-| `@pre_publish(name, requires_word=False, layout=False, read_only=False)` | `build.pre-publish` | `PrePublishContext` → 返回 DOCX `bytes`、就地编辑 `ctx.document` 或返回 Word 分页回调 | `publish` |
-| `@post_publish(name, requires_word=False)` | `build.post-publish` | `PostPublishContext`（`workspace`、`profile`、`docx`、`build_report`、`log`、`report`）→ 返回 `None` 或 `PostPublishResult` | `publish` |
+| `@hook.pre_parse(name)` | `build.pre-parse` | `PreParseContext`（`template`、`log`、`report`）→ 返回当前或新 `Template` | `check`、`inspect pipeline`、`render`、`publish` |
+| `@hook.post_parse(name)` | `build.post-parse` | `PostParseContext`（`ast`、`resource_base`、`log`、`report`、`advance`）→ 就地修改 AST | `check`、`inspect pipeline`、`render`、`publish` |
+| `@hook.pre_render(name)` | `build.pre-render` | `PreRenderContext`（`ast`、`resource_base`、`log`、`report`、`advance`）→ 渲染前准备 AST 与资源 | `inspect pipeline --final`、`render`、`publish` |
+| `@hook.post_render(name)` | `build.post-render` | `PostRenderContext`（`data`、`log`、`report`）→ 返回 DOCX `bytes` | `render`、`publish` |
+| `@hook.pre_publish(name, requires_word=False, layout=False, read_only=False)` | `build.pre-publish` | `PrePublishContext` → 返回 DOCX `bytes`、就地编辑 `ctx.document` 或返回 Word 分页回调 | `publish` |
+| `@hook.post_publish(name, requires_word=False)` | `build.post-publish` | `PostPublishContext`（`workspace`、`profile`、`docx`、`build_report`、`log`、`report`）→ 返回 `None` 或 `PostPublishResult` | `publish` |
 
 ### 冻结的入口配置
 
@@ -77,10 +77,10 @@ Typeast 在加载阶段确定 profile、输出路径和 Hook 队列。`pre-parse
 用 `ctx.select("Div.note")` 查询整棵树。在 `post-parse` 或 `pre-render` 中，`ctx.sources` 可以访问每次引入文稿的来源数据。
 
 ```python
-from typeast import PostParseContext, post_parse
+from typeast import PostParseContext, hook
 
 
-@post_parse("trim-labels")
+@hook.post_parse("trim-labels")
 def trim_labels(ctx: PostParseContext) -> None:
     for source in ctx.sources:
         label = source.params.get("label")
@@ -113,15 +113,15 @@ Transform、Write 或 Layout 报错时，Typeast 自动补充规则、选择器�
 **每次匹配分别登记回调。** 假设 `book.md` 声明了 `known: [alpha]`，组合进来的章节写了 `[@missing]`。执行下面的示例后，调用 `engine.render("book.md")` 会定位到该章节和登记检查的 `Cite` 节点。回调可以抛出普通异常，也可以用 `DiagnosticError` 指定错误码和字段。
 
 ```python
-from typeast import DiagnosticError, RenderEngine, transform
+from typeast import DiagnosticError, RenderEngine, renderer
 
 
-@transform(":root")
+@renderer.transform(":root")
 def load_keys(ctx):
     ctx.state["known"] = set(ctx.meta.get("known", []))
 
 
-@transform("Cite")
+@renderer.transform("Cite")
 def check_references(ctx):
     keys = [item["citationId"] for item in ctx.node["c"][0]]
     known = ctx.state["known"]
@@ -141,10 +141,10 @@ engine = RenderEngine(load_keys, check_references)
 **整本书只登记一次回调。** 插件汇总数据时，自行决定如何保留每项数据的来源。下面的 `collect` 把 `ctx.path` 和引用键一起保存。报错时传入 `path=path`，就能定位到包含错误引用的章节，诊断仍会记录 `stage="defer"` 和登记回调的 `:root` 节点。省略路径时，错误会指向 `book.md`。
 
 ```python
-from typeast import DiagnosticError, RenderEngine, transform
+from typeast import DiagnosticError, RenderEngine, renderer
 
 
-@transform(":root")
+@renderer.transform(":root")
 def check_references(ctx):
     references = ctx.state["references"] = []
     known = set(ctx.meta.get("known", []))
@@ -158,7 +158,7 @@ def check_references(ctx):
     ctx.defer(finish)
 
 
-@transform("Cite")
+@renderer.transform("Cite")
 def collect(ctx):
     for item in ctx.node["c"][0]:
         ctx.state["references"].append((item["citationId"], ctx.path))
@@ -172,7 +172,7 @@ engine = RenderEngine(check_references, collect)
 用 `StyleSpec` 声明样式并打包为具名 `StyleSet`：
 
 ```python
-from typeast import StyleSet, StyleSpec, TransformContext, transform
+from typeast import StyleSet, StyleSpec, TransformContext, renderer
 
 BODY = StyleSpec(
     "Example Body",
@@ -183,7 +183,7 @@ BODY = StyleSpec(
 BODY_STYLES = StyleSet("example.body", styles=(BODY,))
 
 
-@transform("Div.example", when="leave", styles=(BODY_STYLES,))
+@renderer.transform("Div.example", when="leave", styles=(BODY_STYLES,))
 def apply_body_style(ctx: TransformContext) -> None:
     blocks = ctx.node["c"][1]
     blocks[:] = [BODY.wrap(blocks[:])]
@@ -232,7 +232,10 @@ pandoc_image = {"t": "Image", "c": [["", [], []], [], [image_target(LOGO), ""]]}
 所有装饰器都支持可选的 `summary`（显示在 `typeast inspect` 列表中）与 `docs`（`可导入包名::相对路径.md`，按名查询时按需读取）：
 
 ```python
-@transform(
+from typeast import renderer
+
+
+@renderer.transform(
     "Div.callout", name="callout",
     summary="Format a note as a styled callout.",
     docs="my_plugin::docs/callout.md",

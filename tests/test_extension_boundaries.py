@@ -10,8 +10,8 @@ from zipfile import ZipFile
 from lxml import etree
 
 from typeast import (
-    DiagnosticError, RenderEngine, RenderPipeline, Template, image_target, layout, nodes, parser,
-    post_parse, pre_parse, pre_render, render_docx, transform,
+    DiagnosticError, RenderEngine, RenderPipeline, Template, hook, image_target, nodes, parser,
+    render_docx, renderer,
 )
 from typeast.builtins import parse_markdown
 from typeast.workspace import WorkspaceEngine, check, inspect_pipeline
@@ -88,7 +88,7 @@ class BoundaryTests(unittest.TestCase):
             tree['meta']['abstract'] = {'t': 'MetaBlocks', 'c': tree['blocks']}
             return tree
 
-        @post_parse('review')
+        @hook.post_parse('review')
         def review(ctx):
             observed.append((ctx.meta['title'], ctx.meta['info'], ctx.meta['author']))
             ctx.ast['meta']['title'] = 'Edited'
@@ -118,7 +118,7 @@ class BoundaryTests(unittest.TestCase):
         def extract(ctx):
             return parse_markdown('% *Child*\n\nBody', self.root)
 
-        @transform('.note', name='note', when='leave')
+        @renderer.transform('.note', name='note', when='leave')
         def note(ctx):
             seen.append(ctx.meta['title'])
             return None
@@ -130,7 +130,7 @@ class BoundaryTests(unittest.TestCase):
         self.assertEqual(tree['meta']['title']['c'], 'Parent')
 
     def test_invalid_ast_is_attributed_to_the_callback_before_the_next_consumer(self):
-        for stage, decorator in [('post-parse', post_parse), ('pre-render', pre_render)]:
+        for stage, decorator in [('post-parse', hook.post_parse), ('pre-render', hook.pre_render)]:
             for kind, value, field in [
                     ('blocks', ['bad'], 'blocks[0]'), ('blocks', None, 'blocks'),
                     ('blocks', [{'t': 'Invalid'}], 'blocks[0].t'),
@@ -185,9 +185,9 @@ class BoundaryTests(unittest.TestCase):
 
     def test_cli_check_and_inspect_return_the_same_diagnostic(self):
         self.write('pyproject.toml', '[tool.typeast]\nplugins=[{factory="local::Plugin",path="src"}]\n')
-        self.write('src/local/__init__.py', '''from typeast import post_parse
+        self.write('src/local/__init__.py', '''from typeast import hook
 
-@post_parse("broken")
+@hook.post_parse("broken")
 def broken(ctx):
     ctx.ast["blocks"] = ["bad"]
 
@@ -226,7 +226,7 @@ class Plugin:
         self.assertIn('inner', str(error))
 
     def test_transform_result_has_a_precise_block_path(self):
-        @transform('.broken', name='broken', when='leave')
+        @renderer.transform('.broken', name='broken', when='leave')
         def broken(ctx):
             return [{'t': 'BlockQuote', 'c': [None]}]
 
@@ -238,7 +238,7 @@ class Plugin:
                          ('transform', 'broken', 'invalid_transform_result', 'blocks[0].c[0]'))
 
     def test_explicit_namespaces_require_an_owner_before_callbacks_but_presets_can_be_shared(self):
-        @pre_parse('observe')
+        @hook.pre_parse('observe')
         def observe(ctx):
             seen.append(ctx.template.path)
             return ctx.template
@@ -265,7 +265,7 @@ class Plugin:
     def test_composed_yaml_metadata_does_not_cross_template_boundaries(self):
         seen = []
 
-        @transform('.chapter', name='chapter', when='leave')
+        @renderer.transform('.chapter', name='chapter', when='leave')
         def chapter(ctx):
             seen.append((ctx.meta['lang'], ctx.meta['title']))
             return None
@@ -301,7 +301,7 @@ class Plugin:
         self.assertEqual(meta['info']['c']['caption']['c'][0]['t'], 'Emph')
 
     def test_invalid_nested_blocks_do_not_reach_pandoc(self):
-        @post_parse('break-table')
+        @hook.post_parse('break-table')
         def break_table(ctx):
             table, = nodes(ctx.ast['blocks'], 'Table')
             table[4][0][3][0][1][0][4].append('oops')
@@ -314,11 +314,11 @@ class Plugin:
         self.assertEqual(caught.exception.extension, 'break-table')
 
     def test_ast_hooks_edit_the_document_in_place(self):
-        @post_parse('replace')
+        @hook.post_parse('replace')
         def replace(ctx):
             ctx.ast = {}
 
-        @post_parse('return')
+        @hook.post_parse('return')
         def return_ast(ctx):
             return ctx.ast
 
@@ -342,7 +342,7 @@ class Plugin:
         self.assertEqual(caught.exception.code, 'invalid_params')
 
     def test_configuration_errors_belong_to_the_writer(self):
-        @pre_parse('start')
+        @hook.pre_parse('start')
         def start(ctx):
             if stage == 'pre-parse':
                 ctx.template.params['params'] = {'layout': {'bad': None}}
@@ -365,7 +365,7 @@ class Plugin:
             self.assertEqual(record[0][name]['status'], 'failed')
 
     def test_callback_exceptions_have_a_cause_and_an_owner(self):
-        @post_parse('broken')
+        @hook.post_parse('broken')
         def broken(ctx):
             raise cause
 
@@ -378,11 +378,11 @@ class Plugin:
             self.assertIs(error.__cause__, cause)
 
     def test_unused_binding_warnings_wait_for_pre_render_and_reset_between_runs(self):
-        @transform('.card', name='card', when='leave')
+        @renderer.transform('.card', name='card', when='leave')
         def card(ctx):
             return None
 
-        @pre_render('add-layout')
+        @hook.pre_render('add-layout')
         def add_layout(ctx):
             ctx.ast['blocks'] = [dict(t='Div', c=[['', ['page-layout'], []], ctx.ast['blocks']])]
 
@@ -427,7 +427,7 @@ class Plugin:
         self.assertEqual(caught.exception.path, str(leaf))
 
     def test_defer_failure_has_its_transform_child_path_and_failed_trace(self):
-        @transform('.resolve', name='resolve', when='leave')
+        @renderer.transform('.resolve', name='resolve', when='leave')
         def resolve(ctx):
             ctx.defer(lambda: {}['undefined'])
             ctx.defer(lambda: self.fail('callbacks after failure must not run'))
@@ -453,7 +453,7 @@ class Plugin:
         self.assertNotIn('deferred', engine.trace.rules[0])
 
     def test_defer_revalidates_the_final_tree_before_json_or_docx(self):
-        @transform('.broken', name='broken', when='leave')
+        @renderer.transform('.broken', name='broken', when='leave')
         def broken(ctx):
             ctx.defer(lambda: ctx.node['c'][1][0].clear())
             return None
@@ -474,14 +474,14 @@ class Plugin:
     def test_defer_runs_in_registration_order_and_validates_only_after_the_queue(self):
         calls = []
 
-        @transform('.child', name='child', when='leave')
+        @renderer.transform('.child', name='child', when='leave')
         def child(ctx):
             node = ctx.node['c'][1][0]
             ctx.defer(lambda: calls.append('child'))
             ctx.defer(lambda: node.clear())
             return None
 
-        @transform('.parent', name='parent', when='leave')
+        @renderer.transform('.parent', name='parent', when='leave')
         def parent(ctx):
             def finish():
                 calls.append('parent')
@@ -499,7 +499,7 @@ class Plugin:
         self.assertEqual(engine.trace.rules[0]['deferred']['count'], 2)
 
     def test_defer_cannot_schedule_more_callbacks_while_draining(self):
-        @transform('.recursive', name='recursive', when='leave')
+        @renderer.transform('.recursive', name='recursive', when='leave')
         def recursive(ctx):
             ctx.defer(lambda: ctx.defer(lambda: None))
             return None
@@ -513,15 +513,15 @@ class Plugin:
         def source(ctx):
             return parse_markdown(ctx.template.body, ctx.template.path.parent)
 
-        @transform('.prose', name='prose', when='leave')
+        @renderer.transform('.prose', name='prose', when='leave')
         def prose(ctx):
             return None
 
-        @transform('.aside', name='aside', when='leave')
+        @renderer.transform('.aside', name='aside', when='leave')
         def aside(ctx):
             return None
 
-        @layout('.frame', name='frame')
+        @renderer.layout('.frame', name='frame')
         def frame(ctx):
             pass
 
@@ -546,13 +546,13 @@ class Plugin:
 
         for name in ('markdown', 'ordinary'):
             with self.subTest(name=name):
-                @transform('Image', name=name)
+                @renderer.transform('Image', name=name)
                 def show(ctx):
                     target, = nodes(ctx.node, 'Image')
                     self.assertEqual(target[2][0], image_target(self.root / 'my fig.png') + '?v=1#detail')
                     return None
 
-                @transform('Image', name=name)
+                @renderer.transform('Image', name=name)
                 def broken(ctx):
                     image, = nodes(ctx.node, 'Image')
                     image[2][0] = 'unresolved.png'
@@ -570,12 +570,12 @@ class Plugin:
         def fail(params):
             raise ZeroDivisionError('bad setting')
 
-        @post_parse('attach')
+        @hook.post_parse('attach')
         def attach(ctx):
             ctx.ast['blocks'] = [dict(t='Div', c=[['', ['frame'], []], ctx.ast['blocks']])]
 
         for option in ('writes', 'validate', 'style_keys'):
-            @layout('.frame', name='frame', **{option: fail})
+            @renderer.layout('.frame', name='frame', **{option: fail})
             def frame(ctx):
                 pass
 
@@ -612,9 +612,9 @@ class Plugin:
 
     def test_layout_dynamic_error_is_named_in_check_json(self):
         self.write('pyproject.toml', '[tool.typeast]\nplugins = [{factory = "sample::plugin", path = "src"}]\n')
-        self.write('src/sample/__init__.py', '''from typeast import layout
+        self.write('src/sample/__init__.py', '''from typeast import renderer
 
-@layout(".frame", name="frame", writes=lambda params: 1/0)
+@renderer.layout(".frame", name="frame", writes=lambda params: 1/0)
 def frame(ctx): pass
 
 class plugin:
@@ -631,11 +631,11 @@ class plugin:
         def source(ctx):
             return parse_markdown(ctx.template.body, ctx.template.path.parent)
 
-        @transform('.first', name='first', when='leave')
+        @renderer.transform('.first', name='first', when='leave')
         def first(ctx):
             return None
 
-        @transform('.second', name='second', when='leave')
+        @renderer.transform('.second', name='second', when='leave')
         def second(ctx):
             return None
 
@@ -649,12 +649,12 @@ class plugin:
             self.assertEqual([r['name'] for r in engine.trace.rules], ['second'])
 
     def test_multiple_deferred_writers_do_not_blame_the_last_transform_for_a_bad_shared_node(self):
-        @transform('.damage', name='damage', when='leave')
+        @renderer.transform('.damage', name='damage', when='leave')
         def damage(ctx):
             ctx.defer(lambda: ctx.node['c'][1][0].clear())
             return None
 
-        @transform('.observer', name='observer', when='leave')
+        @renderer.transform('.observer', name='observer', when='leave')
         def observer(ctx):
             ctx.defer(lambda: None)
             return None
@@ -671,22 +671,22 @@ class plugin:
     def test_fresh_template_and_composed_layout_share_the_pipeline_defaults(self):
         from typeast.builtins import composable_markdown
 
-        @pre_parse('replace')
+        @hook.pre_parse('replace')
         def replace_source(ctx):
             return Template(ctx.template.path, ctx.template.params, '[Part](part.md){.compose}')
 
-        @transform('.body', name='body', when='leave')
+        @renderer.transform('.body', name='body', when='leave')
         def body(ctx):
             return None
 
-        @layout('.frame', name='frame')
+        @renderer.layout('.frame', name='frame')
         def frame(ctx):
             pass
 
         self.write('main.md', '---\nbuild: {pre-parse: [replace]}\n---\nPlaceholder')
         self.write('part.md', 'Intro\n\n::: {.frame}\nInside\n:::\n\n[End](chapter.md){.compose}')
         self.write('chapter.md', 'End')
-        @transform('.frame')
+        @renderer.transform('.frame')
         def mark_frame(ctx):
             ctx.section.mark()
 
@@ -699,7 +699,7 @@ class plugin:
         self.assertEqual(inspect_pipeline(ordinary)['classes'], [])
 
     def test_deferred_image_target_uses_the_same_rule_as_transform_output(self):
-        @transform('.delayed', name='delayed', when='leave')
+        @renderer.transform('.delayed', name='delayed', when='leave')
         def delayed(ctx):
             image, = nodes(ctx.node, 'Image')
             def edit():

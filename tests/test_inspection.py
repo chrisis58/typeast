@@ -12,10 +12,7 @@ import unittest
 from unittest.mock import patch
 from zipfile import is_zipfile
 
-from typeast import (
-    layout, StyleSet, StyleSpec, Template, post_parse, post_publish, post_render, pre_parse, pre_publish,
-    parser, pre_render, transform, write,
-)
+from typeast import StyleSet, StyleSpec, Template, hook, parser, renderer
 from typeast.builtins import assemble
 from typeast.workspace import configure_pandoc, inspect_extensions
 from typeast.workspace.cli import main
@@ -103,6 +100,9 @@ class InspectionTests(unittest.TestCase):
             for kind, name, imports in (
                 ('parsers', 'composable-markdown', ('from typeast import nodes',
                                                      'from typeast.builtins import composable_markdown')),
+                ('rules', 'section', ('@renderer.transform(',)),
+                ('rules', 'page-layout', ('@renderer.layout(',)),
+                ('hooks', 'blank-compact', ('@hook.post_parse(',)),
                 ('hooks', 'git-review', ('from typeast.builtins import compare_docx',)),
                 ('hooks', 'word-update', ('from typeast.workspace import AppliedWordLayout',)),
             ):
@@ -205,9 +205,9 @@ class InspectionTests(unittest.TestCase):
         self.assertIn('ctx.section.export', rule['documentation'])
         self.assertIn('(composable-markdown.md)', rule['documentation'])
         self.assertIn('(running-title.md)', detail['documentation'])
-        hook = self.query('inspect', 'hooks', 'word-update', '--builtins')['detail']
-        self.assertEqual(hook['stage'], 'pre-publish')
-        self.assertTrue(hook['requires_word'])
+        word_update = self.query('inspect', 'hooks', 'word-update', '--builtins')['detail']
+        self.assertEqual(word_update['stage'], 'pre-publish')
+        self.assertTrue(word_update['requires_word'])
         for group, code in [('rules', 'unknown_rule'), ('hooks', 'unknown_hook')]:
             error = self.query('inspect', group, 'missing', '--builtins', ok=False)
             self.assertEqual(error['code'], code)
@@ -221,8 +221,8 @@ class InspectionTests(unittest.TestCase):
         package.mkdir(parents=True)
         (package / '__init__.py').touch()
         (package / 'plugin.py').write_text(
-            'from typeast import transform\n'
-            '@transform(".note", name="note", docs="notes::guide.md")\n'
+            'from typeast import renderer\n'
+            '@renderer.transform(".note", name="note", docs="notes::guide.md")\n'
             'def note(ctx): return None\n'
             'class Plugin:\n'
             '    def __init__(self, root, options): pass\n'
@@ -241,11 +241,11 @@ class InspectionTests(unittest.TestCase):
             def install(self, engine):
                 engine.register(self.aside, self.prepare)
 
-            @transform('.aside', name='aside', summary='Render an aside.', docs=reference)
+            @renderer.transform('.aside', name='aside', summary='Render an aside.', docs=reference)
             def aside(self, ctx):
                 raise AssertionError('inspection must not render')
 
-            @pre_parse('prepare', summary='Prepare input.', docs=reference)
+            @hook.pre_parse('prepare', summary='Prepare input.', docs=reference)
             def prepare(self, ctx):
                 raise AssertionError('inspection must not execute hooks')
 
@@ -275,12 +275,12 @@ class InspectionTests(unittest.TestCase):
             self.assertIn('# Running title', stdout.getvalue())
 
     def test_missing_docs_fail_only_for_selected_item(self):
-        @transform('.local', name='local', docs='typeast::docs/absent.md')
+        @renderer.transform('.local', name='local', docs='typeast::docs/absent.md')
         def local(ctx):
             """Available without the guide."""
             return None
 
-        @post_publish('other', docs='no_such_typeast_package::guide.md')
+        @hook.post_publish('other', docs='no_such_typeast_package::guide.md')
         def other(ctx):
             pass
 
@@ -320,15 +320,15 @@ class InspectionTests(unittest.TestCase):
         body = StyleSet('sample.body', (StyleSpec('Sample Body', options={'size-pt': 12}),))
         shared = StyleSet('sample.shared', (StyleSpec('Sample Shared'),))
 
-        @transform('.sample-body', name='sample-body', styles=(body, shared))
+        @renderer.transform('.sample-body', name='sample-body', styles=(body, shared))
         def render_body(ctx):
             return None
 
-        @transform('.sample-note', name='sample-note', styles=(body,))
+        @renderer.transform('.sample-note', name='sample-note', styles=(body,))
         def render_note(ctx):
             return None
 
-        @layout('.sample-layout', name='sample-layout', styles=(body,))
+        @renderer.layout('.sample-layout', name='sample-layout', styles=(body,))
         def apply_layout(ctx):
             pass
 
@@ -380,7 +380,7 @@ class InspectionTests(unittest.TestCase):
         self.assertNotIn('STYLE SET', '\n'.join(self.catalog('--builtins')))
 
     def test_wide_extension_names_align_with_ascii_headers(self):
-        @transform('.中文', name='中文', summary='Example.')
+        @renderer.transform('.中文', name='中文', summary='Example.')
         def example(ctx):
             return None
 
@@ -412,7 +412,7 @@ class InspectionTests(unittest.TestCase):
         early = StyleSet('early', (StyleSpec('Early'),))
         late = StyleSet('late', (StyleSpec('Late'),))
 
-        @write('Para', name='note', styles=(early, late))
+        @renderer.write('Para', name='note', styles=(early, late))
         def note(ctx):
             pass
 
@@ -431,7 +431,7 @@ class InspectionTests(unittest.TestCase):
             self.assertEqual({g['name']: g['rules'] for g in groups}, {'early': ['note'], 'late': ['note']})
 
     def test_summary_uses_only_first_line_of_callback_documentation(self):
-        @transform('.note', name='note')
+        @renderer.transform('.note', name='note')
         def note(ctx):
             """Short note.
 
@@ -439,7 +439,7 @@ class InspectionTests(unittest.TestCase):
             """
             return None
 
-        @post_parse('analyze')
+        @hook.post_parse('analyze')
         def analyze(ctx):
             """Analyze parts.
 
@@ -459,8 +459,9 @@ class InspectionTests(unittest.TestCase):
         def bad(ctx):
             pass
 
-        for decorator in (transform, write, layout, pre_parse, post_parse, pre_render, post_render, pre_publish, post_publish):
-            target = '.bad' if decorator in (transform, write, layout) else 'bad'
+        for decorator in (renderer.transform, renderer.write, renderer.layout, hook.pre_parse, hook.post_parse,
+                          hook.pre_render, hook.post_render, hook.pre_publish, hook.post_publish):
+            target = '.bad' if decorator in (renderer.transform, renderer.write, renderer.layout) else 'bad'
             for reference in ('pkg:docs/legacy.md', 'pkg::docs::bad.md', 'pkg::/tmp/doc.md', 'pkg::../doc.md', 'pkg::docs/../doc.md', 'pkg::docs//doc.md',
                               'pkg::C:/doc.md', 'pkg::docs\\doc.md', 'guide.md', 'pkg::module.py', 42):
                 with self.subTest(decorator=decorator, reference=reference), self.assertRaisesRegex(ValueError, 'bad'):
@@ -471,7 +472,7 @@ class InspectionTests(unittest.TestCase):
     def test_plugin_discovery_and_effective_plan_stop_after_parse(self):
         calls = []
 
-        @transform('.note')
+        @renderer.transform('.note')
         def note(ctx):
             """Render one note."""
             raise AssertionError('unexpected render')
@@ -481,11 +482,11 @@ class InspectionTests(unittest.TestCase):
             calls.append('generate')
             return assemble(ctx, [Template(Path('generated.md'), {'classes': ['note']}, 'private')])
 
-        @post_parse('observe')
+        @hook.post_parse('observe')
         def observe(ctx):
             calls.append('observe')
 
-        @pre_render('later')
+        @hook.pre_render('later')
         def later(ctx):
             self.fail('unexpected pre-render')
 

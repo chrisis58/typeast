@@ -4,14 +4,14 @@ Use [Write and Layout rules](./rules) for selected native objects and section se
 
 ## Byte postprocessors (`post-render` & `pre-publish`)
 
-- Use **`@post_render`** for cross-platform DOCX XML/style polish that should appear in both `typeast render` previews and final publications.
-- Use **`@pre_publish`** for final checks, Git comparison, or desktop Word steps that run only during `typeast publish`.
+- Use **`@hook.post_render`** for cross-platform DOCX XML/style polish that should appear in both `typeast render` previews and final publications.
+- Use **`@hook.pre_publish`** for final checks, Git comparison, or desktop Word steps that run only during `typeast publish`.
 
 ```python
-from typeast import PostRenderContext, post_render
+from typeast import PostRenderContext, hook
 
 
-@post_render("inspect-size", summary="Record intermediate DOCX byte size.")
+@hook.post_render("inspect-size", summary="Record intermediate DOCX byte size.")
 def inspect_size(ctx: PostRenderContext) -> bytes:
     ctx.report["bytes"] = len(ctx.data)
     return ctx.data
@@ -23,7 +23,7 @@ def inspect_size(ctx: PostRenderContext) -> bytes:
 | `pre-publish` | `ctx.data`, `ctx.entry`, `ctx.meta`, `ctx.input`, `ctx.render_bytes`, `ctx.state`, `ctx.profile`, `ctx.destination`, `ctx.config_path`, `ctx.writers`, `ctx.document` (open Word COM doc for ordinary Word hooks, else `None`), `ctx.log`, `ctx.report` |
 | `post-publish` | `ctx.meta`, `ctx.workspace`, `ctx.profile`, `ctx.docx` (actual published `Path`), `ctx.build_report` (actual `.build.json` `Path`), `ctx.log`, `ctx.report` |
 
-- Declare `@pre_publish("name", read_only=True)` for read-only checks or side-effect hooks (like `close-output`); returning modified bytes fails publication, and `read_only=True` cannot be combined with `requires_word=True`.
+- Declare `@hook.pre_publish("name", read_only=True)` for read-only checks or side-effect hooks (like `close-output`); returning modified bytes fails publication, and `read_only=True` cannot be combined with `requires_word=True`.
 - During `pre-publish`, `ctx.render_bytes(input="git:HEAD", profile=ctx.profile)` renders a second input through `post-render` without writing files. See [Metadata & CLI Options](./metadata-and-cli).
 - Execution order is controlled strictly by the entry's `build` queues, never by plugin registration order.
 
@@ -41,10 +41,10 @@ Desktop Word hooks require Windows, Microsoft Word, and `typeast[word]` (`pywin3
 ### Ordinary Word actions
 
 ```python
-from typeast import pre_publish
+from typeast import hook
 
 
-@pre_publish("adjust-fields", requires_word=True)
+@hook.pre_publish("adjust-fields", requires_word=True)
 def adjust_fields(ctx):
     # Edit ctx.document in place and return None, or return replacement DOCX bytes.
     return None
@@ -54,14 +54,14 @@ Consecutive ordinary Word hooks share one Word session and save between steps.
 
 ### Iterative Word layout & field updates (`layout=True`)
 
-A `@layout` rule sets section properties during rendering. Use `@pre_publish(..., requires_word=True, layout=True)` when a task depends on Word’s actual pagination, such as splitting tables and updating the table of contents.
+A `@renderer.layout` rule sets section properties during rendering. Use `@hook.pre_publish(..., requires_word=True, layout=True)` when a task depends on Word’s actual pagination, such as splitting tables and updating the table of contents.
 
 ```python
-from typeast import pre_publish
+from typeast import hook
 from typeast.workspace import AppliedWordLayout
 
 
-@pre_publish("my-word-layout", requires_word=True, layout=True)
+@hook.pre_publish("my-word-layout", requires_word=True, layout=True)
 def my_word_layout(ctx):
     def paginate(saved_bytes, document):
         # Return:
@@ -81,7 +81,7 @@ How the convergence loop works:
 
 Detailed per-operation timings (`word_export.timings_seconds`), pass counts (`passes`, `field_update_passes`), and per-pass outcomes (`pass_history`) are written to the [build report](../reference/build-report). Word automation errors pinpoint the failing operation in `field` (e.g. `word.initial_pagination`, `word.save`).
 
-## Post-publication actions (`@post_publish`)
+## Post-publication actions (`@hook.post_publish`)
 
 Post-publication hooks run after Typeast writes the DOCX (`ctx.docx`) and initial `.build.json` (`ctx.build_report`).
 
@@ -91,10 +91,13 @@ Post-publication hooks run after Typeast writes the DOCX (`ctx.docx`) and initia
 
 ### Report navigation checks {#navigation-checks}
 
-To verify internal links or bookmarks on the final DOCX, write `ctx.report["word_navigation"]` in a `@post_publish` hook:
+To verify internal links or bookmarks on the final DOCX, write `ctx.report["word_navigation"]` in a `@hook.post_publish` hook:
 
 ```python
-@post_publish("check-links")
+from typeast import hook
+
+
+@hook.post_publish("check-links")
 def check_links(ctx):
     count, missing = check_targets(ctx.docx)
     ctx.report["targets"] = count
@@ -108,14 +111,14 @@ Precedence is `failed` > `passed` > `not-applicable` (default `not-run`). Raise 
 
 ### Reuse checks for new publications and existing DOCX files {#document-checks}
 
-Keep your validation logic in a standalone function so both a `@post_publish` hook and a direct CLI script can call it:
+Keep your validation logic in a standalone function so both a `@hook.post_publish` hook and a direct CLI script can call it:
 
 ```python
 from pathlib import Path
 import sys
 
 from docx import Document
-from typeast import PostPublishResult, post_publish
+from typeast import PostPublishResult, hook
 
 
 def check_headings(path):
@@ -126,7 +129,7 @@ def check_headings(path):
     return count
 
 
-@post_publish("check-headings")
+@hook.post_publish("check-headings")
 def check_report(ctx):
     ctx.report["headings"] = check_headings(ctx.docx)
     return PostPublishResult("Heading check passed")
@@ -136,7 +139,7 @@ if __name__ == "__main__":
     print(check_headings(Path(sys.argv[1])))
 ```
 
-Register `check_report` in `Plugin.install(engine)` and add `check-headings` to `build.post-publish` (use a `read_only=True` `@pre_publish` hook instead if the check must block writing the DOCX). To re-check an existing file without rebuilding, run `python src/my_plugin/checks.py output/report.docx`.
+Register `check_report` in `Plugin.install(engine)` and add `check-headings` to `build.post-publish` (use a `read_only=True` `@hook.pre_publish` hook instead if the check must block writing the DOCX). To re-check an existing file without rebuilding, run `python src/my_plugin/checks.py output/report.docx`.
 
 ## Output locking & atomic publishing
 

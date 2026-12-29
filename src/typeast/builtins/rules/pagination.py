@@ -1,18 +1,18 @@
 """General pagination for explicitly grouped Markdown blocks."""
-from typeast import transform, write
+from typeast import renderer
 
 
-@transform('Div.section', name='section', key='pagination.section',
-           summary='Give a document-level Div its own non-overlapping Word section.',
-           docs='typeast::docs/section.md')
+@renderer.transform('Div.section', name='section', key='pagination.section',
+                    summary='Give a document-level Div its own non-overlapping Word section.',
+                    docs='typeast::docs/section.md')
 def section(ctx):
     """Mark one exclusive section with optional page breaks at its edges."""
     ctx.section.mark(exclusive=True, page_break=ctx.meta.param('page-break', 'none'))
 
 
-@write('Div.keep-together', name='keep-together', key='pagination.keep-together',
-       summary='Keep grouped paragraphs and table rows on the same page when possible.',
-       docs='typeast::docs/keep-together.md')
+@renderer.write('Div.keep-together', name='keep-together', key='pagination.keep-together',
+                summary='Keep grouped paragraphs and table rows on the same page when possible.',
+                docs='typeast::docs/keep-together.md')
 def keep_together(ctx):
     """Child groups run first. The outer range decides which paragraphs are terminal."""
     from docx.oxml import OxmlElement

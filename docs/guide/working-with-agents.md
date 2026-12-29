@@ -92,7 +92,7 @@ Typeast enforces the principle that **authors are responsible for their content*
 | `status` | Must be `"completed"`. `"failed"` means a `post_publish` action failed after the DOCX was written—check `post_publish` for the error and `diagnostic`. |
 | `warnings` | Present when the core writer emits non-blocking diagnostics (e.g. `invalid_image` for an empty, unreadable, or malformed embedded image). **Do not delete or fabricate replacement images silently**—report the exact `field` (DOCX media part) and `message` (source path) so the author can inspect or fix the asset. |
 | `word_toc_update` | `"pending"` means directories/TOCs still need a desktop Word refresh (`word-update`); `"not-applicable"` means no directory exists. |
-| `word_navigation` | Starts as `"not-run"` unless a `@post_publish` check reports `"passed"`, `"failed"`, or `"not-applicable"`. |
+| `word_navigation` | Starts as `"not-run"` unless a `@hook.post_publish` check reports `"passed"`, `"failed"`, or `"not-applicable"`. |
 | `hooks` & `post_publish` | Verify expected hooks actually ran and check their `report` payloads and `outputs`. |
 | `stage_timings_seconds` | Five consecutive stage durations (`INIT`, `LOAD`, `PARSE`, `RENDER`, `PUBLISH`) matching `elapsed_seconds`. |
 
@@ -112,6 +112,8 @@ Typeast enforces the principle that **authors are responsible for their content*
 ### 5. Checklist for plugin & preset development
 
 When building or modifying plugins under `src/`:
+
+- Import `renderer` and `hook` from `typeast`. Use the [decorator reference](../reference/python-api#decorators) to choose a selector rule or a queued hook.
 
 - **Local loading**. Declare plugins under `[[tool.typeast.plugins]]`. Use relative imports such as `from .rules import add_label` and register callbacks in `Plugin.install(engine)`.
 - **Metadata API**: Read ordinary fields via `ctx.meta.get(...)`, private options via `ctx.meta.param(...)`, and inherited values via `ctx.meta.inject(..., default=...)`. Declare typed CLI flags via `CliOption` on decorators and validate domain constraints for YAML/Python inputs too.

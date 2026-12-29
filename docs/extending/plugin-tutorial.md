@@ -41,7 +41,7 @@ name = "typeast-demo-notes"
 version = "0.1.0"
 readme = {text = "A Typeast plugin for rendering reading notes and checking publication requirements.", content-type = "text/markdown"}
 requires-python = ">=3.10"
-dependencies = ["typeast>=0.2.0a6.dev0,<0.3", "python-docx>=1.1,<2"]
+dependencies = ["typeast>=0.2.0a7.dev0,<0.3", "python-docx>=1.1,<2"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -55,7 +55,7 @@ demo_notes = ["presets/**/*.yml", "presets/**/*.yaml"]
 Save this as `src/demo_notes/handlers.py`. The first rule inserts a title and declares its style. The second rule indents direct child paragraphs. Inline emphasis, links and nested content stay intact.
 
 ```python
-from typeast import CliOption, StyleSet, StyleSpec, transform, write
+from typeast import CliOption, StyleSet, StyleSpec, renderer
 
 TITLE = StyleSpec(
     "Guide Note Title",
@@ -65,9 +65,9 @@ TITLE = StyleSpec(
 NOTE_STYLES = StyleSet("guide.notes", (TITLE,))
 
 
-@transform("Div.guide-note", name="guide-note", when="leave", styles=(NOTE_STYLES,),
-           summary="Add a title to each note.",
-           cli={"--guide-label": CliOption("label", help="Default note label")})
+@renderer.transform("Div.guide-note", name="guide-note", when="leave", styles=(NOTE_STYLES,),
+                    summary="Add a title to each note.",
+                    cli={"--guide-label": CliOption("label", help="Default note label")})
 def render_note(ctx):
     fallback = ctx.meta.inject("guide.label", default="Note")
     label = ctx.meta.param("label", fallback)
@@ -79,7 +79,7 @@ def render_note(ctx):
     body.insert(0, TITLE.wrap([title]))
 
 
-@write("Div.guide-note > Para", name="guide-body")
+@renderer.write("Div.guide-note > Para", name="guide-body")
 def format_body(ctx):
     from docx.shared import Pt
 
@@ -101,7 +101,7 @@ Save as `src/demo_notes/__init__.py`. Typeast invokes `Plugin(root, options)` wi
 from io import BytesIO
 
 from docx import Document
-from typeast import pre_publish
+from typeast import hook
 
 from .handlers import TITLE, format_body, render_note
 
@@ -116,7 +116,7 @@ class Plugin:
     def install(self, engine):
         engine.register(render_note, format_body, self.check_notes)
 
-    @pre_publish("guide-check", read_only=True, summary="Count note titles in the document body.")
+    @hook.pre_publish("guide-check", read_only=True, summary="Count note titles in the document body.")
     def check_notes(self, ctx):
         doc = Document(BytesIO(ctx.data))
         count = sum(p.style.name == TITLE.key for p in doc.paragraphs)
@@ -243,13 +243,13 @@ with TemporaryDirectory() as folder:
 Combine an introduction and the checklist into a digest. A Transform rule exports the short title and a Layout rule writes it into the header.
 
 1. A `@parser` selects files and calls `typeast.builtins.assemble`.
-2. `@transform("Div.guide-page")` exports `guide-title` for the scope.
-3. `@layout("Div.guide-page", ...)` reads `ctx.exports["guide-title"]` and sets the header.
+2. `@renderer.transform("Div.guide-page")` exports `guide-title` for the scope.
+3. `@renderer.layout("Div.guide-page", ...)` reads `ctx.exports["guide-title"]` and sets the header.
 
 Append to `src/demo_notes/handlers.py`:
 
 ```python
-from typeast import LayoutTarget, layout, parser
+from typeast import LayoutTarget, parser, renderer
 from typeast.builtins import assemble
 
 
@@ -258,13 +258,13 @@ def parse_digest(ctx):
     return assemble(ctx, ["chapters/intro.md", "chapters/checklist.md"])
 
 
-@transform("Div.guide-intro", when="leave", summary="Display the introduction as a block quote.")
+@renderer.transform("Div.guide-intro", when="leave", summary="Display the introduction as a block quote.")
 def render_intro(ctx):
     body = ctx.node["c"][1]
     body[:] = [{"t": "BlockQuote", "c": list(body)}]
 
 
-@transform("Div.guide-page", name="guide-title")
+@renderer.transform("Div.guide-page", name="guide-title")
 def render_page(ctx):
     title = ctx.meta.get("short-title")
     if not isinstance(title, str) or not title.strip():
@@ -272,7 +272,7 @@ def render_page(ctx):
     ctx.section.export("guide-title", title.strip())
 
 
-@layout("Div.guide-page", name="guide-header", writes=LayoutTarget.HEADER_CONTENT)
+@renderer.layout("Div.guide-page", name="guide-header", writes=LayoutTarget.HEADER_CONTENT)
 def apply_header(ctx):
     header = ctx.section.header
     header.is_linked_to_previous = False

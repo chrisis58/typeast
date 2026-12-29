@@ -2,7 +2,7 @@
 from collections import Counter
 from urllib.parse import unquote
 
-from typeast import DiagnosticError, post_parse
+from typeast import DiagnosticError, hook
 
 
 _LABELS = {
@@ -61,8 +61,8 @@ def _objects(value, *, in_figure=False):
             yield from _objects(item, in_figure=in_figure)
 
 
-@post_parse('numbered-references', docs='typeast::docs/numbered-references.md',
-            summary='Index figures, tables and equations by native ID and fill empty reference links.')
+@hook.post_parse('numbered-references', docs='typeast::docs/numbered-references.md',
+                 summary='Index figures, tables and equations by native ID and fill empty reference links.')
 def numbered_references(ctx):
     """Keep target nodes intact so rules own captions and equation layout."""
     language = str(ctx.meta.get('lang', 'en')).lower().split('-')[0]

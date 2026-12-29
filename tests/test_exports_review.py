@@ -3,7 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from typeast import RenderEngine, layout, render_docx, transform
+from typeast import RenderEngine, render_docx, renderer
 from typeast.workspace import configure_pandoc
 
 
@@ -20,18 +20,18 @@ class ExportsReviewTests(unittest.TestCase):
     def test_entry_exports_do_not_leak_to_child_sections(self):
         seen = []
 
-        @transform('.entry', name='entry', when='leave')
+        @renderer.transform('.entry', name='entry', when='leave')
         def entry(ctx):
             ctx.section.export('label', 'entry')
             return None
 
-        @transform('.child', name='child', when='leave')
+        @renderer.transform('.child', name='child', when='leave')
         def child(ctx):
             ctx.section.mark(page_break='all')
             ctx.section.export({'label': 'child'})
             return None
 
-        @layout('.probe', name='probe')
+        @renderer.layout('.probe', name='probe')
         def probe(ctx):
             seen.append(ctx.exports.get('label'))
 
@@ -48,7 +48,7 @@ class ExportsReviewTests(unittest.TestCase):
     def test_layout_params_survive_compose(self):
         seen = []
 
-        @layout('.probe', name='probe')
+        @renderer.layout('.probe', name='probe')
         def probe(ctx):
             seen.append(ctx.meta.param('label'))
 

@@ -14,6 +14,8 @@ Typeast 将排版样式、构建队列与章节正文彻底分离：在根目录
 
 三种模板都会生成 `pyproject.toml`、`.gitignore`、双语 README 以及分目录的 `AGENTS.md`（加 `--lang zh-CN` 生成中文示例）。`--starter` 只决定初始文件，不会写入配置，原稿工作区随时可以[新增本地插件](#local-plugins)。
 
+插件和组合工作区模板通过 `renderer` [声明选择器规则](../reference/python-api#decorators)。这两类模板生成的包要求 `typeast>=0.2.0a7.dev0,<0.3`。在已有项目中初始化时请核对依赖版本，`init` 会保留项目原有的依赖声明。
+
 - **原稿 / 组合工作区**：运行 `typeast publish manuscript/main.md`。
 - **独立插件**：不生成原稿目录，用以下命令检查注册并运行隔离测试：
 

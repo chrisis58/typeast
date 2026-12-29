@@ -6,7 +6,7 @@
 
 | 任务 | 导入示例 |
 | --- | --- |
-| 编写插件、查询 AST 或独立渲染文稿 | `from typeast import RenderEngine, TransformContext, nodes, transform` |
+| 编写插件、查询 AST 或独立渲染文稿 | `from typeast import RenderEngine, TransformContext, hook, nodes, renderer` |
 | 复用内置 Markdown 读取器或比较 DOCX | `from typeast.builtins import parse_markdown, compare_docx` |
 | 加载项目配置或发布文稿 | `from typeast.workspace import WorkspaceEngine, publish` |
 
@@ -237,14 +237,14 @@ entry, *local = view.parameters
 下面的示例在自定义解析器中复用 Markdown 片段读取器，移除草稿，再分别获取标题节点和节点内容。
 
 ```python
-from typeast import ParserContext, RenderPipeline, TransformContext, nodes, parser, select, transform
+from typeast import ParserContext, RenderPipeline, TransformContext, nodes, parser, renderer, select
 from typeast.builtins import parse_markdown
 
 @parser("source")
 def source(ctx: ParserContext) -> dict[str, object]:
     return parse_markdown(ctx.template.body, ctx.template.path.parent)
 
-@transform("Div.draft")
+@renderer.transform("Div.draft")
 def omit_drafts(ctx: TransformContext) -> list[dict[str, object]]:
     return []
 
@@ -258,11 +258,39 @@ payloads = list(nodes(tree, "Header"))
 
 `typeast.nodes(tree, kind)` 按文档顺序逐个返回匹配节点的 `c` 值。`Space`、`SoftBreak`、`HorizontalRule` 等没有 `c` 的节点每次返回一个 `None`。例如 `sum(1 for _ in nodes(tree, "Space"))` 可以统计空格节点。
 
-## 扩展装饰器与类型（`typeast`）
+## 扩展装饰器与类型（`typeast`） {#decorators}
 
-常用扩展构建块均可直接从顶层 `typeast` 导入：
+从 `typeast` 导入 `renderer` 和 `hook`。两个对象只按用途组织装饰器，不保存状态。每条管线独立管理已注册的回调。
 
-- **装饰器** `input_provider`、`parser`、`transform`、`write`、`layout`、`pre_parse`、`post_parse`、`pre_render`、`post_render`、`pre_publish`、`post_publish`
+| 用途 | 装饰器 |
+| --- | --- |
+| 匹配节点或节 | `@renderer.transform`、`@renderer.write`、`@renderer.layout` |
+| 在解析前后执行 | `@hook.pre_parse`、`@hook.post_parse` |
+| 在渲染前后执行 | `@hook.pre_render`、`@hook.post_render` |
+| 在发布前后执行 | `@hook.pre_publish`、`@hook.post_publish` |
+| 解析源文件或提供构建输入 | `@parser`、`@input_provider` |
+
+下面的规则分别统计每个笔记块的段落数。Hook 每次执行时统计整份 DOCX 的字节数。
+
+```python
+from typeast import PostRenderContext, TransformContext, hook, renderer
+
+
+@renderer.transform("Div.note", name="count-paragraphs")
+def count_paragraphs(ctx: TransformContext) -> None:
+    ctx.report["paragraphs"] = len(ctx.select("Para"))
+
+
+@hook.post_render("measure-docx")
+def measure_docx(ctx: PostRenderContext) -> bytes:
+    ctx.report["bytes"] = len(ctx.data)
+    return ctx.data
+```
+
+在 `Plugin.install(engine)` 中调用 `engine.register(count_paragraphs, measure_docx)`。规则在选择器匹配时生效。要执行 Hook，还需在 `build` 下配置 `post-render: [measure-docx]`。参数按阶段和扩展名组织，分别放在 `params.transform.count-paragraphs` 和 `params.hook.measure-docx`。
+
+### 其他公开类型和函数
+
 - **选项与样式** `CliOption`、`Metadata`、`BuildInput`、`StyleSpec`、`StyleSet`、`LayoutTarget`
 - **上下文与结果** `Template`、`LoadedSource`、`SourceView`、`SourceMatch`、`ParserContext`、`TransformContext`、`WriteContext`、`LayoutContext`、`PreParseContext`、`PostParseContext`、`PreRenderContext`、`PostRenderContext`、`PrePublishContext`、`PostPublishContext`、`PostPublishResult`、`DiagnosticError`、`ProgressEvent`
 - **引擎与辅助函数** `RenderEngine`、`RenderPipeline`、`render_docx`、`ParameterLoader`、`read_source`、`select`、`nodes`、`plain`、`resource_path`、`image_target`
@@ -276,10 +304,10 @@ Typeast 的 wheel 包含 `py.typed`。在编辑器中选中安装了 Typeast 的
 下面的规则在离开章节时标记分节并导出表格数量。示例只使用 `.chapter`，避免内置 `.section` 规则重复标记同一个节点。
 
 ```python
-from typeast import TransformContext, transform
+from typeast import TransformContext, renderer
 
 
-@transform("Div.chapter", when="leave")
+@renderer.transform("Div.chapter", when="leave")
 def finish_chapter(ctx: TransformContext) -> None:
     ctx.section.mark(page_break="before")
     ctx.section.export("table-count", len(ctx.select("Table")))
@@ -289,7 +317,7 @@ def finish_chapter(ctx: TransformContext) -> None:
 
 | 参数 | 类型提示中的可选值 | 默认值 |
 | --- | --- | --- |
-| `transform(when=...)` | `"enter"`、`"leave"` | `"enter"` |
+| `renderer.transform(when=...)` | `"enter"`、`"leave"` | `"enter"` |
 | `ctx.section.mark(page_break=...)` | `"none"`、`"before"`、`"after"`、`"all"` | `"none"` |
 | `StyleSpec(kind=...)` | `"paragraph"`、`"character"`、`"table"`、`None` | `None` |
 | `hit.meta_for(stage, name)` | `"parser"`、`"transform"`、`"write"`、`"layout"`、`"hook"` | 必填 |
