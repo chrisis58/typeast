@@ -6,6 +6,7 @@
 
 - **通用引擎定位**　本仓库维护通用引擎、内置扩展和工作区模板。实际应用示例集中在 [typeast-examples](https://github.com/chrisis58/typeast-examples)。禁止混入下游具体业务模板、个人路径或任何真实身份/机构信息。
 - **[单一构建生命周期](docs/zh-CN/guide/what-is-typeast.md#single-build-lifecycle)**　`parse`、`render` 和 `publish` 共用一条构建管线，由终止阶段控制执行范围。共同阶段的校验、诊断与计时保持一致，不重复执行。规则预览留给 `inspect pipeline`。
+- **[显式传递跨阶段数据](docs/zh-CN/guide/what-is-typeast.md#phase-data)**　用 AST、元数据和作用域参数传递后续阶段所需的数据。避免依赖插件实例和全局变量。修改 PARSE 或 RENDER 契约时，验证 `ParsedDocument` 可以在新进程中恢复，`pandoc` 部分与 `parse -o` 的结果一致，独立的 `typeast` 部分只保存重建所需的声明。
 - **测试隔离**　测试在各自的临时目录中创建所需的配置、原稿和输出。测试工作区生成时调用 `init_workspace(".", output_dir=...)` 或 `typeast init .`。
 - **子包隔离**（受 `tests/test_package_boundaries.py` 约束）：
   - `src/typeast/engine/` 只依赖核心内部模块和通用库，**不得导入根包 API、`typeast.builtins` 或 `typeast.workspace`**。自定义 Parser 及已有 AST 的静态查询不加载默认扩展和 Writer。

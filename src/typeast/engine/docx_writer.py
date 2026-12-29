@@ -787,8 +787,7 @@ def _normalize_pictures(data, tree, *, path=None, transient=False, trace=None, c
 
 def _render_docx_from_ast(parsed, *, engine, output_dir, link_base=None):
     """Write the parsed document with the caller's configured pipeline."""
-    root = parsed[0]
-    source = root.path
+    source = parsed[0].path
     engine.display_style_ids = {}
     tree = engine._render_ast(parsed)
     plan = engine.layout_plan

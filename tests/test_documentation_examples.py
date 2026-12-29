@@ -159,6 +159,39 @@ class DocumentationTests(unittest.TestCase):
                 measure, = report['hooks']['post-render']
                 self.assertEqual(measure['measure-docx']['report']['bytes'], output.stat().st_size)
 
+    def test_parsed_document_and_cross_phase_hooks_from_site_and_offline_help(self):
+        for lang, suffix in (('', ''), ('zh-CN', '.zh-CN')):
+            with self.subTest(lang=lang), TemporaryDirectory() as temp:
+                root = init_workspace('.', output_dir=temp, lang=lang or 'en')
+                page = (DOCS / lang / 'reference/python-api.md').read_text(encoding='utf8')
+                demo, = snippets(page.split('{#restore-parse}')[1].split('\n### ')[0], 'python')
+                offline = files('typeast').joinpath('docs', f'composable-markdown{suffix}.md').read_text(encoding='utf8')
+                self.assertIn(demo, offline)
+                guide = (DOCS / lang / 'extending/lifecycle-and-hooks.md').read_text(encoding='utf8')
+                hooks, = (code for code in snippets(guide, 'python') if 'def count_figures(' in code)
+                plugin = root / 'src/stats'
+                plugin.mkdir(parents=True)
+                (plugin / '__init__.py').write_text(
+                    hooks + '\nclass Plugin:\n'
+                    '    def __init__(self, root, options): pass\n'
+                    '    def install(self, engine):\n'
+                    '        engine.register(count_figures, report_figures)\n', encoding='utf8')
+                with (root / 'pyproject.toml').open('a', encoding='utf8') as project:
+                    project.write('\n[[tool.typeast.plugins]]\nfactory = "stats::Plugin"\npath = "src"\n')
+                (root / 'manuscript/main.md').write_text(
+                    '---\nbuild: {post-parse: [count-figures], pre-render: [report-figures]}\n---\nExample\n',
+                    encoding='utf8')
+                script = root / 'resume.py'
+                script.write_text(demo + """
+from io import BytesIO
+from docx import Document
+assert restored['meta']['figure_count'] == 0
+assert pandoc_tree['meta']['figure_count'] == {'t': 'MetaString', 'c': '0'}
+assert Document(BytesIO(data)).paragraphs[0].text == 'Example'
+""", encoding='utf8')
+                run_demo(root, script)
+                self.assertFalse((root / 'output').exists())
+
     def test_pipeline_coverage_and_python_inspection_examples_match_the_starter(self):
         for lang in ('', 'zh-CN'):
             with self.subTest(lang=lang), TemporaryDirectory() as temp:

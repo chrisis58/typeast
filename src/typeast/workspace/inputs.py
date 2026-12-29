@@ -131,6 +131,10 @@ def _provider_input(host, name, value, provider):
             if (not isinstance(selected, BuildInput) or selected.original != host or selected.provider != name
                     or not isinstance(selected.identity, str) or not selected.identity):
                 raise DiagnosticError('invalid_input', f'{name} must yield a relocated BuildInput', field='input')
+            if selected.selector is None:
+                selected = replace(selected, selector=value)
+            elif not isinstance(selected.selector, str) or not selected.selector.strip():
+                raise DiagnosticError('invalid_input', f'{name} must supply a nonempty selector', field='input')
         yield selected
 
 

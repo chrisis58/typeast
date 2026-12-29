@@ -300,26 +300,26 @@ class _PlanEngine(WorkspaceEngine):
 
     def preview(self, overrides):
         """Only inspection speculates about all rule matches on the post-parse AST."""
-        parsed, _ = self._parse_document(self.entry, overrides=self._options(overrides))
-        self._plan_rules(parsed[2], ('transform', 'write', 'layout'), ast_stage='post-parse')
+        tree, scopes = self._parse_document(self.entry, overrides=self._options(overrides))
+        self._plan_rules(scopes, ('transform', 'write', 'layout'), ast_stage='post-parse')
         self._require_valid()
-        self._describe_schedule(parsed[0])
+        self._describe_schedule(tree)
 
-    def _describe_schedule(self, root):
-        self.templates[0].update(parser=root.parser, classes=root.params.get('classes', []))
+    def _describe_schedule(self, tree):
+        self.templates[0].update(parser=tree.parser, classes=tree['meta'].get('classes', []))
         paths = [part['path'] for part in self.parts]
         self.ast_schedule = {
             stage: [dict(name=name, paths=paths) for name in self.templates[0]['queues'][stage]]
             for stage in ('post-parse', 'pre-render')
         }
 
-    def _prepare_render(self, parsed, steps):
+    def _prepare_render(self, tree, scopes):
         if self.query is not None:
             # Take a snapshot before pre-render mutates the tree. Retaining the
             # frames also prevents Python from reusing the IDs of removed nodes.
-            self._before = parsed[2].frames
+            self._before = scopes.frames
             self._preview = self._matches(self._before, ('transform', 'write', 'layout'))
-        prepared = super()._prepare_render(parsed, steps)
+        prepared = super()._prepare_render(tree, scopes)
         self._require_valid()
         self._describe_schedule(prepared[0])
         return prepared

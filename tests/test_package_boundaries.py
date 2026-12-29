@@ -18,7 +18,7 @@ class PackageBoundaryTests(unittest.TestCase):
                        "engine/rules", "engine/selectors", "engine/sources", "engine/scopes", "engine/tracking",
                        "builtins/renderer/pagination", "builtins/renderer/tables", "workspace/cli",
                        "builtins/renderer/layouts", "builtins/renderer/_pages",
-                       "workspace/pipeline",
+                       "workspace/pipeline", "workspace/document",
                        "builtins/renderer/markdown", "builtins/hooks/git_review", "builtins/hooks/numbered_references",
                        "builtins/parsers/composable_markdown", "builtins/parsers/markdown_reader",
                        "builtins/parsers/html_blocks", "builtins/parsers/html_images",
@@ -226,12 +226,15 @@ class PackageBoundaryTests(unittest.TestCase):
         script = """
 from pathlib import Path
 import sys
-from typeast.workspace import AppliedWordLayout, parse
+from typeast.workspace import AppliedWordLayout, ParsedDocument, parse
 
 assert AppliedWordLayout(b'data').data == b'data'
 assert 'typeast.builtins' not in sys.modules
 source = Path('note.md').resolve()
-assert parse(source)['blocks'][0]['t'] == 'Header'
+doc = parse(source)
+assert isinstance(doc, ParsedDocument)
+assert doc['blocks'][0]['t'] == 'Header'
+assert ParsedDocument.from_json(doc.to_json()) == doc
 assert not Path('output').exists()
 from typeast.workspace.cli import main
 main(['parse', str(source), '-o', 'tree.json'])

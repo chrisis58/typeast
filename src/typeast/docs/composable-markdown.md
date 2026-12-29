@@ -71,6 +71,22 @@ for image in read_source(source, tree).select("Image"):
     print(image.path, image.node["c"][2][0])
 ```
 
+To render again without repeating composition or `post-parse`, pass the `ParsedDocument` straight to `render_bytes(tree)`. Across processes, keep both JSON members.
+
+```python
+import json
+from typeast.workspace import ParsedDocument, parse, render_bytes
+
+doc = parse("manuscript/main.md")
+payload = doc.to_json()
+pandoc_tree = json.loads(payload)["pandoc"]
+
+restored = ParsedDocument.from_json(payload, config="pyproject.toml")
+data = render_bytes(restored)
+```
+
+`pandoc` is identical to the CLI export. `typeast` holds source scopes, typed options and pending render steps. Plain `json.dumps(doc)` drops this information. Set options when parsing. On restore, supply the trusted host configuration and keep external assets, tools and plugins available. A fresh render binds hooks by name, starting at `pre-render`. Plugins must pass needed values through JSON-compatible AST fields, metadata or scoped parameters. Keep instance state local to the run.
+
 Use `typeast inspect pipeline manuscript/main.md --explain "Div.example" --json` to preview matches after `post-parse`. The JSON lists completed steps in `coverage.executed` and the remaining plan in `coverage.planned`. A tie for one rule key (`rule_conflict`) or overlapping Layout writes (`layout_conflict`) can disappear when the tree changes. Preview reports these in `warnings`. With only warnings the command succeeds.
 
 Add `--final` to run `pre-render`, Transform and deferred callbacks. Plugins can have side effects. On success, compare `explain_post_parse` with the final Write and Layout candidates in `explain`. Neither mode writes a DOCX or runs native callbacks. On failure, read every item in `diagnostics`. Typeast groups independent errors and stops before running a step that needs invalid input.

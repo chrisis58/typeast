@@ -51,6 +51,8 @@ The file includes post-parse edits such as numbered reference labels. It preserv
 
 Typeast omits control fields such as `build`, `params` and `provide` and the in-memory links to source scopes. To query local parameters or find which file a node came from, use [`typeast.workspace.parse()` and `read_source()`](./python-api#parsed-tree).
 
+For a [reusable parse result](./python-api#restore-parse), call `ParsedDocument.to_json()` in Python. Its `pandoc` field contains the same document as `-o`. Only the separate `typeast` field carries the additional render data.
+
 ### Exit codes
 
 - `0` — success

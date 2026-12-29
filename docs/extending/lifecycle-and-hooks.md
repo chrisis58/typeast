@@ -72,7 +72,7 @@ Decorators use underscores (`@hook.pre_parse`), while YAML `build` queues use hy
 
 Typeast resolves the profile, output paths and hook queues at load time. A `pre-parse` hook can return a new `Template` and set `Template.parser`. Later edits to the build schedule, profiles or includes fail with `frozen_entry_config`.
 
-### Source metadata in AST hooks
+### Source metadata in AST hooks {#phase-example}
 
 Use `ctx.select("Div.note")` to select nodes in the whole tree. Use `ctx.sources` for per-occurrence source data in `post-parse` or `pre-render`.
 
@@ -89,6 +89,22 @@ def trim_labels(ctx: PostParseContext) -> None:
 ```
 
 Each source is a Div with `source_path` and `params`. Preserve the original node to keep the association. Edit entry metadata through `ctx.ast["meta"]`.
+
+To carry a decision from `post-parse` into `pre-render`, write a JSON-compatible value into the document. This example counts figures after composition and uses that count even when RENDER starts in another process.
+
+```python
+from typeast import hook
+
+@hook.post_parse("count-figures")
+def count_figures(ctx):
+    ctx.ast["meta"]["figure_count"] = len(ctx.select("Figure"))
+
+@hook.pre_render("report-figures")
+def report_figures(ctx):
+    ctx.log.info("Figures: %s", ctx.meta["figure_count"])
+```
+
+Register both functions and queue each at its declared stage. `ctx.report` is reserved for reporting. Only use values in document metadata that you are willing to share with Pandoc. See the [phase data principle](../guide/what-is-typeast#phase-data).
 
 ### Validation at extension boundaries {#ast-validation}
 

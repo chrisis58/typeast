@@ -532,6 +532,35 @@ class GitReviewTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'TOML'):
             publish(self.source, config=self.root / 'workspace.yml', overrides=review_params(base=self.base))
 
+    def test_serialized_document_pins_the_resolved_revision_and_reopens_its_assets(self):
+        from PIL import Image
+        from typeast.workspace import ParsedDocument, parse, render_bytes
+
+        picture = self.root / 'manuscripts/diagram.png'
+        Image.new('RGB', (12, 8), 'blue').save(picture)
+        self.write('manuscripts/body.md', 'First version\n\n![Diagram](diagram.png)\n')
+        first = self.commit()
+        expected = render_bytes(self.source, input='git:HEAD')
+        doc = parse(self.source, input='git:HEAD')
+        saved = doc.to_json()
+        self.assertNotIn('typeast-git-', saved)
+        self.assertEqual(json.loads(saved)['typeast']['input'],
+                         {'provider': 'git', 'identity': first, 'selector': first})
+        Image.new('RGB', (12, 8), 'red').save(picture)
+        self.write('manuscripts/body.md', 'Second version\n\n![Diagram](diagram.png)\n')
+        self.assertNotEqual(self.commit(), first)
+        restored = ParsedDocument.from_json(saved, config=self.root / 'pyproject.toml')
+        for tree in (doc, restored):
+            with patch('typeast.ParameterLoader.load', side_effect=AssertionError('unexpected LOAD')):
+                actual = render_bytes(tree)
+            with ZipFile(BytesIO(expected)) as a, ZipFile(BytesIO(actual)) as b:
+                self.assertEqual(a.read('word/document.xml'), b.read('word/document.xml'))
+                media, = [name for name in a.namelist() if name.startswith('word/media/')]
+                self.assertEqual(a.read(media), b.read(media))
+            self.assertEqual(tree.to_json(), saved)
+            image, = read_source(self.source, tree).select('Image')
+            self.assertEqual(image.path, (self.root / 'manuscripts/body.md').resolve())
+
     def test_snapshot_pictures_and_nested_render_stages(self):
         from unittest.mock import Mock
         from PIL import Image

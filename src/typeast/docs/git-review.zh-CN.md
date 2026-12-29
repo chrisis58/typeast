@@ -47,6 +47,8 @@ annotated, counts = compare_docx(baseline, target)
 print(counts["changed_paragraphs"])
 ```
 
+在 Python 中，`doc = parse("layout.md", input="git:HEAD")` 记录具体提交。即使 `HEAD` 移动，`render_bytes(doc)` 和 `render_bytes(ParsedDocument.from_json(doc.to_json()))` 也会从原提交读取图片等资源。这三个名称都从 `typeast.workspace` 导入。原提交和宿主插件需要保持可用。只有发布时才会执行 `git-review`。
+
 ## 定位出错的版本
 
 比较失败时，先看终端里有没有 `baseline`。如果打开或渲染审阅基线时出错，Hook 会把 `input.role` 设为 `baseline`。目标版本的错误没有这个标记。诊断仍保留实际失败的阶段和扩展，例如 `parser` 和 `composable-markdown`。

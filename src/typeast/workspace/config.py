@@ -212,11 +212,12 @@ def default_output_path(root, config, relative, *, subdir=None, filename=None):
     return directory / relative.parent / (filename or relative.with_suffix('.docx').name)
 
 
-def resolve_source(root, source, config=None):
+def resolve_source(root, source, config=None, *, require_file=True):
     config = load_config(root) if config is None else config
     source_path = Path(source).resolve()
     source_root = (root / config.get('source-root', '.')).resolve()
-    if not source_path.is_file() or source_path.suffix.lower() != '.md' or not source_path.is_relative_to(source_root):
+    if ((require_file and not source_path.is_file()) or source_path.suffix.lower() != '.md'
+            or not source_path.is_relative_to(source_root)):
         raise ValueError('Select a Markdown file inside configured source-root: ' + str(source_root))
     return source_path, source_root
 

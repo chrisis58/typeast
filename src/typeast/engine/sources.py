@@ -1,6 +1,7 @@
 """Lexical source boundaries carried by ordinary Pandoc Divs, never by rendered code blocks."""
 import os
 from pathlib import Path
+from typing import Any
 
 from .diagnostics import DiagnosticError
 from .metadata import local_parameters, metadata_mapping, yaml_mapping
@@ -27,14 +28,20 @@ def classes(params, path):
     return list(dict.fromkeys(names))
 
 
-class SourceMeta(dict):
-    """Keep the resolved root scope outside the document's serializable fields."""
+class ParsedTree(dict[str, Any]):
+    """The data handed to RENDER. A live scope index is an optional optimization."""
 
-    def __init__(self, values: dict, *, entry: Path, source_path: Path, profile: str | None) -> None:
-        super().__init__(values)
-        self.entry = entry
+    def __init__(self, tree: dict, *, path: Path, source_path: Path, profile: str | None,
+                 parser: str | None, native_meta: dict | None, pre_render: tuple[str, ...],
+                 rule_overrides: frozenset[tuple[str, str]]) -> None:
+        super().__init__(tree)
+        self.path = self.entry = path
         self.source_path = source_path
         self.profile = profile
+        self.parser = parser
+        self.native_meta = native_meta
+        self.pre_render = pre_render
+        self.rule_overrides = rule_overrides
 
 
 class LocalDiv(dict):

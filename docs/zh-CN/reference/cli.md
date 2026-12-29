@@ -51,6 +51,8 @@ pandoc -f json -t plain output/main.ast.json
 
 导出时省去 `build`、`params`、`provide` 等控制字段和内存中的来源、作用域关联。需要查询局部参数或定位节点所在的源文件时，使用 [`typeast.workspace.parse()` 和 `read_source()`](./python-api#parsed-tree)。
 
+需要[可恢复的解析结果](./python-api#restore-parse)时，在 Python 中调用 `ParsedDocument.to_json()`。其中的 `pandoc` 与 `-o` 导出的文档相同，恢复渲染需要的扩展信息单独保存在 `typeast` 中。
+
 ### 退出码
 
 - `0` — 执行成功

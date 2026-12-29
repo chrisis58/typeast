@@ -135,6 +135,8 @@ def measure_edition(ctx):
 # engine.register(edition, measure_edition)
 ```
 
+[恢复解析结果](../reference/python-api#restore-parse)时，工作区默认用原选择值重新打开输入。名称可能指向新版本时，可以给 `original.relocate(...)` 传入固定的 `selector=`。例如 Git 把 `HEAD` 解析为具体提交，将提交哈希同时用作 `identity` 和 `selector`。工作区在渲染前核对返回的版本标识，发现变化时报告 `input_mismatch`。选择值和标识可能保存在 JSON 中，请使用不含凭证的稳定名称。
+
 核心保证：
 
 - 选定目录提供正文、配置和插件选项，但插件代码加载与发布目标路径始终以受信任的宿主工作区（`ctx.input.original`）为准。

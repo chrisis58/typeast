@@ -14,7 +14,6 @@ import stat
 import warnings
 from tempfile import NamedTemporaryFile
 from time import perf_counter
-from typing import Any
 
 from typeast import (
     DiagnosticError, ParameterLoader, PostPublishContext, PostPublishResult, PostRenderContext,
@@ -23,14 +22,12 @@ from typeast import (
 from typeast.engine.diagnostics import extension_boundary
 from typeast.engine.docx_validation import validate_docx
 from typeast.engine.execution import emit_progress
-from typeast.engine.metadata import to_meta
 from typeast.engine.options import OptionValues
 from typeast.engine.pandoc_io import pandoc_executable
-from typeast.engine.parameters import CONTROL_FIELDS
-from typeast.engine.sources import SourceMeta
 
 from ._versions import BUILD_REPORT_SCHEMA_VERSION, typeast_version
-from .inputs import InputProgress, describe_input_error, input_diagnostic, input_origin, open_input, original_path
+from .document import ParsedDocument
+from .inputs import InputProgress, describe_input_error, input_diagnostic, input_origin, open_input
 from .locking import publish_lock, writing_outputs
 from .config import (
     PROJECT_FILE, WorkspaceConfig, build_options, default_output_path, load_callable,
@@ -77,6 +74,8 @@ def _plugin_step(spec, path, index, *, initialize=False, directory=None, namespa
 
 
 class WorkspaceEngine(RenderEngine):
+    _tree_type = ParsedDocument
+
     def __init__(self, root, entry, config=None, *, progress=None, config_path=None, plugin_root=None):
         from typeast.builtins._defaults import workspace_extensions
 
@@ -156,14 +155,17 @@ class WorkspaceEngine(RenderEngine):
             # top-level options without applying anything to the entry.
             build_options(template.params, str(template.path))
         else:
-            options = self._workspace_options(template)
-            self.output_subdir = options['output-subdir']
-            self.output_filename = options['output-filename']
-            self.output_read_only = options['read-only']
-            self.post_render = options['post-render']
-            self.pre_publish = options['pre-publish']
-            self.post_publish = options['post-publish']
+            self._configure_output(template.params, template.path)
         return template
+
+    def _configure_output(self, params, path):
+        options = self._workspace_options(params, path)
+        self.output_subdir = options['output-subdir']
+        self.output_filename = options['output-filename']
+        self.output_read_only = options['read-only']
+        self.post_render = options['post-render']
+        self.pre_publish = options['pre-publish']
+        self.post_publish = options['post-publish']
 
     def _select_runtime(self, template, overrides):
         # Nested renders inherit defaults from their caller. They never request
@@ -172,22 +174,22 @@ class WorkspaceEngine(RenderEngine):
 
     def _validate_source_settings(self, source):
         super()._validate_source_settings(source)
-        self._workspace_options(source)
+        self._workspace_options(source.params, source.path)
 
-    def _workspace_options(self, source):
+    def _workspace_options(self, params, path):
         """Resolve output settings and queue names without scheduling any work."""
-        where = str(source.path)
-        options = build_options(source.params, where, report=self._diagnose)
-        options['post-render'] = self._hook_queue(source.params, where, 'post-render')
+        where = str(path)
+        options = build_options(params, where, report=self._diagnose)
+        options['post-render'] = self._hook_queue(params, where, 'post-render')
         # Isolated byte renders can read a historical input whose publication
         # extensions are no longer installed in the host workspace.
         if self._in_memory:
             options.update({'pre-publish': (), 'post-publish': ()})
         else:
-            before = self._hook_queue(source.params, where, 'pre-publish')
-            appended = self._hook_queue(source.params, where, 'pre-publish', field='pre-publish-append')
+            before = self._hook_queue(params, where, 'pre-publish')
+            appended = self._hook_queue(params, where, 'pre-publish', field='pre-publish-append')
             options['pre-publish'] = before + tuple(step for step in appended if step not in before)
-            options['post-publish'] = self._hook_queue(source.params, where, 'post-publish')
+            options['post-publish'] = self._hook_queue(params, where, 'post-publish')
         return options
 
     def output_path(self, relative, *, root=None, retained=False, intermediate=False):
@@ -470,13 +472,14 @@ def publish_document(path, data, *, workspace=None, read_only=False, write_repor
         number += 1
 
 
-def initialize_workspace(source, config_path=None, *, profile=None, progress=None, measure=None, engine_type=None):
+def initialize_workspace(source, config_path=None, *, profile=None, progress=None, measure=None, engine_type=None,
+                         restored=False):
     """Register extensions using the selected content and host plugin directory."""
     if progress is not None:
         progress('Read workspace configuration')
     project = config_path if isinstance(config_path, WorkspaceConfig) else resolve_workspace(source, config_path)
     root, settings = project.path.parent, project.settings
-    source_path, source_root = resolve_source(root, source, settings)
+    source_path, source_root = resolve_source(root, source, settings, require_file=not restored)
     version = configure_pandoc() if measure is None else measure('Check Pandoc', configure_pandoc)
     engine = (engine_type or WorkspaceEngine)(root, source_path, settings, progress=progress,
                                                config_path=project.path, plugin_root=project.plugin_root)
@@ -499,13 +502,10 @@ def _ast_exists(destination):
                            field='output', hint='Choose an unused JSON path.')
 
 
-def _write_ast(destination, tree, native_meta):
+def _write_ast(destination, tree):
     """Write standard Pandoc JSON without changing the live AST or exporting workspace controls."""
-    fields = {key: value for key, value in tree['meta'].items() if key not in CONTROL_FIELDS}
     try:
-        document = {'pandoc-api-version': tree['pandoc-api-version'],
-                    'meta': to_meta(fields, native=native_meta)['c'], 'blocks': tree['blocks']}
-        data = json.dumps(document, ensure_ascii=False, allow_nan=False, separators=(',', ':')) + '\n'
+        data = json.dumps(tree._pandoc(), ensure_ascii=False, allow_nan=False, separators=(',', ':')) + '\n'
         atomic_write(destination, data.encode('utf-8'), replace=False)
     except OSError as error:
         if isinstance(error, FileExistsError) and (destination.exists() or destination.is_symlink()):
@@ -517,12 +517,12 @@ def _write_ast(destination, tree, native_meta):
                               field='output', hint='Check the parser and post-parse callbacks.') from error
 
 
-def parse(source, *, config=None, progress=None, profile=None, overrides=None, input=None,
-          skip_hooks=()) -> dict[str, Any]:
+def parse(source: str | Path, *, config=None, progress=None, profile=None, overrides=None,
+          input=None, skip_hooks=()) -> ParsedDocument:
     """Return the live AST after post-parse and parameter validation, before pre-render.
 
-    Metadata uses Python values. Keep the tree in memory for lexical source and
-    parameter queries. CLI --output separately encodes a standard Pandoc document.
+    Use the result directly with read_source, render or render_bytes. Its to_json()
+    method preserves lexical scopes and typed values alongside the CLI's Pandoc JSON.
     """
     return _build(source, until=_Phase.PARSE, config=config, progress=progress, profile=profile,
                   overrides=overrides, input=input, skip_hooks=skip_hooks)
@@ -531,19 +531,19 @@ def parse(source, *, config=None, progress=None, profile=None, overrides=None, i
 def _parse_entry(source, **options):
     """Report the effective input of the same parse that optionally wrote the file."""
     tree = _build(source, until=_Phase.PARSE, **options)
-    return tree['meta'].entry, tree['meta'].profile
+    return tree.entry, tree.profile
 
 
-def render(source, *, output=None, config=None, profile=None, overrides=None, progress=None,
-           input=None, skip_hooks=()):
-    """Export the RENDER-stage DOCX using the configured output or an explicit override."""
+def render(source: str | Path | ParsedDocument, *, output=None, config=None, profile=None, overrides=None,
+           progress=None, input=None, skip_hooks=()) -> Path:
+    """Write the RENDER-stage DOCX from an entry path or a reusable ParsedDocument."""
     return _build(source, output=output, config=config, profile=profile, overrides=overrides,
                   input=input, skip_hooks=skip_hooks, until=_Phase.RENDER, progress=progress)
 
 
-def render_bytes(source, *, config=None, profile=None, overrides=None, progress=None,
-                 input=None, skip_hooks=()) -> bytes:
-    """Return post-render bytes without writing files or resolving publication hooks."""
+def render_bytes(source: str | Path | ParsedDocument, *, config=None, profile=None, overrides=None,
+                 progress=None, input=None, skip_hooks=()) -> bytes:
+    """Return post-render bytes from an entry path or ParsedDocument without writing files."""
     return _build(source, config=config, profile=profile, overrides=overrides, progress=progress,
                   input=input, skip_hooks=skip_hooks, until=_Phase.RENDER, in_memory=True)
 
@@ -658,13 +658,27 @@ def _build(source, *, until: _Phase, output=None, config=None, progress=None, pr
            input=None, skip_hooks=(), keep_intermediate=False, in_memory=False, _providers=None):
     if until not in (_Phase.PARSE, _Phase.RENDER, _Phase.PUBLISH):
         raise ValueError('A build must end at PARSE, RENDER or PUBLISH')
+    document = source if isinstance(source, ParsedDocument) else None
+    if isinstance(source, dict):
+        if document is None or until is not _Phase.RENDER:
+            raise DiagnosticError('invalid_parsed_document', 'Only render and render_bytes accept a ParsedDocument',
+                                  field='source', hint='Pass a Markdown path or restore a ParsedDocument first.')
+        if config is not None or input is not None or profile is not None or overrides is not None or skip_hooks:
+            raise DiagnosticError('invalid_parsed_options', 'The parsed document already has its build options',
+                                  field='source', hint='Apply options at parse time and bind config in from_json().')
+        source, config = document.entry, document.config
+        if document.provider:
+            input = f'{document.provider}:{document.selector}'
     writes_files = not in_memory and (until is not _Phase.PARSE or output is not None)
     stages = _BuildStages(progress)
     status = 'failed'
     try:
         with (open_input(source, config, input, providers=_providers) as (selected, project),
               writing_outputs(selected.original.root) if writes_files else nullcontext()):
-            result = _build_document(selected, project, stages=stages, output=output, profile=profile,
+            if document is not None and (selected.provider, selected.identity) != (document.provider, document.identity):
+                raise DiagnosticError('input_mismatch', 'The provider did not restore the parsed input identity',
+                                      path=selected.source, field='input', hint='Parse the selected input again.')
+            result = _build_document(selected, project, stages=stages, output=output, profile=profile, document=document,
                                      overrides=overrides, skip_hooks=skip_hooks, until=until,
                                      keep_intermediate=keep_intermediate, in_memory=in_memory, nested=_providers is not None)
         status = 'completed'
@@ -673,7 +687,7 @@ def _build(source, *, until: _Phase, output=None, config=None, progress=None, pr
         stages.finish(status)
 
 
-def _build_document(selected, project, *, stages, output, profile, overrides, skip_hooks,
+def _build_document(selected, project, *, stages, output, profile, overrides, skip_hooks, document,
                     until, keep_intermediate, in_memory, nested):
     progress = stages.progress
     if selected.provider:
@@ -701,31 +715,31 @@ def _build_document(selected, project, *, stages, output, profile, overrides, sk
         if until is _Phase.RENDER and destination.exists():
             raise ValueError(f'render output already exists: {destination}')
     engine, source_root, pandoc_version = initialize_workspace(
-        selected.source, project, profile=profile, progress=progress, measure=measure)
+        selected.source, project, profile=profile, progress=progress, measure=measure, restored=document is not None)
     root, source_path = engine.root, engine.entry
     engine.input = selected
     engine.skip_hooks = skip_hooks
     engine._nested = nested
     engine._in_memory = in_memory
-    stages.enter(_Phase.LOAD)
-    overrides = engine._options(overrides)
-    loaded = measure('Load entry template', lambda: engine._load_for_build(source_path, overrides=overrides))
-    if engine.effective_profile is not None:
-        emit_progress(progress, 'profile', engine.effective_profile)
-    stages.enter(_Phase.PARSE)
-    parsed, pre_render = measure('Parse document', lambda: engine._parse_loaded_template(*loaded))
-    if until is _Phase.PARSE:
-        _, tree, scopes = parsed
-        if destination is not None:
-            _write_ast(destination, tree, engine._native_meta)
-            emit_progress(progress, 'output', 'AST', path=destination)
-        if selected.provider:
-            for part in scopes.sources:
-                part.source_path = original_path(selected, part.source_path)
-        tree['meta'] = SourceMeta(tree['meta'], entry=selected.original.source,
-                                  source_path=original_path(selected, scopes.root.path),
-                                  profile=engine.effective_profile)
-        return tree
+    if document is None:
+        stages.enter(_Phase.LOAD)
+        overrides = engine._options(overrides)
+        loaded = measure('Load entry template', lambda: engine._load_for_build(source_path, overrides=overrides))
+        if engine.effective_profile is not None:
+            emit_progress(progress, 'profile', engine.effective_profile)
+        stages.enter(_Phase.PARSE)
+        tree, scopes = measure('Parse document', lambda: engine._parse_loaded_template(*loaded))
+        if until is _Phase.PARSE:
+            if destination is not None:
+                _write_ast(destination, tree)
+                emit_progress(progress, 'output', 'AST', path=destination)
+            tree._capture(selected, scopes)
+            return tree
+    else:
+        tree, scopes = document._working_copy(selected), None
+        engine._configure_output(tree['meta'], tree.path)
+        if tree.profile is not None:
+            emit_progress(progress, 'profile', tree.profile)
 
     stages.enter(_Phase.RENDER)
     from typeast.engine.docx_writer import _render_docx_from_ast, rebase_docx_links
@@ -739,7 +753,7 @@ def _build_document(selected, project, *, stages, output, profile, overrides, sk
     if output_root != root:
         link_base = (output_root / os.path.relpath(link_base, root)).resolve()
     data = measure('Render document', lambda: _render_docx_from_ast(
-        engine._prepare_render(parsed, pre_render), engine=engine,
+        engine._prepare_render(tree, scopes), engine=engine,
         output_dir=destination.parent if destination else None, link_base=link_base))
     data = engine.finish_docx(data, measure=measure)
     if until is _Phase.RENDER:

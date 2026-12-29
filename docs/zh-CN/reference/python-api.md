@@ -11,6 +11,7 @@
 | [调用与引擎相同的 Pandoc](#pandoc) | `from typeast import pandoc` |
 | 复用内置 Markdown 读取器或比较 DOCX | `from typeast.builtins import parse_markdown, compare_docx` |
 | 加载项目配置或发布文稿 | `from typeast.workspace import WorkspaceEngine, publish` |
+| [保存解析结果并恢复渲染](#restore-parse) | `from typeast.workspace import ParsedDocument, parse, render_bytes` |
 
 导入 `typeast` 即可使用扩展契约，此时无需加载默认扩展、工作区或 DOCX Writer。调用方如何选择具体实现，见[子包分层](../extending/architecture#package-architecture)。
 
@@ -46,7 +47,7 @@ final_plan = inspect_pipeline(source, final=True, explain="Div.keep-together")
 detail = inspect_extensions("renderer", name="write::keep-together", lang="zh-CN", config=config)
 
 # 在内存中渲染到 post-render（不写文件与报告）
-docx_bytes = render_bytes(source)
+docx_bytes = render_bytes(tree)
 
 # 完整发布并接收同步进度消息
 output_path = publish(
@@ -60,9 +61,9 @@ output_path = publish(
 `init_workspace(".")` 在当前目录或指定的 `output_dir` 中创建工作区，返回工作区路径。处理文档的函数都要求传入 `source`，如 `workspace_dir / "manuscript/main.md"`。可用 `config` 指定 TOML 配置。`inspect_extensions` 只查询扩展，无需模板。
 
 - **`init_workspace(project_slug=None, *, output_dir=".", starter=None, lang=None, no_input=None, overwrite=False)`** — 使用随包分发的 Cookiecutter 模板初始化工作区，并返回绝对 `Path`。传入 `"."` 时，已有 `pyproject.toml` 会保留原配置并追加 `[tool.typeast]`。已有该表时即使指定 `overwrite=True` 也会报错。`starter` 可选 `"manuscript"`（默认）、`"plugin"` 和 `"combined"`。独立插件不生成原稿，可用 `inspect_extensions` 查看注册结果。
-- **`parse(source, *, config=None, progress=None, profile=None, overrides=None, input=None, skip_hooks=())`** 执行至 `post-parse` 并完成参数校验，直接返回 `dict` 形式的[内存 AST](#parsed-tree)。它在规则匹配前结束，不写出文件。
-- **`render(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=(), output=None, progress=None)`** — 执行到 `post-render`，写出中间稿 DOCX 到尚不存在的路径。
-- **`render_bytes(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=(), progress=None)`** — 在内存中返回 `post-render` 后的 DOCX `bytes`，不写入文件或报告，也不解析发布队列。
+- **`parse(source, *, config=None, progress=None, profile=None, overrides=None, input=None, skip_hooks=())`** 执行至 `post-parse` 并完成参数校验，返回 [`ParsedDocument`](#restore-parse)。它是保留[内存 AST](#parsed-tree) 的 `dict` 子类。解析在规则匹配前结束，不写出文件。
+- **`render(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=(), output=None, progress=None)`** 接收源文件路径或 `ParsedDocument`，执行到 `post-render`，将中间 DOCX 写到未占用的路径。
+- **`render_bytes(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=(), progress=None)`** 接收源文件路径或 `ParsedDocument`，在内存中返回 `post-render` 后的 DOCX `bytes`，不写入文件或报告，也不解析发布队列。
 - **`publish(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=(), output=None, progress=None, ...)`** — 执行完整发布管线，写出 DOCX 与 `.build.json`，运行 `post-publish` 动作，并返回实际输出的 `Path`。
 - `inspect_pipeline(source, *, explain=None, final=False, config=None, profile=None, overrides=None, output=None, input=None, skip_hooks=())` 默认预览 `post-parse` 后的匹配。`final=True` 还会执行 `pre-render`、Transform 和 `defer`，插件可能有副作用。`plan["transforms"]` 汇总实际调用，`plan["sections"]` 列出最终树上保留的 [`ctx.section.mark()` 请求](/zh-CN/builtins/section)，`plan["rules"]` 是最终 Write 和 Layout 计划。指定 `explain` 后，比较 `plan["explain_post_parse"]` 和 `plan["explain"]` 即可追踪同一节点。详见[查询字段](./cli#inspect-final)。
 - **`inspect_extensions(kind=None, *, name=None, config=None, builtins=False, lang="en")`** — 查询扩展目录和包内帮助。用 `inspect_extensions("renderer")["renderer"]` 列出三个阶段的声明。指定 `name` 后，`detail["stage"]` 给出所属阶段。可以传入 `name="write::keep-together"` 等完整标识，也可使用无歧义的短名。查询 Renderer 时，`detail["identifier"]` 始终返回完整标识。详见[查询规则](./cli#renderer-identifiers)。
@@ -138,6 +139,42 @@ for heading in view.select("Header"):
 - 传入 `LoadedSource` 或显式指定 `engine=`、`profile=`、`overrides=` 时，静态查询使用单独指定的根配置。局部参数的查询方式见[来源参数](#source-parameters)。
 
 其他工具需要标准 Pandoc 文档时，使用 [`typeast parse -o`](./cli#parse-output)。导出时会把文档元数据编码为 Pandoc 的 `Meta*` 值，省去 Typeast 控制字段和作用域信息。直接调用 `json.dumps(tree)` 会跳过元数据转换，并丢失内存中的关联。
+
+### 保存解析结果并继续渲染 {#restore-parse}
+
+在同一进程中，可以把 `doc = parse(source)` 直接交给 `render(doc)` 或 `render_bytes(doc)`。每次渲染都使用独立副本。Transform 和延迟回调的修改不会影响下次使用 `doc`。
+
+跨进程使用时，显式序列化解析结果。在生成的工作区根目录运行以下示例。
+
+```python
+import json
+from typeast.workspace import ParsedDocument, parse, render_bytes
+
+doc = parse("manuscript/main.md")
+payload = doc.to_json()
+pandoc_tree = json.loads(payload)["pandoc"]
+
+restored = ParsedDocument.from_json(payload, config="pyproject.toml")
+data = render_bytes(restored)
+```
+
+`doc.to_json()` 返回 JSON 字符串。保存到文件时使用 UTF-8。`ParsedDocument.from_json(data, *, config="pyproject.toml")` 接受字符串或字节。当前目录或配置文件名不同时，请指定可信的宿主 TOML 路径。快照中的来源路径相对于工作区根目录。Windows 上的来源与工作区需要位于同一盘符下，跨盘路径会在序列化时报告错误。加载 JSON 时不会执行插件。
+
+| JSON 字段 | 保存的内容 |
+| --- | --- |
+| `pandoc` | 完整的标准 Pandoc 文档。同一次解析的结果与 [`typeast parse -o`](./cli#parse-output) 一致。ID、class、属性、行内格式和正文块都保留在这里。 |
+| `typeast` | 格式版本、入口、profile、选定的输入版本、待执行的渲染步骤、作用域声明和恢复 Python 参数类型所需的信息。 |
+
+交给 Pandoc 时只取 `pandoc`。用 Typeast 恢复时请保留两部分。每个 Div 按文档顺序对应一个作用域位置，没有声明参数的普通 Div 对应空值。重复插入同一文件也会分别记录。单独调整导出后节点的顺序可能破坏对应关系。直接执行 `json.dumps(doc)` 会丢失作用域信息。
+
+**恢复构建时的约定**
+
+- 在解析时设置 `profile`、`overrides`、`input` 和 `skip_hooks`。恢复渲染时可传 `progress`，写文件时还可指定 `output`。`publish` 接收源文件路径并执行完整生命周期。
+- INIT 重新打开输入，从宿主工作区加载扩展。RENDER 重建作用域索引，按保存的名称绑定 Hook。从 `pre-render` 开始，执行到 `post-render`。跳过 LOAD、源文件组合和 `post-parse`。
+- 要获得一致的渲染结果，请保持插件、选项、外部资源和工具版本一致。快照不打包图片、样式模板、插件代码或 Python 运行时对象。Git 输入固定到解析时的具体提交，`HEAD` 移动后也会重新打开原提交。普通工作区中的图片仍会从磁盘读取。DOCX 包内的时间戳可能变化。
+- 只恢复可信数据。解析结果可能包含私有参数和本地资源引用，宿主配置由接收方指定。对不支持的快照版本或无法用 JSON 无损表示的值，Typeast 会给出结构化诊断。仅有标准 Pandoc 文件无法恢复构建。
+
+参见[插件跨阶段数据传递原则](../guide/what-is-typeast#phase-data)与 [Hook 示例](../extending/lifecycle-and-hooks#phase-example)。
 
 ### 使用工作区配置解析入口 {#workspace-parse}
 

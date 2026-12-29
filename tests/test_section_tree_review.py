@@ -54,7 +54,7 @@ class SectionTreeReviewTests(unittest.TestCase):
 
     def test_planned_and_reported_indices_match_with_implicit_markdown(self):
         source = self.write('---\nclasses: [show]\n---\nLead\n\n::: {.leaf}\n\nChild\n\n:::\n\nTail')
-        (_, _, scopes), _ = self.engine._parse_document(source)
+        _, scopes = self.engine._parse_document(source)
         planned, = [frame.index for frame in scopes.frames.values()
                     if frame.matches('Div.leaf')]
         render_docx(source, engine=self.engine)

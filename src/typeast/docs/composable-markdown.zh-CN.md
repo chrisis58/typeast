@@ -71,6 +71,22 @@ for image in read_source(source, tree).select("Image"):
     print(image.path, image.node["c"][2][0])
 ```
 
+要再次渲染并跳过文稿组合和 `post-parse`，可以直接把 `ParsedDocument` 传给 `render_bytes(tree)`。跨进程使用时请保留 JSON 的两个部分。
+
+```python
+import json
+from typeast.workspace import ParsedDocument, parse, render_bytes
+
+doc = parse("manuscript/main.md")
+payload = doc.to_json()
+pandoc_tree = json.loads(payload)["pandoc"]
+
+restored = ParsedDocument.from_json(payload, config="pyproject.toml")
+data = render_bytes(restored)
+```
+
+`pandoc` 与 CLI 导出内容一致。`typeast` 保存来源、作用域、参数类型和待执行的渲染步骤。直接调用 `json.dumps(doc)` 会丢失这些信息。解析时确定构建选项，恢复时指定可信宿主配置，保持外部资源、工具和插件可用。新进程按名称重新绑定 Hook，从 `pre-render` 开始执行。插件通过可用 JSON 表示的 AST 字段、元数据或作用域参数传递后续所需的数据，实例状态仅供本次运行使用。
+
 用 `typeast inspect pipeline manuscript/main.md --explain "Div.example" --json` 预览 `post-parse` 后的匹配。`coverage.executed` 列出已完成的步骤，`coverage.planned` 列出仅做规划的步骤。同一规则键的优先级冲突（`rule_conflict`）和 Layout 写入范围重叠（`layout_conflict`）可能随 AST 变化而消失。预览把这两类冲突列在 `warnings` 中，仅有警告时命令成功。
 
 加上 `--final` 会执行 `pre-render`、Transform 和延迟回调，插件可能产生副作用。成功时可对照 `explain_post_parse` 与 `explain` 中最终 AST 上的 Write 和 Layout 候选。两种模式都不生成 DOCX，也不执行原生回调。失败时请逐项查看 `diagnostics`。Typeast 会汇总相互独立的错误，在依赖无效输入的步骤前停止。

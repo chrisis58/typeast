@@ -80,6 +80,12 @@ print(tree["blocks"])
 
 `RenderEngine.parse()` returns the tree before `post-parse`. For workspace defaults and local plugins use [`WorkspaceEngine.parse()`](../reference/python-api#workspace-parse). [`typeast.workspace.parse()`](../reference/python-api#parsed-tree) runs the entire PARSE phase and returns the live tree with source scopes. The CLI encodes this tree for Pandoc only when requested.
 
+### From PARSE to RENDER {#parse-to-render}
+
+The workspace hands [`ParsedDocument`](../reference/python-api#restore-parse) to RENDER. Its tree contains the finished `post-parse` edits. The document also carries the resolved entry, profile, input identity, native metadata, per-occurrence declarations and remaining render queues. The normal build reuses the live scope index without encoding JSON.
+
+When Python supplies a saved result, INIT loads the host configuration and extensions. RENDER works on a private copy. It rebuilds the index, checks source declarations, binds the pending hooks and follows the same `pre-render`, Transform, deferred callback, Writer, Write, Layout and `post-render` path. It skips LOAD, the parser and the completed hooks. See [cross-phase data](../guide/what-is-typeast#phase-data).
+
 ## Package architecture {#package-architecture}
 
 Choose the [public import path](../reference/python-api#public-imports) for your task. The package that implements a class can change without affecting your plugin.

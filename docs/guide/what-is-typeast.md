@@ -56,6 +56,14 @@ A build follows one path, `INIT → LOAD → PARSE → RENDER → PUBLISH`. The 
 
 Validate each result as soon as the required information is available. A failed phase stops the build. Keep optional previews such as `inspect pipeline` separate so a prediction about a later phase cannot block the current one.
 
+### Pass data explicitly between phases {#phase-data}
+
+A later phase must be able to start in a fresh process with the same inputs. Put the content and decisions it needs in the phase result. For example, a `post-parse` hook can write resolved labels into the AST. A Renderer can then use those labels without sharing a plugin instance with the hook.
+
+Keep cross-phase values JSON-compatible. Use Pandoc nodes and attributes for document structure, metadata for document fields and scoped parameters for local options. Rebuild indexes and bind callback names in the receiving workspace. Plugin instance fields, module globals, callback closures and Python object identities are unreliable across phases. Renderer rules can use `ctx.local` and `ctx.state` for work within a single RENDER run.
+
+Test [restoring a parsed document](../reference/python-api#restore-parse) with unchanged plugins, resources and tools. Compare content, formatting, sections and links. File creation times may differ.
+
 ### Give fast feedback {#fast-feedback}
 
 Run [`typeast parse`](../reference/cli#parse) after editing a chapter to catch broken composition links, invalid parameters and parser errors. It finishes `post-parse` and parameter checks without generating a DOCX. Keep those steps inexpensive. Renderer matches, native Word objects and pagination each need a later stage. A successful parse covers only the work completed so far.

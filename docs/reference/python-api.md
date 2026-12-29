@@ -11,6 +11,7 @@ Choose the import path by the work you want to do. Each package lists its public
 | [Call the same Pandoc as the engine](#pandoc) | `from typeast import pandoc` |
 | Use the built-in Markdown reader or compare DOCX files | `from typeast.builtins import parse_markdown, compare_docx` |
 | Load project settings or publish an entry | `from typeast.workspace import WorkspaceEngine, publish` |
+| [Save a parse result and resume rendering](#restore-parse) | `from typeast.workspace import ParsedDocument, parse, render_bytes` |
 
 Importing `typeast` provides the contracts without loading the default extensions, workspace or DOCX Writer. The [package architecture](../extending/architecture#package-architecture) explains how the caller selects an implementation.
 
@@ -46,7 +47,7 @@ final_plan = inspect_pipeline(source, final=True, explain="Div.keep-together")
 detail = inspect_extensions("renderer", name="write::keep-together", lang="zh-CN", config=config)
 
 # Render post-render DOCX bytes in memory (no files or build report written)
-docx_bytes = render_bytes(source)
+docx_bytes = render_bytes(tree)
 
 # Full publication with synchronous progress callback
 output_path = publish(
@@ -60,9 +61,9 @@ output_path = publish(
 `init_workspace(".")` creates a workspace in the current directory or in `output_dir` and returns its path. Document operations require a `source` such as `workspace_dir / "manuscript/main.md"`. Use `config` to select a TOML file. `inspect_extensions` queries the registry without a template.
 
 - **`init_workspace(project_slug=None, *, output_dir=".", starter=None, lang=None, no_input=None, overwrite=False)`** — initializes a workspace from the bundled Cookiecutter starter and returns its resolved `Path`. With `"."` it appends `[tool.typeast]` to an existing `pyproject.toml`, preserving prior settings. An existing Typeast table raises an error even with `overwrite=True`. Choose `"manuscript"` (default), `"plugin"` or `"combined"` for `starter`. A standalone plugin has no manuscript. Use `inspect_extensions` to check registration.
-- **`parse(source, *, config=None, progress=None, profile=None, overrides=None, input=None, skip_hooks=())`** returns the [in-memory AST](#parsed-tree) as a `dict` after `post-parse` and parameter validation. It stops before rule planning and writes no files.
-- **`render(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=(), output=None, progress=None)`** — runs through `post-render` and writes an intermediate DOCX to an unused path.
-- **`render_bytes(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=(), progress=None)`** — returns post-render DOCX `bytes` in memory without writing files or reports or resolving publication hooks.
+- **`parse(source, *, config=None, progress=None, profile=None, overrides=None, input=None, skip_hooks=())`** returns a [`ParsedDocument`](#restore-parse) after `post-parse` and parameter validation. It is a `dict` with the [live AST](#parsed-tree). Parsing stops before rule planning and writes no files.
+- **`render(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=(), output=None, progress=None)`** takes a source path or `ParsedDocument` and writes an intermediate DOCX after `post-render` to an unused path.
+- **`render_bytes(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=(), progress=None)`** accepts a source path or `ParsedDocument` and returns the post-render DOCX bytes without writing files, reports or resolving publication hooks.
 - **`publish(source, *, config=None, profile=None, overrides=None, input=None, skip_hooks=(), output=None, progress=None, ...)`** — runs the complete publication pipeline, writes the DOCX and `.build.json`, runs `post-publish` hooks, and returns the actual output `Path`.
 - `inspect_pipeline(source, *, explain=None, final=False, config=None, profile=None, overrides=None, output=None, input=None, skip_hooks=())` previews the tree after `post-parse` by default. With `final=True` it also runs `pre-render`, Transform and `defer`. Plugins can have side effects. `plan["transforms"]` counts actual calls. `plan["sections"]` lists the [`ctx.section.mark()` requests](/builtins/section) retained on the final tree. `plan["rules"]` plans Write and Layout. Supply `explain` to follow the same node between `plan["explain_post_parse"]` and `plan["explain"]`. See [inspection fields](./cli#inspect-final).
 - **`inspect_extensions(kind=None, *, name=None, config=None, builtins=False, lang="en")`** — queries registered extension metadata and packaged help. Use `inspect_extensions("renderer")["renderer"]` to list declarations across all three stages. When you pass `name`, see `detail["stage"]` for the stage. Pass a full identifier such as `name="write::keep-together"` or an unambiguous short name. The result always includes `detail["identifier"]` for a Renderer. See [lookup rules](./cli#renderer-identifiers).
@@ -138,6 +139,42 @@ for heading in view.select("Header"):
 - A `LoadedSource` or explicit `engine=`, `profile=` or `overrides=` selects a separate root configuration for a static query. See [source parameters](#source-parameters) for scoped lookups.
 
 Use [`typeast parse -o`](./cli#parse-output) when another tool needs a standard Pandoc document. It encodes document metadata as Pandoc `Meta*` values and omits Typeast controls and scope information. Direct `json.dumps(tree)` skips this conversion and loses in-memory associations.
+
+### Save a parse result and resume rendering {#restore-parse}
+
+To reuse work in the same process, pass `doc = parse(source)` directly to `render(doc)` or `render_bytes(doc)`. Each render gets a fresh copy, so transforms and deferred edits leave `doc` available for another run.
+
+To cross a process boundary, serialize the document explicitly. Run this example from the root of a generated workspace.
+
+```python
+import json
+from typeast.workspace import ParsedDocument, parse, render_bytes
+
+doc = parse("manuscript/main.md")
+payload = doc.to_json()
+pandoc_tree = json.loads(payload)["pandoc"]
+
+restored = ParsedDocument.from_json(payload, config="pyproject.toml")
+data = render_bytes(restored)
+```
+
+`doc.to_json()` returns a JSON string. Write it as UTF-8 when saving a file. `ParsedDocument.from_json(data, *, config="pyproject.toml")` accepts text or bytes. Pass the trusted host TOML path when the current directory or configuration name differs. Source paths in the snapshot are relative to the workspace root. On Windows, serialization reports an error if a source is on another drive. Loading the JSON runs no plugins.
+
+| JSON field | What it carries |
+| --- | --- |
+| `pandoc` | The complete standard document, identical to [`typeast parse -o`](./cli#parse-output) for the same parse. IDs, classes, attributes, inline markup and blocks stay here. |
+| `typeast` | The schema version, entry, profile, selected input, pending render steps, scoped declarations and information needed to recover typed Python fields. |
+
+Only the `pandoc` member goes to Pandoc. Keep both members together for Typeast. Each Div has a scope slot in document order, including a null slot for a transparent Div. Repeated insertions have distinct slots. Editing or reordering the exported blocks independently can invalidate this correspondence. `json.dumps(doc)` omits the scope data.
+
+**Resuming a build**
+
+- Set `profile`, `overrides`, `input` and `skip_hooks` when parsing. Pass only `progress` and, for file rendering, `output` when resuming. `publish` takes a source path and runs its full lifecycle.
+- INIT reopens the input and loads extensions from the host workspace. RENDER rebuilds scope indexes and binds the saved hook names. It starts with `pre-render` and finishes with `post-render`. LOAD, source composition and `post-parse` do not run again.
+- Keep the same plugins, options, resources and tool versions for equivalent results. A snapshot contains no images, style templates, plugin code or live Python objects. Git inputs reopen the resolved commit even if `HEAD` moves. Working files such as images remain live. DOCX package timestamps can vary.
+- Restore trusted data only. A result may contain private parameters and reference local resources. The receiver supplies the host configuration. Unsupported snapshot schemas or non-JSON values produce a structured diagnostic. A standard Pandoc file alone cannot resume a build.
+
+See [cross-phase plugin data](../guide/what-is-typeast#phase-data) and the [hook example](../extending/lifecycle-and-hooks#phase-example).
 
 ### Parse an entry with workspace settings {#workspace-parse}
 

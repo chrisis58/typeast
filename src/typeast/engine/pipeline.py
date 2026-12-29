@@ -16,7 +16,7 @@ from .extensions import HOOK_KINDS, Hook, hook_registration
 from .pandoc_io import nodes
 from .template import Template
 from .source_parameters import LoadedSource, ParameterLoader
-from .sources import SourceDiv, classes, source_name, take_source, with_source
+from .sources import ParsedTree, SourceDiv, classes, source_name, take_source, with_source
 from .scopes import Scopes
 from .rules import Registration, RuleIndex, TransformPass
 from .selectors import Cursor, select
@@ -128,6 +128,8 @@ _ParameterCheck: TypeAlias = Callable[[tuple[str, ...], dict[str, Any], Path], o
 class RenderPipeline:
     """Parse one document, resolve selectors and execute rules with build-local state."""
 
+    _tree_type = ParsedTree
+
     def __init__(self, *handlers: Callable[..., Any] | StyleSet, progress: Callable[[str], object] | None = None,
                  default_parser: str | None = None, parameter_loader: ParameterLoader | None = None) -> None:
         self.parameter_loader = parameter_loader if parameter_loader is not None else ParameterLoader()
@@ -178,8 +180,6 @@ class RenderPipeline:
         self._reference_dirs = {}
         self.effective_profile = None
         self._entry_build = {}
-        self._entry_params = {}
-        self._native_meta = None
         self._rule_overrides = set()
         self._style_rules = set()
         self._style_keys = set()
@@ -392,7 +392,7 @@ class RenderPipeline:
         try:
             if not child:
                 self.effective_profile = loaded.profile
-                self._entry_params = namespaces(template.params, template.path)
+                namespaces(template.params, template.path)
                 self._select_runtime(template, overrides)
             return self.resolve_template(template)
         except DiagnosticError as error:
@@ -471,14 +471,14 @@ class RenderPipeline:
     def _hook_meta(self, name, fields, path):
         return view(fields, 'hook', name, Scope(provided(fields, path)), entry=namespaces(fields, path))
 
-    def _scan(self, root, tree, *, resolve_resources=False, previous=None):
-        plan = Scopes(tree, self._source, self.effective_profile, previous=previous)
+    def _scan(self, tree, *, resolve_resources=False, previous=None):
+        plan = Scopes(tree, tree.source_path, tree.profile, previous=previous)
         if resolve_resources:
             for frame in plan.frames.values():
                 if frame.kind in ('Image', 'Link'):
                     target = frame.node['c'][2]
                     origin = self._reference_dirs.get(id(target), frame.path.parent)
-                    target[0] = relative_target(target[0], origin, root.path.parent)
+                    target[0] = relative_target(target[0], origin, tree.path.parent)
         return plan
 
     def _plan_rules(self, scopes, stages, *, ast_stage):
@@ -521,8 +521,8 @@ class RenderPipeline:
 
     @staticmethod
     def _declarations(parsed):
-        root, _, scopes = parsed
-        yield id(root), scopes.root.path, root.params
+        tree, scopes = parsed
+        yield id(tree), scopes.root.path, tree['meta']
         for source in scopes.sources:
             yield id(source), source.source_path, source.params
 
@@ -592,7 +592,7 @@ class RenderPipeline:
             raise DiagnosticError("invalid_template", str(exc), path=template.path,
                                   hint="Check the template and its configured preprocessing steps.") from exc
 
-    def _parse_input(self, template, parents=(), scope=None):
+    def _parse_input(self, template, parents=(), scope=None, *, entry=None):
         path = template.path.resolve()
         if path in parents:
             raise DiagnosticError.template_cycle((*parents, path))
@@ -601,13 +601,14 @@ class RenderPipeline:
               self.trace.parser(name, source=source_name(path, self._source.parent)) as run):
             options = namespaces(template.params, path)
             if not parents:
-                self._entry_params = options
+                entry = options
             scope = (scope or Scope()).child(provided(template.params, path))
-            meta = view(template.params, 'parser', name, scope, entry=self._entry_params,
+            meta = view(template.params, 'parser', name, scope, entry=entry,
                         local=options if parents else None)
 
             def parse_child(child, providers):
-                return self._parse_input(child, (*parents, path), scope.child(*providers))
+                parsed, _ = self._parse_input(child, (*parents, path), scope.child(*providers), entry=entry)
+                return parsed
 
             ctx = ParserContext(template, self.effective_profile, self._load_input, parse_child,
                                 self._reference_dirs, _source_path=None if parents else self._source,
@@ -621,9 +622,7 @@ class RenderPipeline:
             self._check_entry_config(template.params, path, 'parser', name, child=bool(parents))
             validate_document(tree, native=True)
             retained = merge_parser_meta(template.params, tree['meta'])
-            if not parents and retained:
-                self._native_meta = {'t': 'MetaMap', 'c': retained}
-            return tree
+            return tree, retained
 
     def _queue_steps(self, stage, queue):
         """Resolve names without consuming a live queue or recording an inspection plan."""
@@ -635,34 +634,44 @@ class RenderPipeline:
         return [(step.name, step.callback) for step in self._bind_hooks(stage, queue)]
 
     def _apply_ast_steps(self, stage, steps, parsed):
-        root, tree, plan = parsed
+        tree, plan = parsed
         context_type = {'post-parse': PostParseContext, 'pre-render': PreRenderContext}[stage]
         for name, prepare in steps:
-            with extension_boundary(stage, name, root.path), self.trace.run(stage, name) as run:
-                meta = self._hook_meta(name, tree['meta'], root.path)
-                ctx = context_type(tree, root.path.parent, tuple(plan.sources), meta=meta, log=run.log, report=run.report,
+            with extension_boundary(stage, name, tree.path), self.trace.run(stage, name) as run:
+                meta = self._hook_meta(name, tree['meta'], tree.path)
+                ctx = context_type(tree, tree.path.parent, tuple(plan.sources), meta=meta, log=run.log, report=run.report,
                                    _progress=self._progress)
                 if prepare(ctx) is not None or ctx.ast is not tree:
                     raise DiagnosticError('invalid_ast', 'AST hooks must edit ctx.ast in place and return None',
                                           field='ast', hint='Edit ctx.ast["blocks"] or ctx.ast["meta"] directly.')
                 validate_document(tree)
-                self._check_entry_config(tree['meta'], root.path, stage, name)
-                root.params = tree['meta']
-                # Rebuild inside this hook's trace. The next consumer can use
-                # this plan until another callback has had access to the AST.
-                plan = self._scan(root, tree)
-        return root, tree, plan
+                self._check_entry_config(tree['meta'], tree.path, stage, name)
+                # Rescan here so the next callback sees updated source boundaries.
+                plan = self._scan(tree)
+        return tree, plan
 
-    def _prepare_render(self, parsed, steps):
-        if steps:
-            # A pre-render hook may replace a source or edit nested values in place.
-            # Do not call parameter checks twice for an unchanged occurrence.
+    def _prepare_render(self, tree: ParsedTree, scopes: Scopes | None = None):
+        """Bind the saved declarations to this run. Never rerun source or post-parse hooks."""
+        if scopes is None:
+            self._source = tree.source_path
+            self.effective_profile = tree.profile
+            self._entry_build = deepcopy(build_metadata(tree['meta'], tree.path))
+            self._check_entry_config(tree['meta'], tree.path, 'render', 'document')
+            scopes = self._scan(tree)
+            self._validate_declarations((tree, scopes))
+        parsed = tree, scopes
+        if tree.pre_render:
+            try:
+                steps = self._queue_steps('pre-render', list(tree.pre_render))
+            except DiagnosticError as error:
+                raise error.at(tree.path)
+            # Check only declarations changed by pre-render.
             previous = {key: (path, deepcopy(params)) for key, path, params in self._declarations(parsed)}
             parsed = self._apply_ast_steps('pre-render', steps, parsed)
         self.trace.ast_steps.append('pre-render')
-        if steps:
+        if tree.pre_render:
             self._validate_declarations(parsed, previous)
-        self._plan_rules(parsed[2], ('transform',), ast_stage='pre-render')
+        self._plan_rules(parsed[1], ('transform',), ast_stage='pre-render')
         return parsed
 
     def _load_entry(self, target, *, overrides=None, profile=None):
@@ -680,49 +689,53 @@ class RenderPipeline:
 
     def _parse_loaded_template(self, root, queues):
         """Complete PARSE without selecting rules against an intermediate tree."""
-        parsed = self._parse_source(root, queues['pre-parse'])
-        root = parsed[0]
-        build = build_metadata(root.params, root.path)
+        tree, scopes = self._parse_source(root, queues['pre-parse'], pre_render=queues['pre-render'])
+        build = build_metadata(tree['meta'], tree.path)
         build.pop('post-parse', None)
         build.pop('pre-render', None)
         if not build:
-            root.params.pop('build', None)
+            tree['meta'].pop('build', None)
         self._entry_build = deepcopy(build)
-        parsed = self._apply_ast_steps('post-parse', queues['post-parse'], parsed)
+        parsed = self._apply_ast_steps('post-parse', queues['post-parse'], (tree, scopes))
         self.trace.ast_steps.append('post-parse')
         self._validate_declarations(parsed)
-        return parsed, queues['pre-render']
+        return parsed
 
-    def _parse_source(self, root, steps=None):
+    def _parse_source(self, root, steps=None, *, pre_render=()):
         """Run the entry source hooks and parser. Only the parser assembles children."""
         root = self._prepare_source(root, steps)
         self.trace.ast_steps.append('pre-parse')
         self._source = take_source(root.params, root.path)
-        tree = self._parse_input(root)
+        raw, retained = self._parse_input(root)
+        native = {'t': 'MetaMap', 'c': retained} if retained else None
+        tree = self._tree_type(raw, path=root.path, source_path=self._source, profile=self.effective_profile,
+                               parser=root.parser, native_meta=native,
+                               pre_render=tuple(name for name, _ in pre_render),
+                               rule_overrides=frozenset(self._rule_overrides))
         tree['meta'] = root.params
         if names := classes(root.params, root.path):
             attr = ['', names, []]
             tree['blocks'] = [dict(t='Div', c=[attr, tree['blocks']])]
-        plan = self._scan(root, tree, resolve_resources=True)
+        plan = self._scan(tree, resolve_resources=True)
         self._reference_dirs.clear()
         self.trace.ast_steps.append('parse')
-        return root, tree, plan
+        return tree, plan
 
     def parse(self, target: str | Path, *, source_base: str | Path | None = None,
               overrides: Mapping | None = None, profile: str | ProfileSelector | None = None) -> dict[str, Any]:
         """Return Pandoc JSON after source hooks and parsing, before AST hooks and rendering."""
         entry = self._load_entry(target, overrides=overrides, profile=profile)
-        root, tree, _ = self._parse_source(entry)
+        tree, _ = self._parse_source(entry)
         base = Path(source_base).resolve() if source_base else Path(target).resolve().parent
-        meta = with_source(tree['meta'], source_name(self._source, base))
-        tree['meta'] = to_meta(meta, native=self._native_meta)['c']
-        return tree
+        meta = with_source(tree['meta'], source_name(tree.source_path, base))
+        tree['meta'] = to_meta(meta, native=tree.native_meta)['c']
+        return dict(tree)
 
     def render(self, target: str | Path, *, overrides: Mapping | None = None,
                profile: str | ProfileSelector | None = None) -> dict[str, Any]:
         """Return the transformed Pandoc document without invoking any DOCX callbacks."""
-        parsed, steps = self._parse_document(target, overrides=overrides, profile=profile)
-        return self._render_ast(self._prepare_render(parsed, steps))
+        tree, scopes = self._parse_document(target, overrides=overrides, profile=profile)
+        return dict(self._render_ast(self._prepare_render(tree, scopes)))
 
     def _render_metadata(self, tree):
         self._style_defaults(tree)
@@ -735,23 +748,23 @@ class RenderPipeline:
     check_images = staticmethod(_check_images)
 
     def _render_ast(self, parsed):
-        root, tree, scopes = parsed
-        _resolve_images(tree['blocks'], root.path.parent)
+        tree, scopes = parsed
+        _resolve_images(tree['blocks'], tree.path.parent)
         self._style_defaults(tree, apply=False)
         TransformPass(self).run()
         validate_document(tree)
         _check_images(tree['blocks'])
-        self._check_entry_config(tree['meta'], root.path, 'transform', 'document')
-        final = self._scan(root, tree, previous=scopes)
+        self._check_entry_config(tree['meta'], tree.path, 'transform', 'document')
+        final = self._scan(tree, previous=scopes)
         self._plan_rules(final, ('write', 'layout'), ast_stage='final')
         self._finalize_layout_plan(final)
         active = {(r.declaration.stage, r.declaration.name) for r in self.rules if r.identifier in self._style_rules}
-        for kind, name in sorted(self._rule_overrides - active):
+        for kind, name in sorted(tree.rule_overrides - active):
             extension_logger(self.notify, progress=self._progress).warning(
                 'Unused override: params.%s.%s has no match in this document', kind, name)
         meta = self._render_metadata(tree).copy()
         meta.pop('provide', None)
         meta.pop('params', None)
         meta.pop('classes', None)
-        tree['meta'] = to_meta(meta, native=self._native_meta)['c']
+        tree['meta'] = to_meta(meta, native=tree.native_meta)['c']
         return tree

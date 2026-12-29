@@ -114,4 +114,4 @@ def git_input(original, revision):
     identity = commit(repository, revision)
     with snapshot(repository, identity) as folder:
         root = folder / original.root.relative_to(repository)
-        yield original.relocate(root, provider='git', identity=identity)
+        yield original.relocate(root, provider='git', identity=identity, selector=identity)

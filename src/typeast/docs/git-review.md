@@ -47,6 +47,8 @@ annotated, counts = compare_docx(baseline, target)
 print(counts["changed_paragraphs"])
 ```
 
+In Python, `doc = parse("layout.md", input="git:HEAD")` records the resolved commit. `render_bytes(doc)` and `render_bytes(ParsedDocument.from_json(doc.to_json()))` reopen that commit for images and other files even if `HEAD` moves. Import all three names from `typeast.workspace`. The commit and current host plugins must remain available. Only publication runs `git-review`.
+
 ## Identify the failing revision
 
 When a comparison fails, look for `baseline` in the terminal. The hook sets `input.role` to `baseline` for failures opening or rendering the comparison revision. An error in the selected target has no such label. The stage and extension still identify the failing operation, such as `parser` and `composable-markdown`.

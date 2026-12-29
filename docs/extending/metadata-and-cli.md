@@ -135,6 +135,8 @@ def measure_edition(ctx):
 # engine.register(edition, measure_edition)
 ```
 
+[Restoring a parsed document](../reference/python-api#restore-parse) reopens the provider using the original selector. When a name can move, pass a pinned `selector=` to `original.relocate(...)`. For example, Git resolves `HEAD` to a commit and supplies that commit as both `identity` and `selector`. The workspace checks the returned identity before rendering and raises `input_mismatch` if it changed. Selectors and identities may be saved in JSON. Use stable, non-secret identifiers.
+
 Key guarantees:
 
 - The relocated tree supplies content, config, and plugin options, while plugin code and publication paths always resolve against the trusted host workspace (`ctx.input.original`).

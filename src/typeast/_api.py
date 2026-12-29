@@ -8,7 +8,7 @@ from .engine.diagnostics import DiagnosticError
 from .engine.metadata import ProfileSelector
 from .engine.pipeline import RenderPipeline
 from .engine.source_parameters import LoadedSource, ParameterLoader, SourceView
-from .engine.sources import SourceMeta
+from .engine.sources import ParsedTree
 from .engine.styles import StyleSet
 from .engine.template import Template
 
@@ -85,11 +85,10 @@ def read_source(source: str | Path | Template | LoadedSource, tree: dict | None 
     resolved root scope unless explicit loading options are supplied.
     Treat the tree as read-only while using the view.
     """
-    meta = tree.get('meta') if isinstance(tree, dict) else None
-    if (isinstance(meta, SourceMeta) and isinstance(source, (str, Path))
+    if (isinstance(tree, ParsedTree) and isinstance(source, (str, Path))
             and engine is None and profile is None and overrides is None
-            and Path(source).resolve() == meta.entry):
-        return SourceView._from_tree(tree, meta.source_path, meta, meta.profile)
+            and Path(source).resolve() == tree.entry):
+        return SourceView._from_tree(tree, tree.source_path, tree['meta'], tree.profile)
     if isinstance(source, LoadedSource):
         if engine is not None or profile is not None or overrides is not None:
             raise DiagnosticError('invalid_source', 'A LoadedSource already has resolved parameters.',
@@ -110,6 +109,6 @@ def render_docx(source: str | Path, *, engine: RenderPipeline | None = None, out
     source = Path(source).resolve()
     if engine is None:
         engine = RenderEngine()
-    parsed, steps = engine._parse_document(source, overrides=overrides, profile=profile)
-    data = _render_docx_from_ast(engine._prepare_render(parsed, steps), engine=engine, output_dir=output_dir)
+    tree, scopes = engine._parse_document(source, overrides=overrides, profile=profile)
+    data = _render_docx_from_ast(engine._prepare_render(tree, scopes), engine=engine, output_dir=output_dir)
     return validate_docx(data, path=source)

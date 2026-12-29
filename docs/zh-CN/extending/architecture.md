@@ -80,6 +80,12 @@ print(tree["blocks"])
 
 `RenderEngine.parse()` 返回 `post-parse` 之前的树。需要工作区默认配置和本地插件时，使用 [`WorkspaceEngine.parse()`](../reference/python-api#workspace-parse)。[`typeast.workspace.parse()`](../reference/python-api#parsed-tree) 执行完整的 PARSE 阶段，返回带来源和作用域的内存 AST。CLI 仅在请求导出时将其编码为 Pandoc JSON。
 
+### 从 PARSE 到 RENDER {#parse-to-render}
+
+工作区将 [`ParsedDocument`](../reference/python-api#restore-parse) 交给 RENDER。树中已经包含 `post-parse` 的修改，同时保留入口、已选 profile、输入版本、原生元数据、每次插入的作用域声明和待执行的渲染队列。正常构建直接复用当前作用域索引，无需编码 JSON。
+
+Python 传入保存过的解析结果时，INIT 加载宿主工作区的配置和扩展。RENDER 在独立副本上重建索引、校验来源声明、绑定待执行的 Hook，随后沿用同一条 `pre-render`、Transform、延迟回调、Writer、Write、Layout 和 `post-render` 执行路径。跳过 LOAD、Parser 和已经完成的 Hook。详见[跨阶段数据传递原则](../guide/what-is-typeast#phase-data)。
+
 ## 子包分层 {#package-architecture}
 
 按任务选择[公开导入路径](../reference/python-api#public-imports)。插件使用公开路径后，无需跟随内部实现位置的调整而修改导入。

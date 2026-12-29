@@ -72,7 +72,7 @@ Python 装饰器使用下划线（`@hook.pre_parse`），YAML `build` 队列使�
 
 Typeast 在加载阶段确定 profile、输出路径和 Hook 队列。`pre-parse` 可以返回新的 `Template` 并设置 `Template.parser`。加载后再修改构建计划、profile 或 include 会触发 `frozen_entry_config`。
 
-### 在 AST Hook 中处理来源元数据
+### 在 AST Hook 中处理来源元数据 {#phase-example}
 
 用 `ctx.select("Div.note")` 查询整棵树。在 `post-parse` 或 `pre-render` 中，`ctx.sources` 可以访问每次引入文稿的来源数据。
 
@@ -89,6 +89,22 @@ def trim_labels(ctx: PostParseContext) -> None:
 ```
 
 来源节点是带有 `source_path` 和 `params` 的 Div。保留原节点即可保留来源关联。入口元数据通过 `ctx.ast["meta"]` 编辑。
+
+要把 `post-parse` 的计算结果传给 `pre-render`，可以将能用 JSON 表示的值写进文档。下面的例子统计组合后的图片数量，即使 RENDER 在另一个进程中启动也能读取它。
+
+```python
+from typeast import hook
+
+@hook.post_parse("count-figures")
+def count_figures(ctx):
+    ctx.ast["meta"]["figure_count"] = len(ctx.select("Figure"))
+
+@hook.pre_render("report-figures")
+def report_figures(ctx):
+    ctx.log.info("Figures: %s", ctx.meta["figure_count"])
+```
+
+注册两个函数，分别加入对应阶段的队列。`ctx.report` 用于记录构建报告。普通文档元数据也会交给 Pandoc，请只放适合共享的字段。详见[跨阶段数据传递原则](../guide/what-is-typeast#phase-data)。
 
 ### 扩展执行边界校验 {#ast-validation}
 
