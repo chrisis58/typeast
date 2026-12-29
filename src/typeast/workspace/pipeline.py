@@ -17,8 +17,8 @@ from time import perf_counter
 from typeast.engine.diagnostics import DiagnosticError, extension_boundary
 from typeast.engine.docx_validation import validate_docx
 from typeast.engine.execution import emit_progress
-from typeast.engine import (PostPublishContext, PostPublishResult, PostRenderContext, PrePublishContext,
-                            RenderEngine, pandoc_executable)
+from typeast.engine import (ParameterLoader, PostPublishContext, PostPublishResult, PostRenderContext,
+                            PrePublishContext, RenderEngine, pandoc_executable)
 from typeast.engine.docx_writer import _render_docx_from_ast, rebase_docx_links
 from typeast.engine.options import OptionValues
 from typeast.builtins import WORKSPACE_EXTENSIONS
@@ -26,7 +26,7 @@ from .inputs import InputProgress, describe_input_error, input_diagnostic, input
 from .locking import publish_lock, writing_outputs
 from .config import (
     PROJECT_FILE, WorkspaceConfig, build_options, default_output_path, load_callable,
-    load_config, local_namespace, merge_entry_defaults, plugin_packages, queue_names, resolve_source, resolve_workspace,
+    load_config, local_namespace, plugin_packages, queue_names, resolve_source, resolve_workspace,
 )
 
 
@@ -41,7 +41,6 @@ def configure_pandoc():
 
 class WorkspaceEngine(RenderEngine):
     def __init__(self, root, entry, config=None, *, progress=None, config_path=None, plugin_root=None):
-        super().__init__(progress=progress)
         self.root = Path(root).resolve()
         self.entry = Path(entry).resolve() if entry is not None else None
         if config is None:
@@ -49,6 +48,10 @@ class WorkspaceEngine(RenderEngine):
             config = load_config(self.root, config_path)
         self.config_path = config_path
         self.config = config
+        packages = {}
+        defaults = self.root / config['defaults'] if self.entry and config.get('defaults') else None
+        loader = ParameterLoader(defaults=defaults, entry=self.entry, packages=packages)
+        super().__init__(progress=progress, parameter_loader=loader)
         self.output_subdir = None
         self.output_filename = None
         self.output_read_only = True
@@ -86,8 +89,8 @@ class WorkspaceEngine(RenderEngine):
             for name, module in plugin_packages(spec, namespace):
                 # Two local roots may expose the same name. Only an include using
                 # that name is ambiguous, not the existing plugin registrations.
-                if self._include_packages.setdefault(name, module) is not module:
-                    self._include_packages[name] = None
+                if packages.setdefault(name, module) is not module:
+                    packages[name] = None
             with extension_boundary('plugin', spec, self.config_path):
                 try:
                     plugin = factory(self.root, declaration.get('options', {}))
@@ -121,18 +124,8 @@ class WorkspaceEngine(RenderEngine):
             error.at(where)
             raise
 
-    def _parameter_loader(self):
-        return replace(super()._parameter_loader(), defaults=self._entry_defaults)
-
-    def _entry_defaults(self, template):
-        if template.path != self.entry:
-            return template.params
-        params = merge_entry_defaults(template.params, self.root, self.config, packages=self._include_packages)
-        # Only an entry or its selected profile chooses the parser.
-        return {k: v for k, v in params.items() if k != 'parser'}
-
-    def _load(self, path, *, child=False, overrides=None, profile=None):
-        template = super()._load(path, child=child, overrides=overrides, profile=profile)
+    def _load(self, source, *, child=False, overrides=None, profile=None):
+        template = super()._load(source, child=child, overrides=overrides, profile=profile)
         if child:
             # Local build queues are already stripped. Still diagnose retired
             # top-level options without applying anything to the entry.

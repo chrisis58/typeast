@@ -145,6 +145,8 @@ Typeast 从模板目录向上查找最近的含 `[tool.typeast]` 的 `pyproject.
 只有**当前入口**的有效 `build` 配置决定 Hook 队列、输出路径与只读属性。子章节被组合时忽略自身的 `build`，仅在单独作为入口构建时生效。
 :::
 
+自定义工作区可以通过 [`ParameterLoader`](../reference/python-api#source-parameters) 复用这套合并规则。`source.declared` 保留作者直接写下的字段，`source.params` 提供生效值。批量检查时可明确指定应用默认配置的入口，无需启动 Pandoc。
+
 ## YAML `include` 与插件预设 {#package-presets}
 
 在入口 frontmatter 或 YAML 顶层使用 `include` 跨文件、跨项目复用配置（支持 `.yml` 和 `.yaml`）：

@@ -1,17 +1,18 @@
 """Entry and lexical parameter resolution shared by readers and builds."""
-from collections.abc import Callable
+from collections.abc import Mapping
 from contextlib import contextmanager
 from copy import deepcopy
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from .diagnostics import DiagnosticError
-from .template import Template
-from .metadata import ProfileSelector, local_parameters, resolve_profile
+from .metadata import (ProfileSelector, local_parameters, merge_metadata, parse_yaml_metadata,
+                       resolve_metadata_includes, resolve_profile)
 from .parameters import Metadata, namespaces, view
 from .providers import Scope, overlay, provided
 from .selectors import Cursor, child_slots
 from .sources import LocalDiv, SourceDiv, classes, div_parameters, has_parameters, take_source
+from .template import Template, pop_parser
 from .validation import validate_document
 
 
@@ -27,58 +28,86 @@ def _source_errors(path):
                               str(error), path=path, hint='Check the template path, frontmatter and includes.') from error
 
 
-@dataclass(frozen=True)
-class ParameterLoader:
-    """Configuration only. A load never selects extensions or changes a running build."""
-    packages: dict | None = None
-    profile: str | ProfileSelector | None = None
-    defaults: Callable[[Template], dict] | None = None
+@dataclass(frozen=True, slots=True)
+class LoadedSource:
+    """A source after parameter resolution, before any parser or hook has run."""
+    path: Path
+    body: str
+    declared: dict
+    params: dict
+    profile: str | None
+    parser: str | None
+    identifier: str | None = None
 
-    def load(self, source, *, profile=None, overrides=None, child=False):
-        """Load an entry or apply its already selected profile to a child source."""
+    def _as_template(self):
+        # The pipeline consumes queues and allows callbacks to edit their template.
+        return Template(self.path, deepcopy(self.params), self.body, self.parser, self.identifier,
+                        _declared=self.declared)
+
+
+@dataclass(frozen=True, kw_only=True)
+class ParameterLoader:
+    """Resolve parameters without loading a pipeline, executing plugins or parsing the body.
+
+    Defaults apply to every independent entry unless `entry` restricts them to one path.
+    Only explicitly enabled packages can supply plugin presets.
+    """
+    defaults: str | Path | Mapping | None = None
+    entry: str | Path | None = None
+    packages: Mapping | None = None
+    profile: str | ProfileSelector | None = None
+
+    def __post_init__(self):
+        if self.entry is not None:
+            object.__setattr__(self, 'entry', Path(self.entry).resolve())
+        if self.defaults is not None and not isinstance(self.defaults, Mapping):
+            object.__setattr__(self, 'defaults', Path(self.defaults).resolve())
+
+    def load(self, source: str | Path | Template, *, profile: str | ProfileSelector | None = None,
+             overrides: Mapping | None = None) -> LoadedSource:
+        """Load one independent entry, selecting a profile before applying runtime values."""
+        requested = self.profile if profile is None else profile
+        return self._load(source, profile=requested, overrides=overrides, child=False)
+
+    def load_child(self, source: str | Path | Template, *, profile: str | None = None) -> LoadedSource:
+        """Apply the entry's selected profile locally, without defaults or build queues."""
+        return self._load(source, profile=profile, overrides=None, child=True)
+
+    def _with_defaults(self, params, path):
+        if self.defaults is None or (self.entry is not None and path != self.entry):
+            return params
+        if isinstance(self.defaults, Path):
+            owner = self.defaults
+            defaults = parse_yaml_metadata(owner)
+        else:
+            owner, defaults = path, self.defaults
+        defaults = resolve_metadata_includes(defaults, owner, packages=self.packages)
+        # Only the source, its selected profile or a runtime override chooses the parser.
+        defaults.pop('parser', None)
+        return merge_metadata(defaults, params)
+
+    def _load(self, source, *, profile, overrides, child):
         path = Path(source.path if isinstance(source, Template) else source).resolve()
         with _source_errors(path):
-            template = (replace(source, path=path) if isinstance(source, Template)
+            template = (source._snapshot(path, self.packages) if isinstance(source, Template)
                         else Template.load(path, packages=self.packages))
             if child:
+                if profile is not None and (not isinstance(profile, str) or not profile.strip()):
+                    raise DiagnosticError('invalid_profile', 'Pass the selected entry profile name or None.',
+                                          path=path, field='profiles')
                 selected = profile
-                template.params = local_parameters(template.params, selected, path)
+                params = local_parameters(template.params, selected, path)
             else:
-                params = self.defaults(template) if self.defaults else template.params
-                template.params, selected = resolve_profile(
-                    params, path, self.profile if profile is None else profile,
-                    overrides=overrides, packages=self.packages)
-            if 'parser' in template.params:
-                template.parser = template.params.pop('parser')
-                if not isinstance(template.parser, str) or not template.parser.strip():
-                    raise DiagnosticError('invalid_parser', 'parser must be a nonempty name', field='parser', path=path)
-            classes(template.params, path)
-            namespaces(template.params, path)
+                values = self._with_defaults(template.params, path)
+                params, selected = resolve_profile(values, path, profile, overrides=overrides, packages=self.packages)
+            parser = pop_parser(params, path, template.parser)
+            classes(params, path)
+            namespaces(params, path)
             try:
-                provided(template.params, path)
+                provided(params, path)
             except ValueError as error:
                 raise DiagnosticError('invalid_params', str(error), path=path, field='provide') from error
-            return template, selected
-
-    def read(self, source, tree, *, read_body, profile, overrides):
-        """Collect declarations using a caller-supplied body reader only if needed."""
-        template, selected = self.load(source, profile=profile, overrides=overrides)
-        with _source_errors(template.path):
-            origin = take_source(template.params, template.path)
-            if tree is None:
-                tree = read_body(template.body, template.path.parent)
-            validate_document(tree)
-            root = Fields.entry(origin, template.params)
-            scopes = {id(tree): root}
-
-            def collect(node, fields):
-                key = id(node)
-                if key in scopes:
-                    raise DiagnosticError.ambiguous_node(fields.path)
-                scopes[key] = fields
-
-            walk_parameters(tree['blocks'], root, selected, declare=collect)
-            return SourceView(tree, scopes)
+            return LoadedSource(path, template.body, template._declared, params, selected, parser, template.identifier)
 
 
 @dataclass(eq=False)
@@ -158,6 +187,26 @@ class SourceView:
     """One unmodified Pandoc tree. Only the root and declaring Divs retain fields."""
     tree: dict
     _scopes: dict[int, Fields] = field(repr=False)
+
+    @classmethod
+    def _read(cls, source: LoadedSource, tree, read_body):
+        with _source_errors(source.path):
+            params = deepcopy(source.params)
+            origin = take_source(params, source.path)
+            if tree is None:
+                tree = read_body(source.body, source.path.parent)
+            validate_document(tree)
+            root = Fields.entry(origin, params)
+            scopes = {id(tree): root}
+
+            def collect(node, fields):
+                key = id(node)
+                if key in scopes:
+                    raise DiagnosticError.ambiguous_node(fields.path)
+                scopes[key] = fields
+
+            walk_parameters(tree['blocks'], root, source.profile, declare=collect)
+            return cls(tree, scopes)
 
     @property
     def parameters(self) -> tuple[tuple[Path, dict], ...]:

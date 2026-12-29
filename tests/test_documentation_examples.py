@@ -31,6 +31,21 @@ def run_demo(root, script):
 
 @unittest.skipUnless((DOCS / 'extending').is_dir(), 'Site source is outside the source distribution')
 class DocumentationTests(unittest.TestCase):
+    def test_source_loading_and_query_examples_share_the_same_starter(self):
+        for lang in ('', 'zh-CN'):
+            with self.subTest(lang=lang), TemporaryDirectory() as temp:
+                root = init_workspace('.', output_dir=temp, lang=lang or 'en')
+                page = (DOCS / lang / 'reference/python-api.md').read_text(encoding='utf8')
+                section = page.split('{#source-parameters}')[1].split('{#pipeline-defaults}')[0]
+                load, query = snippets(section, 'python')
+                result = subprocess.check_output(
+                    [sys.executable, '-I', '-c', load + '\n' + query], cwd=root, text=True, timeout=30)
+                self.assertIn('False Preview', page)
+                first, overview, next_steps = result.splitlines()
+                self.assertEqual(first, 'False Preview')
+                self.assertIn('chapters/overview.md', overview)
+                self.assertIn('chapters/next-steps.md', next_steps)
+
     def test_reading_card(self):
         for lang, title, label, name in [('', 'Book club', 'This week', 'Dune'), ('zh-CN', '读书会', '本周共读', '沙丘')]:
             with self.subTest(lang=lang), TemporaryDirectory() as temp:

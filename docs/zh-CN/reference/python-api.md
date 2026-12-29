@@ -138,21 +138,55 @@ with output.open("xb") as stream:
 
 工作区插件在 [`pyproject.toml`](../guide/workspace-and-config#local-plugins) 中声明。单独使用 Python 引擎时，可将装饰后的函数传给构造函数或调用 `engine.register(...)`。
 
-- `RenderEngine(*handlers, progress=None)` 先加载内置解析器、规则和渲染阶段的 Hook，再注册传入的回调。
-- `RenderPipeline(*handlers, default_parser=None, progress=None)` 从空注册表开始。两者都可从 `typeast` 导入。
+- `RenderEngine(*handlers, progress=None, parameter_loader=None)` 先加载内置解析器、规则和渲染阶段的 Hook，再注册传入的回调。
+- `RenderPipeline(*handlers, default_parser=None, progress=None, parameter_loader=None)` 从空注册表开始。两者都可从 `typeast` 导入。
 - **`render_docx(source, *, engine=None, output_dir=None, overrides=None, profile=None)`** — 返回 DOCX 字节，并将本地附件链接重算为相对 `output_dir`（默认入口所在目录）。
 - `engine.trace` 包含 `.parsers`、`.hooks`、`.rules` 和 `.layouts`。规则按执行顺序记录，布局记录覆盖的物理节。
 - **`engine.active_style_sets`** — 样式解析后实际激活的样式集名称集合。
 - `engine.parse(source)` 返回执行 AST Hook 前的组合 AST。`engine.render(source)` 返回执行 Transform 后的 AST。调用 `render_docx(...)` 时才执行原生 Write 和 Layout 回调。
 
+### 不解析正文，单独加载参数 {#source-parameters}
+
+检查配置时，直接使用 `ParameterLoader`。它读取源文件并解析 YAML，无需启动 Pandoc、加载工作区插件或执行构建回调。以下示例可在默认的 `manuscript` 工作区中运行。
+
+```python
+from typeast import ParameterLoader, RenderEngine
+
+loader = ParameterLoader(defaults="manuscript/defaults.yml")
+source = loader.load("manuscript/main.md", overrides={"title": "Preview"})
+print("title" in source.declared, source.params["title"])
+
+child = loader.load_child("manuscript/chapters/overview.md", profile=source.profile)
+engine = RenderEngine(parameter_loader=loader)
+```
+
+示例输出 `False Preview`。检查器可以限制作者在源文件内直接声明某个字段，同时允许共享默认配置提供该字段。`LoadedSource` 将两类值分开保存。
+
+| 属性 | 含义 |
+| --- | --- |
+| `declared` | 文件直接声明的 YAML 映射，保留显式写下的 `include`、`parser` 和 `profiles`，不含被引用文件的内容或运行时参数。无文件头时为 `{}`。 |
+| `params` | 按[配置优先级](../guide/workspace-and-config#配置合并优先级)合并后的有效字段。引用、profile 定义、`build.profile` 和解析器选择已处理。后续 Parser 仍可补充缺失的内容字段。 |
+| `path`、`body` | 实际文件的绝对路径和移除文件头后的正文。查询 AST 时，局部 `typeast.context.source` 可改变作用域的来源路径。 |
+| `profile`、`parser` | 选中的 profile 和显式指定的解析器。两者均可为 `None`。管线在构建时选择默认解析器并检查注册情况。 |
+| `identifier` | 在内存中构造 `Template` 时可指定的标识。 |
+
+`RenderEngine`、`RenderPipeline` 和自定义工作区可共用 `ParameterLoader(*, defaults=None, entry=None, packages=None, profile=None)`。通过 `engine.parameter_loader` 访问当前加载器。内置工作区会提供默认配置路径、所选入口及已启用的插件包。
+
+- `load(path_or_template, *, profile=None, overrides=None)` 将文件作为独立入口。调用时指定的 profile 优先于加载器设置，均可传名称或选择函数。两者均未指定时使用 `build.profile`。选定 profile 后再应用覆盖参数。
+- `defaults` 接收 YAML 路径或映射。文件内的相对引用以该文件所在目录为准，映射内的引用以入口目录为准。默认配置顶层的 `parser` 不参与解析器选择，选中的 profile 可以指定解析器。
+- 批量检查时，`ParameterLoader()` 只读取每份文件自身的配置。提供 `defaults` 后，所有独立入口都应用默认值。传入 `entry` 可将默认值限定到指定文件，无需根据文件顺序推断入口。
+- `load_child(path_or_template, profile=source.profile)` 只应用匹配的局部 profile，忽略入口默认配置和子模板的构建队列。传入已选名称或 `None`，后者使用基础值。子模板不会再次调用选择函数。
+- `packages` 将已启用的包名映射到 Python 模块，供[包内 YAML 预设](../guide/workspace-and-config#package-presets)使用。内置 `typeast` 包始终可用。
+- `Template.load(path)` 读取文件头并展开引用。将该模板传给 `load` 即可应用默认值、profile 和覆盖参数，无需重读源文件。对于在内存中构造的 `Template`，输入字段及显式指定的解析器构成直接声明。
+
 ### 查找节点及其来源文件 {#read-source}
 
-检查图片、链接等节点时，用 `read_source(source, tree=None, *, engine=None, profile=None, overrides=None)` 同时读取 AST 和作用域。该函数一次解析[源文件参数](#source-parameters)，返回 `SourceView`。在同一个视图上多次查询，无需重新加载 YAML 或再次启动 Pandoc。
+沿用上面的 `source`，调用 `read_source(source)` 即可在正文中查询节点和作用域。传入 `LoadedSource` 时直接复用已选配置，不再接受 `engine`、`profile` 或 `overrides`。已有 Pandoc 文档时，`read_source(source, tree)` 还会跳过正文解析。
 
 ```python
 from typeast import read_source
 
-view = read_source("manuscript/main.md")
+view = read_source(source)
 for hit in view.select("Image, Link"):
     target = hit.node["c"][2][0]
     print(hit.path, target, hit.meta.get("label"))
@@ -164,51 +198,11 @@ entry, *local = view.parameters
 - `view.select(selector)` 按文档顺序返回 `SourceMatch` 列表，与 `typeast.select(view.tree, selector)` 共用[选择器语法](../extending/rules)。`:root` 匹配文档，`*` 匹配其内容节点。一个节点命中多个分支时只返回一次。
 - `hit.node` 是原节点。`hit.path` 是当前作用域的绝对来源路径，已处理局部 `typeast.context.source`。只有 ID 或类名的普通 Div 沿用外层作用域。请将查询中的树视为只读，修改后重新读取。
 - `hit.meta` 提供普通字段，`hit.meta.inject("theme.ink", default=None)` 读取继承值。检查具体规则时，`hit.meta_for("transform", "note").param("level")` 按该规则的命名空间默认值和局部覆盖规则取值。查询不检查注册情况，也不判断规则是否会执行。
-- `view.parameters` 与 `read_source_parameters(...)` 返回相同的独立声明对。视图只在树之外保留入口和局部参数作用域，无需创建渲染节点索引。
+- `view.parameters` 按文档顺序返回独立的 `(Path, dict)` 元组。第一项是入口，其后是各处局部声明，重复插入分别保留。视图只在树之外保留入口和局部参数作用域，重复查询无需重新加载 YAML、解析正文或创建渲染节点索引。
 
-只传 Markdown 文件时，查询针对原始正文。开头的 `typeast-params` 块仍是 `CodeBlock`，前置元数据中的 `classes` 不会额外生成容器。`.compose` 保留为链接。即使 `typeast.context.source` 改变了 `hit.path`，组合目标仍相对于实际写有链接的文件解析。
+也可直接调用 `read_source(path_or_template, tree=None, *, engine=None, profile=None, overrides=None)`。传入 `engine` 时使用 `engine.parameter_loader`，保留当前构建状态和执行记录。省略 `tree` 时，内置 Markdown 读取器只解析一次该文件的正文并转换支持的 HTML，不调度注册的解析器、Hook 或规则。开头的 `typeast-params` 块仍是 `CodeBlock`，前置元数据中的 `classes` 不会额外生成容器。`.compose` 保留为链接。即使 `typeast.context.source` 改变了 `hit.path`，组合目标仍相对于实际写有链接的文件解析。
 
-要检查组合结果，可在相同配置下把 `engine.parse(source)` 返回的内存对象作为 `tree` 传入。源文件 Hook 和组合只在显式调用 `parse()` 时执行。同一文件的每次插入都有独立作用域。手工构造 AST 时，重复插入带参数的 Div 要用 `deepcopy` 复制节点，复用同一个对象会触发 `ambiguous_node`。
-
-### 不执行构建，直接读取源文件参数 {#source-parameters}
-
-逐文件检查 Markdown 时，使用 `read_source_parameters(source, tree=None, *, engine=None, profile=None, overrides=None)`。例如，按每份来源文件所在的目录解析参考文献库路径。
-
-```python
-from typeast import read_source_parameters
-
-for owner, fields in read_source_parameters("manuscript/main.md"):
-    files = fields.get("database") or []
-    if isinstance(files, str):
-        files = [files]
-    for name in files:
-        print((owner.parent / name).resolve())
-```
-
-返回值是一个元组，按文档顺序排列多组独立的 `(Path, dict)`。第一组始终对应源文件，即使文件没有前置元数据。后续每组对应一处局部声明，同一路径多次出现时分别保留。
-
-静态读取和构建管线共用同一个参数加载器。源文件、profile、覆盖参数和工作区配置相同时，两者按相同的顺序解析声明。每一层都先校验父作用域，再处理子节点。离开 Div 后，后续同级节点恢复使用上层的来源路径。
-
-- 可以传路径或已经加载的 `Template`。读取时会解析 YAML 引用、选择 profile 并应用运行时覆盖。传入 `engine=workspace_engine` 后，可以读取该引擎已加载的插件包预设，工作区默认配置只对它指定的入口生效。读取操作保留引擎当前的构建状态和执行记录。
-- 带键值属性或以 `typeast-params` 块开头的 Div 提供局部字段。只有类名或 ID 的 Div 不会增加记录。YAML 值保留类型。局部 profile 沿用入口的选择，不能安排构建步骤。每组字典只记录该层的字段，包括显式声明的 `params` 和 `provide`。渲染时用 [`ctx.meta`](../extending/rules#render-contexts) 读取继承值和规则专用参数。
-- 每个路径都是绝对路径。嵌套的 `typeast.context.source` 相对于上层来源文件解析，解析后转为返回的路径。参数字典中不含解析器选择和 profile 定义。
-- 静态读取不创建管线或渲染节点索引，也不执行注册的解析器、Hook 或规则。入口字段取自模板。读取时保留原 AST、参数块和模板。
-
-`Template.load(path)` 直接识别文件开头的 YAML，无需 Pandoc。已有正文的 Pandoc JSON 时，调用 `read_source_parameters(source, tree)` 可以直接遍历这棵树，整个读取过程无需启动 Pandoc。自定义解析器也可以提供这棵树。
-
-省略 `tree` 时，读取器调用 `typeast.builtins.parse_markdown`，用 Pandoc 解析单个 Markdown 正文并转换支持的 HTML，保留 `.compose` 链接。已有的 `typeast.engine.parse_markdown` 也按需调用同一个实现。下面显式解析一次，供参数检查和其他工具复用。
-
-```python
-from pathlib import Path
-from typeast import Template, read_source_parameters
-from typeast.builtins import parse_markdown
-
-template = Template.load(Path("manuscript/main.md"))
-tree = parse_markdown(template.body, template.path.parent)
-entry, *local = read_source_parameters(template, tree)
-```
-
-直接传入 `engine.parse()` 返回的内存树时，也能读取已组合文稿各次插入的参数。树中的局部参数已经完成选择，复用时请保持 profile 和覆盖参数一致。序列化成 JSON 后，这些内存关联会丢失。静态读取不检查扩展注册情况或执行构建队列。检查组合后的文稿请使用 `check(source)`。
+要检查组合结果，在相同 profile 和覆盖参数下调用 `engine.parse(source.path, ...)`，把返回的内存树传给 `read_source(source, tree)`。只有前一步会执行源文件 Hook 和文稿组合。每次插入都保留独立的作用域，序列化为 JSON 会丢失这些关联。手工构造 AST 时，重复插入带参数的 Div 要用 `deepcopy` 复制节点，复用同一个对象会触发 `ambiguous_node`。如需检查扩展注册与构建队列，请调用 `check(source.path)`。
 
 参数声明有误时，接口抛出 `DiagnosticError`。例如，`main.md` 中的外层 Div 将 `typeast.context.source` 设为 `parts/one.md`，内层 Div 在 YAML 参数块里重复声明了已有属性。静态读取和构建都会报告 `invalid_params`，`field` 为 `typeast-params`，`path` 指向 `parts/one.md` 的绝对路径。构建时还可能附带正在执行的扩展名和阶段。解析器和 Hook 也可能在构建时新增或修改声明。
 
@@ -243,8 +237,8 @@ headers = select(tree, "Header")
 
 - **装饰器** `input_provider`、`parser`、`transform`、`write`、`layout`、`pre_parse`、`post_parse`、`pre_render`、`post_render`、`pre_publish`、`post_publish`
 - **选项与样式** `CliOption`、`Metadata`、`BuildInput`、`StyleSpec`、`StyleSet`、`LayoutTarget`
-- **上下文与结果** `Template`、`SourceView`、`SourceMatch`、`ParserContext`、`TransformContext`、`WriteContext`、`LayoutContext`、`PreParseContext`、`PostParseContext`、`PreRenderContext`、`PostRenderContext`、`PrePublishContext`、`PostPublishContext`、`PostPublishResult`、`DiagnosticError`、`ProgressEvent`
-- **引擎与辅助函数** `RenderEngine`、`RenderPipeline`、`render_docx`、`read_source`、`read_source_parameters`、`select`、`plain`、`resource_path`、`image_target`
+- **上下文与结果** `Template`、`LoadedSource`、`SourceView`、`SourceMatch`、`ParserContext`、`TransformContext`、`WriteContext`、`LayoutContext`、`PreParseContext`、`PostParseContext`、`PreRenderContext`、`PostRenderContext`、`PrePublishContext`、`PostPublishContext`、`PostPublishResult`、`DiagnosticError`、`ProgressEvent`
+- **引擎与辅助函数** `RenderEngine`、`RenderPipeline`、`render_docx`、`ParameterLoader`、`read_source`、`select`、`plain`、`resource_path`、`image_target`
 - **组合辅助**（`typeast.builtins`）：`assemble(ctx, children)`
 - **Word 排版辅助**（`typeast.workspace.word`）：`AppliedWordLayout(data)`
 - **DOCX XML 差异对比**（`typeast.builtins.hooks.docx_diff`）：`compare_docx(baseline_bytes, target_bytes, base_label="baseline", deletions="comments")`

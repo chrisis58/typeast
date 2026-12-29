@@ -121,21 +121,30 @@ def _queue_fields(stage):
 class RenderPipeline:
     """Parse one document, resolve selectors and execute rules with build-local state."""
 
-    def __init__(self, *handlers, progress=None, default_parser=None):
+    def __init__(self, *handlers, progress=None, default_parser=None,
+                 parameter_loader: ParameterLoader | None = None):
+        self.parameter_loader = parameter_loader if parameter_loader is not None else ParameterLoader()
         self._default_parser = default_parser
         self._plugin_source, self._plugin_order = 'python', 0
         self.rules = ()
         self._progress = progress
-        self.build_profile = None  # Requested by the caller, independent of the last entry.
         self.parsers = {}
         self._hooks = {}
         self.input_providers = {}
-        self._include_packages = {}
         self.skip_hooks = ()
         self._styles = StyleRegistry()
         self._parameter_checks = []
         self._reset_execution()
         self.register(*handlers)
+
+    @property
+    def build_profile(self):
+        """The requested profile, independent of the last resolved entry."""
+        return self.parameter_loader.profile
+
+    @build_profile.setter
+    def build_profile(self, profile):
+        self.parameter_loader = replace(self.parameter_loader, profile=profile)
 
     @property
     def default_parser(self):
@@ -268,17 +277,18 @@ class RenderPipeline:
         raise DiagnosticError("unknown_hook", f"build.{stage}: {message}", field=f"build.{stage}",
                               hint="Check the hook name and registered plugins with typeast inspect hooks.")
 
-    def _parameter_loader(self):
-        return ParameterLoader(packages=self._include_packages, profile=self.build_profile)
-
-    def _load(self, path, *, child=False, overrides=None, profile=None):
+    def _load(self, source, *, child=False, overrides=None, profile=None):
         """Load shared parameters, then select the extensions for this run."""
+        path = source.path if isinstance(source, Template) else source
         self.notify(f"Read template: {path}")
-        template, selected = self._parameter_loader().load(
-            path, child=child, profile=self.effective_profile if child else profile, overrides=overrides)
+        if child:
+            loaded = self.parameter_loader.load_child(source, profile=self.effective_profile)
+        else:
+            loaded = self.parameter_loader.load(source, profile=profile, overrides=overrides)
+        template = loaded._as_template()
         try:
             if not child:
-                self.effective_profile = selected
+                self.effective_profile = loaded.profile
                 self._entry_params = namespaces(template.params, template.path)
                 self._select_runtime(template, overrides)
             return self.resolve_template(template)
@@ -405,13 +415,8 @@ class RenderPipeline:
         return parsed
 
     def _load_input(self, path, source):
-        if isinstance(source, Template):
-            source = replace(source, params=deepcopy(source.params), path=path)
-            template, _ = self._parameter_loader().load(source, child=True, profile=self.effective_profile)
-            template = self.resolve_template(template)
-        else:
-            template = self._load(path, child=True)
-        return template
+        child = replace(source, path=path) if isinstance(source, Template) else path
+        return self._load(child, child=True)
 
     def _check_entry_config(self, params, path, stage, name, *, child=False):
         """Extensions may rewrite content, but cannot reschedule a loaded entry."""

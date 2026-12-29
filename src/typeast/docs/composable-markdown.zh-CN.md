@@ -51,7 +51,7 @@ tree = WorkspaceEngine(Path.cwd(), source).parse(source)
 
 ## Frontmatter 与文档字段
 
-`Template.load(path)` 直接读取开头的 YAML 块，无需调用 Pandoc。构建设置、解析器选择、profile 和 `include` 都可以写在这里。选定的解析器通过 `ctx.template.body` 读取剩余正文。
+`ParameterLoader().load(path)` 读取开头的 YAML 并应用配置，不解析正文，也无需启动 Pandoc。返回的 `LoadedSource.declared` 只包含文件中直接写下的字段，`params` 是应用 `include`、默认配置、profile 和覆盖参数后的结果。构建时，选定的解析器通过 `ctx.template.body` 读取剩余正文。
 
 - 在第一个非空行写 `---`，用 `---` 或 `...` 结束。两个标记各占一行，顶格书写。
 - 跳过空行和注释后，首行数据应以 YAML 映射开头，例如 `title: 观察记录` 或 `{title: 观察记录}`。两个标记紧邻时表示空头部。识别出头部后，YAML 语法错误和重复键都会报错。
@@ -245,13 +245,18 @@ blocks
 - 每次插入的文稿都有独立的来源路径和选项。这些信息在内存中随节点传递，不会写入 Pandoc 的块 JSON。跨作用域传值请使用 `provide` 与 `ctx.meta.inject()`。
 - 使用 `::: page-layout` 为一组章节应用[页面布局](layout.zh-CN.md)。其他语义 Div 中也能放组合链接。
 
-静态检查接口 `typeast.read_source_parameters(source)` 和构建管线共用参数加载器。两者都先处理外层 Div，再进入子节点。嵌套的 `typeast.context.source` 相对于上层来源文件解析。内层 Div 重复声明参数时，`invalid_params` 会指向该来源文件。离开 Div 后，同级节点恢复使用上层来源。`.compose` 链接仍相对于实际写有链接的 Markdown 文件解析。
+静态检查接口 `typeast.read_source(source)` 和构建管线共用参数加载器。两者都先处理外层 Div，再进入子节点。嵌套的 `typeast.context.source` 相对于上层来源文件解析。内层 Div 重复声明参数时，`invalid_params` 会指向该来源文件。离开 Div 后，同级节点恢复使用上层来源。`.compose` 链接仍相对于实际写有链接的 Markdown 文件解析。
 
 ### 构建前检查资源来源
 
 将以下示例保存为 `main.md`。第一个链接位于 `parts/intro.md` 的作用域内。离开 Div 后，第二个链接的来源恢复为 `main.md`。
 
 ```markdown
+---
+title: Notes
+profiles: {proof: {title: Review}}
+---
+
 ::: {.example label="draft"}
 ~~~typeast-params
 typeast: {context: {source: parts/intro.md}}
@@ -265,14 +270,17 @@ typeast: {context: {source: parts/intro.md}}
 ```
 
 ```python
-from typeast import read_source
+from typeast import ParameterLoader, read_source
 
-view = read_source("main.md")
+source = ParameterLoader().load("main.md", profile="proof")
+print(source.declared["title"], source.params["title"])
+
+view = read_source(source)
 for hit in view.select("Image, Link"):
     print(hit.path.name, hit.node["c"][2][0], hit.meta.get("label"))
 ```
 
-依次输出 `intro.md data.csv draft` 和 `main.md overview.md None`。链接目标保留原文。`view.parameters` 返回入口和局部声明，重复查询同一视图会复用已读取的树和作用域。用 `hit.meta.inject(...)` 读取继承值，或用 `hit.meta_for("transform", "note").param("level")` 在不执行规则的情况下检查规则参数。
+先输出 `Notes Review`，再依次输出 `intro.md data.csv draft` 和 `main.md overview.md None`。链接目标保留原文。`view.parameters` 返回入口和局部声明，重复查询同一视图会复用已读取的树和作用域。用 `hit.meta.inject(...)` 读取继承值，或用 `hit.meta_for("transform", "note").param("level")` 在不执行规则的情况下检查规则参数。
 
 ## HTML 与资源路径
 
@@ -294,8 +302,10 @@ for hit in view.select("Image, Link"):
 | --- | --- |
 | 读取一段 Markdown 字符串 | `typeast.builtins.parse_markdown(text, directory)` 返回 Pandoc 文档，并转换支持的 HTML。它不会加载模板，所以 `.compose` 链接仍是 `Link`。 |
 | 查找节点的作用域 | `typeast.read_source(source, tree).select("Image, Link")` 为每个匹配项提供 `node`、`path` 和 `meta`。省略 `tree` 时只读取一次 Markdown 正文，提供已有树时完全跳过 Pandoc。 |
-| 读取单个源文件的参数 | `typeast.read_source_parameters(source)` 按顺序返回文件和局部 Div 的 `(路径, 参数字典)`。默认调用内置 Markdown 读取器。已有正文的 AST 时，用 `read_source_parameters(source, tree)` 即可跳过 Pandoc 调用。读取时保留参数块和组合链接，不创建渲染索引，也不运行构建回调。 |
-| 解析整份原稿 | 用 `engine.parse(source)` 加载入口并调用选中的解析器，查看组合后的块。 |
+| 仅读取入口参数 | `loader = ParameterLoader(defaults="defaults.yml")` 后调用 `source = loader.load(path)`。省略 `defaults` 即可独立检查文件。`source.profile` 和 `source.parser` 分别保存选中的 profile 和显式指定的解析器。 |
+| 读取子模板参数 | `loader.load_child(child_path, profile=source.profile)` 沿用入口已选的 profile，不套用入口默认配置，也不安排子模板的构建队列。 |
+| 读取所有局部声明 | `typeast.read_source(source).parameters` 按顺序返回入口和局部 Div 的 `(路径, 参数字典)`。传入 `LoadedSource` 可复用参数，调用 `read_source(source, tree)` 还可跳过正文解析。静态读取保留参数块和组合链接，不执行构建回调。 |
+| 解析整份原稿 | 用 `engine.parse(path)` 加载入口并调用选中的解析器，查看组合后的块。 |
 | 在自定义解析器里解析一个子模板 | 先调用 `child = ctx.load_template("parts/method.md")`，再调用 `ctx.parse(child)`。子模板使用自己的解析器，自己的构建队列不会执行。 |
 | 按清单组合多个章节 | 从 `typeast.builtins` 导入 `assemble`，在解析器里返回 `assemble(ctx, children)`。它保留子模板的局部作用域和资源路径。详见[自定义清单](compose.zh-CN.md#自定义清单)。 |
 | 检查或修改组合后的全部块 | 注册 `@post_parse` Hook，通过 `ctx.ast["blocks"]` 访问全文。其他解析器生成的 AST 同样适用。 |

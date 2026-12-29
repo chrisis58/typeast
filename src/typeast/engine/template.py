@@ -1,5 +1,6 @@
 """Load a source and its optional YAML parameters before selecting any parser."""
-from dataclasses import dataclass
+from copy import deepcopy
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 import re
 
@@ -25,6 +26,16 @@ def _is_frontmatter(raw):
     return False
 
 
+def pop_parser(params, path, fallback=None):
+    """Keep parser selection separate from document fields at every layer."""
+    if 'parser' not in params and fallback is None:
+        return None
+    parser = params.pop('parser', fallback)
+    if not isinstance(parser, str) or not parser.strip():
+        raise DiagnosticError('invalid_parser', 'parser must be a nonempty name', field='parser', path=path)
+    return parser
+
+
 @dataclass
 class Template:
     path: Path
@@ -32,17 +43,32 @@ class Template:
     body: str
     parser: str | None = None
     identifier: str | None = None
+    # Template.load expands includes. Keep the original mapping for a subsequent
+    # ParameterLoader.load(template) without rereading the file or its includes.
+    _declared: dict | None = field(default=None, kw_only=True, repr=False, compare=False)
 
     @classmethod
     def load(cls, path, *, packages=None):
         text = path.read_text(encoding="utf-8-sig")
         header = FRONT_MATTER.match(text)
-        meta = {}
+        declared = {}
         if header and _is_frontmatter(header['yaml']):
-            meta = resolve_metadata_includes(yaml_mapping(header['yaml'], path), path, packages=packages)
+            declared = yaml_mapping(header['yaml'], path)
             text = text[header.end():]
-        classes(meta, path)
-        if 'parser' in meta and (not isinstance(meta['parser'], str) or not meta['parser'].strip()):
-            raise DiagnosticError('invalid_parser', 'parser must be a nonempty name', field='parser', path=path)
-        parser = meta.pop('parser', None)
-        return cls(path, meta, text, parser=parser)
+        return cls._from_declared(path, declared, text, packages)
+
+    @classmethod
+    def _from_declared(cls, path, declared, body, packages, identifier=None):
+        params = resolve_metadata_includes(declared, path, packages=packages) if declared else {}
+        classes(params, path)
+        parser = pop_parser(params, path)
+        return cls(path, params, body, parser, identifier, _declared=declared)
+
+    def _snapshot(self, path, packages):
+        if self._declared is not None:
+            # A file-backed template has already resolved all of its includes.
+            return replace(self, path=path, params=deepcopy(self.params), _declared=deepcopy(self._declared))
+        declared = deepcopy(self.params)
+        if self.parser is not None:
+            declared.setdefault('parser', self.parser)
+        return self._from_declared(path, declared, self.body, packages, self.identifier)

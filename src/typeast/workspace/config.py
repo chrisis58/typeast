@@ -15,9 +15,8 @@ else:
     import tomli as tomllib
 
 from typeast.engine.diagnostics import DiagnosticError
-from typeast.engine import parse_yaml_metadata
 from typeast.engine.metadata import build_metadata, merge_metadata as merge
-from typeast.engine.metadata import metadata_bool, metadata_list, metadata_text, resolve_metadata_includes
+from typeast.engine.metadata import metadata_bool, metadata_list, metadata_text
 
 
 PROJECT_FILE = 'pyproject.toml'
@@ -115,14 +114,6 @@ def queue_names(params, where, key):
     field = f'{where}: build.{key}'
     return tuple(metadata_text(node, f'{field} item {number}', nonempty=True)
                  for number, node in enumerate(metadata_list(build[key], field), 1))
-
-
-def merge_entry_defaults(params, root, config, *, packages=None):
-    if not config.get('defaults'):
-        return params
-    location = (root / config['defaults']).resolve()
-    defaults = resolve_metadata_includes(parse_yaml_metadata(location), location, packages=packages)
-    return merge(defaults, params)
 
 
 def parse_project_toml(raw, path):

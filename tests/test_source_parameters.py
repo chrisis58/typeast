@@ -5,8 +5,8 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from typeast import (DiagnosticError, RenderEngine, RenderPipeline, SourceMatch, SourceView,
-                     Template, parser, post_parse, read_source, read_source_parameters, select, transform)
+from typeast import (DiagnosticError, ParameterLoader, RenderEngine, RenderPipeline, SourceMatch, SourceView,
+                     Template, parser, post_parse, read_source, select, transform)
 from typeast.engine import parse_markdown
 from typeast.workspace import WorkspaceEngine, init_workspace
 
@@ -64,7 +64,7 @@ See ![inside](icon.png).
         book = self.root / 'book/main.md'
         chapter = book.parent / 'chapters/one.md'
         self.assertEqual((root.path, root.meta['title']), (book, 'Entry'))
-        self.assertEqual(view.parameters, read_source_parameters(source))
+        self.assertEqual(view.parameters, read_source(ParameterLoader().load(source), view.tree).parameters)
         self.assertEqual(len(view.parameters), 3)
         found = view.select('Link, Image, Div.part Link')
         self.assertEqual([hit.path for hit in found],
@@ -169,12 +169,12 @@ A class and ID alone do not declare parameters.
 Text
 :::
 ''')
-        self.assertEqual(read_source_parameters(str(source)), (
+        self.assertEqual(read_source(str(source)).parameters, (
             (source, {'database': ['a.json', 'b.json'], 'classes': ['chapter'],
                       'build': {'pre-parse': ['not-installed']}}),
             (source, {'database': 'notes.json'}),
         ))
-        self.assertEqual(read_source_parameters(self.write('empty.md', '')), ((self.root / 'empty.md', {}),))
+        self.assertEqual(read_source(self.write('empty.md', '')).parameters, ((self.root / 'empty.md', {}),))
 
     def test_static_read_uses_the_builtin_reader_once_for_the_body_only(self):
         from typeast.builtins import parse_markdown as read_fragment
@@ -182,7 +182,7 @@ Text
         body = '---\n\nText at 12:30.\n\n---\n\n::: {.note level="1"}\nNote\n:::'
         source = self.write('notes.md', '---\ntitle: Example\n---\n' + body)
         with patch('typeast.builtins.parse_markdown', wraps=read_fragment) as reader:
-            self.assertEqual(read_source_parameters(source), (
+            self.assertEqual(read_source(source).parameters, (
                 (source, {'title': 'Example'}),
                 (source, {'level': '1'}),
             ))
@@ -225,7 +225,7 @@ End
 ''')
         root = self.root / 'book/main.md'
         chapter = self.root / 'book/parts/chapter.md'
-        self.assertEqual(read_source_parameters(source), (
+        self.assertEqual(read_source(source).parameters, (
             (root, {'database': 'main.json', 'typeast': {'extra': True}}),
             (chapter, {'label': 'outer', 'database': ['chapter.json']}),
             (self.root / 'book/appendix.md', {'database': 'appendix.json'}),
@@ -270,7 +270,7 @@ Example
             self.assertEqual(inner['params']['write']['borders'], {'enabled': False, 'color': None})
             values[0][1]['database'].append('extra')
             inner['database'].clear()
-            base = read_source_parameters(template, tree, profile=lambda names: None)
+            base = read_source(template, tree, profile=lambda names: None).parameters
             self.assertEqual(base[0][1], {'build': {}, 'database': ['main.json']})
             self.assertEqual(base[1][1], {'level': '1', 'database': ['inner.json'], 'provide': {'ink': 'blue'}})
         self.assertEqual((template, tree), before)
@@ -305,7 +305,7 @@ A footnote.[^data]
 
         engine = RenderEngine(collect)
         options = {'overrides': {'build': {'profile': 'draft'}}}
-        fields = read_source_parameters(source, engine=engine, **options)
+        fields = read_source(source, engine=engine, **options).parameters
         self.assertEqual(seen, [])
         self.assertEqual([values['database'] for _, values in fields],
                          ['review.json', 'notes.json', 'footnote.json'])
@@ -392,7 +392,10 @@ After
 
     def assert_same_diagnostic(self, source, engine, code, path, field, **options):
         diagnostics = []
-        for read in (read_source, read_source_parameters, engine.parse, engine.render):
+        def preloaded(path, **options):
+            return read_source(engine.parameter_loader.load(path, **options))
+
+        for read in (read_source, preloaded, engine.parse, engine.render):
             with self.assertRaises(DiagnosticError) as caught:
                 read(source, **options)
             diagnostics.append(caught.exception.as_dict())
@@ -458,7 +461,7 @@ bad: [
 
 ::::
 ''')
-        for read in (read_source_parameters, RenderEngine().render):
+        for read in (read_source, RenderEngine().render):
             with self.subTest(read=read), self.assertRaises(DiagnosticError) as caught:
                 read(source)
             error = caught.exception
@@ -486,13 +489,13 @@ More
         original = deepcopy(tree)
         with (patch.object(RenderPipeline, '__init__', side_effect=AssertionError('created a pipeline')),
               patch('typeast.engine.scopes.NodeScope', side_effect=AssertionError('created a render frame'))):
-            fields = read_source_parameters(template, tree)
+            fields = read_source(template, tree).parameters
             self.assertEqual([d.get('label') for _, d in fields], [None, 'First', 'Second'])
             self.assertEqual(tree, original)
             tree['blocks'][1]['c'][1][0]['c'][1] = 'bad: ['
             before_error = deepcopy(tree)
             with self.assertRaises(DiagnosticError):
-                read_source_parameters(template, tree)
+                read_source(template, tree)
             self.assertEqual(tree, before_error)
 
     def test_nested_diagnostics_in_a_composed_file_keep_the_local_source(self):
@@ -513,7 +516,7 @@ Inner
 ''')
         entry = self.write('main.md', '[Chapter](parts/chapter.md){.compose}')
         with self.assertRaises(DiagnosticError) as static:
-            read_source_parameters(part)
+            read_source(part)
         with self.assertRaises(DiagnosticError) as live:
             RenderEngine().render(entry)
         self.assertEqual(static.exception.path, str(self.root / 'parts/nested/section.md'))
@@ -553,14 +556,14 @@ weight: 2
 '''
         entry = self.write('main.md', body)
         engine = RenderEngine(custom)
-        fields = read_source_parameters(entry, engine=engine)
+        fields = read_source(entry, engine=engine).parameters
         self.assertEqual(calls, [])
         self.assertEqual(fields[-1][0], self.root / 'book/parts/body.md')
         engine.render(entry)
         self.assertEqual(calls, [(leaf, 'blue'), (leaf, 'black')])
         self.write('main.md', body.replace('weight: 2', 'label: duplicate'))
         with self.assertRaises(DiagnosticError) as static:
-            read_source_parameters(entry)
+            read_source(entry)
         with self.assertRaises(DiagnosticError) as live:
             engine.parse(entry)
         self.assertEqual(static.exception.path, str(fields[-1][0]))
@@ -589,9 +592,9 @@ One
         engine.render(source, profile='full')
         engine.build_profile = 'preview'
         trace, scopes, state = engine.trace, engine.scopes, engine.state
-        result = read_source_parameters(source, engine=engine)
+        result = read_source(source, engine=engine).parameters
         self.assertEqual(result[0][1], {'build': {'post-parse': ['observe']}, 'title': 'Preview'})
-        self.assertEqual(read_source_parameters(source, engine=engine, profile='full')[0][1]['title'], 'Full')
+        self.assertEqual(read_source(source, engine=engine, profile='full').parameters[0][1]['title'], 'Full')
         self.assertEqual(calls, ['hook', 'rule'])
         self.assertIs(engine.trace, trace)
         self.assertIs(engine.scopes, scopes)
@@ -623,7 +626,7 @@ profiles: {draft: {enabled: false}}
         root, local = view.parameters
         self.assertEqual(root, (entry, {'language': 'fr', 'title': 'Draft', 'build': {}}))
         self.assertEqual(local, (entry, {'enabled': False}))
-        self.assertEqual(read_source_parameters(other, engine=engine), ((other, {'language': 'en'}),))
+        self.assertEqual(read_source(other, engine=engine).parameters, ((other, {'language': 'en'}),))
         self.assertIsNone(engine.effective_profile)
         self.assertIsNone(engine.output_filename)
         self.assertFalse((self.root / 'output/main.docx').exists())
@@ -672,11 +675,11 @@ flag: visible
         def collect(ctx):
             visits.append((ctx.path, ctx.meta['flag'], len(ctx.select('CodeBlock'))))
 
-        original = read_source_parameters(entry)
+        original = read_source(entry).parameters
         self.assertEqual(original[-1], (self.root / 'parts/sub/item.md', {'flag': False}))
         tree = RenderEngine(move, collect).render(entry)
         self.assertEqual(visits, [(self.root / 'sub/item.md', False, 1)])
-        self.assertEqual(read_source_parameters(entry, tree)[-1], (self.root / 'sub/item.md', {'flag': False}))
+        self.assertEqual(read_source(entry, tree).parameters[-1], (self.root / 'sub/item.md', {'flag': False}))
 
     def test_live_source_occurrences_and_consumed_fences_are_detached(self):
         child = self.write('child.md', '''---
@@ -705,19 +708,19 @@ Body
                                         (child, {'enabled': 'yes', 'database': ['part.json']})))
         results[1][1]['database'].clear()
         results[2][1]['database'].clear()
-        self.assertEqual(read_source_parameters(entry, tree)[1:3], results[3:])
+        self.assertEqual(read_source(entry, tree).parameters[1:3], results[3:])
 
     def test_structured_diagnostics_for_invalid_source_tree_and_local_options(self):
         source = self.root / 'main.md'
         with self.assertRaises(DiagnosticError) as missing:
-            read_source_parameters(source)
+            read_source(source)
         self.assertEqual((missing.exception.code, missing.exception.path), ('template_io', str(source)))
         self.write('main.md', 'Body')
         with self.assertRaises(DiagnosticError) as invalid:
-            read_source_parameters(source, {'blocks': []})
+            read_source(source, {'blocks': []})
         self.assertEqual((invalid.exception.code, invalid.exception.path), ('invalid_ast', str(source)))
         with self.assertRaises(DiagnosticError) as unknown:
-            read_source_parameters(source, profile='missing')
+            read_source(source, profile='missing')
         self.assertEqual(unknown.exception.code, 'unknown_profile')
         for options, code in [
             ('level: 1', 'invalid_params'),
@@ -728,5 +731,5 @@ Body
             with self.subTest(options=options):
                 self.write('main.md', '::: {.note level="2"}\n~~~{.yaml .typeast-params}\n' + options + '\n~~~\n:::\n')
                 with self.assertRaises(DiagnosticError) as error:
-                    read_source_parameters(source)
+                    read_source(source)
                 self.assertEqual((error.exception.code, error.exception.path), (code, str(source)))

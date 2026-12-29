@@ -138,21 +138,55 @@ with output.open("xb") as stream:
 
 Workspace plugins are declared in [`pyproject.toml`](../guide/workspace-and-config#local-plugins). For standalone Python use, pass decorated functions to the constructor or call `engine.register(...)`.
 
-- `RenderEngine(*handlers, progress=None)` loads the built-in parser, rules and rendering hooks before registering your callbacks.
-- `RenderPipeline(*handlers, default_parser=None, progress=None)` starts with an empty registry. Import either class from `typeast`.
+- `RenderEngine(*handlers, progress=None, parameter_loader=None)` loads the built-in parser, rules and rendering hooks before registering your callbacks.
+- `RenderPipeline(*handlers, default_parser=None, progress=None, parameter_loader=None)` starts with an empty registry. Import either class from `typeast`.
 - **`render_docx(source, *, engine=None, output_dir=None, overrides=None, profile=None)`** — renders DOCX bytes and rebases local attachment links relative to `output_dir` (defaults to the entry directory).
 - `engine.trace` exposes `.parsers`, `.hooks`, `.rules` and `.layouts`. Rule records follow execution order. Layout records cover physical sections.
 - **`engine.active_style_sets`** — set of active style set names after resolution.
 - `engine.parse(source)` returns the assembled Pandoc AST before AST hooks. `engine.render(source)` returns the transformed AST. Call `render_docx(...)` to execute native Write and Layout callbacks.
 
+### Load parameters without parsing the body {#source-parameters}
+
+Use `ParameterLoader` for checks that only need configuration. It reads the file and resolves YAML without starting Pandoc, importing workspace plugins or running build callbacks. This example runs in the default `manuscript` starter.
+
+```python
+from typeast import ParameterLoader, RenderEngine
+
+loader = ParameterLoader(defaults="manuscript/defaults.yml")
+source = loader.load("manuscript/main.md", overrides={"title": "Preview"})
+print("title" in source.declared, source.params["title"])
+
+child = loader.load_child("manuscript/chapters/overview.md", profile=source.profile)
+engine = RenderEngine(parameter_loader=loader)
+```
+
+The example prints `False Preview`. A checker can forbid a field in the source file while allowing the same field in shared defaults. A `LoadedSource` keeps these values separate.
+
+| Attribute | Meaning |
+| --- | --- |
+| `declared` | The file's own YAML mapping, including explicit `include`, `parser` and `profiles` declarations. It excludes the contents of included files and runtime values. An absent header gives `{}`. |
+| `params` | Effective fields after [configuration merging](../guide/workspace-and-config#configuration-precedence). Includes, profile definitions, `build.profile` and parser selection have been consumed. The parser may fill missing content fields later. |
+| `path`, `body` | Absolute path to the actual file and the remaining text after front matter. A local `typeast.context.source` affects the scope path when querying the tree. |
+| `profile`, `parser` | Selected profile and explicitly requested parser. Either may be `None`. The pipeline chooses its default parser and checks registration during a build. |
+| `identifier` | Optional identifier supplied by a generated `Template`. |
+
+`ParameterLoader(*, defaults=None, entry=None, packages=None, profile=None)` can be shared by `RenderEngine`, `RenderPipeline` and a custom workspace. The configured loader is available as `engine.parameter_loader`. The standard workspace supplies its own defaults path, selected entry and enabled plugin packages.
+
+- `load(path_or_template, *, profile=None, overrides=None)` treats the source as an independent entry. A per-call profile takes precedence over the loader's profile. Both accept a name or selector. Without either, `build.profile` applies. Overrides win after profile selection.
+- `defaults` accepts a YAML file or a mapping. Relative includes in the file use its directory. Includes in a mapping use the entry directory. A top-level parser in defaults cannot choose the parser. A selected profile can.
+- For a batch check, `ParameterLoader()` uses each file's own configuration. With `defaults`, every independent entry gets those defaults unless `entry` restricts them to one path. There is no implicit first file.
+- `load_child(path_or_template, profile=source.profile)` applies only the matching local profile. It ignores entry defaults and the child's build queue. Pass the selected name or `None` for base values. A child never runs the profile selector again.
+- `packages` maps enabled package names to Python modules for [YAML presets](../guide/workspace-and-config#package-presets). The built-in `typeast` package is always available.
+- `Template.load(path)` reads front matter and expands includes. Pass that template to `load` to apply defaults, profiles and overrides without rereading its file. For a generated `Template`, its input fields and explicit parser form the declaration.
+
 ### Find nodes and their source files {#read-source}
 
-Use `read_source(source, tree=None, *, engine=None, profile=None, overrides=None)` when a checker needs both the AST and the scope of each match. A single read resolves the [source parameters](#source-parameters). You can query the resulting `SourceView` repeatedly without reloading YAML or invoking Pandoc again.
+Continue with `source` from the example above. `read_source(source)` reuses the configuration of a `LoadedSource`. Supply `engine`, `profile` or `overrides` only when reading a path or a `Template`. If you already have a Pandoc document, `read_source(source, tree)` skips body parsing too.
 
 ```python
 from typeast import read_source
 
-view = read_source("manuscript/main.md")
+view = read_source(source)
 for hit in view.select("Image, Link"):
     target = hit.node["c"][2][0]
     print(hit.path, target, hit.meta.get("label"))
@@ -164,51 +198,11 @@ entry, *local = view.parameters
 - `view.select(selector)` returns a list of `SourceMatch` objects in document order. It uses the [same selectors](../extending/rules) as `typeast.select(view.tree, selector)`. `:root` matches the document. `*` matches its content nodes. A node matching multiple branches appears once.
 - `hit.node` is the original node. `hit.path` is the absolute source path for its scope, including a local `typeast.context.source`. An ordinary Div with only an ID or classes keeps the enclosing scope. Treat the tree as read-only and read it again after edits.
 - `hit.meta` exposes ordinary fields and `hit.meta.inject("theme.ink", default=None)` reads inherited values. For a specific rule, `hit.meta_for("transform", "note").param("level")` applies the same namespace defaults and local overrides as the rule. This lookup neither checks registration nor predicts whether a rule will run.
-- `view.parameters` returns the same independent declaration pairs as `read_source_parameters(...)`. Reading the view retains only the entry and local parameter scopes alongside the tree. It creates no render index.
+- `view.parameters` returns a tuple of independent `(Path, dict)` pairs in document order. The entry comes first, followed by local declarations, including repeated insertions. Only the entry and declaring scopes are stored alongside the tree. Further queries reuse both without reloading YAML, parsing the body or creating a render index.
 
-With a Markdown file alone, queries see the body as written. A leading `typeast-params` block remains a `CodeBlock` and front matter `classes` do not add a wrapper. A `.compose` link stays a link. Its target is relative to the file containing the link, even if `typeast.context.source` changes `hit.path`.
+For a path or template, call `read_source(path_or_template, tree=None, *, engine=None, profile=None, overrides=None)`. Passing `engine` uses `engine.parameter_loader` without changing the build state or trace. When `tree` is omitted, the built-in Markdown reader parses the body once, including supported HTML, without dispatching registered parsers, hooks or rules. A leading `typeast-params` block remains a `CodeBlock` and front matter `classes` do not add a wrapper. A `.compose` link stays a link. Its target is relative to the file containing the link, even if `typeast.context.source` changes `hit.path`.
 
-To inspect a composed document, pass the in-memory result of `engine.parse(source)` as `tree` with the same configuration. Only that explicit parse runs source hooks and composition. Each insertion has its own scope. When building an AST by hand, use `deepcopy` for a second occurrence of a Div that declares parameters. Reusing the same object raises `ambiguous_node`.
-
-### Read source parameters without a build {#source-parameters}
-
-Use `read_source_parameters(source, tree=None, *, engine=None, profile=None, overrides=None)` in a linter that visits one Markdown file at a time. For example, resolve each declared bibliography relative to its own source.
-
-```python
-from typeast import read_source_parameters
-
-for owner, fields in read_source_parameters("manuscript/main.md"):
-    files = fields.get("database") or []
-    if isinstance(files, str):
-        files = [files]
-    for name in files:
-        print((owner.parent / name).resolve())
-```
-
-The result is a tuple of independent `(Path, dict)` pairs in document order. The first pair describes the file, even when it has no front matter. Each later pair describes one local declaration. Repeated paths stay separate.
-
-The reader and the build pipeline use the same parameter loader. With the same source, profile, overrides and workspace settings, they resolve declarations in the same order. Each parent scope is checked before its children. Leaving a Div restores the enclosing source for the next sibling.
-
-- Pass a path or a loaded `Template`. Typeast resolves YAML includes, profile selection and runtime overrides. With `engine=workspace_engine`, the reader can use that engine’s plugin packages and applies workspace defaults to its configured entry only. The engine’s current build and trace stay intact.
-- A Div with key-value attributes or a leading `typeast-params` block contributes local fields. A class or ID alone adds no entry. Typed YAML values keep their types. A local profile uses the selected name and cannot schedule a build. Each dictionary contains that scope’s fields, including explicit `params` and `provide` mappings. Use [`ctx.meta`](../extending/rules#render-contexts) during rendering for inherited and rule-specific values.
-- Each path is absolute. A nested `typeast.context.source` resolves relative to its enclosing source and is consumed as a path. The result omits the parser choice and profile definitions.
-- Static reads create no pipeline or render index and run no registered parser, Hook or rule. The template supplies entry fields. The reader leaves the AST, parameter fences and template untouched.
-
-`Template.load(path)` recognizes opening YAML without Pandoc. If you already have the body’s Pandoc JSON, `read_source_parameters(source, tree)` walks it directly. This works with a custom parser’s tree and starts no Pandoc process.
-
-Omit `tree` to use `typeast.builtins.parse_markdown`. It invokes Pandoc on one Markdown body, converts supported HTML and leaves `.compose` links in place. The existing `typeast.engine.parse_markdown` helper loads the same implementation on demand. The example below parses once and shares the tree with the parameter reader.
-
-```python
-from pathlib import Path
-from typeast import Template, read_source_parameters
-from typeast.builtins import parse_markdown
-
-template = Template.load(Path("manuscript/main.md"))
-tree = parse_markdown(template.body, template.path.parent)
-entry, *local = read_source_parameters(template, tree)
-```
-
-An in-memory tree from `engine.parse()` can also carry parameters for composed sources. Reuse the same profile and overrides because the tree already contains the selected local values. Serializing the tree to JSON drops those in-memory associations. The static read does not validate extension registrations or run the build queues. Use `check(source)` for an assembly check.
+To inspect a composed document, call `engine.parse(source.path, ...)` with the same profile and overrides. Pass the in-memory tree to `read_source(source, tree)`. Only the first call runs source hooks and composition. Each insertion has its own scope. Serializing the tree to JSON drops those associations. In a hand-built AST, use `deepcopy` for a second occurrence of a Div that declares parameters. Reusing the same object raises `ambiguous_node`. Use `check(source.path)` to check registrations and build queues.
 
 A malformed declaration raises `DiagnosticError`. For example, if a Div in `main.md` sets `typeast.context.source` to `parts/one.md` and an inner Div repeats an attribute in its YAML block, both paths report `invalid_params` with `field="typeast-params"` and the absolute path to `parts/one.md`. A build can add the name and stage of the active extension. Parsers and hooks can also introduce or change declarations during a build.
 
@@ -243,8 +237,8 @@ Import extension building blocks directly from top-level `typeast`:
 
 - **Decorators** `input_provider`, `parser`, `transform`, `write`, `layout`, `pre_parse`, `post_parse`, `pre_render`, `post_render`, `pre_publish`, `post_publish`
 - **Options and styles** `CliOption`, `Metadata`, `BuildInput`, `StyleSpec`, `StyleSet`, `LayoutTarget`
-- **Contexts and results** `Template`, `SourceView`, `SourceMatch`, `ParserContext`, `TransformContext`, `WriteContext`, `LayoutContext`, `PreParseContext`, `PostParseContext`, `PreRenderContext`, `PostRenderContext`, `PrePublishContext`, `PostPublishContext`, `PostPublishResult`, `DiagnosticError`, `ProgressEvent`
-- **Engine and helpers** `RenderEngine`, `RenderPipeline`, `render_docx`, `read_source`, `read_source_parameters`, `select`, `plain`, `resource_path`, `image_target`
+- **Contexts and results** `Template`, `LoadedSource`, `SourceView`, `SourceMatch`, `ParserContext`, `TransformContext`, `WriteContext`, `LayoutContext`, `PreParseContext`, `PostParseContext`, `PreRenderContext`, `PostRenderContext`, `PrePublishContext`, `PostPublishContext`, `PostPublishResult`, `DiagnosticError`, `ProgressEvent`
+- **Engine and helpers** `RenderEngine`, `RenderPipeline`, `render_docx`, `ParameterLoader`, `read_source`, `select`, `plain`, `resource_path`, `image_target`
 - **Composition helper** (`typeast.builtins`): `assemble(ctx, children)`
 - **Word layout helper** (`typeast.workspace.word`): `AppliedWordLayout(data)`
 - **DOCX XML diff helper** (`typeast.builtins.hooks.docx_diff`): `compare_docx(baseline_bytes, target_bytes, base_label="baseline", deletions="comments")`

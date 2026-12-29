@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from typeast import DiagnosticError, RenderPipeline, Template, parser, read_source_parameters
+from typeast import DiagnosticError, ParameterLoader, RenderPipeline, Template, parser, read_source
 
 
 def empty_document():
@@ -51,8 +51,9 @@ class FrontMatterTests(unittest.TestCase):
         ]:
             with self.subTest(text=text):
                 self.source(text)
-                self.assertEqual(Template.load(self.path).body, text)
-                self.assertEqual(read_source_parameters(self.path, empty_document()), ((self.path, {}),))
+                loaded = ParameterLoader().load(self.path)
+                self.assertEqual((loaded.body, loaded.declared), (text, {}))
+                self.assertEqual(read_source(self.path, empty_document()).parameters, ((self.path, {}),))
                 self.engine.parse(self.path)
                 self.assertEqual(self.calls[-1], (text, {}))
         self.process.assert_not_called()
@@ -71,7 +72,9 @@ class FrontMatterTests(unittest.TestCase):
                 self.source(text)
                 template = Template.load(self.path)
                 self.assertEqual((template.params, template.body), (fields, body))
-                self.assertEqual(read_source_parameters(self.path, empty_document()), ((self.path, fields),))
+                loaded = ParameterLoader().load(template)
+                self.assertEqual((loaded.declared, loaded.params, loaded.body), (fields, fields, body))
+                self.assertEqual(read_source(self.path, empty_document()).parameters, ((self.path, fields),))
                 self.engine.parse(self.path)
                 self.assertEqual(self.calls[-1], (body, fields))
         self.process.assert_not_called()
@@ -82,11 +85,11 @@ class FrontMatterTests(unittest.TestCase):
             with self.subTest(raw=raw):
                 self.source(f'---\n{raw}\n---\nBody')
                 errors = []
-                for load in (self.engine.parse, lambda path: read_source_parameters(path, empty_document())):
+                for load in (ParameterLoader().load, self.engine.parse, lambda path: read_source(path, empty_document())):
                     with self.assertRaises(DiagnosticError) as caught:
                         load(self.path)
                     errors.append(caught.exception.as_dict())
-                self.assertEqual(errors[0], errors[1])
+                self.assertEqual(errors[1:], [errors[0]] * 2)
                 self.assertEqual((errors[0]['code'], errors[0]['path']), ('invalid_template', str(self.path)))
         self.assertEqual(self.calls, [])
         self.process.assert_not_called()
@@ -107,7 +110,7 @@ class FrontMatterTests(unittest.TestCase):
 
         tree = RenderPipeline(raw).parse(self.path)
         self.assertEqual(tree['blocks'], blocks)
-        self.assertEqual(read_source_parameters(self.path, tree), ((self.path, {}),))
+        self.assertEqual(read_source(self.path, tree).parameters, ((self.path, {}),))
         self.process.assert_not_called()
 
     def test_includes_profiles_and_overrides_apply_before_a_custom_parser(self):
@@ -117,6 +120,6 @@ class FrontMatterTests(unittest.TestCase):
         options = {'overrides': {'active': False}}
         self.engine.parse(self.path, **options)
         self.assertEqual(self.calls, [('<raw input>', {'value': 2, 'active': False})])
-        self.assertEqual(read_source_parameters(self.path, empty_document(), **options),
+        self.assertEqual(read_source(self.path, empty_document(), **options).parameters,
                          ((self.path, {'value': 2, 'active': False, 'build': {}}),))
         self.process.assert_not_called()

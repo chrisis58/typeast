@@ -51,7 +51,7 @@ Use `typeast inspect pipeline manuscript/main.md --explain "Div.example"` to pre
 
 ## Front matter and document fields
 
-`Template.load(path)` reads the opening YAML block without invoking Pandoc. Use it for build settings, parser selection, profiles and `include`. The selected parser receives the remaining text as `ctx.template.body`.
+`ParameterLoader().load(path)` reads the opening YAML and applies configuration without parsing the body or starting Pandoc. The returned `LoadedSource.declared` contains only fields written in the file. Its `params` hold the effective values after includes, defaults, profile selection and overrides. During a build the selected parser receives the remaining text as `ctx.template.body`.
 
 - Open with `---` on the first nonblank line. Close with `---` or `...`. Put each delimiter on its own unindented line.
 - The first line of data after blanks and comments should start a YAML mapping, such as `title: Field notes` or `{title: Field notes}`. Consecutive delimiters give an empty header. Once a header is recognized, malformed YAML and duplicate keys are errors.
@@ -244,13 +244,18 @@ The node keeps its ID, class and string attribute. A rule such as `@transform("D
 - Each inserted source carries its own path and options in memory. Source paths and option dictionaries stay outside Pandoc’s block JSON. Use `provide` and `ctx.meta.inject()` for shared values.
 - Use `::: page-layout` to group sections under a [page layout](layout.md). Composition links work inside other semantic Divs too.
 
-Static checks with `typeast.read_source_parameters(source)` and builds use the same parameter loader. Both visit a Div before its children and resolve a nested `typeast.context.source` relative to the enclosing source. A duplicate parameter in a nested Div reports `invalid_params` at that source. The next sibling uses its own enclosing source. A `.compose` link still resolves relative to the Markdown file containing it.
+Static checks with `typeast.read_source(source)` and builds use the same parameter loader. Both visit a Div before its children and resolve a nested `typeast.context.source` relative to the enclosing source. A duplicate parameter in a nested Div reports `invalid_params` at that source. The next sibling uses its own enclosing source. A `.compose` link still resolves relative to the Markdown file containing it.
 
 ### Check resource origins before a build
 
 Save this example as `main.md`. The first link belongs to `parts/intro.md`. After the Div, the next link belongs to `main.md` again.
 
 ```markdown
+---
+title: Notes
+profiles: {proof: {title: Review}}
+---
+
 ::: {.example label="draft"}
 ~~~typeast-params
 typeast: {context: {source: parts/intro.md}}
@@ -264,14 +269,17 @@ typeast: {context: {source: parts/intro.md}}
 ```
 
 ```python
-from typeast import read_source
+from typeast import ParameterLoader, read_source
 
-view = read_source("main.md")
+source = ParameterLoader().load("main.md", profile="proof")
+print(source.declared["title"], source.params["title"])
+
+view = read_source(source)
 for hit in view.select("Image, Link"):
     print(hit.path.name, hit.node["c"][2][0], hit.meta.get("label"))
 ```
 
-The output is `intro.md data.csv draft` followed by `main.md overview.md None`. The target strings stay as written. `view.parameters` returns the entry and local declarations. Repeating a query on `view` reuses the same tree and scopes. Use `hit.meta.inject(...)` for inherited values or `hit.meta_for("transform", "note").param("level")` to inspect a rule's options without running it.
+The first line is `Notes Review`. The links print `intro.md data.csv draft` and `main.md overview.md None` in order. The target strings stay as written. `view.parameters` returns the entry and local declarations. Repeating a query on `view` reuses the same tree and scopes. Use `hit.meta.inject(...)` for inherited values or `hit.meta_for("transform", "note").param("level")` to inspect a rule's options without running it.
 
 ## HTML and resource paths
 
@@ -293,8 +301,10 @@ Choose the entry point by how much of the document you have.
 | --- | --- |
 | Read a Markdown string | `typeast.builtins.parse_markdown(text, directory)` returns a Pandoc document and processes supported HTML. A `.compose` link stays a `Link` because the fragment reader does not load templates. |
 | Find the scope of each node | `typeast.read_source(source, tree).select("Image, Link")` returns matches with `node`, `path` and `meta`. Omit `tree` to read the Markdown body once. Supply it to skip Pandoc. |
-| Read parameters for a single file | `typeast.read_source_parameters(source)` returns the file and local Div declarations as `(path, fields)` pairs. It uses the built-in Markdown reader by default. With the body’s AST, `read_source_parameters(source, tree)` skips Pandoc entirely. The reader preserves parameter blocks and composition links. It creates no render index and runs no build callbacks. |
-| Parse a complete manuscript | Use `engine.parse(source)` to load the entry, apply the selected parser and inspect the assembled blocks. |
+| Load entry parameters only | Create `loader = ParameterLoader(defaults="defaults.yml")`, then call `source = loader.load(path)`. Omit `defaults` to check a file on its own. Read the selected profile and explicit parser from `source.profile` and `source.parser`. |
+| Load child parameters | `loader.load_child(child_path, profile=source.profile)` applies the entry’s selected profile locally. It omits entry defaults and child build queues. |
+| Read all local declarations | `typeast.read_source(source).parameters` returns the entry and local Div declarations as `(path, fields)` pairs in order. Pass a `LoadedSource` to reuse its parameters. Use `read_source(source, tree)` to skip body parsing too. A static read preserves parameter blocks and composition links and runs no build callbacks. |
+| Parse a complete manuscript | Use `engine.parse(path)` to load the entry, apply the selected parser and inspect the assembled blocks. |
 | Parse one child in a custom parser | Call `child = ctx.load_template("parts/method.md")` and `ctx.parse(child)`. The child runs its selected parser. Its own build queues stay inactive. |
 | Assemble a list of chapters | Return `assemble(ctx, children)` from your parser. Import `assemble` from `typeast.builtins`. It retains the children’s scopes, resources and layout. See [custom lists](compose.md#custom-lists). |
 | Inspect or edit all assembled blocks | Register a `@post_parse` hook and use `ctx.ast["blocks"]`. This also works for input from other parsers. |

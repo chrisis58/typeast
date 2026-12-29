@@ -145,6 +145,8 @@ Mappings merge recursively by key; lists and scalars replace earlier values (inc
 Only the **entry's** effective `build` settings control hook queues, output paths, and read-only status. Child chapters ignore their own `build` when composed, using it only when built directly as the entry.
 :::
 
+Custom workspaces can use [`ParameterLoader`](../reference/python-api#source-parameters) to apply the same precedence. Inspect `source.declared` for fields written in the file and `source.params` for effective values. A batch checker can limit defaults to a specific entry without starting Pandoc.
+
 ## YAML `include` & package presets {#package-presets}
 
 Share styles, metadata, or hook profiles across files and projects with top-level `include` (supports `.yml` and `.yaml`):

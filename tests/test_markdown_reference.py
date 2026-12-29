@@ -7,7 +7,7 @@ import sys
 from tempfile import TemporaryDirectory
 import unittest
 
-from typeast import RenderEngine, Template, plain, read_source_parameters
+from typeast import RenderEngine, Template, plain, read_source
 from typeast.builtins import parse_markdown
 from typeast.engine import nodes
 from typeast.workspace import inspect_extensions
@@ -114,7 +114,7 @@ class MarkdownReferenceTests(unittest.TestCase):
                 self.assertEqual([b['t'] for b in blocks], ['HorizontalRule', 'Para', 'HorizontalRule'])
                 self.assertEqual(plain(blocks[1]), sample.splitlines()[2])
                 self.assertIn('typeast.builtins.parse_markdown(text, directory)', page)
-                self.assertIn('read_source_parameters(source, tree)', page)
+                self.assertIn('read_source(source, tree)', page)
 
     def test_static_source_example_in_both_help_pages(self):
         for lang, page in self.pages.items():
@@ -124,7 +124,7 @@ class MarkdownReferenceTests(unittest.TestCase):
                 self.source.write_text(example, encoding='utf-8')
                 result = subprocess.check_output([sys.executable, '-I', '-B', '-c', query],
                                                  cwd=self.source.parent, text=True, timeout=30)
-                self.assertEqual(result.splitlines(), ['intro.md data.csv draft', 'main.md overview.md None'])
+                self.assertEqual(result.splitlines(), ['Notes Review', 'intro.md data.csv draft', 'main.md overview.md None'])
                 for line in result.splitlines():
                     self.assertIn(line, page)
 
@@ -141,8 +141,8 @@ class MarkdownReferenceTests(unittest.TestCase):
                 binding, = [s for s in samples if '{#note ' in s]
                 attrs = self.parse(binding)['blocks'][0]['c'][0]
                 self.assertEqual(dict(attrs[2]), {'level': 'high'})
-                self.assertIn('typeast.read_source_parameters(source)', page)
-                self.assertEqual(read_source_parameters(self.source)[1], (self.source.resolve(), {'level': 'high'}))
+                self.assertIn('typeast.read_source(source).parameters', page)
+                self.assertEqual(read_source(self.source).parameters[1], (self.source.resolve(), {'level': 'high'}))
                 result = self.engine.render(self.source)
                 self.assertEqual(result['blocks'][0]['c'][0], ['note', ['example'], [['level', 'high']]])
 
