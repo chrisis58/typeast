@@ -151,6 +151,14 @@ for call in data["rules"]:
 
 When planning a node fails with `rule_conflict`, `unsupported_write_target` or an invalid layout, inspect `diagnostics[].match`. Its `ast_stage` identifies preview (`post-parse`), Transform selection (`pre-render`) or final Write and Layout selection (`final`). Locate the node using `index`, `node`, `id`, `classes` and `ancestors`. Compare selectors by `key` in `candidates`. Tied candidates have `reason: "equal_priority"` and none is selected. Python exposes the same data in `DiagnosticError.match`.
 
+### Locate a rule or deferred callback {#rule-origin}
+
+When a Transform, Write or Layout callback fails, the engine adds `origin` to the diagnostic. For a [deferred callback](../extending/lifecycle-and-hooks#rule-origin), `stage` is `"defer"` and `extension` names the Transform that registered it. Its `origin.stage` is `"transform"`. The top-level `path` defaults to the matched source. An explicit `DiagnosticError(path=...)` takes precedence and uses the same input mapping, even when the plugin reports a value from another file.
+
+`origin` records `stage`, `name`, `plugin`, `selector`, `node`, `index` and `id` at rule entry. Transform indices refer to the traversal after `pre-render`. Write and Layout indices refer to the final AST. An index distinguishes repeated occurrences within one pass. The object omits document text, custom attributes and plugin state. Python exposes `DiagnosticError.origin` as a dictionary or `None`.
+
+If final validation fails after several matches scheduled work, the engine reports `stage="defer"` without choosing an `extension` or an `origin`. A single registering match can be identified. Planning failures use `match` as described above.
+
 ### Locate a failure in a selected input {#input-diagnostics}
 
 When you use `--input`, look at the diagnostic's `input` alongside `path`. A path inside the selected workspace uses `/` and starts at that workspace's root. Paths to files outside it, such as the published DOCX, retain their original location. Diagnostics for ordinary working files omit `input`.
@@ -191,6 +199,7 @@ The same fields appear on `diagnostics[]` from `check` and `inspect pipeline`, o
 | `workspace_not_found`, `invalid_workspace`, `invalid_toml` | `pyproject.toml` path, TOML syntax, `[tool.typeast]` structure, and field types |
 | `invalid_template` | Template error, including YAML syntax in `defaults.yml`, included files, or Markdown front matter |
 | `invalid_params`, `invalid_classes` | Check the `params.<kind>.<name>` mappings, typed fence, Div attributes and `classes` list |
+| `invalid_build_option`, `invalid_docx_option` | Inspect `field` for an invalid workspace output setting, unrecognized DOCX key or malformed value |
 | `unknown_option`, `invalid_option` | `init` option or declared extension CLI flag, type, and allowed choices |
 | `unknown_input`, `invalid_input`, `missing_source` | Input provider name, selector, and entry file path |
 | `unknown_parser`, `unknown_transform`, `unknown_write`, `unknown_layout`, `unknown_rule`, `unknown_hook` | Verify the extension catalog and parameter namespace for this workspace |

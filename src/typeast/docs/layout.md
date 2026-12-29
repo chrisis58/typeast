@@ -46,6 +46,12 @@ page-numbering:
 :::
 ````
 
+Use `engine.validate_parameters(source)` with a `LoadedSource` to check page settings without reading the body. `typeast check manuscript/main.md --json` also checks composed sources and previews layout matches. It can flag `docx.page-numbering.start` below one before rendering. Actual section coverage and style existence depend on later stages.
+
+To tie a check to a document-wide Layout, register the rule first and call `engine.register_parameter_check(check_options, root_layout=my_layout)`. Only the winning rule at `:root` applies its check. Replacing the built-in `page.defaults` rule also disables its page option checks.
+
+When a Transform, Write or Layout callback fails, Typeast automatically reports the matched rule and node in `origin`. For `defer` this is the match that registered the callback. If a Layout reports a value collected in another chapter, keep `ctx.path` with the value at collection time and use `raise DiagnosticError("invalid_label", "Missing label", path=path, field="label")`. This locates the data while keeping the Layout match.
+
 ## Built-in page-layout
 
 Use `header.style` with one content mode. Set `text` for a fixed label, `heading` for a Word STYLEREF field at levels 1–9, or `left` and `right` for tab-aligned content. The last mode needs page width and side margins. Either side accepts `{title: true}`. The rule reads `ctx.exports["header-title"]` first and falls back to the [document title](running-title.md).

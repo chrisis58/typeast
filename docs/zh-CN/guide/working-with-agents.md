@@ -58,6 +58,8 @@ typeast inspect pipeline manuscript/main.md --profile <name> --json
 | 完整发布 | `typeast publish <entry.md> --progress plain` | 写出 DOCX 与 `.build.json`；需要干净终稿时加 `--skip-hook git-review` |
 | 预览清理范围 | `typeast clean --dry-run` | 执行 `typeast clean` 前务必先预览 |
 
+只修改一章且该章能独立构建时，先[预检](../reference/cli#preflight)这一章。改动共享配置、组合关系或跨章引用时，检查全文入口。预检应使用目标构建的 profile 和覆盖参数。改动 Transform 或 `defer` 逻辑时，继续用 `--final` 核对。
+
 **输出流与退出码约定：**
 
 - 退出码：`0` = 成功，`1` = 命令失败或查询未命中，`2` = 命令行参数或用法错误。
@@ -73,6 +75,7 @@ typeast inspect pipeline manuscript/main.md --profile <name> --json
 - **`code`**：稳定的错误码（完整清单见[诊断码速查](../reference/build-report#diagnostic-codes)）。
 - 通过 `stage` 和 `extension` 找到失败的解析器、规则、Hook、输入提供器、参数检查或延迟回调。
 - 通过 `path` 和 `field` 定位文件和字段，例如 `blocks[0]`、`build.post-parse`、`params.transform.missing`。
+- 规则失败时，用 [`origin.selector` 和 `origin.index`](../reference/build-report#rule-origin) 定位匹配节点。对于 `defer`，这些字段标明登记回调的节点。要修改的文件看 `path`，插件可能报告来自另一章的数据。
 - **`hint`**：可直接参考的修复建议。
 
 需要区分两类常见失败边界：

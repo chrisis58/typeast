@@ -126,7 +126,15 @@ class InspectionTests(unittest.TestCase):
                     self.assertIn('--explain', text)
                     if kind == 'rules':
                         self.assertIn('ctx.local', text)
+                    if name in ('composable-markdown', 'page-layout'):
+                        self.assertIn('engine.validate_parameters(source)', text)
+                    if name in ('section', 'page-layout'):
+                        for term in ('ctx.path', 'defer', 'DiagnosticError(', 'path=path', '`origin`'):
+                            self.assertIn(term, text)
+                        for removed in ('ctx.origin', 'RuleOrigin', 'origin.error('):
+                            self.assertNotIn(removed, text)
                     if name == 'page-layout':
+                        self.assertIn('root_layout=my_layout', text)
                         self.assertNotIn('section', detail)
                         self.assertNotIn('page_break', detail)
                         self.assertIn('partial_section', text)

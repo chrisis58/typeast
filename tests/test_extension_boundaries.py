@@ -441,6 +441,8 @@ class Plugin:
                          ('extension_failed', 'defer', 'resolve', str(child)))
         self.assertIsInstance(error.__cause__, KeyError)
         record = engine.trace.rules[0]
+        self.assertEqual(error.origin, dict(stage='transform', name='resolve', plugin='python',
+                                            selector='.resolve', node='Div', index=record['index'], id=''))
         self.assertEqual(record['status'], 'failed')
         self.assertEqual(record['deferred']['status'], 'failed')
         self.assertIn('undefined', record['deferred']['error'])
@@ -463,6 +465,8 @@ class Plugin:
                 error = caught.exception
                 self.assertEqual((error.code, error.stage, error.extension, error.field),
                                  ('invalid_ast', 'defer', 'broken', 'blocks[0].c[1][0].t'))
+                self.assertEqual((error.origin['stage'], error.origin['name']), ('transform', 'broken'))
+                self.assertEqual(error.origin['index'], engine.trace.rules[0]['index'])
                 self.assertEqual(engine.trace.rules[0]['status'], 'failed')
 
     def test_defer_runs_in_registration_order_and_validates_only_after_the_queue(self):
@@ -659,6 +663,7 @@ class plugin:
         error = caught.exception
         self.assertEqual((error.code, error.stage, error.extension, error.path),
                          ('invalid_ast', 'defer', None, str(self.entry)))
+        self.assertNotIn('origin', error.as_dict())
         self.assertNotIn('None', str(error))
 
     def test_fresh_template_and_composed_layout_share_the_pipeline_defaults(self):

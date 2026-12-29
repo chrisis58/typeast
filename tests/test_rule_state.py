@@ -6,6 +6,8 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from docx import Document
+
+import typeast
 from typeast import DiagnosticError, RenderEngine, layout, render_docx, transform, write
 
 
@@ -18,6 +20,98 @@ class RuleStateTests(unittest.TestCase):
     def render(self, text, engine):
         self.entry.write_text(text, encoding='utf8')
         return Document(BytesIO(render_docx(self.entry, engine=engine)))
+
+    def test_rule_diagnostics_are_attached_by_the_engine_before_node_edits(self):
+        self.assertFalse(hasattr(typeast, 'RuleOrigin'))
+        self.assertNotIn('RuleOrigin', typeast.__all__)
+        self.assertFalse(hasattr(typeast.engine, 'RuleOrigin'))
+        for register, stage, failure, code in (
+            (transform, 'transform', DiagnosticError('unknown_key', 'Missing key', field='key'), 'unknown_key'),
+            (write, 'write', OSError('Cannot read file'), 'io_error'),
+            (layout, 'layout', ValueError('Bad spacing'), 'layout_failed'),
+        ):
+            with self.subTest(stage=stage):
+                @register('Div.card')
+                def apply(ctx):
+                    self.assertFalse(hasattr(ctx, 'origin'))
+                    ctx.report['private'] = 'hidden'
+                    ctx.node['c'][0][0] = 'after'
+                    raise failure
+
+                engine = RenderEngine(apply)
+                with self.assertRaises(DiagnosticError) as caught:
+                    self.render('::: {#before .card private="hidden"}\n\nText\n\n:::', engine)
+                error = caught.exception
+                self.assertEqual((error.stage, error.extension, error.code), (stage, 'apply', code))
+                self.assertEqual(error.path, str(self.entry.resolve()))
+                self.assertIsInstance(error.origin['index'], int)
+                self.assertEqual(error.origin, dict(stage=stage, name='apply', plugin='python',
+                                                    selector='Div.card', node='Div', id='before',
+                                                    index=error.origin['index']))
+                self.assertNotIn('hidden', repr(error.as_dict()))
+                self.assertIn('Div#before', str(error))
+                if stage == 'transform':
+                    self.assertIs(error, failure)
+                    self.assertEqual(error.field, 'key')
+                else:
+                    self.assertIs(error.__cause__, failure)
+                if stage == 'layout':
+                    trace = engine.trace.layouts[0]['apply']
+                    self.assertEqual(trace['failed_section'], 0)
+                else:
+                    trace, = (r for r in engine.trace.rules if r['name'] == 'apply')
+                    self.assertEqual(trace['index'], error.origin['index'])
+                self.assertIn('Div#before', trace['error'])
+
+    def test_deferred_diagnostic_uses_the_registering_occurrence_even_after_removal(self):
+        @transform('Div.item')
+        def collect(ctx):
+            key = ctx.node['c'][0][0]
+
+            def finish():
+                if key == 'b':
+                    raise DiagnosticError('missing_key', 'Unknown key', field='key', hint='Check the index.')
+
+            ctx.defer(finish)
+            ctx.node['c'][0][0] = 'changed'
+            return []
+
+        child = self.entry.with_name('part.md')
+        child.write_text('---\nclasses: [item]\n---\nText', encoding='utf8')
+        engine = RenderEngine(collect)
+        with self.assertRaises(DiagnosticError) as caught:
+            self.render('[First](part.md){.compose #a}\n\n[Second](part.md){.compose #b}', engine)
+        error = caught.exception
+        first, second = (r for r in engine.trace.rules if r['name'] == 'collect')
+        self.assertNotEqual(first['index'], second['index'])
+        self.assertEqual((error.path, error.stage, error.extension), (str(child.resolve()), 'defer', 'collect'))
+        self.assertEqual((error.code, error.field, error.hint), ('missing_key', 'key', 'Check the index.'))
+        self.assertEqual(error.origin, dict(stage='transform', name='collect', plugin='python',
+                                            selector='Div.item', node='Div', index=second['index'], id='b'))
+        self.assertEqual(first['deferred']['status'], 'completed')
+        self.assertEqual(second['deferred']['status'], 'failed')
+        self.assertIn('Div#b', second['deferred']['error'])
+        second['id'] = 'edited'
+        self.assertEqual(error.origin['id'], 'b')
+
+    def test_defer_keeps_the_innermost_rule_failure_of_a_nested_render(self):
+        nested = self.entry.with_name('nested.md')
+        nested.write_text('::: {#inside .ref}\n\nText\n\n:::', encoding='utf8')
+
+        @transform('Div.ref')
+        def validate(ctx):
+            raise LookupError('Unknown label')
+
+        @transform(':root')
+        def load(ctx):
+            ctx.defer(lambda: RenderEngine(validate).render(nested))
+
+        with self.assertRaises(DiagnosticError) as caught:
+            self.render('Outer', RenderEngine(load))
+        error = caught.exception
+        self.assertEqual((error.stage, error.extension, error.path), ('transform', 'validate', str(nested.resolve())))
+        self.assertEqual((error.origin['selector'], error.origin['id']), ('Div.ref', 'inside'))
+        self.assertIsInstance(error.__cause__, LookupError)
 
     def test_one_object_across_rules_defer_and_final_scan_with_typed_parameters(self):
         events = []

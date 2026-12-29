@@ -55,10 +55,10 @@ class RenderEngine(RenderPipeline):
     """Assemble the default rendering extensions and caller-supplied handlers."""
 
     def __init__(self, *handlers, progress=None, parameter_loader: ParameterLoader | None = None):
-        from ..builtins import RENDER_EXTENSIONS, composable_markdown
+        from ..builtins import composable_markdown, register_render_extensions
 
         super().__init__(progress=progress, default_parser=composable_markdown.__typeast_parser__.name,
                          parameter_loader=parameter_loader)
         with self.plugin('typeast.builtins', -1):
-            self.register(*RENDER_EXTENSIONS)
+            register_render_extensions(self)
         self.register(*handlers)

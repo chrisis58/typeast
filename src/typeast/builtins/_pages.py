@@ -2,7 +2,8 @@
 from copy import deepcopy
 import math
 
-from typeast.engine.docx_writer import mapping, text_value
+from typeast.engine import DiagnosticError
+from typeast.engine.docx_options import mapping, text_value
 
 
 def set_header_style(paragraph, name, *, required=True, where='docx.header-style'):
@@ -41,16 +42,21 @@ def style_existing_header(section, name):
 
 def numbering(node, where):
     values = mapping(node, where, {"format", "start"})
-    fmt = text_value(values["format"], where) if "format" in values else None
-    if fmt is not None and fmt not in {"decimal", "upperRoman", "lowerRoman"}:
-        raise ValueError(f"{where}.format: expected decimal, upperRoman or lowerRoman")
-    start = None
-    if "start" in values:
-        raw = text_value(values["start"], where)
-        if not raw.isascii() or not raw.isdecimal() or int(raw) < 1:
-            raise ValueError(f"{where}.start must be a positive integer")
-        start = int(raw)
-    return fmt, start
+    field = where + '.format'
+    try:
+        fmt = text_value(values["format"], field) if "format" in values else None
+        if fmt is not None and fmt not in {"decimal", "upperRoman", "lowerRoman"}:
+            raise ValueError(f"{field}: expected decimal, upperRoman or lowerRoman")
+        start = None
+        if "start" in values:
+            field = where + '.start'
+            raw = text_value(values["start"], field)
+            if not raw.isascii() or not raw.isdecimal() or int(raw) < 1:
+                raise ValueError(f"{field} must be a positive integer")
+            start = int(raw)
+        return fmt, start
+    except ValueError as error:
+        raise DiagnosticError('invalid_layout_params', str(error), field=field) from error
 
 
 def group_layout(node, where):

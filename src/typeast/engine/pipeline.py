@@ -9,15 +9,16 @@ from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
 
 from .diagnostics import DiagnosticError, extension_boundary
+from .docx_options import check_docx_parameters
 from .execution import Execution, ExecutionTrace, emit_progress, extension_logger
 from .extensions import HOOK_KINDS, hook_registration
 from .pandoc_io import nodes
 from .template import Template
-from .source_parameters import ParameterLoader
+from .source_parameters import LoadedSource, ParameterLoader
 from .sources import SourceDiv, classes, source_name, take_source, with_source
 from .scopes import Scopes
 from .rules import Registration, RuleIndex, TransformPass
-from .selectors import select
+from .selectors import Cursor, select
 from .metadata import build_metadata, merge_metadata, merge_parser_meta, metadata_mapping, same_value, to_meta
 from .options import bind_options
 from .parameters import namespaces, view
@@ -220,7 +221,9 @@ class RenderPipeline:
             if previous is not None:
                 raise ValueError(f'duplicate lifecycle hook {step.name!r} in {previous.stage} and {step.stage}')
             hooks[step.name] = step
+        docx_keys = frozenset(key for rule in rules for key in rule.declaration.docx_keys)
         self.cli_options = bind_options(parsers, rules, hooks)
+        self._docx_keys = docx_keys
         self.input_providers, self.parsers, self._hooks = inputs, parsers, hooks
         self.rules, self._styles = tuple(rules), registry
         self._index = RuleIndex(rules)
@@ -240,11 +243,59 @@ class RenderPipeline:
         if name is not None and (not isinstance(name, str) or name not in self.parsers):
             raise DiagnosticError('unknown_parser', f'Unknown default parser: {name!r}', field='parser')
 
-    def register_parameter_check(self, callback):
-        """Validate each source occurrence with its classes, effective fields and path."""
+    def register_parameter_check(self, callback, *, root_layout=None):
+        """Check each source occurrence, optionally only while a root layout wins."""
         if not callable(callback):
             raise TypeError('parameter check must be callable')
-        self._parameter_checks.append(callback)
+        owner = None
+        if root_layout is not None:
+            owner = next((r.identifier for r in self.rules if r.callback == root_layout
+                          and r.declaration.stage == 'layout' and Cursor({}).matches(r.declaration.selector)), None)
+            if owner is None:
+                raise ValueError('root_layout must be a registered layout that matches :root')
+        self._parameter_checks.append((callback, owner))
+
+    def validate_parameters(self, source: LoadedSource | str | Path, params: dict | None = None) -> None:
+        """Validate one loaded source or an already resolved (path, params) declaration.
+
+        No file reads, parser dispatch, AST traversal or queue execution. Each
+        parameter check receives its own values so it cannot change a later run.
+        """
+        if isinstance(source, LoadedSource):
+            if params is not None:
+                raise TypeError('A LoadedSource already has parameters')
+            try:
+                self._validate_source_settings(source)
+            except DiagnosticError as error:
+                error.at(source.path)
+                raise
+            params = source.params.copy()
+            path = take_source(params, source.path)
+        else:
+            if not isinstance(params, dict):
+                raise TypeError('Pass a LoadedSource or a path and its resolved parameter mapping')
+            path = Path(source)
+
+        names = tuple(classes(params, path))
+        if 'docx' in params:
+            with extension_boundary('parameter-check', None, path):
+                check_docx_parameters(params['docx'], path, self._docx_keys)
+        for check, owner in self._parameter_checks:
+            if owner is not None and owner not in self._index.root_layouts:
+                continue
+            name = getattr(check, '__qualname__', type(check).__name__)
+            with extension_boundary('parameter-check', name, path):
+                check(names, deepcopy(params), path)
+
+    def _validate_source_settings(self, source):
+        # A build already resolved these declarations when loading the entry.
+        # A standalone validation has no live queue to consume or update.
+        if source.parser is not None:
+            self._require_parser(source.parser, source.path)
+        build = build_metadata(source.params, source.path)
+        for stage in ('pre-parse', 'post-parse', 'pre-render'):
+            if stage in build:
+                self._queue_steps(stage, build[stage])
 
     def register_styles(self, *specs):
         registry = self._styles.copy()
@@ -306,16 +357,19 @@ class RenderPipeline:
         classes(template.params, template.path)
         if template.parser is None:
             template.parser = self.default_parser
-        if template.parser is None:
-            raise DiagnosticError('missing_parser', 'Select a parser or set default_parser on the pipeline',
-                                  field='parser', path=template.path)
-        if not isinstance(template.parser, str) or not template.parser.strip():
-            raise DiagnosticError('invalid_parser', 'parser must be a nonempty name',
-                                  field='parser', path=template.path)
-        if template.parser not in self.parsers:
-            raise DiagnosticError('unknown_parser', f'Unknown parser: {template.parser!r}',
-                                  field='parser', path=template.path, hint='List registered parsers with typeast inspect parsers.')
+        self._require_parser(template.parser, template.path)
         return template
+
+    def _require_parser(self, name, path):
+        if name is None:
+            raise DiagnosticError('missing_parser', 'Select a parser or set default_parser on the pipeline',
+                                  field='parser', path=path)
+        if not isinstance(name, str) or not name.strip():
+            raise DiagnosticError('invalid_parser', 'parser must be a nonempty name',
+                                  field='parser', path=path)
+        if name not in self.parsers:
+            raise DiagnosticError('unknown_parser', f'Unknown parser: {name!r}', field='parser', path=path,
+                                  hint='List registered parsers with typeast inspect parsers.')
 
     def _select_runtime(self, template, overrides, *, excluded=()):
         """Check explicitly targeted extensions before running any callbacks."""
@@ -405,11 +459,9 @@ class RenderPipeline:
 
     def _validate_rules(self, parsed, *, preview=False):
         root, tree, scopes = parsed
-        for source in (root, *scopes.sources):
-            path = source.path if isinstance(source, Template) else source.source_path
-            for check in self._parameter_checks:
-                with extension_boundary('parameter-check', getattr(check, '__qualname__', type(check).__name__), path):
-                    check(tuple(source.params.get('classes', ())), source.params, path)
+        self.validate_parameters(scopes.root.path, root.params)
+        for source in scopes.sources:
+            self.validate_parameters(source.source_path, source.params)
         self._plan_rules(scopes, ('transform', 'write', 'layout') if preview else ('transform',),
                          ast_stage='post-parse' if preview else 'pre-render')
         return parsed
@@ -501,7 +553,10 @@ class RenderPipeline:
             return tree
 
     def _parse_queue(self, build, stage):
-        queue = build.pop(stage, [])
+        return self._queue_steps(stage, build.pop(stage, []))
+
+    def _queue_steps(self, stage, queue):
+        """Resolve names without consuming a live queue or recording an inspection plan."""
         if not isinstance(queue, list):
             raise DiagnosticError("invalid_queue", f"build.{stage} must be a list of names", field=f"build.{stage}",
                                   hint="Use a YAML list of hook names.")

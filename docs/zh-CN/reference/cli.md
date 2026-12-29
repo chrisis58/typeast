@@ -11,7 +11,7 @@
 | `typeast inspect inputs\|parsers\|rules\|hooks [NAME]` | 分类或扩展 | 概览表或实现详情与帮助 |
 | `typeast inspect styles [NAME]` | 命名样式集 | 数量与使用方，或样式键与 Python 默认定义 |
 | `typeast inspect pipeline entry.md` | 至 `post-parse` 和规则规划 | 有效队列、来源、规则匹配与发布计划 |
-| `typeast check entry.md` | 相同的预检范围 | 校验组合链接、环路、规则选择和队列 |
+| `typeast check entry.md` | [快速预检](#preflight) | 校验组合链接、环路、参数、规则选择和队列 |
 | `typeast inspect pipeline entry.md --final` | 至最终 AST | 实际执行的 Transform 和最终的 Write、Layout 计划 |
 | `typeast render entry.md` | 至 `post-render` | 中间稿 DOCX（要求目标路径尚不存在） |
 | `typeast publish entry.md` | 全流程（含 `pre-publish` 与 `post-publish`） | 成品 DOCX、配套 `.build.json` 与发布后动作 |
@@ -20,6 +20,12 @@
 `entry.md` 代表必填的 Markdown 模板路径，例如 `manuscript/main.md`。`--config` 只选择工作区配置。省略模板时命令以退出码 `2` 结束。详见[指定目标模板](../guide/workspace-and-config#template-path)。
 
 只有一份 `entry.md` 时，在同目录的 `pyproject.toml` 中加入空表 `[tool.typeast]`，即可运行 `typeast render entry.md -o preview.docx`。需要在工作区之外渲染时，请使用[独立引擎 Python API](./python-api#standalone-engine)。
+
+### 快速预检 {#preflight}
+
+修改后运行 `typeast check manuscript/main.md --json`。它加载工作区和有效队列，执行 `pre-parse`、Parser 和 `post-parse`，再检查来源参数、AST 结构和规则匹配。解析、参数检查和 Layout 规划期间会调用插件代码，这些回调应保持轻量、无副作用。
+
+预检止于 `pre-render` 之前，不执行 Transform、`defer`、Write 或 Layout 的渲染回调，不生成 DOCX，也不启动 Word。预检通过不能保证构建成功。检查转换后的内容用[最终 AST 查询](#inspect-final)，检查原生 DOCX 对象用 `render`，验收发布步骤用 `publish`。如果只需检查已加载的配置，可以调用 [`engine.validate_parameters(source)`](./python-api#validate-parameters)，跳过正文解析。
 
 ### 退出码
 
@@ -94,6 +100,8 @@ typeast check manuscript/main.md --json
 ```
 
 `invalid_parser_result` 表示解析器返回的文档结构有误。Transform 替换的节点也会经过 AST 校验。用 `inspect pipeline` 的 `--final` 检查 AST 回调，运行 `render` 或 `publish` 验证 DOCX 回调，详见[扩展执行边界](../extending/lifecycle-and-hooks#ast-validation)。
+
+规则或延迟回调失败时，[`origin`](./build-report#rule-origin) 标明对应的规则匹配。`path` 优先指向插件报告的文件，默认取该次匹配的来源路径。
 
 `check --json` 也会报告 Layout 声明回调的错误。执行 `render` 或 `publish` 时，`defer` 表示延迟回调或最终 AST 校验失败，`invalid_docx` 表示 [DOCX 包校验](../extending/word-and-postprocess#docx-integrity)失败。Python 调用方可捕获 `typeast.DiagnosticError`，通过 `as_dict()` 读取诊断字段，通过 `__cause__` 查看原始异常。
 

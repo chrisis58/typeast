@@ -103,7 +103,68 @@ Typeast 校验解析结果、每次 AST Hook 执行后的文档、Transform 返�
 
 - 延迟回调内部不可继续登记新回调。
 - 即使节点已被替换，登记的回调仍会运行。闭包中的 `ctx.local` 属于原节点。[节点生命周期](./rules#node-lifetime)说明移动、复制和删除的区别。
-- 失败时报告 `stage="defer"`、登记规则及来源。详见 `engine.trace.rules` 和[构建报告](../reference/build-report)。
+- 失败时报告 `stage="defer"` 和登记回调的规则。回调没有指定来源时，使用登记位置的路径。详见 `engine.trace.rules` 和[构建报告](../reference/build-report)。
+
+#### 定位延迟回调的错误 {#rule-origin}
+
+Transform、Write 或 Layout 报错时，Typeast 自动补充规则、选择器、节点和来源路径。延迟回调沿用登记它的那次 Transform 匹配。即使节点后来被删除，引擎仍保留[执行位置](../reference/build-report#rule-origin)。
+
+**每次匹配分别登记回调。** 假设 `book.md` 声明了 `known: [alpha]`，组合进来的章节写了 `[@missing]`。执行下面的示例后，调用 `engine.render("book.md")` 会定位到该章节和登记检查的 `Cite` 节点。回调可以抛出普通异常，也可以用 `DiagnosticError` 指定错误码和字段。
+
+```python
+from typeast import DiagnosticError, RenderEngine, transform
+
+
+@transform(":root")
+def load_keys(ctx):
+    ctx.state["known"] = set(ctx.meta.get("known", []))
+
+
+@transform("Cite")
+def check_references(ctx):
+    keys = [item["citationId"] for item in ctx.node["c"][0]]
+    known = ctx.state["known"]
+
+    def finish():
+        for key in keys:
+            if key not in known:
+                raise DiagnosticError("unknown_citation", f"Unknown citation {key}",
+                                      field="citationId")
+
+    ctx.defer(finish)
+
+
+engine = RenderEngine(load_keys, check_references)
+```
+
+**整本书只登记一次回调。** 插件汇总数据时，自行决定如何保留每项数据的来源。下面的 `collect` 把 `ctx.path` 和引用键一起保存。报错时传入 `path=path`，就能定位到包含错误引用的章节，诊断仍会记录 `stage="defer"` 和登记回调的 `:root` 节点。省略路径时，错误会指向 `book.md`。
+
+```python
+from typeast import DiagnosticError, RenderEngine, transform
+
+
+@transform(":root")
+def check_references(ctx):
+    references = ctx.state["references"] = []
+    known = set(ctx.meta.get("known", []))
+
+    def finish():
+        for key, path in references:
+            if key not in known:
+                raise DiagnosticError("unknown_citation", f"Unknown citation {key}",
+                                      path=path, field="citationId")
+
+    ctx.defer(finish)
+
+
+@transform("Cite")
+def collect(ctx):
+    for item in ctx.node["c"][0]:
+        ctx.state["references"].append((item["citationId"], ctx.path))
+
+
+engine = RenderEngine(check_references, collect)
+```
 
 ## 样式集（`StyleSet`）与自动注册
 
@@ -134,7 +195,7 @@ def apply_body_style(ctx):
 
 ## 参数校验与资源路径工具
 
-### 自定义参数校验器
+### 自定义参数校验器 {#parameter-checks}
 
 ```python
 def validate_params(classes, params, path):
@@ -145,7 +206,11 @@ def validate_params(classes, params, path):
 engine.register_parameter_check(validate_params)
 ```
 
-回调依次接收来源的类名元组、元数据和文件路径。遇到无效组合时抛出 `ValueError`。
+检查器依次收到类名元组、独立的有效参数副本和来源 `Path`。要指定错误码、字段和修复建议，可抛出 `DiagnosticError`。其他异常会带上 `stage="parameter-check"` 和检查器名称。检查器应当轻量、无副作用。
+
+如果某项检查专属于文档级 Layout，可在注册该规则后调用 `engine.register_parameter_check(validate_options, root_layout=page_defaults)`。只有该 Layout 在 `:root` 上胜出，才对各个来源执行这项检查。更高优先级的同键规则替换它时，原规则的参数约束也随之停用。根节点的匹配只取决于已注册的选择器，无需遍历正文。依赖特定 Div 匹配结果的校验应使用 Layout 的 `validate=` 回调。
+
+只检查配置时，将 `LoadedSource` 传给 [`engine.validate_parameters(source)`](../reference/python-api#validate-parameters)。入口预检在 `post-parse` 后对入口和每次组合进来的源文件各检查一次。渲染时在 `pre-render` 后执行同一组检查。普通 Div 不自动触发来源检查。要检查某个局部作用域，可把 `(path, params)` 拆成两个参数显式传入。
 
 ### 包内素材与 Pandoc 图片目标
 

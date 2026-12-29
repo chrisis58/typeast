@@ -44,7 +44,7 @@ tree = WorkspaceEngine(Path.cwd(), source).parse(source)
 | Operation | Where it stops |
 | --- | --- |
 | `engine.parse(source)` | Returns the parsed and assembled Pandoc tree with resolved IDs and resource paths, before AST hooks or rules. |
-| `typeast check manuscript/main.md` | Runs the entry’s `post-parse` queue and previews rule selection. Writes no DOCX. |
+| `typeast check manuscript/main.md` | Runs through `post-parse` and checks parameters and rule selection. Stops before `pre-render`, Transform and `defer`. Generates no DOCX. |
 | `engine.render(source)` | Runs `pre-render`, Transform rules and deferred edits. Returns the final Pandoc tree without invoking Write or Layout. |
 
 Use `typeast inspect pipeline manuscript/main.md --explain "Div.example"` to preview matches after `post-parse`. Adding `--final --json` runs `pre-render`, Transform and deferred callbacks. Plugins can have side effects. Compare the preview in `explain_post_parse` with the final Write and Layout candidates in `explain`. Inspection produces no DOCX.
@@ -303,6 +303,7 @@ Choose the entry point by how much of the document you have.
 | Find the scope of each node | `typeast.read_source(source, tree).select("Image, Link")` returns matches with `node`, `path` and `meta`. Omit `tree` to read the Markdown body once. Supply it to skip Pandoc. |
 | Load entry parameters only | Create `loader = ParameterLoader(defaults="defaults.yml")`, then call `source = loader.load(path)`. Omit `defaults` to check a file on its own. Read the selected profile and explicit parser from `source.profile` and `source.parser`. |
 | Load child parameters | `loader.load_child(child_path, profile=source.profile)` applies the entry’s selected profile locally. It omits entry defaults and child build queues. |
+| Validate resolved parameters | `engine.validate_parameters(source)` takes a `LoadedSource` without rereading the file, running the parser or starting Pandoc. It runs registered parameter checks. For one declaration from `view.parameters`, call `engine.validate_parameters(path, params)`. |
 | Read all local declarations | `typeast.read_source(source).parameters` returns the entry and local Div declarations as `(path, fields)` pairs in order. Pass a `LoadedSource` to reuse its parameters. Use `read_source(source, tree)` to skip body parsing too. A static read preserves parameter blocks and composition links and runs no build callbacks. |
 | Parse a complete manuscript | Use `engine.parse(path)` to load the entry, apply the selected parser and inspect the assembled blocks. |
 | Parse one child in a custom parser | Call `child = ctx.load_template("parts/method.md")` and `ctx.parse(child)`. The child runs its selected parser. Its own build queues stay inactive. |

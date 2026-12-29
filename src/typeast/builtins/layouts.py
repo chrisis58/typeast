@@ -1,8 +1,25 @@
 """Running headers and page numbering through ordinary public layout rules."""
-from typeast.engine import LayoutTarget, layout
+from typeast.engine import DiagnosticError, LayoutTarget, layout
 from typeast.engine.metadata import metadata_text, to_meta
 from ._pages import (group_layout, header_style_name, numbering, page_number_position, prepare_headers,
                      set_group_header, set_page_numbers, style_existing_header)
+
+
+def validate_page_defaults(classes, params, path):
+    """Validate only declared page values. Resolving styles needs the generated document."""
+    for key, value in params.get('docx', {}).items():
+        field = 'docx.' + key
+        try:
+            if key == 'page-numbering':
+                numbering(to_meta(value), field)
+            elif key == 'page-number-position':
+                page_number_position(to_meta(value))
+            elif key in ('header-style', 'initial-header-style'):
+                header_style_name(to_meta(value), field)
+        except DiagnosticError:
+            raise
+        except ValueError as error:
+            raise DiagnosticError('invalid_layout_params', str(error), field=field) from error
 
 
 def validate_page(params):

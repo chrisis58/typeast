@@ -133,7 +133,7 @@ Transform、Write、Layout 共享下列规则接口。两个 RENDER Hook 各自�
 
 | 接口 | 生命周期和可见范围 |
 | --- | --- |
-| `ctx.node`、`ctx.path` | 当前节点和来源路径 |
+| `ctx.node`、`ctx.path` | 当前节点和来源路径。[后续回调](./lifecycle-and-hooks#rule-origin)需要批量检查多个来源的数据时，可随值保存路径。 |
 | `ctx.matches(selector)` | 结合本阶段的祖先判断当前节点是否匹配 |
 | `ctx.select(selector)` | 按文档顺序返回命中后代的快照 |
 | `ctx.closest(selector)` | 从当前节点向外查找最近的匹配作用域，找不到时返回 `None` |

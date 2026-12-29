@@ -1,0 +1,289 @@
+"""Fast, non-mutating checks for resolved parameters and source occurrences."""
+from contextlib import redirect_stdout
+from copy import deepcopy
+from io import StringIO
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock, patch
+
+from typeast import (DiagnosticError, ParameterLoader, RenderEngine, RenderPipeline, Template, layout, parser,
+                     post_parse, pre_render, read_source, render_docx, transform)
+from typeast.workspace import WorkspaceEngine, check, init_workspace, inspect_pipeline, render_bytes
+from typeast.workspace.cli import main
+
+
+class ParameterValidationTests(unittest.TestCase):
+    def setUp(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = init_workspace('.', output_dir=folder.name)
+        self.entry = self.root / 'manuscript/main.md'
+
+    def source(self, fields, body='Body'):
+        self.entry.write_text(f'---\n{fields}\n---\n{body}', encoding='utf-8')
+        return self.entry
+
+    def test_loaded_settings_need_no_files_parser_layout_or_build_state(self):
+        @parser('literal')
+        def literal(ctx):
+            self.fail('parser called')
+
+        @post_parse('unused')
+        def unused(ctx):
+            self.fail('hook called')
+
+        @layout(':root', docx_keys=('watermark',), validate=lambda params: self.fail('layout plan'))
+        def mark(ctx):
+            self.fail('layout called')
+
+        self.source("""parser: literal
+classes: [chapter]
+include: local.yml
+typeast: {context: {source: notes/original.txt}}
+build: {post-parse: [unused], output-filename: Report, pre-publish: [git-review]}
+docx: {watermark: sample}
+""", '[Missing](missing.md){.compose}')
+        include = self.entry.with_name('local.yml')
+        include.write_text('profiles: {proof: {theme: {ink: blue}}}', encoding='utf-8')
+        engine = WorkspaceEngine(self.root, self.entry)
+        engine.register(literal, unused, mark)
+        choose = Mock(return_value='proof')
+        loaded = engine.parameter_loader.load(self.entry, profile=choose, overrides={'theme': {'size': 12}})
+        original = deepcopy(loaded)
+        include.unlink()
+        self.entry.unlink()
+        trace = engine.trace
+        calls = []
+
+        def change(classes, params, path):
+            params['theme'].clear()
+            params['build'].clear()
+
+        def observe(classes, params, path):
+            calls.append((classes, params['theme'], params['build']['post-parse'], path))
+
+        engine.register_parameter_check(change)
+        engine.register_parameter_check(observe)
+        with (patch('subprocess.run', side_effect=AssertionError('external process')),
+              patch.object(Path, 'read_text', side_effect=AssertionError('read file')),
+              patch.object(ParameterLoader, 'load', side_effect=AssertionError('reloaded parameters'))):
+            self.assertIsNone(engine.validate_parameters(loaded))
+        choose.assert_called_once_with(frozenset({'proof'}))
+        self.assertEqual(calls, [(('chapter',), {'ink': 'blue', 'size': 12}, ['unused'],
+                                  self.entry.parent / 'notes/original.txt')])
+        self.assertEqual(loaded, original)
+        self.assertIs(engine.trace, trace)
+        self.assertIsNone(engine.scopes)
+        self.assertEqual((engine.effective_profile, engine.output_filename, engine.pre_publish), (None, None, ()))
+
+    def test_explicit_scope_checks_use_the_supplied_path_and_do_not_read_the_body(self):
+        source = ParameterLoader().load(self.source('title: Report'))
+        block = dict(t='Div', c=[['', [], [['label', 'local']]], []])
+        view = read_source(source, {'pandoc-api-version': [1, 23], 'meta': {}, 'blocks': [block]})
+        engine = RenderPipeline()
+        calls = []
+        engine.register_parameter_check(lambda classes, params, path: calls.append((path, params)))
+        for path, params in view.parameters:
+            engine.validate_parameters(path, params)
+        self.assertEqual(tuple(calls), view.parameters)
+        self.assertEqual(calls[-1], (self.entry, {'label': 'local'}))
+        with self.assertRaises(TypeError):
+            engine.validate_parameters(source, {})
+        with self.assertRaises(TypeError):
+            engine.validate_parameters(self.entry)
+
+    def test_plugin_can_check_another_source_without_consuming_or_recording_its_queues(self):
+        config = self.root / 'pyproject.toml'
+        with config.open('a', encoding='utf-8') as project:
+            project.write('\n[[tool.typeast.plugins]]\nfactory = "example::Plugin"\n')
+        self.source('title: Article')
+
+        def install(engine):
+            template = Template(self.entry.with_name('other.md'), {
+                'build': {'post-parse': ['blank-compact'], 'pre-publish': ['git-review']},
+            }, '')
+            loaded = engine.parameter_loader.load(template)
+            engine.validate_parameters(loaded)
+            self.assertEqual(loaded.params['build'], template.params['build'])
+
+        plugin = SimpleNamespace(install=install)
+        with patch('typeast.workspace.pipeline.load_callable', return_value=lambda *_: plugin):
+            plan = inspect_pipeline(self.entry)
+        self.assertNotIn('blank-compact', plan['queues']['post-parse'])
+        self.assertNotIn('git-review', plan['queues']['pre-publish'])
+
+    def test_static_and_workspace_diagnostics_share_source_field_and_error_code(self):
+        engine = WorkspaceEngine(self.root, self.entry)
+        cases = [
+            ('parser: absent', 'unknown_parser', 'parser'),
+            ('build: {pre-parse: [absent]}', 'unknown_hook', 'build.pre-parse'),
+            ('build: {pre-render: [blank-compact]}', 'wrong_hook_stage', 'build.pre-render'),
+            ('build: {post-render: [absent]}', 'unknown_hook', 'build.post-render'),
+            ('build: {pre-publish-append: [absent]}', 'unknown_hook', 'build.pre-publish-append'),
+            ('build: {post-publish: [absent]}', 'unknown_hook', 'build.post-publish'),
+            ('build: {output-subdir: ../outside}', 'invalid_build_option', 'build.output-subdir'),
+            ('build: {output-filename: bad.txt}', 'invalid_build_option', 'build.output-filename'),
+            ('build: {read-only: 1}', 'invalid_build_option', 'build.read-only'),
+        ]
+        for fields, code, field in cases:
+            with self.subTest(fields=fields):
+                loaded = engine.parameter_loader.load(self.source(fields))
+                with self.assertRaises(DiagnosticError) as static:
+                    engine.validate_parameters(loaded)
+                with self.assertRaises(DiagnosticError) as workspace:
+                    check(self.entry)
+                error = static.exception
+                self.assertEqual((error.path, error.code, error.field), (str(self.entry), code, field))
+                self.assertEqual(workspace.exception.as_dict(), error.as_dict())
+        self.assertFalse((self.root / 'output').exists())
+
+    def test_invalid_docx_values_have_the_same_diagnostic_without_writing(self):
+        engine = WorkspaceEngine(self.root, self.entry)
+        cases = [
+            ('false', 'docx'),
+            ('{page-szie: A4}', 'docx.page-szie'),
+            ('{page-size: wrong}', 'docx.page-size'),
+            ('{header-distance-cm: -0.1}', 'docx.header-distance-cm'),
+            ('{margin-cm: 0}', 'docx.margin-cm'),
+            ('{compress-images: "false"}', 'docx.compress-images'),
+            ('{page-numbering: {format: roman}}', 'docx.page-numbering.format'),
+            ('{page-numbering: {start: 0}}', 'docx.page-numbering.start'),
+            ('{page-number-position: {relative-to: top}}', 'docx.page-number-position'),
+            ('{header-style: ""}', 'docx.header-style'),
+        ]
+        for options, field in cases:
+            with self.subTest(options=options):
+                loaded = engine.parameter_loader.load(self.source('docx: ' + options))
+                with self.assertRaises(DiagnosticError) as static:
+                    engine.validate_parameters(loaded)
+                error = static.exception
+                self.assertEqual((error.path, error.field, error.stage), (str(self.entry), field, 'parameter-check'))
+                with patch('typeast.engine.docx_writer._write_docx', side_effect=AssertionError('writer')):
+                    for run in (check, render_bytes):
+                        with self.assertRaises(DiagnosticError) as runtime:
+                            run(self.entry)
+                        self.assertEqual(runtime.exception.as_dict(), error.as_dict())
+
+    def test_composed_child_uses_entry_profile_and_reports_the_child_in_cli_json(self):
+        self.source('profiles: {proof: {}}', '[Chapter](chapter.md){.compose}')
+        part = self.entry.with_name('chapter.md')
+        part.write_text('---\nprofiles:\n  proof:\n    docx: {page-numbering: {start: 0}}\n---\nBody',
+                        encoding='utf-8')
+        engine = WorkspaceEngine(self.root, self.entry)
+        check(self.entry)
+        loaded = engine.parameter_loader.load_child(part, profile='proof')
+        with self.assertRaises(DiagnosticError) as static:
+            engine.validate_parameters(loaded)
+        error = static.exception
+        self.assertEqual((error.path, error.field), (str(part), 'docx.page-numbering.start'))
+        for run in (check, inspect_pipeline, render_bytes):
+            with self.assertRaises(DiagnosticError) as runtime:
+                run(self.entry, profile='proof')
+            self.assertEqual(runtime.exception.as_dict(), error.as_dict())
+        with redirect_stdout(StringIO()) as out, self.assertRaises(SystemExit) as exit_code:
+            main(['check', str(self.entry), '--profile', 'proof', '--json'])
+        self.assertEqual(exit_code.exception.code, 1)
+        self.assertEqual(json.loads(out.getvalue())['diagnostics'], [error.as_dict()])
+
+    def test_check_and_render_use_the_same_callbacks_once_per_occurrence(self):
+        self.source('build: {post-parse: [label], pre-render: [prepare]}',
+                    '[A](part.md){.compose}\n\n[B](part.md){.compose}')
+        part = self.entry.with_name('part.md')
+        part.write_text('---\nclasses: [item]\nvalue: 1\n---\nBody', encoding='utf-8')
+        engine = WorkspaceEngine(self.root, self.entry)
+        seen = []
+
+        @post_parse('label')
+        def label(ctx):
+            ctx.ast['meta']['value'] = 2
+
+        @pre_render('prepare')
+        def prepare(ctx):
+            ctx.ast['meta']['value'] = 3
+
+        @transform('Div.item')
+        def item(ctx):
+            ctx.defer(lambda: seen.append('defer'))
+
+        def check_value(classes, params, path):
+            seen.append((path, classes, params['value']))
+            params.clear()
+
+        engine.register(label, prepare, item)
+        engine.register_parameter_check(check_value)
+        child = (part, ('item',), 1)
+        engine.check_assembly()
+        self.assertEqual(seen, [(self.entry, (), 2), child, child])
+        seen.clear()
+        engine.render(self.entry)
+        self.assertEqual(seen, [(self.entry, (), 3), child, child, 'defer', 'defer'])
+
+    def test_static_checks_accept_registered_options_and_leave_dynamic_checks_to_the_writer(self):
+        source = self.source('docx: {custom-option: 2}')
+        engine = WorkspaceEngine(self.root, source)
+        loaded = engine.parameter_loader.load(source)
+        with self.assertRaises(DiagnosticError) as unknown:
+            engine.validate_parameters(loaded)
+        self.assertEqual(unknown.exception.field, 'docx.custom-option')
+
+        @layout('Div.dynamic', docx_keys=('custom-option',))
+        def dynamic(ctx):
+            self.fail('unmatched layout called')
+
+        engine.register(dynamic)
+        engine.validate_parameters(loaded)
+        engine.check_assembly()
+        with self.assertRaises(DiagnosticError) as unmatched:
+            render_docx(source, engine=engine)
+        self.assertEqual(unmatched.exception.field, 'docx.custom-option')
+        self.source('docx: {reference-doc: missing.docx}')
+        check(source)
+        with self.assertRaisesRegex(ValueError, 'file does not exist'):
+            render_docx(source)
+
+    def test_replacing_a_root_layout_also_replaces_its_parameter_policy(self):
+        source = self.source('docx: {page-numbering: custom}')
+        engine = WorkspaceEngine(self.root, source)
+        loaded = engine.parameter_loader.load(source)
+        with self.assertRaises(DiagnosticError):
+            engine.validate_parameters(loaded)
+
+        events = []
+
+        @layout('Div.card', key='page.defaults')
+        def local(ctx):
+            self.fail('a local selector cannot replace the root layout')
+
+        @layout('Document', key='page.defaults', docx_keys=('page-numbering',))
+        def replacement(ctx):
+            events.append(ctx.docx['page-numbering'])
+
+        def policy(classes, params, path):
+            events.append(params['docx']['page-numbering'])
+
+        engine.register(local)
+        with self.assertRaisesRegex(ValueError, 'root_layout'):
+            engine.register_parameter_check(policy, root_layout=local)
+        with self.assertRaises(DiagnosticError):
+            engine.validate_parameters(loaded)
+        engine.register(replacement)
+        engine.register_parameter_check(policy, root_layout=replacement)
+        engine.validate_parameters(loaded)
+        engine.check_assembly()
+        self.assertEqual(events, ['custom', 'custom'])
+        render_docx(source, engine=engine)
+        self.assertEqual(events, ['custom'] * 4)
+
+    def test_default_page_validation_belongs_to_the_builtin_not_the_core(self):
+        @layout(':root', docx_keys=('page-numbering',))
+        def custom(ctx):
+            self.fail('static check called a layout')
+
+        loaded = ParameterLoader().load(self.source('docx: {page-numbering: custom}'))
+        RenderPipeline(custom).validate_parameters(loaded)
+        with self.assertRaises(DiagnosticError) as caught:
+            RenderEngine().validate_parameters(loaded)
+        self.assertEqual(caught.exception.field, 'docx.page-numbering')

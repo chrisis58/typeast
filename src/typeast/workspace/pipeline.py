@@ -126,12 +126,19 @@ class WorkspaceEngine(RenderEngine):
 
     def _load(self, source, *, child=False, overrides=None, profile=None):
         template = super()._load(source, child=child, overrides=overrides, profile=profile)
-        if child:
+        if child or template.path.resolve() != self.entry:
             # Local build queues are already stripped. Still diagnose retired
             # top-level options without applying anything to the entry.
             build_options(template.params, str(template.path))
         else:
-            self._apply_build_options(template)
+            options = self._workspace_options(template)
+            self.output_subdir = options['output-subdir']
+            self.output_filename = options['output-filename']
+            self.output_read_only = options['read-only']
+            self.post_render = options['post-render']
+            if not self.render_only:
+                self.pre_publish = options['pre-publish']
+                self.post_publish = options['post-publish']
         return template
 
     def _select_runtime(self, template, overrides):
@@ -140,20 +147,21 @@ class WorkspaceEngine(RenderEngine):
         excluded = ('pre-publish', 'post-publish') if self.render_only else ()
         super()._select_runtime(template, None if self._nested else overrides, excluded=excluded)
 
-    def _apply_build_options(self, template):
-        where = str(template.path)
-        options = build_options(template.params, where)
-        if template.path.resolve() == self.entry:
-            self.output_subdir = options['output-subdir']
-            self.post_render = self._hook_queue(template.params, where, 'post-render')
-            self.output_filename = options['output-filename']
-            self.output_read_only = options['read-only']
-            if self.render_only:
-                return
-            self.pre_publish = self._hook_queue(template.params, where, 'pre-publish')
-            appended = self._hook_queue(template.params, where, 'pre-publish', field='pre-publish-append')
-            self.pre_publish += tuple(step for step in appended if step not in self.pre_publish)
-            self.post_publish = self._hook_queue(template.params, where, 'post-publish')
+    def _validate_source_settings(self, source):
+        super()._validate_source_settings(source)
+        self._workspace_options(source)
+
+    def _workspace_options(self, source):
+        """Resolve output settings and queue names without scheduling any work."""
+        where = str(source.path)
+        options = build_options(source.params, where)
+        options['post-render'] = self._hook_queue(source.params, where, 'post-render')
+        if not self.render_only:
+            before = self._hook_queue(source.params, where, 'pre-publish')
+            appended = self._hook_queue(source.params, where, 'pre-publish', field='pre-publish-append')
+            options['pre-publish'] = before + tuple(step for step in appended if step not in before)
+            options['post-publish'] = self._hook_queue(source.params, where, 'post-publish')
+        return options
 
     def output_path(self, relative, *, root=None, retained=False):
         subdir = self.output_subdir

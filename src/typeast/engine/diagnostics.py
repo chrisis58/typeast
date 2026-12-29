@@ -23,6 +23,7 @@ class DiagnosticError(ValueError):
         self.input = None
         self.cycle = ()
         self.match = None
+        self.origin = None
         super().__init__(message)
 
     @classmethod
@@ -52,6 +53,17 @@ class DiagnosticError(ValueError):
         return location
 
     @property
+    def origin_location(self):
+        if not self.origin:
+            return None
+        origin = self.origin
+        label = origin['node'] + ('#' + origin['id'] if origin['id'] else '')
+        location = f"node {origin['index']} ({label}), selector {origin['selector']!r}"
+        if self.stage == 'defer':
+            return f"registered by {origin['stage']} {origin['name']} at {location}"
+        return location
+
+    @property
     def input_label(self):
         if not self.input:
             return None
@@ -60,6 +72,8 @@ class DiagnosticError(ValueError):
 
     def __str__(self):
         message = self.message
+        if self.origin:
+            message = f'{message} ({self.origin_location})'
         if self.match:
             message = f'{message} at {self.match_location}'
         if self.input:
@@ -80,6 +94,8 @@ class DiagnosticError(ValueError):
         result = dict(code=self.code, message=self.message, path=self.path, field=self.field, hint=self.hint)
         if self.input:
             result['input'] = dict(self.input)
+        if self.origin:
+            result['origin'] = dict(self.origin)
         if self.match:
             result['match'] = self.match
         if self.stage:
@@ -87,20 +103,32 @@ class DiagnosticError(ValueError):
         return result
 
 
+def _rule_origin(record):
+    # Project only the execution identity, never the report, exports or input path.
+    if record is not None:
+        return {k: record[k] for k in ('stage', 'name', 'plugin', 'selector', 'node', 'index', 'id')}
+
+
 @contextmanager
-def extension_boundary(stage, name, path):
+def extension_boundary(stage, name, path, *, rule=None):
     """Attach the innermost invocation to errors without hiding an existing diagnostic."""
     try:
         yield
     except DiagnosticError as error:
         error.at(path)
         if error.stage is None:
-            error.stage, error.extension = stage, name
+            error.stage = stage
+            if error.extension is None:
+                error.extension = name
+            if error.origin is None and error.match is None and error.input is None:
+                error.origin = _rule_origin(rule)
             if error.code == 'invalid_ast' and stage in ('parser', 'transform'):
                 error.code = f'invalid_{stage}_result'
         raise
     except Exception as error:
         code = 'io_error' if isinstance(error, OSError) else 'extension_failed'
-        raise DiagnosticError(code, str(error) or type(error).__name__, path=path,
-                              stage=stage, extension=name,
-                              hint='Check this extension and its input values.') from error
+        diagnostic = DiagnosticError(code, str(error) or type(error).__name__, path=path,
+                                     stage=stage, extension=name,
+                                     hint='Check this extension and its input values.')
+        diagnostic.origin = _rule_origin(rule)
+        raise diagnostic from error

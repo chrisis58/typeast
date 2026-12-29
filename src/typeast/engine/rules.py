@@ -1,13 +1,14 @@
 """Resolve selector conflicts before running a single document-order transformation."""
 from collections import defaultdict
 from dataclasses import dataclass, field
+from functools import cached_property
 from itertools import chain
 
 from .diagnostics import DiagnosticError, extension_boundary
 from .execution import Execution, emit_progress
 from .extensions import Rule
 from .sections import SectionWriter
-from .selectors import attributes, compile_selector
+from .selectors import Cursor, attributes, compile_selector
 from .sources import source_name
 from .validation import validate_document, validate_replacement
 
@@ -45,6 +46,13 @@ class RuleIndex:
                 kind = 'Document' if (':root', None) in simple.tests else simple.kind
                 self.index[token or ('type', kind)].append((ordinal, rule, branch))
         self.universal = self.index.get(('type', '*'), ())
+
+    @cached_property
+    def root_layouts(self):
+        # Document has no attributes or ancestors. Its winners depend only on
+        # registrations, so use the ordinary cascade once per index, without a tree.
+        matches = self.resolve(Cursor({}), ('layout',), explain=True)
+        return frozenset(item['identifier'] for item in matches if item['selected'])
 
     def explain(self, frame, stages):
         """Snapshot only selector identity. Never expose attributes, metadata or plugin state."""
@@ -188,9 +196,19 @@ def context_fields(engine, rule, frame, run):
                 meta=frame.fields.metadata(d.stage, d.name), log=run.log, report=run.report)
 
 
+def rule_record(rule, frame):
+    """Capture the match before a callback can edit or remove its node."""
+    record = rule.describe()
+    if not record['when']:
+        del record['when']
+    record.update(node=frame.kind, index=frame.index, id=attributes(frame.node)[0])
+    return record
+
+
 def trace_rule(engine, rule, frame):
-    return engine.trace.rule(rule, source=source_name(frame.path, engine._source.parent),
-                             node=frame.kind, index=frame.index, id=attributes(frame.node)[0])
+    record = rule_record(rule, frame)
+    record['source'] = source_name(frame.path, engine._source.parent)
+    return engine.trace.rule(record)
 
 
 class TransformPass:
@@ -212,21 +230,22 @@ class TransformPass:
         root = self.scopes.root
         emit_progress(self.engine._progress, 'work', 'Transforms', current=0, total=self.total)
         self._visit(root)
-        for rule, path, record, callbacks in self.pending:
-            with self.engine.trace.deferred(record, len(callbacks)), extension_boundary('defer', rule.name, path):
+        for path, record, callbacks in self.pending:
+            with (self.engine.trace.deferred(record, len(callbacks)),
+                  extension_boundary('defer', record['name'], path, rule=record)):
                 for callback in callbacks:
                     callback()
         if self.pending:
-            owner = self.pending[0] if len(self.pending) == 1 else None
+            # A shared postcondition cannot be attributed to one of several matches.
+            path, owner = self.pending[0][:2] if len(self.pending) == 1 else (root.path, None)
             try:
-                with extension_boundary('defer', owner[0].name if owner else None,
-                                        owner[1] if owner else root.path):
+                with extension_boundary('defer', owner['name'] if owner else None, path, rule=owner):
                     validate_document(root.node)
                     self.engine.check_images(root.node['blocks'])
             except DiagnosticError as error:
                 if owner:
-                    owner[2].update(status='failed', error=str(error))
-                    owner[2]['deferred'].update(status='failed', error=str(error))
+                    owner.update(status='failed', error=str(error))
+                    owner['deferred'].update(status='failed', error=str(error))
                 raise
 
     def _walk(self, items):
@@ -268,7 +287,8 @@ class TransformPass:
             replaced = False
             for rule in frame.rules.get(when, ()):
                 d = rule.declaration
-                with trace_rule(self.engine, rule, frame) as (run, record), extension_boundary('transform', d.name, frame.path):
+                with (trace_rule(self.engine, rule, frame) as (run, record),
+                      extension_boundary('transform', d.name, frame.path, rule=record)):
                     kind = frame.kind
                     ctx = TransformContext(**context_fields(self.engine, rule, frame, run), section=SectionWriter(d.name))
                     callbacks = ctx._callbacks
@@ -291,7 +311,7 @@ class TransformPass:
                         record['exports'] = exports
                         frame.add_exports(d.name, exports)
                     if callbacks:
-                        self.pending.append((d, frame.path, record, callbacks))
+                        self.pending.append((frame.path, record, callbacks))
                     if not frame.parent:
                         if value is not None:
                             raise DiagnosticError('invalid_ast', ':root must edit the document in place', field='ast')

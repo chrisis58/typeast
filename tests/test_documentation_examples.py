@@ -38,6 +38,7 @@ class DocumentationTests(unittest.TestCase):
                 page = (DOCS / lang / 'reference/python-api.md').read_text(encoding='utf8')
                 section = page.split('{#source-parameters}')[1].split('{#pipeline-defaults}')[0]
                 load, query = snippets(section, 'python')
+                self.assertIn('engine.validate_parameters(source)', load)
                 result = subprocess.check_output(
                     [sys.executable, '-I', '-c', load + '\n' + query], cwd=root, text=True, timeout=30)
                 self.assertIn('False Preview', page)
@@ -45,6 +46,29 @@ class DocumentationTests(unittest.TestCase):
                 self.assertEqual(first, 'False Preview')
                 self.assertIn('chapters/overview.md', overview)
                 self.assertIn('chapters/next-steps.md', next_steps)
+
+    def test_deferred_examples_distinguish_the_registration_from_the_data_path(self):
+        for lang in ('', 'zh-CN'):
+            page = (DOCS / lang / 'extending/lifecycle-and-hooks.md').read_text(encoding='utf8')
+            examples = snippets(page.split('{#rule-origin}')[1].split('\n## ')[0], 'python')
+            self.assertEqual(len(examples), 2)
+            for sample, selector, node in zip(examples, ('Cite', ':root'), ('Cite', 'Document')):
+                with self.subTest(lang=lang, selector=selector), TemporaryDirectory() as temp:
+                    scope = {}
+                    exec(sample, scope)
+                    book = Path(temp).resolve() / 'book.md'
+                    book.write_text('---\nknown: [alpha]\n---\n[Part](chapter.md){.compose}', encoding='utf8')
+                    chapter = book.with_name('chapter.md')
+                    chapter.write_text('See [@missing].', encoding='utf8')
+                    with self.assertRaises(DiagnosticError) as caught:
+                        scope['engine'].render(book)
+                    error = caught.exception
+                    self.assertEqual((error.code, error.path, error.field), ('unknown_citation', str(chapter), 'citationId'))
+                    self.assertEqual((error.stage, error.extension), ('defer', 'check_references'))
+                    self.assertEqual((error.origin['name'], error.origin['stage']), ('check_references', 'transform'))
+                    self.assertEqual((error.origin['selector'], error.origin['node']), (selector, node))
+                    chapter.write_text('See [@alpha].', encoding='utf8')
+                    scope['engine'].render(book)
 
     def test_reading_card(self):
         for lang, title, label, name in [('', 'Book club', 'This week', 'Dune'), ('zh-CN', '读书会', '本周共读', '沙丘')]:

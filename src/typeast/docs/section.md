@@ -75,6 +75,8 @@ def chapter(ctx):
 
 A custom Transform can call `ctx.section.mark()` once on `:root` or a document-level Div. The defaults are `exclusive=False` and `page_break="none"`. Custom marks may nest only when both allow nesting. The built-in rule sets `exclusive=True`. Like `ctx.local` and section exports, a mark follows the original object if it moves. Removing or replacing it drops its mark. A copy starts unmarked. Submit marks during Transform, before `defer`.
 
+If a Transform or its `ctx.defer(callback)` fails, Typeast adds the rule match to the diagnostic's `origin` and uses the matched source as the default `path`. A deferred failure has `stage="defer"`. For one callback checking many chapters, save each label with `ctx.path`. Report the offending file with `raise DiagnosticError("duplicate_label", "Repeated label", path=path, field="label")`.
+
 ## Inspect the result
 
 ```sh

@@ -58,6 +58,8 @@ Every document command (`inspect pipeline`, `check`, `render`, `publish`) requir
 | Full publication | `typeast publish <entry.md> --progress plain` | Writes DOCX + `.build.json`; use `--skip-hook git-review` for a clean copy |
 | Preview cleanup | `typeast clean --dry-run` | Always preview before `typeast clean` |
 
+For a local edit, [check](../reference/cli#preflight) the chapter if it is a valid entry. Check the full entry when shared defaults, composition or cross-chapter references change. Use the same profile and overrides as the intended build. Run `--final` when the changed logic runs in Transform or `defer`.
+
 **Streams and exit codes:**
 
 - Exit codes: `0` = success, `1` = command failure or lookup miss, `2` = CLI argument/usage error.
@@ -73,6 +75,7 @@ When `check --json` or `inspect pipeline --json` returns `"ok": false`, read `di
 - **`code`**: stable machine-readable error class (see [Diagnostic codes](../reference/build-report#diagnostic-codes)).
 - Use `stage` and `extension` to locate failures in a parser, rule, hook, input provider, parameter check or deferred callback.
 - Check `path` and `field` for the file and precise location, such as `blocks[0]`, `build.post-parse` or `params.transform.missing`.
+- For a rule failure, use [`origin.selector` and `origin.index`](../reference/build-report#rule-origin) to find the match. For `defer`, these identify the node that registered the callback. Check `path` for the file to edit. A plugin may report data from a different chapter.
 - **`hint`**: actionable remediation guidance.
 
 Key error categories to distinguish:

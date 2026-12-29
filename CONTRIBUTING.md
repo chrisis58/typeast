@@ -15,6 +15,8 @@ Use the [project’s vision and design principles](docs/guide/what-is-typeast.md
 5. Can a manuscript keep classes and attributes that no current rule uses?
 6. Which execution contract protects the AST, the mapping to Word objects or the DOCX package if this step fails?
 7. Can the plugin that owns an option choose its fallback, warning or error policy?
+8. Can `typeast check` catch the error using existing parameters and the parsed tree? Can it reuse the build's checks without running rendering or publication steps?
+9. Can the engine identify a failing rule or deferred callback automatically? If the plugin combines values from several files, does it retain the [source of each value](docs/guide/what-is-typeast.md#diagnostic-sources) long enough to report the right file?
 
 ## Local development with uv
 

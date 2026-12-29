@@ -1,6 +1,6 @@
 """Complex header rules are a policy of the built-in table rule."""
 from typeast.engine import write
-from typeast.engine.docx_writer import numeric
+from typeast.engine.docx_options import numeric
 from typeast.engine.metadata import to_meta
 
 

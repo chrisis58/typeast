@@ -77,8 +77,17 @@ def build_options(params, where):
     """Validate template build metadata, without applying child settings."""
     removed = {'word-update-on-export', 'index-refresh-on-open'} & params.keys()
     if removed:
-        raise ValueError(f"{where}: {', '.join(sorted(removed))} removed; use build.pre-publish")
+        raise DiagnosticError('unknown_build_option', f"{', '.join(sorted(removed))} removed; use build.pre-publish",
+                              path=where, field=sorted(removed)[0])
     values = build_metadata(params, where)
+
+    def read(key, parse, **kwargs):
+        field = f'build.{key}'
+        try:
+            return parse(values[key], field, **kwargs)
+        except ValueError as error:
+            raise DiagnosticError('invalid_build_option', str(error), path=where, field=field) from error
+
     filename = values.get('output-filename')
     if 'output-filename' in values:
         name = filename if isinstance(filename, str) else ''
@@ -88,22 +97,24 @@ def build_options(params, where):
         if ((not has_docx_suffix and ntpath.splitext(name)[1])
                 or not stem.strip(' .') or name != name.strip()
                 or re.search(r'[<>:"/\\|?*\x00-\x1f]', name) or reserved):
-            raise ValueError(f'{where}: build.output-filename must be a filename without a directory '
-                             'and with no extension or a .docx extension')
+            raise DiagnosticError('invalid_build_option', 'build.output-filename must be a filename without a '
+                                  'directory and with no extension or a .docx extension',
+                                  path=where, field='build.output-filename')
         if not has_docx_suffix:
             name += '.docx'
     else:
         name = None
     subdir = values.get('output-subdir')
     if 'output-subdir' in values:
-        value = metadata_text(subdir, f'{where}: build.output-subdir', nonempty=True)
+        value = read('output-subdir', metadata_text, nonempty=True)
         parts = re.split(r'[/\\]', value)
         if any(not part.strip(' .') or part != part.strip(' .') or
                re.search(r'[<>:"|?*\x00-\x1f]', part) or (ntpath.isreserved(part) if hasattr(ntpath, 'isreserved') else PureWindowsPath(part).is_reserved())
                for part in parts):
-            raise ValueError(f'{where}: build.output-subdir must be a relative subdirectory')
+            raise DiagnosticError('invalid_build_option', 'build.output-subdir must be a relative subdirectory',
+                                  path=where, field='build.output-subdir')
         subdir = Path(*parts)
-    read_only = metadata_bool(values['read-only'], f'{where}: build.read-only') if 'read-only' in values else True
+    read_only = read('read-only', metadata_bool) if 'read-only' in values else True
     return {'output-filename': name, 'output-subdir': subdir, 'read-only': read_only}
 
 

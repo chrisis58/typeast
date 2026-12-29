@@ -158,6 +158,8 @@ print("title" in source.declared, source.params["title"])
 
 child = loader.load_child("manuscript/chapters/overview.md", profile=source.profile)
 engine = RenderEngine(parameter_loader=loader)
+engine.validate_parameters(source)
+engine.validate_parameters(child)
 ```
 
 示例输出 `False Preview`。检查器可以限制作者在源文件内直接声明某个字段，同时允许共享默认配置提供该字段。`LoadedSource` 将两类值分开保存。
@@ -178,6 +180,16 @@ engine = RenderEngine(parameter_loader=loader)
 - `load_child(path_or_template, profile=source.profile)` 只应用匹配的局部 profile，忽略入口默认配置和子模板的构建队列。传入已选名称或 `None`，后者使用基础值。子模板不会再次调用选择函数。
 - `packages` 将已启用的包名映射到 Python 模块，供[包内 YAML 预设](../guide/workspace-and-config#package-presets)使用。内置 `typeast` 包始终可用。
 - `Template.load(path)` 读取文件头并展开引用。将该模板传给 `load` 即可应用默认值、profile 和覆盖参数，无需重读源文件。对于在内存中构造的 `Template`，输入字段及显式指定的解析器构成直接声明。
+
+### 校验已解析的参数 {#validate-parameters}
+
+`engine.validate_parameters(source)` 接受 `LoadedSource`，成功返回 `None`，失败抛出 `DiagnosticError`。它不重读源文件，不启动 Pandoc，也不改变引擎当前的 profile、队列或构建状态。
+
+- `RenderPipeline` 检查显式指定的 Parser、解析阶段及 `pre-render` 队列、[DOCX 字段名和简单取值](./docx-options)，并执行[已注册的参数检查](../extending/lifecycle-and-hooks#parameter-checks)。已注册的 Layout 可通过 `docx_keys` 扩展字段。Writer 会根据最终实际命中的规则再次核对。
+- `RenderEngine` 还会注册内置页码、页眉选项的检查。要使用工作区插件并检查输出设置和其余队列，请使用 `WorkspaceEngine` 及其 `engine.parameter_loader`。
+- `engine.validate_parameters(path, params)` 可以检查 `view.parameters` 返回的单条已解析声明。它直接使用给定的来源路径，跳过 Parser 和队列选择。只有文件路径时应先加载参数。
+
+参数检查器读取调用时的有效值。[入口预检](./cli#preflight) 包含文档组合和 `post-parse` 的改动，渲染时还会看到 `pre-render` 的改动。这些步骤可能改变检查器收到的参数。
 
 ### 查找节点及其来源文件 {#read-source}
 

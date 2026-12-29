@@ -44,7 +44,7 @@ tree = WorkspaceEngine(Path.cwd(), source).parse(source)
 | 操作 | 执行到哪一步 |
 | --- | --- |
 | `engine.parse(source)` | 返回解析与组合后的 Pandoc 树。此时 ID 和资源路径已解析，尚未执行 AST Hook 或规则。 |
-| `typeast check manuscript/main.md` | 还会运行入口的 `post-parse` 队列，预检规则匹配，不写 DOCX。 |
+| `typeast check manuscript/main.md` | 执行到 `post-parse` 并检查参数和规则匹配。跳过 `pre-render`、Transform、`defer` 等后续步骤，不生成 DOCX。 |
 | `engine.render(source)` | 继续执行 `pre-render`、Transform 规则和延迟回调，返回最终 Pandoc 树。此时尚未调用 Write 和 Layout。 |
 
 用 `typeast inspect pipeline manuscript/main.md --explain "Div.example"` 预览 `post-parse` 后的匹配。加上 `--final --json` 后，查询还会执行 `pre-render`、Transform 和延迟回调，插件可能产生副作用。`explain_post_parse` 保留预览，`explain` 显示最终 AST 上的 Write 和 Layout 候选。查询不生成 DOCX。
@@ -304,6 +304,7 @@ for hit in view.select("Image, Link"):
 | 查找节点的作用域 | `typeast.read_source(source, tree).select("Image, Link")` 为每个匹配项提供 `node`、`path` 和 `meta`。省略 `tree` 时只读取一次 Markdown 正文，提供已有树时完全跳过 Pandoc。 |
 | 仅读取入口参数 | `loader = ParameterLoader(defaults="defaults.yml")` 后调用 `source = loader.load(path)`。省略 `defaults` 即可独立检查文件。`source.profile` 和 `source.parser` 分别保存选中的 profile 和显式指定的解析器。 |
 | 读取子模板参数 | `loader.load_child(child_path, profile=source.profile)` 沿用入口已选的 profile，不套用入口默认配置，也不安排子模板的构建队列。 |
+| 校验已解析的参数 | `engine.validate_parameters(source)` 接受 `LoadedSource` 并执行已注册的参数检查，不重读文件、不执行 Parser、不启动 Pandoc。要单独检查 `view.parameters` 中的一条声明，可调用 `engine.validate_parameters(path, params)`。 |
 | 读取所有局部声明 | `typeast.read_source(source).parameters` 按顺序返回入口和局部 Div 的 `(路径, 参数字典)`。传入 `LoadedSource` 可复用参数，调用 `read_source(source, tree)` 还可跳过正文解析。静态读取保留参数块和组合链接，不执行构建回调。 |
 | 解析整份原稿 | 用 `engine.parse(path)` 加载入口并调用选中的解析器，查看组合后的块。 |
 | 在自定义解析器里解析一个子模板 | 先调用 `child = ctx.load_template("parts/method.md")`，再调用 `ctx.parse(child)`。子模板使用自己的解析器，自己的构建队列不会执行。 |

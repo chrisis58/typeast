@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from itertools import count
 
 from .diagnostics import DiagnosticError, extension_boundary
-from .rules import RuleContext, context_fields
+from .rules import RuleContext, context_fields, rule_record
 from .metadata import metadata_mapping
 from .sections import SectionData
 from .sources import SourceDiv, source_name
@@ -231,10 +231,10 @@ def dispatch_layouts(doc, sections, plan):
         targets = tuple(t for scope in current.scopes for t in scope.writes)
         for scope in current.scopes:
             rule, frame = scope.rule, scope.frame
-            with (extension_boundary('layout', scope.name, frame.path),
-                  plan.engine.trace.layout(scope.name, scope_index=scope.index,
+            with (plan.engine.trace.layout(scope.name, scope_index=scope.index,
                                            source=source_name(frame.path, plan.source_dir),
-                                           section_index=index, section_id=current.data.section_id) as run):
+                                           section_index=index, section_id=current.data.section_id) as run,
+                  extension_boundary('layout', scope.name, frame.path, rule=rule_record(rule, frame))):
                 context = LayoutContext(
                     **context_fields(plan.engine, rule, frame, run), document=doc, section=section,
                     is_first=scope not in seen, section_index=index, _exports=exports, docx=plan.docx,

@@ -43,6 +43,14 @@ The engine owns rule order, node mapping and DOCX integrity. It stops the build 
 
 A plugin defines its own parameters and content policies. For an invalid caption spacing value, the plugin can apply a default, issue a warning or raise an error. The same choice belongs to the citation plugin when a reference is missing. Keep these decisions close to the rule that uses the value.
 
+### Give fast feedback {#fast-feedback}
+
+Authors and agents should be able to catch a broken chapter link or a misspelled option without building a DOCX. [`typeast check`](../reference/cli#preflight) shares the build's parser and parameter checks, then previews rules on the parsed tree. Keep this path inexpensive. Leave checks that need transformed content, Word objects or pagination to the stage that produces them. A passing preflight covers only the steps it ran.
+
+### The engine tracks execution. Plugins track their data. {#diagnostic-sources}
+
+The engine knows which rule ran, which node it matched and where a deferred callback was registered. It adds that context to diagnostics automatically. Plugins decide how long to keep values and how to combine them. When a plugin collects citations from several chapters, it can keep each key with its source path and [report the chapter that contains the error](../extending/lifecycle-and-hooks#rule-origin). The engine cannot infer that relationship from a shared list.
+
 ### Design for people and agents together (Agent Native)
 
 Authors and AI agents should reproduce the same build from the same manuscript and configuration, trace every change to its source, and discuss the outcome—with the author deciding what to keep.

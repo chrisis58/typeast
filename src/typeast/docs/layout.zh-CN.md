@@ -46,6 +46,12 @@ page-numbering:
 :::
 ````
 
+把 `LoadedSource` 传给 `engine.validate_parameters(source)`，无需解析正文即可检查页面设置。`typeast check manuscript/main.md --json` 还会检查组合进来的源文件并预览 Layout 匹配。`docx.page-numbering.start` 小于 1 时，渲染前就能定位错误。实际分节范围和样式是否存在留到后续阶段检查。
+
+如果参数检查由文档级 Layout 提供，先注册规则，再调用 `engine.register_parameter_check(check_options, root_layout=my_layout)`。只有在 `:root` 上胜出的规则才会执行关联检查。通过 `page.defaults` 这个键替换内置规则时，内置页面参数检查也会随之停用。
+
+Transform、Write 或 Layout 回调失败时，Typeast 自动在诊断的 `origin` 中记录命中的规则与节点。对于 `defer`，记录的是登记回调的那次匹配。若 Layout 检查的数据来自另一章，插件可在收集时随值保存 `ctx.path`，报错时用 `raise DiagnosticError("invalid_label", "缺少标签", path=path, field="label")` 定位数据，同时保留 Layout 的匹配信息。
+
 ## 内置 page-layout
 
 `header.style` 可以搭配一种内容模式。`text` 指定固定文字，`heading` 使用 1–9 级 Word STYLEREF 域，`left` 和 `right` 用制表位对齐左右内容，需要设置纸张宽度和左右页边距。任一侧可以写 `{title: true}`，规则先读取 `ctx.exports["header-title"]`，再回退到[文档标题](running-title.zh-CN.md)。

@@ -1,7 +1,6 @@
 """Render to an editable DOCX with Pandoc. Apply optional Word layout after citeproc."""
 from io import BytesIO
 import json
-import math
 import os
 from pathlib import Path
 import re
@@ -14,24 +13,15 @@ from .diagnostics import DiagnosticError
 from .docx_validation import validate_docx
 from .layouts import dispatch_layouts
 from .tracking import Tracking
-from .metadata import metadata_mapping, metadata_text, plain
-
-
-def mapping(node, where, keys=None):
-    return metadata_mapping(node['c'] if node.get('t') == 'MetaMap' else None, where, keys)
-
-
-def text_value(node, where, *, nonempty=False):
-    value = plain(node) if node and node.get('t') in ('MetaString', 'MetaInlines') else None
-    return metadata_text(value, where, nonempty=nonempty)
+from .metadata import plain
+from .docx_options import check_keys, compress_images, mapping, numeric, page_size, positive, text_value
 
 
 def docx_options(meta, where, *, extra_keys=()):
-    """Validate document settings and the options owned by the installed defaults."""
-    keys = {"styles", "margin-cm", "footer-distance-cm", "page-size", "header-distance-cm",
-            "defaults", "grid", "compress-images", "reference-doc", "typography"}
-    keys.update(extra_keys)
-    options = mapping(meta["docx"], f"{where}: docx", keys) if "docx" in meta else {}
+    """Validate the final Pandoc metadata against the resolved layout plan."""
+    node = meta.get('docx', {'t': 'MetaMap', 'c': {}})
+    options = node['c'] if node.get('t') == 'MetaMap' else None
+    check_keys(options, where, extra_keys)
     return options
 
 
@@ -89,20 +79,6 @@ def apply_style_display_names(doc, config, style_ids):
             aliases.set(qn('w:val'), ','.join(dict.fromkeys([style.name, *previous])))
         style.name = label
         style_ids[label.casefold()] = style.style_id
-
-
-def numeric(node, where, *, zero=False):
-    try:
-        value = float(text_value(node, where))
-    except ValueError as exc:
-        raise ValueError(f"{where} must be a {'nonnegative' if zero else 'positive'} number") from exc
-    if not math.isfinite(value) or value < 0 or (value == 0 and not zero):
-        raise ValueError(f"{where} must be a {'nonnegative' if zero else 'positive'} number")
-    return value
-
-
-def positive(node, where):
-    return numeric(node, where)
 
 
 def table_style_properties(style, node, where):
@@ -295,12 +271,9 @@ def _paper_geometry(doc, config):
     from docx.shared import Cm
 
     if 'page-size' in config:
-        size = text_value(config['page-size'], 'docx.page-size').upper()
-        sizes = {'A4': (21, 29.7), 'A3': (29.7, 42), 'LETTER': (21.59, 27.94)}
-        if size not in sizes:
-            raise ValueError('docx.page-size must be A4, A3 or Letter')
+        size = page_size(config['page-size'])
         for section in doc.sections:
-            section.page_width, section.page_height = map(Cm, sizes[size])
+            section.page_width, section.page_height = map(Cm, size)
     if 'margin-cm' in config:
         margin = Cm(positive(config['margin-cm'], 'docx.margin-cm'))
         for section in doc.sections:
@@ -314,12 +287,10 @@ def _page_layout(doc, config):
 
     _paper_geometry(doc, config)
     if 'compress-images' in config:
-        option = config['compress-images']
-        if option['t'] != 'MetaBool':
-            raise ValueError('docx.compress-images must be true or false')
+        compress = compress_images(config['compress-images'])
         setting = _child(doc.settings.element, 'w:doNotAutoCompressPictures',
                          'w:shapeDefaults', 'w:decimalSymbol', 'w:listSeparator')
-        setting.set(qn('w:val'), '0' if option['c'] else '1')
+        setting.set(qn('w:val'), '0' if compress else '1')
     if 'defaults' in config:
         _document_defaults(doc, config['defaults'])
     for key, attr in (('header-distance-cm', 'header_distance'), ('footer-distance-cm', 'footer_distance')):

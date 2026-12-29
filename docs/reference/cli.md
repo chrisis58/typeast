@@ -11,7 +11,7 @@
 | `typeast inspect inputs\|parsers\|rules\|hooks [NAME]` | Category or item | Summary table or implementation and help |
 | `typeast inspect styles [NAME]` | Named style sets | Counts & users, or style keys & Python default definitions |
 | `typeast inspect pipeline entry.md` | Through `post-parse` and rule planning | Effective queues, sources, matched rules and publication plan |
-| `typeast check entry.md` | Same preflight checks | Validates assembly, cycles, rule selection and queues |
+| `typeast check entry.md` | [Fast preflight](#preflight) | Checks assembly, cycles, parameters, rule selection and queues |
 | `typeast inspect pipeline entry.md --final` | Through the final AST | Executed transforms and the final Write and Layout plan |
 | `typeast render entry.md` | Through `post-render` | Intermediate DOCX (requires an unused path) |
 | `typeast publish entry.md` | Full pipeline (`pre-publish` + `post-publish`) | Final DOCX, matching `.build.json`, and post-publish actions |
@@ -20,6 +20,12 @@
 Replace `entry.md` with the required Markdown template path, such as `manuscript/main.md`. `--config` selects only the workspace configuration. Omitting the template gives exit code `2`. See [Select a template](../guide/workspace-and-config#template-path).
 
 For a single `entry.md`, add an empty `[tool.typeast]` table to `pyproject.toml` in the same directory and run `typeast render entry.md -o preview.docx`. To render outside a workspace, use the [section Python API](./python-api#standalone-engine).
+
+### Fast preflight {#preflight}
+
+Run `typeast check manuscript/main.md --json` after an edit. It loads the workspace and effective queues, runs `pre-parse`, the parser and `post-parse`, then checks source parameters, AST structure and rule selection. A plugin can run code during parsing, parameter checks and layout planning. Keep those callbacks cheap and free of side effects.
+
+Preflight stops before `pre-render`. It runs no Transform, `defer`, Write or Layout bodies, generates no DOCX and starts no Word session. A successful check cannot guarantee a successful build. Use [final inspection](#inspect-final) for transformed content, `render` for native DOCX objects and `publish` for publication steps. To check only loaded configuration without parsing Markdown, call [`engine.validate_parameters(source)`](./python-api#validate-parameters).
 
 ### Exit codes
 
@@ -94,6 +100,8 @@ By default, `check --json` and `inspect pipeline --json` use the same preflight 
 ```
 
 `invalid_parser_result` identifies a malformed parser document. A malformed Transform replacement fails AST validation. Use `--final` on `inspect pipeline` to exercise AST callbacks. Run `render` or `publish` for DOCX callbacks. See [extension boundaries](../extending/lifecycle-and-hooks#ast-validation).
+
+For a rule or deferred callback failure, [`origin`](./build-report#rule-origin) identifies the rule match. `path` points to the file reported by the plugin or defaults to the source of that match.
 
 `check --json` also reports errors from layout declaration callbacks. During `render` or `publish`, the `defer` stage identifies deferred work or final AST validation. `invalid_docx` indicates a failed [DOCX package check](../extending/word-and-postprocess#docx-integrity). In Python, catch `typeast.DiagnosticError`, use `as_dict()` for the diagnostic and inspect `__cause__` for the original exception.
 

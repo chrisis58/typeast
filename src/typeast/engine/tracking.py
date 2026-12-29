@@ -135,7 +135,8 @@ class Tracking:
             frame = self.markers[number]
             for rule in frame.rules['write']:
                 d = rule.declaration
-                with trace_rule(self.engine, rule, frame) as (run, _), extension_boundary('write', d.name, frame.path):
+                with (trace_rule(self.engine, rule, frame) as (run, record),
+                      extension_boundary('write', d.name, frame.path, rule=record)):
                     ctx = WriteContext(**context_fields(self.engine, rule, frame, run), elements=ranges[number])
                     if frame.kind in _SINGLE:
                         _ = ctx.native

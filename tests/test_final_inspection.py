@@ -317,6 +317,54 @@ class FinalInspectionTests(unittest.TestCase):
         self.assertEqual((late.exception.stage, late.exception.extension), ('defer', 'failure'))
         self.assertEqual(calls, ['run'])
 
+    def test_defer_distinguishes_registration_from_explicit_data_path_in_all_outputs(self):
+        roots = []
+
+        @input_provider('draft')
+        @contextmanager
+        def draft(original, selector):
+            with TemporaryDirectory() as folder:
+                root = Path(folder).resolve()
+                roots.append(root)
+                (root / self.project.name).write_bytes(self.project.read_bytes())
+                (root / 'main.md').write_text('[A](one.md){.compose #job}\n\n[B](two.md){.compose}', encoding='utf8')
+                (root / 'one.md').write_text('---\nclasses: [start]\n---\nFirst', encoding='utf8')
+                (root / 'two.md').write_text('::: {#here .ref secret="hidden"}\n\nPrivate text\n\n:::', encoding='utf8')
+                yield original.relocate(root, provider='draft', identity=selector)
+
+        @transform('.start')
+        def resolve(ctx):
+            state = ctx.state
+
+            def finish():
+                raise DiagnosticError('unknown_citation', 'Unknown reference', path=state['ref_path'],
+                                      field='citationId', hint='Check the database.')
+            ctx.defer(finish)
+
+        @transform('Div.ref')
+        def collect(ctx):
+            ctx.state['ref_path'] = ctx.path
+
+        self.rules.extend([draft, resolve, collect])
+        args = ('--input', 'draft:v1', '--final')
+        output, _ = self.cli(*args, '--json', error=True)
+        detail, = json.loads(output)['diagnostics']
+        self.assertEqual(detail['path'], 'two.md')
+        self.assertEqual(detail['input'], {'provider': 'draft', 'identity': 'v1'})
+        self.assertEqual((detail['stage'], detail['extension']), ('defer', 'resolve'))
+        origin = detail['origin']
+        self.assertIsInstance(origin.pop('index'), int)
+        self.assertEqual(origin, dict(stage='transform', name='resolve', plugin='example::Plugin',
+                                      selector='.start', node='Div', id='job'))
+        self.assertNotIn('hidden', output)
+        self.assertNotIn('Private text', output)
+        self.assertNotIn(str(roots[-1]), json.dumps(detail, ensure_ascii=False).replace('\\\\', '\\'))
+        for mode in ('plain', 'rich'):
+            _, text = self.cli(*args, '--format', mode, error=True)
+            for expected in ('two.md', 'defer', 'resolve', 'transform resolve', 'Div#job', 'Check the database.'):
+                self.assertIn(expected, text)
+            self.assertNotIn(str(roots[-1]), text)
+
     def test_final_queries_handle_repeated_sources_and_restore_input_paths(self):
         roots = []
 

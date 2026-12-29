@@ -103,7 +103,68 @@ In a Transform rule, schedule a zero-argument callback with `ctx.defer(callback)
 
 - Registering a new callback inside a deferred callback is an error.
 - A callback still runs after its node is replaced. Its captured `ctx.local` belongs to the original node. See [node lifetime](./rules#node-lifetime) for moves, copies and removal.
-- Failures identify `stage="defer"`, the rule and its source. See `engine.trace.rules` and the [build report](../reference/build-report).
+- A failure reports `stage="defer"` and the registering rule. The registration path is the fallback when the callback supplies no location. See `engine.trace.rules` and the [build report](../reference/build-report).
+
+#### Where a deferred error came from {#rule-origin}
+
+Typeast adds the matched rule, selector, node and source path to errors in Transform, Write and Layout. A deferred callback inherits the Transform match that registered it. The engine keeps the [execution details](../reference/build-report#rule-origin) even if the node is later removed.
+
+**One callback per match.** Suppose `book.md` declares `known: [alpha]` and composes a chapter with `[@missing]`. In this example, `engine.render("book.md")` reports the chapter and the `Cite` node that registered the check. The callback can raise an ordinary exception or a `DiagnosticError` with a specific code and field.
+
+```python
+from typeast import DiagnosticError, RenderEngine, transform
+
+
+@transform(":root")
+def load_keys(ctx):
+    ctx.state["known"] = set(ctx.meta.get("known", []))
+
+
+@transform("Cite")
+def check_references(ctx):
+    keys = [item["citationId"] for item in ctx.node["c"][0]]
+    known = ctx.state["known"]
+
+    def finish():
+        for key in keys:
+            if key not in known:
+                raise DiagnosticError("unknown_citation", f"Unknown citation {key}",
+                                      field="citationId")
+
+    ctx.defer(finish)
+
+
+engine = RenderEngine(load_keys, check_references)
+```
+
+**One callback for the whole book.** A plugin that batches values decides how to retain their sources. Here `collect` saves `ctx.path` with each key. Passing `path=path` identifies the chapter containing the bad key. The diagnostic still records `stage="defer"` and the `:root` registration. Without that explicit path, it would point to `book.md`.
+
+```python
+from typeast import DiagnosticError, RenderEngine, transform
+
+
+@transform(":root")
+def check_references(ctx):
+    references = ctx.state["references"] = []
+    known = set(ctx.meta.get("known", []))
+
+    def finish():
+        for key, path in references:
+            if key not in known:
+                raise DiagnosticError("unknown_citation", f"Unknown citation {key}",
+                                      path=path, field="citationId")
+
+    ctx.defer(finish)
+
+
+@transform("Cite")
+def collect(ctx):
+    for item in ctx.node["c"][0]:
+        ctx.state["references"].append((item["citationId"], ctx.path))
+
+
+engine = RenderEngine(check_references, collect)
+```
 
 ## Style sets & automatic registration
 
@@ -134,7 +195,7 @@ def apply_body_style(ctx):
 
 ## Parameter validation & resource helpers
 
-### Custom parameter validators
+### Custom parameter validators {#parameter-checks}
 
 ```python
 def validate_params(classes, params, path):
@@ -145,7 +206,11 @@ def validate_params(classes, params, path):
 engine.register_parameter_check(validate_params)
 ```
 
-The check receives the source’s classes as a tuple, its metadata and its path. Raise `ValueError` for invalid combinations.
+Each check receives a tuple of classes, its own copy of the effective fields and a source `Path`. Raise `DiagnosticError` for a specific code, field and hint. Other exceptions are reported at `stage="parameter-check"` with the callback name. Keep checks quick and free of side effects.
+
+A check that belongs to a document-wide layout can use `engine.register_parameter_check(validate_options, root_layout=page_defaults)` after registering that Layout. The callback runs for each source only if the layout wins at `:root`. Replacing it with a higher-priority rule of the same key also replaces its parameter policy. The root selection depends only on registered selectors and requires no document traversal. For checks that depend on matching a particular Div, use the Layout's `validate=` callback.
+
+Run [`engine.validate_parameters(source)`](../reference/python-api#validate-parameters) on a `LoadedSource` to check configuration alone. During preflight the same checks run once for the entry and once per composed source occurrence after `post-parse`. A render runs them after `pre-render`. Ordinary Divs do not trigger source checks. Pass an explicit `(path, params)` pair as two arguments to check an individual scope.
 
 ### Assets & Pandoc image targets
 

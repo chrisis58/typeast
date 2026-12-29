@@ -129,15 +129,10 @@ class ExecutionTrace:
                 record.update(status='failed', failed_section=section_index, error=call['error'])
 
     @contextmanager
-    def rule(self, rule, **details):
-        declaration = rule.declaration
-        details.update(stage=declaration.stage, name=declaration.name, selector=declaration.selector,
-                       key=rule.key, plugin=rule.source)
-        if declaration.when:
-            details['when'] = declaration.when
-        self.rules.append(details)
-        with self._measure(declaration.stage, declaration.name, details) as run:
-            yield run, details
+    def rule(self, record):
+        self.rules.append(record)
+        with self._measure(record['stage'], record['name'], record) as run:
+            yield run, record
 
     @contextmanager
     def deferred(self, rule, count):

@@ -133,7 +133,7 @@ Transform, Write and Layout share the following rule API. The two RENDER Hooks r
 
 | API | Lifetime and visibility |
 | --- | --- |
-| `ctx.node`, `ctx.path` | Current node and its source path |
+| `ctx.node`, `ctx.path` | Current node and its source path. Keep the path with values that a [later callback](./lifecycle-and-hooks#rule-origin) will check together. |
 | `ctx.matches(selector)` | Test the current node with the ancestry for this pass |
 | `ctx.select(selector)` | Snapshot of matching descendants in document order |
 | `ctx.closest(selector)` | Nearest matching scope, starting with the current node, or `None` |

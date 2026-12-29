@@ -158,6 +158,8 @@ print("title" in source.declared, source.params["title"])
 
 child = loader.load_child("manuscript/chapters/overview.md", profile=source.profile)
 engine = RenderEngine(parameter_loader=loader)
+engine.validate_parameters(source)
+engine.validate_parameters(child)
 ```
 
 The example prints `False Preview`. A checker can forbid a field in the source file while allowing the same field in shared defaults. A `LoadedSource` keeps these values separate.
@@ -178,6 +180,16 @@ The example prints `False Preview`. A checker can forbid a field in the source f
 - `load_child(path_or_template, profile=source.profile)` applies only the matching local profile. It ignores entry defaults and the child's build queue. Pass the selected name or `None` for base values. A child never runs the profile selector again.
 - `packages` maps enabled package names to Python modules for [YAML presets](../guide/workspace-and-config#package-presets). The built-in `typeast` package is always available.
 - `Template.load(path)` reads front matter and expands includes. Pass that template to `load` to apply defaults, profiles and overrides without rereading its file. For a generated `Template`, its input fields and explicit parser form the declaration.
+
+### Validate resolved parameters {#validate-parameters}
+
+`engine.validate_parameters(source)` accepts a `LoadedSource`. It returns `None` on success and raises `DiagnosticError` on failure. It reads no source files and starts no Pandoc process. It leaves the selected profile, queues and build state untouched.
+
+- `RenderPipeline` checks an explicit parser, the parse and `pre-render` queues, [DOCX option names and simple values](./docx-options), and [registered parameter checks](../extending/lifecycle-and-hooks#parameter-checks). A registered Layout can declare additional `docx_keys`. The Writer checks the keys against the actual final matches.
+- `RenderEngine` installs the built-in checks for page numbering and header options. Use `WorkspaceEngine` with its own `engine.parameter_loader` to include workspace plugins, output settings and the remaining queues.
+- `engine.validate_parameters(path, params)` checks one resolved declaration from `view.parameters`. It uses that path directly and skips parser and queue selection. A bare path needs loading first.
+
+Parameter checks see the values available at the point of the call. A [full entry preflight](./cli#preflight) includes composition and `post-parse` edits. Rendering also sees `pre-render` edits. These steps can change the values a check receives.
 
 ### Find nodes and their source files {#read-source}
 

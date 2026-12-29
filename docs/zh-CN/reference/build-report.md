@@ -151,6 +151,14 @@ for call in data["rules"]:
 
 在规划某个节点的规则时，若出现 `rule_conflict`、`unsupported_write_target` 或无效布局等错误，查看 `diagnostics[].match`。`ast_stage` 标明预检（`post-parse`）、Transform 匹配（`pre-render`）或最终 Write 与 Layout 匹配（`final`）。结合 `index`、`node`、`id`、`classes` 和 `ancestors` 定位节点。在 `candidates` 中按 `key` 比较选择器，`reason: "equal_priority"` 表示并列的候选都未选中。Python 中可读取 `DiagnosticError.match`。
 
+### 定位规则或延迟回调 {#rule-origin}
+
+Transform、Write 或 Layout 回调失败时，引擎自动在诊断中补充 `origin`。[延迟回调](../extending/lifecycle-and-hooks#rule-origin)失败时，顶层 `stage` 为 `"defer"`，`extension` 是登记回调的 Transform 名称，`origin.stage` 为 `"transform"`。顶层 `path` 默认取匹配节点的来源路径。插件显式提供的 `DiagnosticError(path=...)` 优先，并沿用输入版本的路径映射，因此可以指向另一份文件中的数据。
+
+`origin` 记录进入规则时的 `stage`、`name`、`plugin`、`selector`、`node`、`index` 和 `id`。Transform 的序号来自 `pre-render` 之后的遍历，Write 与 Layout 的序号来自最终 AST。序号可以区分同一轮遍历中多次插入的节点。该对象不含正文、自定义属性或插件状态。Python 中的 `DiagnosticError.origin` 是字典或 `None`。
+
+若多次匹配都登记了回调，直到队列执行完才发现最终 AST 有误，引擎仅报告 `stage="defer"`，不指定 `extension` 或 `origin`。若只有一次匹配登记了回调，则可以定位到该次匹配。规划阶段的错误使用上文的 `match`。
+
 ### 定位出错的输入版本 {#input-diagnostics}
 
 使用 `--input` 时，结合诊断里的 `input` 和 `path` 定位文件。所选工作区内的路径相对于该版本的工作区根目录，使用 `/` 分隔。已发布 DOCX 等位于该目录之外的文件保留原路径。直接读取当前工作树时，普通诊断省略 `input`。
@@ -191,6 +199,7 @@ for call in data["rules"]:
 | `workspace_not_found`、`invalid_workspace`、`invalid_toml` | `pyproject.toml` 路径、TOML 语法、`[tool.typeast]` 结构与字段类型 |
 | `invalid_template` | 模板错误，含 `defaults.yml`、引入文件或 Markdown frontmatter 中的 YAML 语法 |
 | `invalid_params`、`invalid_classes` | 检查 `params.<类别>.<名称>` 映射、参数代码块、Div 属性和 `classes` 列表 |
+| `invalid_build_option`、`invalid_docx_option` | 根据 `field` 核对工作区输出设置、未识别的 DOCX 字段或取值 |
 | `unknown_option`、`invalid_option` | `init` 选项或扩展声明的 CLI 选项、类型与可选值 |
 | `unknown_input`、`invalid_input`、`missing_source` | 输入提供器名称、选择值与入口文件路径 |
 | `unknown_parser`、`unknown_transform`、`unknown_write`、`unknown_layout`、`unknown_rule`、`unknown_hook` | 核对当前工作区的扩展清单和参数命名空间 |

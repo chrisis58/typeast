@@ -67,7 +67,7 @@ def _error(args, error):
         print_error(console_for(sys.stderr), error, title=args.command.capitalize() + ' failed')
     else:
         print(f'Error: {error}', file=sys.stderr)
-        if isinstance(error, DiagnosticError) and error.match and error.hint:
+        if isinstance(error, DiagnosticError) and (error.match or error.origin) and error.hint:
             print(f'Hint: {error.hint}', file=sys.stderr)
 
 
@@ -217,7 +217,10 @@ def main(argv=None):
     render = commands.add_parser('render', help='Render and process an intermediate DOCX without publishing')
     _document_arguments(render)
     _progress_arguments(render)
-    check = commands.add_parser('check', help='Check template assembly through post-parse')
+    check = commands.add_parser(
+        'check', help='Preflight assembly, parameters and rule selection through post-parse',
+        description='Parse the entry through post-parse, check parameters and preview matching rules. '
+                    'Stops before pre-render and does not write a DOCX.')
     _format_argument(check)
     _source_argument(check)
     check.add_argument('--config', type=Path, help=CONFIG_HELP)
