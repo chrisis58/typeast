@@ -71,6 +71,13 @@ poetry run typeast publish manuscript/main.md
 
 在 `manuscript/defaults.yml` 中加入 `include: typeast::presets/review.yml` 即可引入 `review` 配置。用 `uv run typeast inspect pipeline manuscript/main.md --profile review` 查看队列。默认构建沿用原有队列。
 {% endif -%}
+{% if cookiecutter.starter != 'manuscript' %}
+## Python 导入路径
+
+从 `typeast` 导入装饰器和相应的上下文类型。插件的 `add_label(ctx: TransformContext)` 在宿主传给 `Plugin.install(engine)` 的管线中执行。直接向该管线注册规则，即可沿用宿主选定的解析器、规则和配置。
+
+读取 Markdown 片段时用 `from typeast.builtins import parse_markdown`。[插件测试](tests/test_plugin.py) 用 `from typeast.workspace import publish` 发布临时工作区中的文稿。
+{% endif -%}
 {% if cookiecutter.starter == 'combined' %}
 ## 修改本地插件
 

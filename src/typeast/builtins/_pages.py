@@ -2,7 +2,7 @@
 from copy import deepcopy
 import math
 
-from typeast.engine import DiagnosticError
+from typeast import DiagnosticError
 from typeast.engine.docx_options import mapping, text_value
 
 

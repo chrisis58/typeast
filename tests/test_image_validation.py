@@ -14,7 +14,7 @@ from PIL import Image
 from PIL.PngImagePlugin import PngInfo
 
 from typeast import RenderEngine, render_docx
-from typeast.engine import docx_pictures
+import typeast.engine.docx_pictures as docx_pictures
 from typeast.engine.docx_writer import _normalize_pictures
 from typeast.workspace import init_workspace, publish
 from typeast.workspace.cli import main

@@ -7,11 +7,10 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from typeast.engine import DiagnosticError
+from typeast import DiagnosticError
 from typeast.workspace.clean import clean
-from typeast.workspace.inspection import inspect_extensions, inspect_pipeline
 from typeast.workspace.locking import publish_lock
-from typeast.workspace import check, publish, render
+from typeast.workspace import check, inspect_extensions, inspect_pipeline, publish, render
 
 
 def fake_export(source, target, **kwargs):

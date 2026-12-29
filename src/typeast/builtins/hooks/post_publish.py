@@ -2,7 +2,7 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from typeast.engine import PostPublishResult, post_publish
+from typeast import PostPublishResult, post_publish
 
 
 @post_publish('export-pdf', requires_word=True,

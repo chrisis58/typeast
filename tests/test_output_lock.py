@@ -10,9 +10,9 @@ import unittest
 from unittest.mock import patch
 import warnings
 
-from typeast.engine import DiagnosticError
+from typeast import DiagnosticError
 from typeast.workspace import publish
-from typeast.workspace.locking import publish_lock
+from typeast.workspace.locking import _range_lock, publish_lock, writing_outputs
 from typeast.workspace.pipeline import publish_document
 
 
@@ -37,6 +37,21 @@ class OutputLockTests(unittest.TestCase):
         if Path(destination) == self.target:
             raise PermissionError('Output open in Word')
         return self.replace(source, destination)
+
+    def test_first_writers_share_one_range_even_when_missing_parents_change_path_spelling(self):
+        lock = self.root / '.typeast' / 'locks' / 'outputs.lock'
+        resolve = Path.resolve
+
+        def resolve_during_creation(path, *args, **kwargs):
+            if path == lock and not path.parent.exists():
+                # Model Windows' transient extended path prefix using a portable alias.
+                return path.parent / '..' / 'locks' / path.name
+            return resolve(path, *args, **kwargs)
+
+        with patch.object(Path, 'resolve', resolve_during_creation), \
+                patch('typeast.workspace.locking._range_lock', wraps=_range_lock) as acquire:
+            with writing_outputs(self.root), writing_outputs(self.root):
+                self.assertEqual(acquire.call_count, 1)
 
     def test_one_empty_lock_file_for_many_outputs_and_failed_publications(self):
         for i in range(100):

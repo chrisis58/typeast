@@ -13,7 +13,7 @@ class PackageBoundaryTests(unittest.TestCase):
     def test_engine_distribution_excludes_application_modules_and_resources(self):
         distribution = metadata.distribution("typeast")
         files = {str(path).replace("\\", "/") for path in distribution.files}
-        for module in ("engine/pipeline", "engine/extensions", "engine/validation", "engine/docx_validation",
+        for module in ("_api", "builtins/_defaults", "engine/pipeline", "engine/extensions", "engine/validation", "engine/docx_validation",
                        "engine/pandoc_io", "engine/template", "engine/source_parameters",
                        "engine/rules", "engine/selectors", "engine/sources", "engine/scopes", "engine/tracking",
                        "builtins/rules/pagination", "builtins/rules/tables", "workspace/cli",
@@ -44,7 +44,7 @@ class PackageBoundaryTests(unittest.TestCase):
         modules = {file for file in files if file.endswith('.py')}
         self.assertTrue(all(file.startswith('typeast/') for file in modules))
         self.assertEqual({file.split('/')[1] for file in modules},
-                         {'__init__.py', '__main__.py', 'engine', 'workspace', 'builtins'})
+                         {'__init__.py', '__main__.py', '_api.py', 'engine', 'workspace', 'builtins'})
         for topic in ('composable-markdown', 'running-title', 'keep-together', 'table-header', 'layout'):
             for suffix in ('.md', '.zh-CN.md'):
                 self.assertIn(f'typeast/docs/{topic}{suffix}', files)
@@ -64,18 +64,104 @@ class PackageBoundaryTests(unittest.TestCase):
     def test_public_packages_and_default_registration(self):
         import typeast
         from typeast import builtins, engine, workspace
-        from typeast.workspace import pipeline
+        from typeast.builtins.hooks import docx_diff
+        from typeast.engine import docx_writer
+        from typeast.workspace import word
 
-        self.assertIs(typeast.RenderEngine, engine.RenderEngine)
-        self.assertIs(typeast.PostPublishContext, engine.PostPublishContext)
-        self.assertIs(workspace.WorkspaceEngine, pipeline.WorkspaceEngine)
+        for package in (typeast, builtins, workspace):
+            self.assertEqual(len(package.__all__), len(set(package.__all__)))
+            for name in package.__all__:
+                self.assertTrue(hasattr(package, name), (package, name))
+        self.assertTrue(set(typeast.__all__).isdisjoint(builtins.__all__ + workspace.__all__))
+        self.assertTrue(set(workspace.__all__).isdisjoint(builtins.__all__))
+        self.assertTrue({'nodes', 'transform', 'RenderEngine', 'RenderPipeline', 'read_source', 'render_docx',
+                         'from_meta', 'to_meta', 'merge_metadata'} <= set(typeast.__all__))
+        self.assertEqual(set(builtins.__all__), {'assemble', 'composable_markdown', 'parse_markdown', 'compare_docx'})
         self.assertFalse(hasattr(workspace, "build"))
         self.assertFalse(hasattr(builtins, "markdown"))
-        self.assertIs(engine.RenderEngine().parsers["composable-markdown"], builtins.composable_markdown)
-        self.assertIn(builtins.running_header, [r.callback for r in engine.RenderEngine().rules])
-        self.assertEqual(engine.RenderPipeline().rules, ())
-        workspace_engine = workspace.WorkspaceEngine(ROOT, None, config={})
-        self.assertIs(workspace_engine._hooks["git-review"].callback, builtins.git_review)
+        self.assertFalse(hasattr(docx_diff, 'compare_docx'))
+        self.assertFalse(hasattr(docx_writer, 'render_docx'))
+        self.assertFalse(hasattr(word, 'AppliedWordLayout'))
+        self.assertEqual(workspace.AppliedWordLayout(b'data').data, b'data')
+        self.assertEqual(engine.__all__, [])
+        for name in (*typeast.__all__, *builtins.__all__, 'Rule', 'Hook', 'pandoc', 'pandoc_executable'):
+            self.assertFalse(hasattr(engine, name), name)
+        empty = typeast.RenderPipeline()
+        self.assertEqual((empty.default_parser, empty.rules, empty.parsers), (None, (), {}))
+        default = typeast.RenderEngine()
+        self.assertIs(default.parsers["composable-markdown"], builtins.composable_markdown)
+        self.assertEqual(default.default_parser, "composable-markdown")
+        self.assertIn('running-title', [r.declaration.name for r in default.rules])
+        self.assertTrue(all(r.source == 'typeast.builtins' for r in default.rules))
+        self.assertNotIn("git-review", default._hooks)
+        self.assertIn("git-review", workspace.WorkspaceEngine(ROOT, None, config={})._hooks)
+
+    def test_core_imports_stay_inside_the_engine_even_for_local_imports(self):
+        import ast
+        from importlib.util import resolve_name
+        from typeast import engine
+
+        folder = Path(engine.__file__).parent
+        for module in folder.rglob('*.py'):
+            package = '.'.join(('typeast', 'engine', *module.parent.relative_to(folder).parts))
+            for node in ast.walk(ast.parse(module.read_text(encoding='utf-8'))):
+                if isinstance(node, ast.Import):
+                    names = [item.name for item in node.names]
+                elif isinstance(node, ast.ImportFrom):
+                    names = [resolve_name('.' * node.level + (node.module or ''), package)]
+                else:
+                    continue
+                for name in names:
+                    if name.split('.')[0] == 'typeast':
+                        self.assertTrue(name == 'typeast.engine' or name.startswith('typeast.engine.'),
+                                        f'{module.name}:{node.lineno} imports {name}')
+
+    def test_workspace_import_and_check_do_not_load_the_writer(self):
+        script = """
+from pathlib import Path
+import sys
+from typeast.workspace import AppliedWordLayout, check
+
+assert AppliedWordLayout(b'data').data == b'data'
+assert 'typeast.builtins' not in sys.modules
+source = Path('note.md').resolve()
+assert check(source) == source
+assert not {'typeast.engine.docx_writer', 'typeast.workspace.word', 'lxml', 'docx',
+            'PIL', 'resvg_py'} & sys.modules.keys()
+assert not Path('output').exists()
+"""
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'pyproject.toml').write_text('[tool.typeast]\n', encoding='utf8')
+            (root / 'note.md').write_text('# Example\n', encoding='utf8')
+            subprocess.run([sys.executable, '-I', '-B', '-c', script], cwd=root, check=True, timeout=30)
+
+    def test_explicit_pipeline_writes_docx_without_default_extensions(self):
+        script = """
+from pathlib import Path
+from io import BytesIO
+import sys
+from zipfile import ZipFile
+
+sys.modules['typeast.builtins'] = None
+sys.modules['typeast.workspace'] = None
+from typeast import RenderPipeline, parser, render_docx
+
+@parser('literal')
+def literal(ctx):
+    return {'pandoc-api-version': [1, 23], 'meta': {},
+            'blocks': [{'t': 'Para', 'c': [{'t': 'Str', 'c': ctx.template.body}]}]}
+
+entry = Path('source.txt')
+entry.write_text('CustomBody', encoding='utf8')
+pipeline = RenderPipeline(literal)
+data = render_docx(entry, engine=pipeline)
+with ZipFile(BytesIO(data)) as package:
+    assert b'CustomBody' in package.read('word/document.xml')
+assert list(pipeline.parsers) == ['literal'] and not pipeline.rules
+"""
+        with TemporaryDirectory() as directory:
+            subprocess.run([sys.executable, '-I', '-B', '-c', script], cwd=directory, check=True, timeout=30)
 
     def test_custom_parser_and_preparsed_parameters_require_no_builtins_or_pandoc(self):
         script = '''
@@ -84,6 +170,8 @@ import sys
 
 sys.modules["typeast.builtins"] = None
 sys.modules["pypandoc"] = None
+for name in ('typeast.engine.docx_writer', 'typeast.workspace', 'lxml', 'PIL', 'resvg_py', 'docx'):
+    sys.modules[name] = None
 from typeast import LoadedSource, ParameterLoader, RenderPipeline, Template, parser, read_source
 
 @parser("literal")
@@ -102,21 +190,35 @@ tree = RenderPipeline(literal, parameter_loader=loader).parse(path)
 view = read_source(source, tree)
 assert view.select(':root')[0].node is tree
 assert view.parameters == ((path, {}),)
-assert "typeast.workspace" not in sys.modules
+assert sys.modules["typeast.workspace"] is None
 '''
         with TemporaryDirectory() as directory:
             entry = Path(directory) / 'entry.txt'
             entry.write_text('---\n\nOrdinary text\n\n---\n', encoding='utf-8')
             subprocess.run([sys.executable, '-I', '-B', '-c', script], cwd=directory, check=True, timeout=30)
 
+    def test_builtin_helpers_do_not_install_or_load_the_default_registry(self):
+        script = """
+import sys
+from typeast.builtins import assemble, compare_docx, composable_markdown, parse_markdown
+
+assert 'typeast.builtins._defaults' not in sys.modules
+assert 'typeast.builtins.hooks.docx_diff' not in sys.modules
+assert 'typeast.workspace' not in sys.modules
+assert not {'lxml', 'PIL', 'docx', 'resvg_py', 'pypandoc'} & sys.modules.keys()
+"""
+        subprocess.run([sys.executable, '-I', '-c', script], check=True, timeout=30)
+
     def test_core_and_default_rules_load_without_workspace(self):
         script = (
             "import sys, typeast\n"
+            "assert 'typeast.builtins' not in sys.modules\n"
             "engine = typeast.RenderEngine()\n"
             "assert 'running-title' in [r.declaration.name for r in engine.rules] and set(engine.parsers) == {'composable-markdown'} and 'expand' not in engine._hooks\n"
             "assert 'git-review' not in engine._hooks\n"
             "assert 'typeast.workspace' not in sys.modules\n"
-            "assert 'docx' not in sys.modules\n"
+            "assert not {'typeast.builtins.hooks.git_review', 'typeast.engine.docx_writer', 'lxml', 'docx', "
+            "'PIL', 'resvg_py', 'pypandoc'} & sys.modules.keys()\n"
         )
         subprocess.run([sys.executable, '-I', '-c', script], check=True)
 

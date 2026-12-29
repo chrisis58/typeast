@@ -9,9 +9,8 @@ from zipfile import ZipFile
 
 from docx import Document
 from docx.shared import Cm
-from typeast import RenderEngine
+from typeast import RenderEngine, image_target, nodes
 from typeast.workspace import publish, check, configure_pandoc, render
-from typeast.engine import image_target, nodes
 from typeast.builtins.hooks.svg_rasterize import read_svg
 
 

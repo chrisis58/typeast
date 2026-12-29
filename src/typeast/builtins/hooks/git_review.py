@@ -59,7 +59,7 @@ def git_review(ctx):
                   'deleted_characters': 0, 'comments': 0, 'changed_paragraphs': 0,
                   'skipped': 'identical-commits'}
     else:
-        from .docx_diff import compare_docx
+        from typeast.builtins import compare_docx
         baseline = ctx.render_bytes(input=f'git:{base_commit}', profile=select_profile, role='baseline')
         notify('Highlight Git changes')
         data, counts = compare_docx(

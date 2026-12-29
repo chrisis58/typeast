@@ -17,6 +17,7 @@ Use the [project’s vision and design principles](docs/guide/what-is-typeast.md
 7. Can the plugin that owns an option choose its fallback, warning or error policy?
 8. Can `typeast check` catch the error using existing parameters and the parsed tree? Can it reuse the build's checks without running rendering or publication steps?
 9. Can the engine identify a failing rule or deferred callback automatically? If the plugin combines values from several files, does it retain the [source of each value](docs/guide/what-is-typeast.md#diagnostic-sources) long enough to report the right file?
+10. Does the change follow the [public API principles](docs/guide/what-is-typeast.md#public-api)? Check the documented import path, the core dependencies, who chooses the defaults and whether another entry point duplicates this one.
 
 ## Local development with uv
 
@@ -116,7 +117,9 @@ uv run --no-sync typeast inspect rules running-title --builtins --lang zh-CN
 
 ## Architecture boundaries
 
-- `src/typeast/engine/` must stay independent and must not import `typeast.workspace`.
+- Keep `src/typeast/__init__.py` focused on exports. Declare public names in `__all__` and use the same import paths in the reference, offline help and templates.
+- Keep `src/typeast/engine/` independent of the root API, `typeast.builtins` and `typeast.workspace`. Pass an explicit pipeline to the Writer.
+- Put default choices in `src/typeast/_api.py`. Verify that a custom parser and `read_source(source, tree)` work without importing the default extensions or DOCX Writer.
 - Built-in extensions in `src/typeast/builtins/` register through the public `engine.register(...)` API.
 - Core rendering and base DOCX generation must stay cross-platform; Windows desktop Word automation stays isolated under `requires_word=True` / `typeast[word]`.
 - See [AGENTS.md](AGENTS.md) for the concise repository-specific development checklist.

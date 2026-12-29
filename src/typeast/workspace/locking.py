@@ -76,17 +76,20 @@ def cleanup_lock(workspace, *, dry_run=False):
 
 @contextmanager
 def _lock(root, offset, *, shared=False, preview=False):
-    lock = (root / '.typeast' / 'locks' / 'outputs.lock').resolve()
-    if preview and not lock.exists():
+    lock = root / '.typeast' / 'locks' / 'outputs.lock'
+    if not preview:
+        # On Windows, resolving the path while its parents are being created
+        # can give two spellings of the same file, with and without the extended prefix.
+        lock.parent.mkdir(parents=True, exist_ok=True)
+    elif not lock.exists():
         # No active writer. A preview must not create the lock or its parents.
         yield True
         return
+    lock = lock.resolve()
     acquired = False
     # Serialize bookkeeping and the Windows seek/lock pair, never the build.
     with _guard:
         if lock not in _active:
-            if not preview:
-                lock.parent.mkdir(parents=True, exist_ok=True)
             _active[lock] = (lock.open('r+b' if preview else 'a+b', buffering=0), Counter())
         stream, held = _active[lock]
         try:

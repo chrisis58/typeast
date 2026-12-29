@@ -1,5 +1,5 @@
 """Convert and validate Pandoc metadata and resolve YAML includes."""
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from copy import deepcopy
 from pathlib import Path
 import re
@@ -11,7 +11,7 @@ from .diagnostics import DiagnosticError
 from .resources import PackagePath
 
 
-def to_meta(value, *, native=None):
+def to_meta(value: Any, *, native: dict[str, Any] | None = None) -> dict[str, Any]:
     """Encode Python fields, retaining the markup of unchanged Pandoc values."""
     if isinstance(value, Mapping):
         children = native['c'] if native and native['t'] == 'MetaMap' else {}
@@ -51,7 +51,7 @@ def plain(value: object) -> str:
     return plain(content)
 
 
-def from_meta(node):
+def from_meta(node: dict[str, Any]) -> Any:
     """Convert Pandoc metadata to Python values, rendering marked-up text as plain text."""
     kind = node["t"]
     value = node["c"]
@@ -76,7 +76,7 @@ def merge_parser_meta(params, native):
     return retained
 
 
-def metadata_mapping(node, where, keys=None):
+def metadata_mapping(node: object, where: str, keys: Iterable[str] | None = None) -> dict[str, Any]:
     if not isinstance(node, dict):
         raise ValueError(f"{where} must be a mapping")
     if keys is not None:
@@ -86,19 +86,19 @@ def metadata_mapping(node, where, keys=None):
     return node
 
 
-def metadata_list(node, where):
+def metadata_list(node: object, where: str) -> list[Any]:
     if not isinstance(node, list):
         raise ValueError(f"{where} must be a list")
     return node
 
 
-def metadata_bool(node, where):
+def metadata_bool(node: object, where: str) -> bool:
     if not isinstance(node, bool):
         raise ValueError(f"{where} must be boolean")
     return node
 
 
-def metadata_text(node, where, *, nonempty=False):
+def metadata_text(node: object, where: str, *, nonempty: bool = False) -> str:
     if type(node) not in (str, int, float) or (nonempty and not str(node).strip()):
         label = "nonempty text" if nonempty else "text or a number"
         raise ValueError(f"{where} must be {label}")
@@ -116,7 +116,8 @@ def same_value(left, right):
     return left == right
 
 
-def merge_metadata(defaults, overrides, *, path=()):
+def merge_metadata(defaults: dict[str, Any], overrides: Mapping[str, Any], *,
+                   path: tuple[str, ...] = ()) -> dict[str, Any]:
     """Merge the metadata layers, including alternative units for Word styles."""
     result = deepcopy(defaults)
     if len(path) == 3 and path[:2] == ('docx', 'styles'):

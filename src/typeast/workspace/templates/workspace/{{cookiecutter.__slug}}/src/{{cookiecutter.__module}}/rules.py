@@ -1,6 +1,9 @@
 """Render a labeled note while preserving the Markdown blocks inside it."""
 
-from typeast import CliOption, LayoutTarget, StyleSet, StyleSpec, layout, transform, write
+from typeast import (
+    CliOption, LayoutContext, LayoutTarget, StyleSet, StyleSpec, TransformContext, WriteContext,
+    layout, transform, write,
+)
 
 LABEL = StyleSpec(
     "Reading Note Label",
@@ -13,7 +16,7 @@ NOTE_STYLES = StyleSet("reading.notes", styles=(LABEL,))
 @transform("Div.reading-note", name="reading-note", when="leave", styles=(NOTE_STYLES,),
            summary="Add a styled label above a note.",
            cli={"--note-label": CliOption("label", metavar="TEXT", help="Default reading note label")})
-def add_label(ctx):
+def add_label(ctx: TransformContext) -> None:
     """Use a reading-note Div with an optional text label."""
     fallback = ctx.meta.inject("reading.label", default="{% if cookiecutter.language == 'zh-CN' %}提示{% else %}Note{% endif %}")
     label = ctx.meta.param("label", fallback)
@@ -26,15 +29,18 @@ def add_label(ctx):
 
 
 @write("Div.reading-note > Para", name="note-body", summary="Indent each note paragraph.")
-def format_body(ctx):
+def format_body(ctx: WriteContext) -> None:
     from docx.shared import Pt
+    from docx.text.paragraph import Paragraph
 
-    ctx.native.paragraph_format.left_indent = Pt(12)
+    paragraph = ctx.native
+    if isinstance(paragraph, Paragraph):
+        paragraph.paragraph_format.left_indent = Pt(12)
 
 
 @layout("Div.reading-page", name="reading-header", writes=LayoutTarget.HEADER_CONTENT,
         summary="Set the reading group header.")
-def reading_header(ctx):
+def reading_header(ctx: LayoutContext) -> None:
     header = ctx.section.header
     header.is_linked_to_previous = False
     header.paragraphs[0].text = ctx.meta.param("text", "{% if cookiecutter.language == 'zh-CN' %}读书会{% else %}Book club{% endif %}")

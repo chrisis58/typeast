@@ -1,6 +1,16 @@
 # Python API Reference
 
-Typeast exposes clean programmatic APIs for workspace automation, in-memory rendering, standalone engine reuse, extension authoring, and metadata conversion.
+## Public imports {#public-imports}
+
+Choose the import path by the work you want to do. Each package lists its public names in `__all__`.
+
+| Task | Example |
+| --- | --- |
+| Write a plugin, query an AST or render a file | `from typeast import RenderEngine, TransformContext, nodes, transform` |
+| Use the built-in Markdown reader or compare DOCX files | `from typeast.builtins import parse_markdown, compare_docx` |
+| Load project settings or publish an entry | `from typeast.workspace import WorkspaceEngine, publish` |
+
+Importing `typeast` provides the contracts without loading the default extensions, workspace or DOCX Writer. The [package architecture](../extending/architecture#package-architecture) explains how the caller selects an implementation.
 
 ## Workspace API (`typeast.workspace`)
 
@@ -121,7 +131,7 @@ data = render_bytes(source, profile=lambda names: "draft" if "draft" in names el
 
 `RenderEngine.parse()`, `RenderEngine.render()` and `render_docx()` accept `profile=` and `overrides=` for a single call. [`parse()` returns the AST](../extending/architecture#parser-output) before any AST hook. Its optional `source_base=` sets the base for `typeast.context.source` in entry metadata and defaults to the entry directory.
 
-## Standalone Engine API (`typeast` & `typeast.engine`) {#standalone-engine}
+## Standalone rendering (`typeast`) {#standalone-engine}
 
 To render a file without a workspace, pass it to `render_docx()`. The default `RenderEngine` reads the entry and its includes without looking for a workspace `pyproject.toml`. It [checks the DOCX package](../extending/word-and-postprocess#docx-integrity) before returning bytes. For workspace defaults, local plugins or `post-render` hooks, use `typeast.workspace.render_bytes()` or `typeast render`.
 
@@ -144,6 +154,8 @@ Workspace plugins are declared in [`pyproject.toml`](../guide/workspace-and-conf
 - `engine.trace` exposes `.parsers`, `.hooks`, `.rules` and `.layouts`. Rule records follow execution order. Layout records cover physical sections.
 - **`engine.active_style_sets`** — set of active style set names after resolution.
 - `engine.parse(source)` returns the assembled Pandoc AST before AST hooks. `engine.render(source)` returns the transformed AST. Call `render_docx(...)` to execute native Write and Layout callbacks.
+
+If you omit `engine`, `render_docx()` creates a `RenderEngine`. If you supply a `RenderPipeline`, it uses exactly that pipeline, including its parser and registered rules. The Writer receives the parsed document and that pipeline. It never installs defaults.
 
 ### Load parameters without parsing the body {#source-parameters}
 
@@ -220,28 +232,31 @@ A malformed declaration raises `DiagnosticError`. For example, if a Div in `main
 
 ### Defaults for a standalone pipeline {#pipeline-defaults}
 
-`RenderEngine` defaults to `composable-markdown`. A standalone pipeline only needs a parser to convert input to a tree. Register any number of [selector rules](../extending/rules).
+`RenderEngine` defaults to `composable-markdown`. To use only this parser, import `composable_markdown` from `typeast.builtins` and construct `RenderPipeline(composable_markdown)`. The [selector rules](../extending/rules) are opt-in on a bare pipeline.
+
+The next example uses the fragment reader in a custom parser, removes drafts and collects heading nodes and their payloads.
 
 ```python
-from typeast import RenderPipeline, parser, select, transform
+from typeast import ParserContext, RenderPipeline, TransformContext, nodes, parser, select, transform
 from typeast.builtins import parse_markdown
 
 @parser("source")
-def source(ctx):
+def source(ctx: ParserContext) -> dict[str, object]:
     return parse_markdown(ctx.template.body, ctx.template.path.parent)
 
 @transform("Div.draft")
-def omit_drafts(ctx):
+def omit_drafts(ctx: TransformContext) -> list[dict[str, object]]:
     return []
 
 engine = RenderPipeline(source, omit_drafts, default_parser="source")
 tree = engine.render("note.md")
 headers = select(tree, "Header")
+payloads = list(nodes(tree, "Header"))
 ```
 
 A single registered parser is the implicit default. With multiple parsers, set `default_parser` or select one in the template. Nodes that match no rule pass through to Pandoc.
 
-`typeast.engine.nodes(tree, kind)` yields each matching node's `c` value in document order. A tag without `c`, such as `Space`, `SoftBreak` or `HorizontalRule`, yields one `None` per occurrence. For example, `sum(1 for _ in nodes(tree, "Space"))` counts space nodes.
+`typeast.nodes(tree, kind)` yields each matching node's `c` value in document order. A tag without `c`, such as `Space`, `SoftBreak` or `HorizontalRule`, yields one `None` per occurrence. For example, `sum(1 for _ in nodes(tree, "Space"))` counts space nodes.
 
 ## Extension decorators & types (`typeast`)
 
@@ -250,10 +265,9 @@ Import extension building blocks directly from top-level `typeast`:
 - **Decorators** `input_provider`, `parser`, `transform`, `write`, `layout`, `pre_parse`, `post_parse`, `pre_render`, `post_render`, `pre_publish`, `post_publish`
 - **Options and styles** `CliOption`, `Metadata`, `BuildInput`, `StyleSpec`, `StyleSet`, `LayoutTarget`
 - **Contexts and results** `Template`, `LoadedSource`, `SourceView`, `SourceMatch`, `ParserContext`, `TransformContext`, `WriteContext`, `LayoutContext`, `PreParseContext`, `PostParseContext`, `PreRenderContext`, `PostRenderContext`, `PrePublishContext`, `PostPublishContext`, `PostPublishResult`, `DiagnosticError`, `ProgressEvent`
-- **Engine and helpers** `RenderEngine`, `RenderPipeline`, `render_docx`, `ParameterLoader`, `read_source`, `select`, `plain`, `resource_path`, `image_target`
-- **Composition helper** (`typeast.builtins`): `assemble(ctx, children)`
-- **Word layout helper** (`typeast.workspace.word`): `AppliedWordLayout(data)`
-- **DOCX XML diff helper** (`typeast.builtins.hooks.docx_diff`): `compare_docx(baseline_bytes, target_bytes, base_label="baseline", deletions="comments")`
+- **Engine and helpers** `RenderEngine`, `RenderPipeline`, `render_docx`, `ParameterLoader`, `read_source`, `select`, `nodes`, `plain`, `resource_path`, `image_target`
+- **Built-in helpers** from `typeast.builtins` include `composable_markdown`, `parse_markdown(text, directory)`, `assemble(ctx, children)` and `compare_docx(baseline, target, base_label="baseline", deletions="comments")`.
+- **Word layout** callbacks can return `AppliedWordLayout(data)` from `typeast.workspace`.
 
 ### Type checking a plugin {#extension-typing}
 
@@ -283,10 +297,10 @@ Save the example as `rules.py`. If mypy is installed in that environment, run `p
 
 These fixed strings use `Literal`. Keep using ordinary strings for [selectors and rule keys](../extending/rules#transform). Layouts can use `LayoutTarget` or custom dotted write targets. Values read from the Pandoc tree, metadata and plugin state can vary by document. Check their shape in the plugin before using them.
 
-## Metadata helpers (`typeast.engine.metadata`)
+## Metadata helpers (`typeast`)
 
 ```python
-from typeast.engine.metadata import (
+from typeast import (
     from_meta,
     merge_metadata,
     metadata_bool,

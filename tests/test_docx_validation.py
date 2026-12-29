@@ -9,8 +9,7 @@ from zipfile import ZipFile
 from docx import Document
 from lxml import etree as ET
 
-from typeast import render_docx
-from typeast.engine import DiagnosticError
+from typeast import DiagnosticError, render_docx
 from typeast.engine.docx_validation import validate_docx
 
 

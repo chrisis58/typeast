@@ -1,7 +1,6 @@
 """Complex header rules are a policy of the built-in table rule."""
-from typeast.engine import write
+from typeast import to_meta, write
 from typeast.engine.docx_options import numeric
-from typeast.engine.metadata import to_meta
 
 
 def add_inset_header_rule(cell, width):

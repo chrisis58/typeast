@@ -161,7 +161,7 @@ docx: {watermark: sample}
                     engine.validate_parameters(loaded)
                 error = static.exception
                 self.assertEqual((error.path, error.field, error.stage), (str(self.entry), field, 'parameter-check'))
-                with patch('typeast.engine.docx_writer._write_docx', side_effect=AssertionError('writer')):
+                with patch('typeast.engine.docx_writer._render_docx_from_ast', side_effect=AssertionError('writer')):
                     for run in (check, render_bytes):
                         with self.assertRaises(DiagnosticError) as runtime:
                             run(self.entry)

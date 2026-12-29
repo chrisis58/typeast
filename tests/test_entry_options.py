@@ -12,10 +12,11 @@ from unittest.mock import patch
 
 from docx import Document
 
-from typeast import (RenderEngine, parser, plain, post_parse, post_publish,
-                     post_render, pre_parse, pre_publish, pre_render, render_docx, transform)
-from typeast.engine import parse_markdown
-from typeast.engine.diagnostics import DiagnosticError
+from typeast import (
+    DiagnosticError, RenderEngine, parser, plain, post_parse, post_publish, post_render, pre_parse,
+    pre_publish, pre_render, render_docx, transform,
+)
+from typeast.builtins import parse_markdown
 from typeast.workspace import WorkspaceEngine, check, inspect_pipeline, publish, render_bytes
 from typeast.workspace.cli import main
 

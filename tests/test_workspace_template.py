@@ -74,6 +74,8 @@ class WorkspaceTemplateTests(unittest.TestCase):
                         self.assertEqual("uv run typeast publish manuscript/main.md" in guide, writing)
                         self.assertEqual("uv run typeast clean --dry-run" in guide, writing)
                         self.assertEqual("src/" in guide, coding)
+                        self.assertEqual("typeast.builtins" in guide, coding)
+                        self.assertEqual("typeast.workspace" in guide, coding)
                         self.assertEqual("python -m unittest discover -s tests" in guide, coding)
                     reference = f"{module}::presets/reading.yml"
                     self.assertEqual((root / "src" / module / "presets/reading.yml").is_file(), coding)
@@ -92,10 +94,20 @@ class WorkspaceTemplateTests(unittest.TestCase):
                                          {module: ["presets/**/*.yml", "presets/**/*.yaml"]})
                         find = data["tool"]["setuptools"]["packages"]["find"]
                         self.assertEqual(find, {"where": ["src"], "include": [module, module + ".*"]})
+                        for file in ("__init__.py", "rules.py"):
+                            code = (root / "src" / module / file).read_text("utf-8")
+                            self.assertIn("from typeast import", code)
+                            self.assertNotIn("typeast.engine", code)
+                        self.assertIn("from typeast.workspace import publish",
+                                      (root / "tests/test_plugin.py").read_text("utf-8"))
                         self.run_cli(root, "inspect", "rules", "reading-note")
                         self.run_python(root, "-m", "unittest", "discover", "-s", "tests")
                     if not writing:
                         self.assertFalse((root / "output").exists())
+
+    def test_generated_rules_type_check_as_an_external_plugin(self):
+        root = init_workspace(".", output_dir=self.temp_dir() / "notes", starter="plugin")
+        self.run_python(root, "-I", "-m", "mypy", "--strict", "--no-incremental", "src")
 
     def test_old_starter_names_are_not_accepted(self):
         root = self.temp_dir()

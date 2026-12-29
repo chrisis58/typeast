@@ -5,7 +5,7 @@ import keyword
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from typeast.engine.diagnostics import DiagnosticError
+from typeast import DiagnosticError
 from .config import PROJECT_FILE, parse_project_toml
 
 STARTERS = ('manuscript', 'plugin', 'combined')

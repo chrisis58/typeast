@@ -12,14 +12,14 @@ import unittest
 from unittest.mock import patch
 from zipfile import is_zipfile
 
-from typeast.builtins import assemble
 from typeast import (
     layout, StyleSet, StyleSpec, Template, post_parse, post_publish, post_render, pre_parse, pre_publish,
     parser, pre_render, transform, write,
 )
-from typeast.workspace.inspection import format_inspection, inspect_extensions
+from typeast.builtins import assemble
+from typeast.workspace import configure_pandoc, inspect_extensions
 from typeast.workspace.cli import main
-from typeast.workspace import configure_pandoc
+from typeast.workspace.inspection import format_inspection
 
 
 class InspectionTests(unittest.TestCase):
@@ -97,6 +97,19 @@ class InspectionTests(unittest.TestCase):
                 self.assertTrue(detail['documentation'].startswith(title + '\n'))
         with self.assertRaisesRegex(ValueError, 'language'):
             inspect_extensions('rules', name='markdown', builtins=True, lang='unknown')
+
+    def test_offline_help_uses_the_public_import_paths(self):
+        for lang in ('en', 'zh-CN'):
+            for kind, name, imports in (
+                ('parsers', 'composable-markdown', ('from typeast import nodes',
+                                                     'from typeast.builtins import composable_markdown')),
+                ('hooks', 'git-review', ('from typeast.builtins import compare_docx',)),
+                ('hooks', 'word-update', ('from typeast.workspace import AppliedWordLayout',)),
+            ):
+                with self.subTest(lang=lang, name=name):
+                    detail = inspect_extensions(kind, name=name, builtins=True, lang=lang)['detail']
+                    for statement in imports:
+                        self.assertIn(statement, detail['documentation'])
 
     def test_all_builtin_help_topics_have_chinese_translations(self):
         for kind in ('parsers', 'rules', 'hooks'):

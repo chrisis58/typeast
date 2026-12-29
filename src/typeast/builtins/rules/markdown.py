@@ -1,7 +1,7 @@
 """Default title for dynamic headers."""
 import re
 
-from typeast.engine import nodes, plain, transform
+from typeast import nodes, plain, transform
 
 
 def running_title(text):

@@ -71,6 +71,13 @@ Open `output/main.docx` to see the result and `output/main.build.json` for the b
 
 Add `include: typeast::presets/review.yml` to `manuscript/defaults.yml` for a `review` profile. Inspect the queue with `uv run typeast inspect pipeline manuscript/main.md --profile review`. Normal builds keep their current queues.
 {% endif -%}
+{% if cookiecutter.starter != 'manuscript' %}
+## Python imports
+
+Import decorators and their context types from `typeast`. In this plugin, `add_label(ctx: TransformContext)` runs inside the pipeline passed to `Plugin.install(engine)`. Register your rules on that pipeline to keep the host's parser, rules and settings.
+
+Use `from typeast.builtins import parse_markdown` for a Markdown fragment. The [plugin test](tests/test_plugin.py) uses `from typeast.workspace import publish` to render a temporary workspace.
+{% endif -%}
 {% if cookiecutter.starter == 'combined' %}
 ## Customize the local plugin
 

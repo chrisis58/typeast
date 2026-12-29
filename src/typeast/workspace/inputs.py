@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import warnings
 
-from typeast.engine import BuildInput, DiagnosticError
+from typeast import BuildInput, DiagnosticError
 from typeast.engine.diagnostics import extension_boundary
 from .config import WorkspaceConfig, resolve_workspace
 

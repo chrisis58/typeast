@@ -3,9 +3,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from typeast import RenderEngine
+from typeast import RenderEngine, nodes
 from typeast.builtins import parse_markdown
-from typeast.engine import nodes
 from typeast.workspace import configure_pandoc
 
 ROOT = Path(__file__).resolve().parents[1]

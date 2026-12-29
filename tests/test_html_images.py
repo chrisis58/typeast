@@ -3,7 +3,8 @@ from pathlib import Path
 import unittest
 
 from typeast.workspace import configure_pandoc
-from typeast.engine import nodes, parse_markdown, plain
+from typeast import nodes, plain
+from typeast.builtins import parse_markdown
 
 
 ROOT = Path(__file__).resolve().parents[1]

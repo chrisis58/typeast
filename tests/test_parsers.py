@@ -5,10 +5,8 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from typeast import RenderEngine, Template, parser, plain, pre_parse, transform
-from typeast.builtins import assemble
-from typeast.engine import nodes, parse_markdown
-from typeast.engine.diagnostics import DiagnosticError
+from typeast import DiagnosticError, RenderEngine, Template, nodes, parser, plain, pre_parse, transform
+from typeast.builtins import assemble, parse_markdown
 from typeast.workspace import WorkspaceEngine, configure_pandoc, inspect_extensions, inspect_pipeline, publish
 
 

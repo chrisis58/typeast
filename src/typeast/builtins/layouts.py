@@ -1,6 +1,5 @@
 """Running headers and page numbering through ordinary public layout rules."""
-from typeast.engine import DiagnosticError, LayoutTarget, layout
-from typeast.engine.metadata import metadata_text, to_meta
+from typeast import DiagnosticError, LayoutTarget, layout, metadata_text, to_meta
 from ._pages import (group_layout, header_style_name, numbering, page_number_position, prepare_headers,
                      set_group_header, set_page_numbers, style_existing_header)
 

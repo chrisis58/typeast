@@ -46,8 +46,10 @@ typeast inspect hooks word-update --json                  # Machine-readable det
 
 ## Registration scopes
 
-- **`RenderPipeline`**: Empty core pipeline—registers only the extensions you pass explicitly.
-- **`RenderEngine`** loads `RENDER_EXTENSIONS` for standalone rendering. This includes the parser, all built-in selector rules and the rendering hooks listed above.
-- **`WorkspaceEngine`**: Adds `WORKSPACE_EXTENSIONS` (`git`, `git-review`, `word-update`, `close-output`, `export-pdf`, `open-output`) plus any plugins declared in `[tool.typeast]`.
+- Import `RenderPipeline` from `typeast` to run only the extensions you register.
+- Import `RenderEngine` from `typeast` to use the parser, selector rules and rendering hooks listed above.
+- Import `WorkspaceEngine` from `typeast.workspace` to add `git`, `git-review`, `word-update`, `close-output`, `export-pdf`, `open-output` and the plugins declared in `[tool.typeast]`.
+
+For individual helpers, [import from `typeast.builtins`](../reference/python-api#public-imports). Importing a helper leaves your pipeline unchanged.
 
 Hooks are registered for discovery, but only run when explicitly scheduled in the entry's effective `build` queues.

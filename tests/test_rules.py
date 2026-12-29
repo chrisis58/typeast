@@ -7,8 +7,8 @@ from zipfile import ZipFile
 
 from docx import Document
 
-from typeast import (DiagnosticError, RenderEngine, layout, plain, render_docx, select, transform, write)
-from typeast.engine import parse_markdown
+from typeast import DiagnosticError, RenderEngine, layout, plain, render_docx, select, transform, write
+from typeast.builtins import parse_markdown
 from typeast.workspace import check, inspect_extensions, inspect_pipeline, publish
 
 

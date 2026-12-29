@@ -7,7 +7,7 @@ from rich.panel import Panel
 from rich.text import Text
 from rich.tree import Tree
 
-from typeast.engine.diagnostics import DiagnosticError
+from typeast import DiagnosticError
 from ._terminal import supports_symbols
 
 ACCENT = '#7bb6fc'

@@ -7,11 +7,7 @@ from struct import unpack_from
 from urllib.parse import unquote, urlsplit
 from urllib.request import url2pathname
 
-from lxml import etree
-from PIL import Image
-from resvg_py import svg_to_bytes
-
-from typeast.engine import nodes, pre_render
+from typeast import nodes, pre_render
 
 from ..parsers.html_images import image_dimensions
 
@@ -34,6 +30,8 @@ def local_svg(target, base):
 
 
 def read_svg(path, *, warn=None):
+    from lxml import etree
+
     try:
         parser = etree.XMLParser(resolve_entities=False, no_network=True)
         tree = etree.parse(str(path), parser)
@@ -82,12 +80,16 @@ def read_svg(path, *, warn=None):
 
 
 def rasterize_png(path, svg, options):
+    from resvg_py import svg_to_bytes
+
     try:
         png = svg_to_bytes(svg_string=svg, resources_dir=str(path.parent), dpi=96, **options)
         if len(options) != 2:
             return png
         # resvg fits inside the requested box. Two dimensions specify the exact PNG size.
         size = options['width'], options['height']
+        from PIL import Image
+
         with Image.open(BytesIO(png)) as image:
             if image.size == size:
                 return png

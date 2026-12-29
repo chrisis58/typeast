@@ -4,9 +4,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from typeast import RenderEngine, plain, post_parse, pre_parse
+from typeast import RenderEngine, nodes, plain, post_parse, pre_parse
+from typeast.builtins import parse_markdown
 from typeast.workspace import configure_pandoc
-from typeast.engine import nodes, parse_markdown
 
 
 class BlankCompactTests(unittest.TestCase):

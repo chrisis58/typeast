@@ -7,9 +7,8 @@ import sys
 from tempfile import TemporaryDirectory
 import unittest
 
-from typeast import RenderEngine, Template, plain, read_source
+from typeast import RenderEngine, Template, nodes, plain, read_source
 from typeast.builtins import parse_markdown
-from typeast.engine import nodes
 from typeast.workspace import inspect_extensions
 
 

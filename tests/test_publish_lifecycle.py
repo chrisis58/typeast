@@ -18,11 +18,11 @@ from zipfile import ZipFile
 from docx import Document
 
 from typeast import (
-    PostParseContext, PostPublishContext, PostRenderContext, PreParseContext, PrePublishContext, PreRenderContext,
-    PostPublishResult, post_parse, post_publish, post_render, pre_parse, pre_publish, pre_render, transform,
+    DiagnosticError, PostParseContext, PostPublishContext, PostPublishResult, PostRenderContext,
+    PreParseContext, PrePublishContext, PreRenderContext, post_parse, post_publish, post_render, pre_parse,
+    pre_publish, pre_render, transform,
 )
 from typeast.workspace.cli import main
-from typeast.engine import DiagnosticError
 from typeast.workspace import WorkspaceEngine, check, publish, render, render_bytes
 from typeast.workspace.pipeline import _make_read_only, atomic_write
 
@@ -507,7 +507,7 @@ class PublishLifecycleTests(unittest.TestCase):
             attempts = [(pool.submit(render, entry, output=output), heading)
                         for entry, heading in ((self.source, 'Chapter'), (second, 'Second'))]
             winners = [heading for job, heading in attempts if job.exception(20) is None]
-        self.assertEqual(len(winners), 1)
+        self.assertEqual(len(winners), 1, {heading: job.exception() for job, heading in attempts})
         self.assertEqual(Document(output).paragraphs[0].text, winners[0])
         self.assertEqual(list(self.root.glob('*.tmp')), [])
         loser, = (job.exception() for job, _ in attempts if job.exception() is not None)

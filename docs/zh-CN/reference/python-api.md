@@ -1,6 +1,16 @@
 # Python API 参考
 
-Typeast 提供清晰的分层 Python API，用于工作区自动化发布、内存渲染、独立引擎复用、扩展开发和元数据转换。
+## 公开导入路径 {#public-imports}
+
+按任务选择导入入口。每个包通过 `__all__` 列出公开名称。
+
+| 任务 | 导入示例 |
+| --- | --- |
+| 编写插件、查询 AST 或独立渲染文稿 | `from typeast import RenderEngine, TransformContext, nodes, transform` |
+| 复用内置 Markdown 读取器或比较 DOCX | `from typeast.builtins import parse_markdown, compare_docx` |
+| 加载项目配置或发布文稿 | `from typeast.workspace import WorkspaceEngine, publish` |
+
+导入 `typeast` 即可使用扩展契约，此时无需加载默认扩展、工作区或 DOCX Writer。调用方如何选择具体实现，见[子包分层](../extending/architecture#package-architecture)。
 
 ## 工作区 API（`typeast.workspace`）
 
@@ -121,7 +131,7 @@ data = render_bytes(source, profile=lambda names: "draft" if "draft" in names el
 
 `RenderEngine.parse()`、`RenderEngine.render()` 和 `render_docx()` 都接受 `profile=` 和 `overrides=`，仅对本次调用生效。[`parse()` 返回的 AST](../extending/architecture#parser-output) 尚未经过 AST Hook。`source_base=` 可指定入口元数据中 `typeast.context.source` 的相对路径基准，默认使用入口所在目录。
 
-## 独立引擎 API（`typeast` 与 `typeast.engine`） {#standalone-engine}
+## 独立渲染（`typeast`） {#standalone-engine}
 
 独立渲染只需原稿和 Python 环境。`RenderEngine` 读取原稿及其 `include`，不查找工作区的 `pyproject.toml`。`render_docx()` 在返回字节前执行 [DOCX 包校验](../extending/word-and-postprocess#docx-integrity)。需要工作区默认配置、本地插件或 `post-render` Hook 时，使用 `typeast.workspace.render_bytes()` 或 `typeast render`。
 
@@ -144,6 +154,8 @@ with output.open("xb") as stream:
 - `engine.trace` 包含 `.parsers`、`.hooks`、`.rules` 和 `.layouts`。规则按执行顺序记录，布局记录覆盖的物理节。
 - **`engine.active_style_sets`** — 样式解析后实际激活的样式集名称集合。
 - `engine.parse(source)` 返回执行 AST Hook 前的组合 AST。`engine.render(source)` 返回执行 Transform 后的 AST。调用 `render_docx(...)` 时才执行原生 Write 和 Layout 回调。
+
+省略 `engine` 时，`render_docx()` 创建一个 `RenderEngine`。显式传入 `RenderPipeline` 时，直接使用该管线及其解析器和规则。Writer 接收已解析的文稿和调用方选定的管线，不会额外注册默认扩展。
 
 ### 不解析正文，单独加载参数 {#source-parameters}
 
@@ -220,28 +232,31 @@ entry, *local = view.parameters
 
 ### 独立管线的默认处理器 {#pipeline-defaults}
 
-`RenderEngine` 默认使用 `composable-markdown`。单独构建管线时，只需一个解析器即可得到 AST。可以按需注册任意数量的[选择器规则](../extending/rules)。
+`RenderEngine` 默认使用 `composable-markdown`。如果只需要这个解析器，可以从 `typeast.builtins` 导入 `composable_markdown`，然后创建 `RenderPipeline(composable_markdown)`。空管线按需注册[选择器规则](../extending/rules)。
+
+下面的示例在自定义解析器中复用 Markdown 片段读取器，移除草稿，再分别获取标题节点和节点内容。
 
 ```python
-from typeast import RenderPipeline, parser, select, transform
+from typeast import ParserContext, RenderPipeline, TransformContext, nodes, parser, select, transform
 from typeast.builtins import parse_markdown
 
 @parser("source")
-def source(ctx):
+def source(ctx: ParserContext) -> dict[str, object]:
     return parse_markdown(ctx.template.body, ctx.template.path.parent)
 
 @transform("Div.draft")
-def omit_drafts(ctx):
+def omit_drafts(ctx: TransformContext) -> list[dict[str, object]]:
     return []
 
 engine = RenderPipeline(source, omit_drafts, default_parser="source")
 tree = engine.render("note.md")
 headers = select(tree, "Header")
+payloads = list(nodes(tree, "Header"))
 ```
 
 只注册一个解析器时可省略默认值。注册多个时，设置 `default_parser` 或由文稿指定解析器。未命中规则的节点交由 Pandoc 转换。
 
-`typeast.engine.nodes(tree, kind)` 按文档顺序逐个返回匹配节点的 `c` 值。`Space`、`SoftBreak`、`HorizontalRule` 等没有 `c` 的节点每次返回一个 `None`。例如 `sum(1 for _ in nodes(tree, "Space"))` 可以统计空格节点。
+`typeast.nodes(tree, kind)` 按文档顺序逐个返回匹配节点的 `c` 值。`Space`、`SoftBreak`、`HorizontalRule` 等没有 `c` 的节点每次返回一个 `None`。例如 `sum(1 for _ in nodes(tree, "Space"))` 可以统计空格节点。
 
 ## 扩展装饰器与类型（`typeast`）
 
@@ -250,10 +265,9 @@ headers = select(tree, "Header")
 - **装饰器** `input_provider`、`parser`、`transform`、`write`、`layout`、`pre_parse`、`post_parse`、`pre_render`、`post_render`、`pre_publish`、`post_publish`
 - **选项与样式** `CliOption`、`Metadata`、`BuildInput`、`StyleSpec`、`StyleSet`、`LayoutTarget`
 - **上下文与结果** `Template`、`LoadedSource`、`SourceView`、`SourceMatch`、`ParserContext`、`TransformContext`、`WriteContext`、`LayoutContext`、`PreParseContext`、`PostParseContext`、`PreRenderContext`、`PostRenderContext`、`PrePublishContext`、`PostPublishContext`、`PostPublishResult`、`DiagnosticError`、`ProgressEvent`
-- **引擎与辅助函数** `RenderEngine`、`RenderPipeline`、`render_docx`、`ParameterLoader`、`read_source`、`select`、`plain`、`resource_path`、`image_target`
-- **组合辅助**（`typeast.builtins`）：`assemble(ctx, children)`
-- **Word 排版辅助**（`typeast.workspace.word`）：`AppliedWordLayout(data)`
-- **DOCX XML 差异对比**（`typeast.builtins.hooks.docx_diff`）：`compare_docx(baseline_bytes, target_bytes, base_label="baseline", deletions="comments")`
+- **引擎与辅助函数** `RenderEngine`、`RenderPipeline`、`render_docx`、`ParameterLoader`、`read_source`、`select`、`nodes`、`plain`、`resource_path`、`image_target`
+- **内置辅助函数**从 `typeast.builtins` 导入，包括 `composable_markdown`、`parse_markdown(text, directory)`、`assemble(ctx, children)` 和 `compare_docx(baseline, target, base_label="baseline", deletions="comments")`。
+- **Word 排版**回调可返回从 `typeast.workspace` 导入的 `AppliedWordLayout(data)`。
 
 ### 插件类型检查 {#extension-typing}
 
@@ -283,10 +297,10 @@ def finish_chapter(ctx: TransformContext) -> None:
 
 这些固定字符串使用 `Literal` 标注。[选择器与规则键](../extending/rules#transform)仍可使用普通字符串。Layout 写入目标既可使用 `LayoutTarget`，也可使用自定义点分名称。Pandoc 节点、元数据和插件状态的值会随文稿变化，插件应在使用前确认数据结构。
 
-## 元数据工具（`typeast.engine.metadata`）
+## 元数据工具（`typeast`）
 
 ```python
-from typeast.engine.metadata import (
+from typeast import (
     from_meta,
     merge_metadata,
     metadata_bool,

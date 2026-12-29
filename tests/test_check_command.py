@@ -63,7 +63,7 @@ class CheckCommandTests(unittest.TestCase):
 
         plugin = SimpleNamespace(install=install, prepare_markdown=lambda *_: self.fail('Implicit callback'))
         with patch('typeast.workspace.pipeline.load_callable', return_value=lambda *_: plugin) as loader, \
-                patch('typeast.workspace.pipeline._render_docx_from_ast') as render_docx, \
+                patch('typeast.engine.docx_writer._render_docx_from_ast') as render_docx, \
                 patch('typeast.builtins.hooks.git_review.default_base') as git, \
                 patch('typeast.workspace.word.update_with_word') as word, redirect_stdout(StringIO()) as stdout:
             main(['check', str(root), '--profile', 'preview', '--config', str(config)])

@@ -3,8 +3,6 @@ from io import BytesIO
 from zipfile import BadZipFile, ZipFile
 import zlib
 
-from lxml import etree as ET
-
 from .diagnostics import DiagnosticError
 
 
@@ -22,6 +20,8 @@ _WORD = ('{http://schemas.openxmlformats.org/wordprocessingml/2006/main}',
 
 def validate_docx(data, *, path=None):
     """Check ZIP integrity, the package entry point and the Word document body."""
+    from lxml import etree as ET
+
     def invalid(part, reason):
         return DiagnosticError('invalid_docx', f'Invalid DOCX {part}: {reason}', path=path, field=part,
                                hint='Return a complete Word document package, preserving its parts and relationships.')

@@ -14,9 +14,8 @@ if sys.version_info >= (3, 11):
 else:
     import tomli as tomllib
 
-from typeast.engine.diagnostics import DiagnosticError
-from typeast.engine.metadata import build_metadata, merge_metadata as merge
-from typeast.engine.metadata import metadata_bool, metadata_list, metadata_text
+from typeast import DiagnosticError, merge_metadata as merge, metadata_bool, metadata_list, metadata_text
+from typeast.engine.metadata import build_metadata
 
 
 PROJECT_FILE = 'pyproject.toml'

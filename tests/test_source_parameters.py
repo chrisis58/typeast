@@ -5,9 +5,11 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from typeast import (DiagnosticError, ParameterLoader, RenderEngine, RenderPipeline, SourceMatch, SourceView,
-                     Template, parser, post_parse, read_source, select, transform)
-from typeast.engine import parse_markdown
+from typeast import (
+    DiagnosticError, ParameterLoader, RenderEngine, RenderPipeline, SourceMatch, SourceView, Template,
+    parser, post_parse, read_source, select, transform,
+)
+from typeast.builtins import parse_markdown
 from typeast.workspace import WorkspaceEngine, init_workspace
 
 
@@ -253,7 +255,7 @@ Example
         tree = parse_markdown(template.body, self.root)
         tree['meta']['ignored'] = {'t': 'MetaString', 'c': 'Not frontmatter'}
         before = deepcopy((template, tree))
-        with (patch('typeast.engine.parse_markdown', side_effect=AssertionError),
+        with (patch('typeast.builtins.parse_markdown', side_effect=AssertionError),
               patch.object(Template, 'load', side_effect=AssertionError)):
             view = read_source(template, tree, overrides={'title': 'Proof'})
             match, = view.select('Div.box > Para')

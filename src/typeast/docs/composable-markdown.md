@@ -299,6 +299,8 @@ Choose the entry point by how much of the document you have.
 
 | Task | API |
 | --- | --- |
+| Use only the composable parser | `from typeast import RenderPipeline` and `from typeast.builtins import composable_markdown` let you create `RenderPipeline(composable_markdown)` without registering the default rules. |
+| Visit the payloads in an AST | Use `from typeast import nodes` to iterate over `nodes(tree, "Header")`. For complete nodes, import `select` from `typeast` and call `select(tree, "Header")`. |
 | Read a Markdown string | `typeast.builtins.parse_markdown(text, directory)` returns a Pandoc document and processes supported HTML. A `.compose` link stays a `Link` because the fragment reader does not load templates. |
 | Find the scope of each node | `typeast.read_source(source, tree).select("Image, Link")` returns matches with `node`, `path` and `meta`. Omit `tree` to read the Markdown body once. Supply it to skip Pandoc. |
 | Load entry parameters only | Create `loader = ParameterLoader(defaults="defaults.yml")`, then call `source = loader.load(path)`. Omit `defaults` to check a file on its own. Read the selected profile and explicit parser from `source.profile` and `source.parser`. |

@@ -11,8 +11,7 @@ from zipfile import ZipFile
 
 from docx import Document
 
-from typeast import Template, plain
-from typeast.engine import nodes
+from typeast import Template, nodes, plain
 from typeast.workspace import WorkspaceEngine, check, inspect_pipeline, publish
 from typeast.workspace.cli import main
 

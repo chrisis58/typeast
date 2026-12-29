@@ -2,6 +2,7 @@
 # 插件开发约定（`src/`）
 
 - 在 `{{ cookiecutter.__module }}/presets/reading.yml` 维护预设。检查 wheel 中是否有该文件，并在安装后验证 `include: {{ cookiecutter.__module }}::presets/reading.yml`。
+- 从 `typeast` 导入 `RenderPipeline` 和规则上下文。直接向 `install(engine)` 接收的管线注册，沿用宿主的默认配置。只在需要具体辅助函数时导入 `typeast.builtins`，测试中的 `publish` 从 `typeast.workspace` 导入。
 - 在 `src/{{ cookiecutter.__module }}/rules.py` 维护 Transform、Write、Layout 三条规则。新扩展在同包的 `__init__.py` 中通过 `Plugin.install(engine)` 和 `engine.register(...)` 注册。
 - 本地插件通过 `path = "src"` 加载，包内使用相对导入。用 `ctx.path` 定位资源。通过 `ctx.meta` 读取业务字段，`ctx.meta.param("label")` 读取本扩展的参数，`ctx.meta.inject("reading.label", default="提示")` 读取共享值。
 - 通过装饰器的 `cli={"--note-label": CliOption("label")}` 声明选项。测试局部 Div 值优先于命令行传入的默认值。
@@ -15,6 +16,7 @@
 # Plugin development guidelines (`src/`)
 
 - Keep the preset at `{{ cookiecutter.__module }}/presets/reading.yml`. Verify the wheel contains it and `include: {{ cookiecutter.__module }}::presets/reading.yml` works after installation.
+- Import `RenderPipeline` and rule contexts from `typeast`. Register with the pipeline passed to `install(engine)` so the host keeps its defaults. Import specific helpers from `typeast.builtins` only when needed and `publish` from `typeast.workspace` in tests.
 - Edit the Transform, Write and Layout rules in `src/{{ cookiecutter.__module }}/rules.py`. Register extensions via `engine.register(...)` in `Plugin.install(engine)` in the adjacent `__init__.py`.
 - Use relative imports with `path = "src"`. Use `ctx.path` for assets, `ctx.meta` for document fields, `ctx.meta.param("label")` for private options and `ctx.meta.inject("reading.label", default="Note")` for shared values.
 - Declare flags on the decorator with `cli={"--note-label": CliOption("label")}`. Test that a local Div value wins over a command-line default.

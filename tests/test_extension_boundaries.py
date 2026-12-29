@@ -9,9 +9,11 @@ from zipfile import ZipFile
 
 from lxml import etree
 
-from typeast import (RenderEngine, Template, image_target, layout, parser, post_parse, pre_parse, pre_render,
-                     render_docx, transform)
-from typeast.engine import DiagnosticError, RenderPipeline, nodes, parse_markdown
+from typeast import (
+    DiagnosticError, RenderEngine, RenderPipeline, Template, image_target, layout, nodes, parser,
+    post_parse, pre_parse, pre_render, render_docx, transform,
+)
+from typeast.builtins import parse_markdown
 from typeast.workspace import WorkspaceEngine, check, inspect_pipeline
 from typeast.workspace.cli import main
 

@@ -7,9 +7,10 @@
 - **通用引擎定位**　本仓库维护通用引擎、内置扩展和工作区模板。实际应用示例集中在 [typeast-examples](https://github.com/chrisis58/typeast-examples)。禁止混入下游具体业务模板、个人路径或任何真实身份/机构信息。
 - **测试隔离**　测试在各自的临时目录中创建所需的配置、原稿和输出。测试工作区生成时调用 `init_workspace(".", output_dir=...)` 或 `typeast init .`。
 - **子包隔离**（受 `tests/test_package_boundaries.py` 约束）：
-  - `src/typeast/engine/` 必须独立可用，**不得导入 `typeast.workspace`**。
+  - `src/typeast/engine/` 只依赖核心内部模块和通用库，**不得导入根包 API、`typeast.builtins` 或 `typeast.workspace`**。自定义 Parser 及已有 AST 的静态查询不加载默认扩展和 Writer。
   - `src/typeast/builtins/` 中的内置扩展必须通过公开的 `engine.register(...)` 注册；注册不等于调度执行。
-  - 面向扩展开发者的装饰器、上下文与辅助函数统一从 `src/typeast/__init__.py` 导出。
+  - 遵循[公开 API 与依赖方向](docs/zh-CN/guide/what-is-typeast.md#public-api)的四条原则。通用插件接口从 `typeast` 导出，专用能力分别从 `typeast.builtins` 和 `typeast.workspace` 导出。用 `__all__` 声明公开名称，文档、离线帮助和模板中每个名称只使用一条导入路径。
+  - `src/typeast/__init__.py` 只负责导出。默认装配放在 `src/typeast/_api.py`，Writer 使用显式传入的管线。用安装后的 wheel 验证隔离导入和自定义管线。
   - 核心渲染与基础 DOCX 导出不得依赖 Windows 或桌面 Word；Word 自动化逻辑隔离在 `requires_word=True` / `typeast[word]` 路径内。
 
 ## 2. 用 uv 管理 Python 环境与验证 wheel

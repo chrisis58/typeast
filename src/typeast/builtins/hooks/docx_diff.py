@@ -11,7 +11,6 @@ from hashlib import sha256
 from io import BytesIO
 import posixpath
 import re
-from typing import Literal
 from zipfile import ZipFile, ZIP_DEFLATED
 
 from lxml import etree as ET
@@ -365,11 +364,8 @@ def deleted_paragraph(document, new, index, original, units):
     return paragraph
 
 
-def compare_docx(baseline: bytes, target: bytes, *, base_label: str = 'baseline',
-                 deletions: Literal['comments', 'strike'] = 'comments') -> tuple[bytes, dict[str, int]]:
-    """Return (annotated target bytes, counts). Neither input is mutated."""
-    if deletions not in {'comments', 'strike'}:
-        raise ValueError('deletions must be comments or strike')
+def _compare_docx(baseline: bytes, target: bytes, *, base_label: str,
+                  deletions: str) -> tuple[bytes, dict[str, int]]:
     before, after = Package(baseline), Package(target)
     old, new = before.paragraphs(), after.paragraphs()
     comments = Comments(after)

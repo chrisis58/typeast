@@ -14,14 +14,16 @@ import warnings
 from tempfile import NamedTemporaryFile
 from time import perf_counter
 
-from typeast.engine.diagnostics import DiagnosticError, extension_boundary
+from typeast import (
+    DiagnosticError, ParameterLoader, PostPublishContext, PostPublishResult, PostRenderContext,
+    PrePublishContext, RenderEngine,
+)
+from typeast.engine.diagnostics import extension_boundary
 from typeast.engine.docx_validation import validate_docx
 from typeast.engine.execution import emit_progress
-from typeast.engine import (ParameterLoader, PostPublishContext, PostPublishResult, PostRenderContext,
-                            PrePublishContext, RenderEngine, pandoc_executable)
-from typeast.engine.docx_writer import _render_docx_from_ast, rebase_docx_links
 from typeast.engine.options import OptionValues
-from typeast.builtins import WORKSPACE_EXTENSIONS
+from typeast.engine.pandoc_io import pandoc_executable
+
 from .inputs import InputProgress, describe_input_error, input_diagnostic, input_origin, open_input
 from .locking import publish_lock, writing_outputs
 from .config import (
@@ -41,6 +43,8 @@ def configure_pandoc():
 
 class WorkspaceEngine(RenderEngine):
     def __init__(self, root, entry, config=None, *, progress=None, config_path=None, plugin_root=None):
+        from typeast.builtins._defaults import workspace_extensions
+
         self.root = Path(root).resolve()
         self.entry = Path(entry).resolve() if entry is not None else None
         if config is None:
@@ -65,7 +69,7 @@ class WorkspaceEngine(RenderEngine):
         self.input = None
         self.render_bytes = None
         self._nested = False
-        self.register(*WORKSPACE_EXTENSIONS)
+        self.register(*workspace_extensions())
         for index, declaration in enumerate(self.config.get('plugins', [])):
             spec = declaration['factory']
             namespace = None
@@ -226,7 +230,7 @@ def _validate_bytes(step, data, changed):
 
 
 def _word_result(data, result, *, pagination=False):
-    from .word import AppliedWordLayout
+    from .api import AppliedWordLayout
 
     if result is not None:
         changed = result.data if isinstance(result, AppliedWordLayout) else result
@@ -652,6 +656,8 @@ def _build_document(selected, project, *, stages, output, profile, overrides, sk
     parsed, pre_render = measure('Parse document', lambda: engine._parse_loaded_template(template))
 
     stages.enter('RENDER')
+    from typeast.engine.docx_writer import _render_docx_from_ast, rebase_docx_links
+
     relative = source_path.relative_to(source_root)
     output_root = selected.original.root
     if destination is None and not in_memory:

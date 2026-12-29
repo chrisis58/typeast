@@ -45,8 +45,10 @@ typeast inspect hooks word-update --json                  # 获取 JSON 结构�
 
 ## 默认注册范围
 
-- **`RenderPipeline`**：极简核心管线，不预注册任何扩展，完全按调用方传入注册。
-- **`RenderEngine`** 默认加载 `RENDER_EXTENSIONS`，包含上表中的解析器、全部内置选择器规则和渲染阶段的 Hook，可独立使用。
-- **`WorkspaceEngine`**：额外加载 `WORKSPACE_EXTENSIONS`（`git`、`git-review`、`word-update`、`close-output`、`export-pdf`、`open-output`）以及 `[tool.typeast]` 中声明的插件。
+- 从 `typeast` 导入 `RenderPipeline`，只使用自己注册的扩展。
+- 从 `typeast` 导入 `RenderEngine`，使用上表中的解析器、选择器规则和渲染阶段的 Hook。
+- 从 `typeast.workspace` 导入 `WorkspaceEngine`，额外加载 `git`、`git-review`、`word-update`、`close-output`、`export-pdf`、`open-output` 以及 `[tool.typeast]` 中声明的插件。
+
+单独使用辅助函数时，[从 `typeast.builtins` 导入](../reference/python-api#public-imports)。仅导入辅助函数不会改变管线的注册内容。
 
 所有 Hook 注册后仅用于发现与校验，只有在入口有效 `build` 队列中显式选中时才会执行。

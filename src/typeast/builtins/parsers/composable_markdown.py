@@ -3,7 +3,7 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
-from typeast.engine import ParserContext, Template, parser
+from typeast import ParserContext, Template, parser
 
 from .assembly import Assembly
 from .composition import COMPOSABLE_MARKDOWN, CompositionGraph, references
@@ -12,7 +12,7 @@ from .markdown_reader import parse_markdown
 
 @parser(COMPOSABLE_MARKDOWN, summary="Parse Markdown and compose linked templates with Pandoc.",
         docs="typeast::docs/composable-markdown.md")
-def composable_markdown(ctx):
+def composable_markdown(ctx: ParserContext) -> dict[str, Any]:
     template = ctx.template
     if '.compose' in template.body:
         refs, tree = references(template)

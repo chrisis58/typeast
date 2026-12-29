@@ -7,8 +7,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from typeast import ProgressEvent
-from typeast.engine import DiagnosticError
+from typeast import DiagnosticError, ProgressEvent
 from typeast.workspace import publish, render
 from typeast.workspace.cli import main
 from typeast.workspace.progress import ConsoleProgress

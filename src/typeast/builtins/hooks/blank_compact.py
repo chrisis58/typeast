@@ -2,7 +2,7 @@
 import re
 import unicodedata
 
-from typeast.engine import post_parse
+from typeast import post_parse
 
 
 BOUNDARY = '\x00'

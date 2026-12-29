@@ -10,10 +10,10 @@ from unittest.mock import patch
 
 from docx import Document
 from typeast import (
-    BuildInput, CliOption, DiagnosticError, Metadata, RenderEngine, input_provider, layout,
-    parser, post_parse, post_publish, post_render, pre_parse, pre_publish, pre_render, render_docx, transform,
+    BuildInput, CliOption, DiagnosticError, Metadata, RenderEngine, input_provider, layout, parser,
+    post_parse, post_publish, post_render, pre_parse, pre_publish, pre_render, render_docx, transform,
 )
-from typeast.engine import parse_markdown
+from typeast.builtins import parse_markdown
 from typeast.workspace import check, inspect_extensions, inspect_pipeline, publish, render, render_bytes
 from typeast.workspace.cli import main
 
@@ -522,9 +522,9 @@ profiles: {proof: {provide: {theme: {ink: purple}}}}
         self.assertFalse((self.root / 'output').exists())
 
     def test_removing_the_declaration_also_removes_its_cli_flag(self):
-        from typeast.builtins import git_input
+        from typeast.builtins.git_input import git_input
 
-        with patch('typeast.workspace.pipeline.WORKSPACE_EXTENSIONS', (git_input,)):
+        with patch('typeast.builtins._defaults.workspace_extensions', return_value=(git_input,)):
             help_text, _ = self.cli('publish', self.entry, '--help')
             self.assertNotIn('--diff-base', help_text)
             output, _ = self.cli('inspect', 'pipeline', self.entry, '--json', '--diff-base', 'HEAD', status=1)
@@ -533,10 +533,11 @@ profiles: {proof: {provide: {theme: {ink: purple}}}}
     def test_public_surface_does_not_keep_a_review_specific_api(self):
         import inspect
         import typeast
+        from typeast.builtins.hooks.git_review import git_review
         from typeast.workspace import WorkspaceEngine
 
         engine = WorkspaceEngine(self.root, self.entry, config={})
-        self.assertIs(engine._hooks['git-review'].callback, typeast.builtins.git_review)
+        self.assertIs(engine._hooks['git-review'].callback, git_review)
         self.assertEqual(engine.cli_options['--diff-base'].path, 'params.hook.git-review.base')
         self.assertEqual(engine.cli_options['--diff-base'].option.parse('--diff-base', '0123456'), '0123456')
         for api in (check, render, render_bytes, inspect_pipeline, publish):

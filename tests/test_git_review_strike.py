@@ -8,7 +8,8 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from lxml import etree as ET
 
-from typeast.builtins.hooks.docx_diff import compare_docx, NS
+from typeast.builtins import compare_docx
+from typeast.builtins.hooks.docx_diff import NS
 from test_git_review import data, document, parts, marked
 
 

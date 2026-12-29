@@ -13,6 +13,8 @@ Run `typeast publish entry.md` to update fields and save the results. To keep ex
 
 Both `check` and `render` skip the pre-publication queue.
 
+For a custom layout callback, use `from typeast.workspace import AppliedWordLayout`. Return `AppliedWordLayout(data)` after an in-place edit to the live document. The bytes mirror that edit for the next layout scan.
+
 ## Inspect a Word update
 
 Use `typeast publish entry.md --progress plain` for a log of startup, opening, initial pagination, field updates, saves and reopening. If progress pauses for 15 seconds, check for a hidden Word dialog. If Word cannot create a work file, verify that the current user can write to `TEMP`, `TMP` and the Word cache. The waiting hint leaves Word running.

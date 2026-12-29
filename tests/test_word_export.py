@@ -12,10 +12,10 @@ from weakref import ref
 from zipfile import ZipFile
 
 from lxml import etree as ET
-from typeast.engine import DiagnosticError
-from typeast.workspace import publish
+from typeast import DiagnosticError
+from typeast.workspace import AppliedWordLayout, publish
 from typeast.workspace.word import (
-    AppliedWordLayout, clear_refresh_requests, export_pdf_with_word, index_results, update_with_word, NS, W,
+    clear_refresh_requests, export_pdf_with_word, index_results, update_with_word, NS, W,
 )
 
 

@@ -1,5 +1,5 @@
 """Named DOCX and Word postprocessors for workspace builds."""
-from typeast.engine import pre_publish
+from typeast import pre_publish
 
 
 @pre_publish("close-output", docs="typeast::docs/output.md", read_only=True)

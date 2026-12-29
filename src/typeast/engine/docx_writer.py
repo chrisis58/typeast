@@ -1,5 +1,4 @@
 """Render to an editable DOCX with Pandoc. Apply optional Word layout after citeproc."""
-from collections.abc import Mapping
 from io import BytesIO
 import json
 import os
@@ -9,12 +8,11 @@ from tempfile import TemporaryDirectory
 from zipfile import ZIP_STORED, BadZipFile, ZipFile
 
 from .pandoc_io import nodes, pandoc
-from .pipeline import RenderPipeline, rebase_resources, relative_target
+from .pipeline import rebase_resources, relative_target
 from .diagnostics import DiagnosticError
-from .docx_validation import validate_docx
 from .layouts import dispatch_layouts
 from .tracking import Tracking
-from .metadata import ProfileSelector, plain
+from .metadata import plain
 from .docx_options import check_keys, compress_images, mapping, numeric, page_size, positive, text_value
 
 
@@ -725,22 +723,6 @@ def pandoc_docx(tree, directory, *, reference_doc=None, conversion_warnings=None
         return _pandoc_output([*options, f"--data-dir={folder}"], directory, data, conversion_warnings)
 
 
-def render_docx(source: str | Path, *, engine: RenderPipeline | None = None, output_dir: str | Path | None = None,
-                overrides: Mapping | None = None, profile: str | ProfileSelector | None = None) -> bytes:
-    """Return DOCX bytes. A caller may pass an engine with registered rules."""
-    source = Path(source).resolve()
-    from . import RenderEngine
-
-    engine = engine or RenderEngine()
-    parsed = engine._parse_document(source, overrides=overrides, profile=profile)
-    return validate_docx(_write_docx(parsed, engine, output_dir), path=source)
-
-
-def _render_docx_from_ast(parsed, *, engine, output_dir, link_base):
-    """Export an assembled Pandoc AST using the configured leaf rules."""
-    return _write_docx(parsed, engine, output_dir, link_base=link_base)
-
-
 def rebase_docx_links(data, directory, base):
     """Relocate a retained copy without repeating rules or post-render hooks."""
     from lxml import etree
@@ -803,7 +785,8 @@ def _normalize_pictures(data, tree, *, path=None, transient=False, trace=None, c
         raise DiagnosticError('invalid_docx', str(error), field='data', path=path) from error
 
 
-def _write_docx(parsed, engine, output_dir, *, link_base=None):
+def _render_docx_from_ast(parsed, *, engine, output_dir, link_base=None):
+    """Write the parsed document with the caller's configured pipeline."""
     root = parsed[0]
     source = root.path
     engine.display_style_ids = {}

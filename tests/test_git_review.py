@@ -16,7 +16,8 @@ from docx.shared import Inches
 from lxml import etree as ET
 
 from typeast import DiagnosticError
-from typeast.builtins.hooks.docx_diff import compare_docx, NS
+from typeast.builtins import compare_docx
+from typeast.builtins.hooks.docx_diff import NS
 from typeast.workspace import publish
 from typeast.builtins.git_input import snapshot, git
 
@@ -954,7 +955,7 @@ class GitReviewTests(unittest.TestCase):
             with self.subTest(options=options), \
                     patch('typeast.builtins.git_input.snapshot', side_effect=AssertionError('Unexpected snapshot')), \
                     patch('typeast.workspace.pipeline._build', wraps=_build) as builds, \
-                    patch('typeast.builtins.hooks.docx_diff.compare_docx', side_effect=AssertionError('Unexpected diff')):
+                    patch('typeast.builtins.compare_docx', side_effect=AssertionError('Unexpected diff')):
                 output = publish(self.source, **options)
                 self.assertEqual(builds.call_count, 1)
                 review = review_report(json.loads(output.with_suffix('.build.json').read_bytes()))
@@ -967,7 +968,7 @@ class GitReviewTests(unittest.TestCase):
     def test_untracked_files_prevent_reuse_even_when_status_config_hides_them(self):
         git(self.root, 'config', 'status.showUntrackedFiles', 'no')
         self.write('notes/new.md', 'Untracked input')
-        with patch('typeast.builtins.hooks.docx_diff.compare_docx', wraps=compare_docx) as compare:
+        with patch('typeast.builtins.compare_docx', wraps=compare_docx) as compare:
             output = publish(self.source)
         compare.assert_called_once()
         review = review_report(json.loads(output.with_suffix('.build.json').read_bytes()))
@@ -981,7 +982,7 @@ class GitReviewTests(unittest.TestCase):
             with self.subTest(target=target), \
                     patch('typeast.builtins.git_input.snapshot', wraps=snapshot) as snapshots, \
                     patch('typeast.workspace.pipeline._build', wraps=_build) as builds, \
-                    patch('typeast.builtins.hooks.docx_diff.compare_docx', side_effect=AssertionError('Must skip comparison')):
+                    patch('typeast.builtins.compare_docx', side_effect=AssertionError('Must skip comparison')):
                 output = publish(self.source, overrides=review_params(base=self.base), input='git:' + target)
                 self.assertEqual(snapshots.call_count, 1)
                 self.assertEqual(builds.call_count, 1)

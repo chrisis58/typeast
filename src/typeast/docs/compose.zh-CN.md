@@ -40,6 +40,8 @@
 
 ## 自定义清单
 
+从 `typeast` 导入解析器契约，从 `typeast.builtins` 导入 Markdown 组合函数。组合函数使用当前解析器上下文，保留子文件的参数和路径。
+
 ```python
 from typeast import ParserContext, parser
 from typeast.builtins import assemble

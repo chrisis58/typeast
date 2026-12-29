@@ -61,14 +61,16 @@ class ExtensionTypingTests(unittest.TestCase):
         plugin = """
 from pathlib import Path
 from docx.table import Table
-from typeast.builtins.hooks.docx_diff import compare_docx
-from typeast.engine import RenderPipeline, nodes
 from typeast import (
     CliOption, LayoutContext, LayoutTarget, ParserContext, PreRenderContext,
-    RenderEngine, SourceMatch, StyleSet, StyleSpec, TransformContext, WriteContext,
-    layout, parser, pre_render, transform, write,
+    RenderEngine, RenderPipeline, SourceMatch, StyleSet, StyleSpec, TransformContext, WriteContext,
+    from_meta, layout, merge_metadata, metadata_bool, metadata_list, metadata_mapping, metadata_text,
+    nodes, parser, pre_render, to_meta, transform, write,
 )
+from typeast.builtins import assemble, compare_docx, composable_markdown, parse_markdown
+from typeast.workspace import AppliedWordLayout
 
+layout_bytes: bytes = AppliedWordLayout(b"data").data
 heading = StyleSpec("heading", kind="paragraph")
 styles = StyleSet("study", (heading,))
 
@@ -131,6 +133,11 @@ def check(ctx: TransformContext, hit: SourceMatch) -> None:
     rules = Rules()
     pipeline: RenderPipeline = RenderEngine(open_chapter, rules.close_chapter, table, apply, parse_one, images)
     list(nodes(pipeline.parse(ctx.path), "Table"))
+    fields = metadata_mapping(from_meta(to_meta({"title": "Introduction"})), "fields")
+    metadata_text(merge_metadata(fields, {})["title"], "title")
+    metadata_list([], "tags")
+    metadata_bool(True, "draft")
+    RenderPipeline(composable_markdown)
     rules.close_chapter(ctx)
     hit.meta_for("transform", "open_chapter")
     transform("Div", when="exit")  # type: ignore[arg-type]

@@ -6,7 +6,8 @@ import unicodedata
 from importlib import import_module, resources
 from pathlib import Path
 
-from typeast.engine.diagnostics import DiagnosticError, match_trail
+from typeast import DiagnosticError
+from typeast.engine.diagnostics import match_trail
 from typeast.engine.extensions import HOOK_KINDS
 from typeast.engine.selectors import compile_selector
 from .config import resolve_workspace

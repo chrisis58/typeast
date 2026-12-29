@@ -110,7 +110,7 @@ class FinalInspectionTests(unittest.TestCase):
         self.assertEqual(preview['explain'][0]['classes'], ['original'])
         self.assertFalse(preview['explain'][0]['candidates'])
         calls.clear()
-        with patch('typeast.engine.docx_writer._write_docx', side_effect=AssertionError('unexpected DOCX')):
+        with patch('typeast.engine.docx_writer._render_docx_from_ast', side_effect=AssertionError('unexpected DOCX')):
             stdout, _ = self.cli(*args, '--final', '--tone=soft')
         result = json.loads(stdout)
         self.assertTrue(result['ok'])

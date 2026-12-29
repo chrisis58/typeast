@@ -300,6 +300,8 @@ for hit in view.select("Image, Link"):
 
 | 任务 | API |
 | --- | --- |
+| 只使用组合解析器 | 用 `from typeast import RenderPipeline` 和 `from typeast.builtins import composable_markdown` 导入后，创建 `RenderPipeline(composable_markdown)`，无需注册默认规则。 |
+| 遍历已有 AST 的节点内容 | 用 `from typeast import nodes` 导入后遍历 `nodes(tree, "Header")`。需要完整节点时，从 `typeast` 导入 `select`，调用 `select(tree, "Header")`。 |
 | 读取一段 Markdown 字符串 | `typeast.builtins.parse_markdown(text, directory)` 返回 Pandoc 文档，并转换支持的 HTML。它不会加载模板，所以 `.compose` 链接仍是 `Link`。 |
 | 查找节点的作用域 | `typeast.read_source(source, tree).select("Image, Link")` 为每个匹配项提供 `node`、`path` 和 `meta`。省略 `tree` 时只读取一次 Markdown 正文，提供已有树时完全跳过 Pandoc。 |
 | 仅读取入口参数 | `loader = ParameterLoader(defaults="defaults.yml")` 后调用 `source = loader.load(path)`。省略 `defaults` 即可独立检查文件。`source.profile` 和 `source.parser` 分别保存选中的 profile 和显式指定的解析器。 |

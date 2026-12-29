@@ -7,9 +7,8 @@ import unittest
 from zipfile import ZipFile
 
 from lxml import etree as ET
-from typeast import RenderEngine, Template, plain, render_docx
+from typeast import RenderEngine, Template, nodes, plain, render_docx
 from typeast.workspace import configure_pandoc
-from typeast.engine import nodes
 
 
 class MetadataIncludeTests(unittest.TestCase):

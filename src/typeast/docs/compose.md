@@ -40,6 +40,8 @@ Use `RenderEngine.parse()` to inspect the assembled Pandoc AST before the entryâ
 
 ## Custom lists
 
+Import the parser contract from `typeast` and the Markdown-specific helper from `typeast.builtins`. The helper uses the current parser context so child sources keep their parameters and paths.
+
 ```python
 from typeast import ParserContext, parser
 from typeast.builtins import assemble

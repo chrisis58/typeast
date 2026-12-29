@@ -13,6 +13,8 @@ build:
 
 `check` 和 `render` 均不会运行发布前队列。
 
+自定义排版回调通过 `from typeast.workspace import AppliedWordLayout` 导入结果类型。在 Word 中直接修改当前文档后，返回 `AppliedWordLayout(data)`，让下一轮排版检查使用与这次修改一致的文档字节。
+
 ## 排查 Word 更新过程
 
 使用 `typeast publish 入口.md --progress plain` 记录启动、打开文档、首次分页、更新域、保存和重新打开的过程。若连续 15 秒没有进度更新，请检查是否有被遮挡的 Word 对话框。若 Word 无法创建工作文件，请确认当前用户对 `TEMP`、`TMP` 和 Word 缓存目录有写入权限。等待提示不会中断 Word。

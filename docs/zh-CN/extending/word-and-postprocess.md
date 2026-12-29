@@ -58,7 +58,7 @@ def adjust_fields(ctx):
 
 ```python
 from typeast import pre_publish
-from typeast.workspace.word import AppliedWordLayout
+from typeast.workspace import AppliedWordLayout
 
 
 @pre_publish("my-word-layout", requires_word=True, layout=True)

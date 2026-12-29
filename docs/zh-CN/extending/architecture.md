@@ -76,8 +76,13 @@ print(tree["blocks"])
 
 `parse()` 在 `post-parse` 之前停止。需要工作区默认配置和本地插件时，请使用 [WorkspaceEngine](../reference/python-api#workspace-parse)。
 
-## 子包分层
+## 子包分层 {#package-architecture}
 
-- `typeast.engine` 提供解析契约、选择器调度、分节规划和 DOCX 写出，可独立于工作区运行。
-- `typeast.workspace` 加载工作区声明的插件，负责命令行、构建报告、输出锁与发布流程。
-- `typeast.builtins` 通过公开注册接口提供默认解析器、选择器规则和 Hook。
+按任务选择[公开导入路径](../reference/python-api#public-imports)。插件使用公开路径后，无需跟随内部实现位置的调整而修改导入。
+
+- `typeast` 导出通用 API。独立调用时按需选择默认实现，创建 `RenderEngine()` 时注册内置解析器、规则和渲染阶段的 Hook。
+- `typeast.engine` 实现核心管线、选择器调度、分节规划和 DOCX 写出。它不从根包 API、内置扩展或工作区导入实现。
+- `typeast.builtins` 通过与插件相同的注册机制提供具体扩展。自定义管线也可以只选用 `composable_markdown`。
+- `typeast.workspace` 负责发现插件、注册输入提供器和发布 Hook、生成报告并管理输出锁。创建 `WorkspaceEngine` 时才加载默认扩展。用 `check()` 检查普通 Markdown 原稿时，无需加载 DOCX Writer。
+
+快速查询时可将已有 AST 传给 `read_source(source, tree)`。给 `RenderPipeline` 注册自定义解析器后，调用 `parse()` 也无需加载默认扩展。将该管线传给 `render_docx(..., engine=pipeline)` 时，Writer 沿用已经注册的扩展。

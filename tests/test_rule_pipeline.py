@@ -160,7 +160,7 @@ build:
         self.assertEqual([plain(block) for block in engine.render(root)['blocks']], ['Generated text.'])
 
     def test_bare_pipeline_does_not_assign_semantics_to_expand(self):
-        from typeast.engine import RenderPipeline
+        from typeast import RenderPipeline
 
         @pre_parse('expand')
         def replace_source(ctx):
@@ -176,7 +176,7 @@ build:
 
     def test_source_hooks_feed_the_parser_in_order(self):
         from dataclasses import replace
-        from typeast.engine import parse_markdown
+        from typeast.builtins import parse_markdown
         seen = []
 
         @pre_parse('select')
@@ -201,7 +201,7 @@ build:
         self.assertEqual(plain(tree['blocks']), 'Changed twice')
 
     def test_invalid_parser_diagnoses_the_source_boundary(self):
-        from typeast.engine.diagnostics import DiagnosticError
+        from typeast import DiagnosticError
 
         @parser('custom')
         def invalid(ctx):
@@ -230,7 +230,7 @@ build:
     def test_workspace_loads_declared_plugin_only(self):
         self.write('rules.py', 'raise AssertionError("Do not scan unrelated scripts")')
         self.write('src/example/__init__.py', """from typeast import parser, pre_parse, transform
-from typeast.engine import parse_markdown
+from typeast.builtins import parse_markdown
 
 @transform('.file-rule')
 def punctuate(ctx):

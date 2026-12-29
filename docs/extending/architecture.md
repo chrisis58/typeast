@@ -76,8 +76,13 @@ print(tree["blocks"])
 
 `parse()` stops before `post-parse`. For workspace defaults and local plugins use [WorkspaceEngine](../reference/python-api#workspace-parse).
 
-## Package architecture
+## Package architecture {#package-architecture}
 
-- `typeast.engine` provides parsing contracts, selector dispatch, section planning and DOCX conversion. It can run independently of workspace configuration.
-- `typeast.workspace` loads configured plugins and coordinates the CLI, build reports, output locking and publication.
-- `typeast.builtins` supplies the default parser, selector rules and hooks through the public registration API.
+Choose the [public import path](../reference/python-api#public-imports) for your task. The package that implements a class can change without affecting your plugin.
+
+- `typeast` exports the common API. Its standalone helpers choose defaults at the point of use. `RenderEngine()` registers the built-in parser, rules and rendering hooks.
+- `typeast.engine` implements the core pipeline, selector dispatch, section planning and DOCX conversion. It has no imports from the root API, the built-in extensions or the workspace.
+- `typeast.builtins` supplies concrete extensions through the same registration mechanism as plugins. A custom pipeline may use just `composable_markdown`.
+- `typeast.workspace` adds plugin discovery, input providers, publication hooks, reports and output locking. It loads the default extensions when you create a `WorkspaceEngine`. Checking a plain Markdown entry with `check()` leaves the DOCX Writer unloaded.
+
+For a fast query, pass an existing tree to `read_source(source, tree)`. A standalone `RenderPipeline` with a custom parser can also call `parse()` without loading the default extensions. Passing this pipeline to `render_docx(..., engine=pipeline)` adds DOCX conversion while preserving your registrations.

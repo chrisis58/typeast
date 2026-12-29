@@ -4,8 +4,7 @@ from pathlib import Path
 import re
 from urllib.parse import unquote, urlsplit
 
-from typeast.engine import Template, nodes
-from typeast.engine.diagnostics import DiagnosticError
+from typeast import DiagnosticError, Template, nodes
 
 from .markdown_reader import read_markdown
 

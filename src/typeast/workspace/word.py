@@ -1,6 +1,5 @@
 """Word automation for document layout and PDF export."""
 from contextlib import ExitStack, contextmanager
-from dataclasses import dataclass
 from io import BytesIO
 import os
 from pathlib import Path
@@ -11,19 +10,12 @@ from zipfile import ZipFile
 
 from lxml import etree as ET
 
-from typeast.engine import DiagnosticError
+from typeast import DiagnosticError
+
+from .api import AppliedWordLayout as _AppliedWordLayout
 
 W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
 NS = {'w': W}
-
-
-@dataclass(frozen=True)
-class AppliedWordLayout:
-    """A callback applied the edit in Word; data mirrors it for layout scans.
-
-    Word's next Save remains authoritative for published bytes and field caches.
-    """
-    data: bytes
 
 
 def field_results(root):
@@ -339,7 +331,7 @@ def _update_document(session, working, loaded, expected, *, actions, refresh, pa
     for action in actions:
         with session.step('actions', 'run a document callback'):
             result = action(loaded, session.document)
-        if result is not None and not isinstance(result, (bytes, AppliedWordLayout)):
+        if result is not None and not isinstance(result, (bytes, _AppliedWordLayout)):
             raise RuntimeError('Word postprocessor must return bytes, AppliedWordLayout or None')
         if isinstance(result, bytes) and result != loaded:
             session.close()
@@ -444,7 +436,7 @@ def _stabilize_layout(session, working, loaded, expected, pagination):
             with session.step('layout', 'apply application pagination rules'):
                 changed = pagination(updated, document)
             if changed is not None:
-                applied = isinstance(changed, AppliedWordLayout)
+                applied = isinstance(changed, _AppliedWordLayout)
                 change_data = changed.data if applied else changed
                 if not isinstance(change_data, bytes) or change_data == updated:
                     raise RuntimeError('pagination callback must return changed bytes, AppliedWordLayout or None')

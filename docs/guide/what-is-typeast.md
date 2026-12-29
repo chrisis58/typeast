@@ -31,6 +31,13 @@ For example, an embedded picture that Word can store may still render as an empt
 
 Domain-specific rules belong in plugins built on tools the community already knows. Plugins work directly on Pandoc's abstract syntax tree (AST) and distribute hook bundles as standard [YAML presets](./workspace-and-config#package-presets). New abstractions are introduced only when recurring needs cannot be expressed cleanly through existing interfaces.
 
+### Keep the public API easy to find {#public-api}
+
+1. **Use a common entry point.** Plugin authors import decorators, context types and shared helpers from `typeast`. The [Python API reference](../reference/python-api#public-imports) also covers the two specialized packages.
+2. **Keep the core independent.** A custom parser can run on an empty `RenderPipeline` without loading the built-in extensions or a workspace.
+3. **Let the caller choose defaults.** `RenderEngine` registers the standard extensions. The core runs the pipeline it receives, including a caller's choice of parser.
+4. **Recommend one import path per name.** A plugin can keep the same imports when the implementation moves. Use the same paths in examples, offline help and starter projects.
+
 ### Accept unfamiliar markup
 
 A manuscript can carry classes and attributes for several tools. If no rule matches `.editor-note`, Typeast leaves that class on the Pandoc node. A plugin can use it later. Reserved build fields and the shape of the AST still follow their documented contracts.

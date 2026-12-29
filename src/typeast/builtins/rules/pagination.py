@@ -1,5 +1,5 @@
 """General pagination for explicitly grouped Markdown blocks."""
-from typeast.engine import transform, write
+from typeast import transform, write
 
 
 @transform('Div.section', name='section', key='pagination.section',

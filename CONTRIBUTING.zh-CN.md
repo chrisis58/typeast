@@ -17,6 +17,7 @@
 7. 使用参数的插件能否自行决定何时回退、警告或报错？
 8. `typeast check` 能否利用已有参数和解析后的 AST 提前发现错误？能否复用构建中的校验逻辑，避免执行渲染和发布步骤？
 9. 引擎能否自动定位失败的规则或延迟回调？插件跨文件汇总数据时，是否将[每项数据的来源](docs/zh-CN/guide/what-is-typeast.md#diagnostic-sources)保留到需要报告错误的时候？
+10. 改动是否符合[公开 API 与依赖方向](docs/zh-CN/guide/what-is-typeast.md#public-api)的四条原则？核对公开入口、核心依赖、默认配置的选择位置，以及是否引入了重复的导入路径。
 
 ## 使用 uv 本地开发
 
@@ -116,7 +117,9 @@ uv run --no-sync typeast inspect rules running-title --builtins --lang zh-CN
 
 ## 架构边界
 
-- `src/typeast/engine/` 必须保持独立，不得导入 `typeast.workspace`。
+- `src/typeast/__init__.py` 只负责导出，公开名称写入 `__all__`。参考文档、离线帮助和模板使用同一条导入路径。
+- `src/typeast/engine/` 不依赖根包 API、`typeast.builtins` 或 `typeast.workspace`。Writer 接收显式传入的管线。
+- `src/typeast/_api.py` 负责选择默认实现。验证自定义解析器和 `read_source(source, tree)` 能在没有导入默认扩展和 DOCX Writer 时运行。
 - `src/typeast/builtins/` 中的内置扩展统一通过公开的 `engine.register(...)` 注册。
 - 核心渲染与基础 DOCX 导出需保持跨平台可用，Windows 桌面 Word 自动化隔离在 `requires_word=True` / `typeast[word]` 路径中。
 - 更多仓库特有开发约定见 [AGENTS.md](AGENTS.md)。

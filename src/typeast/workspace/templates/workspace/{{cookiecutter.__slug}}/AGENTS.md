@@ -12,9 +12,9 @@ Run commands from the project root. Read `[tool.typeast]` in `pyproject.toml` fi
 {% if cookiecutter.starter != 'manuscript' %}
 ## Plugins
 
+- Import rule decorators and context types from `typeast`. Use `typeast.builtins` for Markdown helpers and `typeast.workspace` for publication.
 - Ship `src/{{ cookiecutter.__module }}/presets/reading.yml` with the plugin. Test its `include` from the consumer workspace.
 - Keep runtime values in the extension’s `params.<kind>.<name>` namespace. Check declared CLI flags with `typeast inspect rules reading-note`.
-
 - Read `src/AGENTS.md` before editing `src/{{ cookiecutter.__module }}/` or `tests/`. Register extensions in `__init__.py`.
 - Run `uv run typeast inspect rules reading-note` and `uv run python -m unittest discover -s tests -v`. Use synthetic inputs.
 {% endif %}
@@ -35,9 +35,9 @@ With uv, use `uv sync --locked` for a checked-in lockfile. With Poetry, run `poe
 {% if cookiecutter.starter != 'manuscript' %}
 ## 插件
 
+- 从 `typeast` 导入规则装饰器和上下文类型，从 `typeast.builtins` 导入 Markdown 辅助函数，用 `typeast.workspace` 发布文档。
 - 随插件分发 `src/{{ cookiecutter.__module }}/presets/reading.yml`，在使用插件的工作区验证 `include` 引用。
 - 扩展参数放在 `params.<类别>.<名称>` 下。通过 `typeast inspect rules reading-note` 核对声明的命令行选项。
-
 - 编辑 `src/{{ cookiecutter.__module }}/` 或 `tests/` 前阅读 `src/AGENTS.md`。在 `__init__.py` 注册扩展。
 - 运行 `uv run typeast inspect rules reading-note` 和 `uv run python -m unittest discover -s tests -v`，测试使用虚构语料。
 {% endif %}

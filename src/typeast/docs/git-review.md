@@ -35,6 +35,18 @@ publish("layout.md", input="git:HEAD", overrides={
 })
 ```
 
+If you already have two DOCX files, use the comparison helper directly. It accepts bytes and returns the annotated target and counts. This path needs neither a Git repository nor a workspace.
+
+```python
+from pathlib import Path
+from typeast.builtins import compare_docx
+
+baseline = Path("before.docx").read_bytes()
+target = Path("after.docx").read_bytes()
+annotated, counts = compare_docx(baseline, target)
+print(counts["changed_paragraphs"])
+```
+
 ## Identify the failing revision
 
 When a comparison fails, look for `baseline` in the terminal. The hook sets `input.role` to `baseline` for failures opening or rendering the comparison revision. An error in the selected target has no such label. The stage and extension still identify the failing operation, such as `parser` and `composable-markdown`.

@@ -35,6 +35,18 @@ publish("layout.md", input="git:HEAD", overrides={
 })
 ```
 
+已有两份 DOCX 时，可以直接比较文件字节，得到标记后的目标文档和统计信息。这条路径无需 Git 仓库或工作区。
+
+```python
+from pathlib import Path
+from typeast.builtins import compare_docx
+
+baseline = Path("before.docx").read_bytes()
+target = Path("after.docx").read_bytes()
+annotated, counts = compare_docx(baseline, target)
+print(counts["changed_paragraphs"])
+```
+
 ## 定位出错的版本
 
 比较失败时，先看终端里有没有 `baseline`。如果打开或渲染审阅基线时出错，Hook 会把 `input.role` 设为 `baseline`。目标版本的错误没有这个标记。诊断仍保留实际失败的阶段和扩展，例如 `parser` 和 `composable-markdown`。

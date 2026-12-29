@@ -8,8 +8,7 @@ from zipfile import ZipFile
 from lxml import etree as ET
 from PIL import Image
 
-from typeast import DiagnosticError, RenderEngine, plain, post_parse, render_docx, transform
-from typeast.engine import nodes
+from typeast import DiagnosticError, RenderEngine, nodes, plain, post_parse, render_docx, transform
 from typeast.workspace import check, init_workspace, inspect_extensions
 
 

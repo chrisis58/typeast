@@ -11,7 +11,7 @@ from lxml import etree
 from PIL import Image
 from PIL.PngImagePlugin import PngInfo
 
-from typeast.engine import render_docx
+from typeast import render_docx
 from typeast.engine.docx_writer import _normalize_pictures
 
 

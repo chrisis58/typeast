@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import sys
 
-from typeast.engine.diagnostics import DiagnosticError
+from typeast import DiagnosticError
 from typeast.engine.arguments import add_assignments
 from ._terminal import console_for, interactive, output_stream, use_rich
 from .scaffold import STARTERS, _create_workspace

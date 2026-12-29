@@ -9,8 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from docx import Document
-from typeast import RenderEngine, post_render, pre_publish
-from typeast.engine import DiagnosticError
+from typeast import DiagnosticError, RenderEngine, post_render, pre_publish
 from typeast.workspace import publish, render_bytes, WorkspaceEngine
 from typeast.builtins.git_input import snapshot as git_snapshot
 from typeast.workspace.word import update_with_word
@@ -213,7 +212,7 @@ profiles:
 
         self.baseline()
         entry = self.write('entry.md', '---\nbuild:\n  post-render: [before]\n  pre-publish: [git-review, after]\n---\nEntry')
-        with self.plugin(after, before), patch('typeast.builtins.hooks.docx_diff.compare_docx', side_effect=compare):
+        with self.plugin(after, before), patch('typeast.builtins.compare_docx', side_effect=compare):
             publish(entry, overrides={'params': {'hook': {'git-review': {'base': 'HEAD'}}}})
         self.assertEqual(calls, ['before', 'compare', 'after'])
 
@@ -223,7 +222,7 @@ profiles:
         source = self.write('entry.md', '---\nbuild: {pre-publish: [word-update, git-review]}\n---\nText')
         with patch('typeast.workspace.word.update_with_word',
                    side_effect=lambda data, **kw: (data + b'word', {'status': 'passed'})), \
-                patch('typeast.builtins.hooks.docx_diff.compare_docx', side_effect=lambda base, data, **kw: (data, {})) as compare:
+                patch('typeast.builtins.compare_docx', side_effect=lambda base, data, **kw: (data, {})) as compare:
             publish(source, overrides={'params': {'hook': {'git-review': {'base': 'HEAD'}}}})
         self.assertTrue(compare.call_args.args[1].endswith(b'word'))
 

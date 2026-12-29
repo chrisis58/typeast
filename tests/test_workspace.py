@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 
+from typeast.workspace import WorkspaceEngine
 from typeast.workspace.cli import main
 from typeast.workspace.config import find_root, resolve_source, merge
 from typeast.workspace.pipeline import atomic_write
@@ -13,8 +14,6 @@ from typeast.workspace.pipeline import atomic_write
 
 class WorkspaceTests(unittest.TestCase):
     def test_local_plugins_are_scoped_to_the_workspace_source_directory(self):
-        from typeast.workspace.pipeline import WorkspaceEngine
-
         before = list(sys.path)
         with tempfile.TemporaryDirectory() as directory:
             for name in ("first", "second"):

@@ -243,7 +243,7 @@ class SectionMarkTests(unittest.TestCase):
 
     def test_section_is_inert_without_the_registered_builtin(self):
         from typeast.builtins import composable_markdown
-        from typeast.engine import RenderPipeline
+        from typeast import RenderPipeline
 
         entry = self.source('One\n\n::: section\nTwo\n:::\n\nThree')
         raw = render_docx(entry, engine=RenderPipeline(composable_markdown))

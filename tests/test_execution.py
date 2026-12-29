@@ -7,12 +7,11 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from typeast import (RenderEngine, plain, post_parse, post_publish,
-                     post_render, pre_parse, pre_publish, pre_render, transform)
-from typeast.workspace.inspection import inspect_pipeline
-from typeast.workspace import check, configure_pandoc, publish
-from typeast.engine import RenderPipeline, image_target, nodes
-from typeast.engine.diagnostics import DiagnosticError
+from typeast import (
+    DiagnosticError, RenderEngine, RenderPipeline, image_target, nodes, plain, post_parse, post_publish,
+    post_render, pre_parse, pre_publish, pre_render, transform,
+)
+from typeast.workspace import check, configure_pandoc, inspect_pipeline, publish
 
 
 class ExecutionTests(unittest.TestCase):

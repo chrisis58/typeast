@@ -1,4 +1,5 @@
 """Exercise the bilingual site examples against the installed distribution."""
+import ast
 from importlib.resources import files
 import json
 from pathlib import Path
@@ -29,8 +30,60 @@ def run_demo(root, script):
     subprocess.run([sys.executable, '-I', str(script)], cwd=root, check=True)
 
 
+class HelpExampleTests(unittest.TestCase):
+    def test_site_and_offline_examples_import_only_public_names(self):
+        import typeast
+        from typeast import builtins, workspace
+
+        exports = {pkg.__name__: pkg.__all__ for pkg in (typeast, builtins, workspace)}
+        pages = [p for p in files('typeast').joinpath('docs').iterdir() if p.name.endswith('.md')]
+        for lang in ('', 'zh-CN'):
+            for section in ('guide', 'reference', 'extending'):
+                pages.extend((DOCS / lang / section).glob('*.md'))
+        for page in pages:
+            for code in snippets(page.read_text(encoding='utf8'), 'python'):
+                if 'typeast' not in code:
+                    continue
+                with self.subTest(page=str(page)):
+                    for node in ast.walk(ast.parse(code)):
+                        if isinstance(node, ast.Import):
+                            for item in node.names:
+                                if item.name.split('.')[0] == 'typeast':
+                                    self.assertIn(item.name, exports)
+                        elif isinstance(node, ast.ImportFrom) and (node.module or '').split('.')[0] == 'typeast':
+                            self.assertIn(node.module, exports)
+                            for item in node.names:
+                                self.assertIn(item.name, exports[node.module])
+
+    def test_compare_files_without_a_git_repository_or_workspace(self):
+        for suffix in ('', '.zh-CN'):
+            with self.subTest(suffix=suffix), TemporaryDirectory() as temp:
+                page = files('typeast').joinpath('docs', f'git-review{suffix}.md').read_text(encoding='utf8')
+                example, = (s for s in snippets(page, 'python') if 'compare_docx' in s)
+                for name, text in [('before', 'Count 3'), ('after', 'Count 5')]:
+                    doc = Document()
+                    doc.add_paragraph(text)
+                    doc.save(str(Path(temp, f'{name}.docx')))
+                result = subprocess.check_output(
+                    [sys.executable, '-I', '-c', example + '\nassert annotated != target'],
+                    cwd=temp, text=True, timeout=30)
+                self.assertEqual(result.strip(), '1')
+
+
 @unittest.skipUnless((DOCS / 'extending').is_dir(), 'Site source is outside the source distribution')
 class DocumentationTests(unittest.TestCase):
+    def test_pipeline_example_removes_drafts_and_reads_heading_payloads(self):
+        for lang in ('', 'zh-CN'):
+            with self.subTest(lang=lang), TemporaryDirectory() as temp:
+                page = (DOCS / lang / 'reference/python-api.md').read_text(encoding='utf8')
+                example, = snippets(page.split('{#pipeline-defaults}')[1].split('\n## ')[0], 'python')
+                Path(temp, 'note.md').write_text('# Visible\n\n::: draft\n\n## Hidden\n\n:::\n', encoding='utf8')
+                verify = (
+                    '\nassert len(headers) == 1 and payloads == [headers[0]["c"]]'
+                    '\nassert payloads[0][2] == [{"t": "Str", "c": "Visible"}]'
+                )
+                subprocess.run([sys.executable, '-I', '-c', example + verify], cwd=temp, check=True, timeout=30)
+
     def test_source_loading_and_query_examples_share_the_same_starter(self):
         for lang in ('', 'zh-CN'):
             with self.subTest(lang=lang), TemporaryDirectory() as temp:

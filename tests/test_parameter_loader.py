@@ -30,7 +30,7 @@ class ParameterLoaderTests(unittest.TestCase):
     def test_public_contract_has_one_static_query_api(self):
         for name in ('LoadedSource', 'ParameterLoader', 'read_source'):
             self.assertIn(name, typeast.__all__)
-            self.assertIs(getattr(typeast, name), getattr(typeast.engine, name))
+            self.assertFalse(hasattr(typeast.engine, name))
         for module in (typeast, typeast.engine):
             self.assertFalse(hasattr(module, 'read_source_parameters'))
 
@@ -98,7 +98,7 @@ profiles: {proof: {level: 0}}
         before = deepcopy(source)
         with patch.object(ParameterLoader, 'load', side_effect=AssertionError('reloaded parameters')):
             view = read_source(source)
-            with (patch('typeast.engine.parse_markdown', side_effect=AssertionError('read body')),
+            with (patch('typeast.builtins.parse_markdown', side_effect=AssertionError('read body')),
                   patch.object(Path, 'read_text', side_effect=AssertionError('read file'))):
                 other = read_source(source, view.tree)
         choose.assert_called_once_with(frozenset({'proof'}))

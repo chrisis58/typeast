@@ -7,8 +7,7 @@ import re
 from tempfile import TemporaryDirectory
 from urllib.parse import unquote
 
-from typeast.engine import Template, nodes
-from typeast.engine.diagnostics import DiagnosticError
+from typeast import DiagnosticError, Template, nodes
 from typeast.engine.metadata import merge_parser_meta
 from typeast.engine.pandoc_io import run_pandoc
 from typeast.engine.pipeline import relative_target
