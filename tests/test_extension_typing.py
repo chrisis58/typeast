@@ -1,0 +1,175 @@
+"""The same plugin should type-check against a published wheel and a local install."""
+from importlib.resources import files
+import inspect
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from typing import Literal, get_args, get_type_hints
+import unittest
+
+import typeast
+from typeast import DiagnosticError, TransformContext, transform
+from typeast.engine.extensions import Rule
+from typeast.engine.sections import SectionMark
+
+
+class ExtensionTypingTests(unittest.TestCase):
+    def test_type_hints_and_runtime_choices_agree(self):
+        when = get_type_hints(transform)['when']
+        self.assertEqual(when, Literal['enter', 'leave'])
+        self.assertEqual(get_type_hints(Rule)['when'], when | None)
+        self.assertEqual(inspect.signature(transform).parameters['when'].default, 'enter')
+        for timing in get_args(when):
+            def handler(ctx: TransformContext) -> None:
+                pass
+
+            callback = transform('.chapter', when=timing)(handler)
+            self.assertIs(callback, handler)
+            self.assertEqual(callback.__typeast_rule__.when, timing)
+        with self.assertRaisesRegex(ValueError, 'enter.*leave'):
+            transform('.chapter', when='exit')
+
+        writer = get_type_hints(TransformContext)['section']
+        page_break = get_type_hints(writer.mark)['page_break']
+        self.assertEqual(page_break, Literal['none', 'before', 'after', 'all'])
+        self.assertEqual(get_type_hints(SectionMark)['page_break'], page_break)
+        self.assertEqual(inspect.signature(writer.mark).parameters['page_break'].default, 'none')
+        for value in get_args(page_break):
+            writer('chapter').mark(page_break=value)
+        with self.assertRaises(DiagnosticError) as caught:
+            writer('chapter').mark(page_break='both')
+        self.assertEqual((caught.exception.code, caught.exception.field), ('invalid_section_mark', 'page_break'))
+
+    def test_decorators_describe_their_options_and_return_the_original_callable(self):
+        for decorate in (typeast.parser, typeast.input_provider, transform, typeast.write, typeast.layout,
+                         typeast.pre_parse, typeast.post_parse, typeast.pre_render, typeast.post_render,
+                         typeast.pre_publish, typeast.post_publish):
+            with self.subTest(decorator=decorate.__name__):
+                hints = get_type_hints(decorate)
+                self.assertEqual(set(hints), {*inspect.signature(decorate).parameters, 'return'})
+                first = 'selector' if 'selector' in hints else 'name'
+                self.assertIs(hints[first], str)
+                signature, result = get_args(hints['return'])
+                self.assertIs(signature[0], result)
+
+    def test_plugin_type_checks_outside_the_checkout(self):
+        # --strict includes --warn-unused-ignores. Each suppression must be needed,
+        # so silently widening an option or a decorated handler to Any fails this test.
+        plugin = """
+from pathlib import Path
+from docx.table import Table
+from typeast.builtins.hooks.docx_diff import compare_docx
+from typeast.engine import RenderPipeline, nodes
+from typeast import (
+    CliOption, LayoutContext, LayoutTarget, ParserContext, PreRenderContext,
+    RenderEngine, SourceMatch, StyleSet, StyleSpec, TransformContext, WriteContext,
+    layout, parser, pre_render, transform, write,
+)
+
+heading = StyleSpec("heading", kind="paragraph")
+styles = StyleSet("study", (heading,))
+
+
+@transform("Div.chapter", styles=[styles], cli={"--level": CliOption("level", type=int)})
+def open_chapter(ctx: TransformContext) -> None:
+    ctx.section.mark(page_break="before", exclusive=True)
+    ctx.section.export("label", ctx.path.stem)
+    ctx.section.export({"number": 1})
+    ctx.local["heading"] = heading.wrap(ctx.node["c"][1])
+    ctx.local["attribute"] = heading.attribute()
+    ctx.local["definition"] = heading.definition()
+    ctx.local["metadata"] = heading.to_metadata()
+    if ctx.root.matches(":root"):
+        ctx.state["chapters"] = len(ctx.root.select("Div.chapter"))
+    ctx.defer(lambda: ctx.report.update(done=True))
+    ctx.section.mark(page_break="both")  # type: ignore[arg-type]
+    def needs_argument(required: str) -> None:
+        pass
+    ctx.defer(needs_argument)  # type: ignore[arg-type]
+
+
+class Rules:
+    @transform("Div.chapter", when="leave")
+    def close_chapter(self, ctx: TransformContext) -> None:
+        ctx.local["count"] = len(ctx.select("Table"))
+        ctx.root.state["path"] = ctx.path
+        parent = ctx.closest("Div.book")
+        if parent is not None:
+            parent.state["label"] = ctx.meta.param("label", ctx.path.stem)
+            book = parent.closest("Div.book")
+            if book is not None:
+                book.state["last"] = ctx.path
+
+
+@write("Table")
+def table(ctx: WriteContext) -> None:
+    block = ctx.native
+    if isinstance(block, Table):
+        block.autofit = False
+
+
+@layout("Div.chapter", writes=[LayoutTarget.HEADER, "custom.target"])
+def apply(ctx: LayoutContext) -> None:
+    ctx.section.header.is_linked_to_previous = False
+    ctx.report["label"] = ctx.exports.get("label")
+
+
+@parser("one")
+def parse_one(ctx: ParserContext) -> dict[str, object]:
+    return ctx.parse(ctx.load_template("part.md"))
+
+
+@pre_render("images")
+def images(ctx: PreRenderContext) -> None:
+    ctx.advance("Images", 0, len(ctx.select("Image")), path=Path("part.md"))
+
+
+def check(ctx: TransformContext, hit: SourceMatch) -> None:
+    rules = Rules()
+    pipeline: RenderPipeline = RenderEngine(open_chapter, rules.close_chapter, table, apply, parse_one, images)
+    list(nodes(pipeline.parse(ctx.path), "Table"))
+    rules.close_chapter(ctx)
+    hit.meta_for("transform", "open_chapter")
+    transform("Div", when="exit")  # type: ignore[arg-type]
+    rules.close_chapter("wrong")  # type: ignore[arg-type]
+    hit.meta_for("typo", "open_chapter")  # type: ignore[arg-type]
+    StyleSpec("caption", kind="inline")  # type: ignore[arg-type]
+    compare_docx(b"", b"", deletions="hide")  # type: ignore[arg-type]
+"""
+        self.check_types({'plugin.py': plugin})
+
+    def test_typed_examples_in_the_bilingual_site_and_offline_help(self):
+        docs = Path(__file__).resolve().parents[1] / 'docs'
+        samples = {}
+
+        def add_examples(language, topic, page):
+            snippets = re.findall(r'^```python\n(.+?)^```$', page, re.M | re.S)
+            typed = [example for example in snippets if 'ctx: ' in example]
+            self.assertTrue(typed, (language, topic))
+            for i, example in enumerate(typed):
+                samples[f"{language}_{Path(topic).name.replace('-', '_')}_{i}.py"] = example
+
+        for lang, suffix in (('en', ''), ('zh', '.zh-CN')):
+            for topic in ('section', 'layout', 'running-title', 'compose'):
+                page = files('typeast').joinpath('docs').joinpath(f'{topic}{suffix}.md').read_text(encoding='utf8')
+                add_examples(lang, topic, page)
+            # The standalone documentation site is intentionally absent from the sdist.
+            if (docs / 'extending').is_dir():
+                base = docs / ('zh-CN' if suffix else '')
+                for topic in ('reference/python-api', 'extending/lifecycle-and-hooks', 'extending/rules'):
+                    page = (base / (topic + '.md')).read_text(encoding='utf8')
+                    add_examples(lang, topic, page)
+        self.check_types(samples)
+
+    def check_types(self, samples):
+        with TemporaryDirectory() as folder:
+            for name, source in samples.items():
+                (Path(folder) / name).write_text(source, encoding='utf8')
+            env = {k: v for k, v in os.environ.items() if k not in {'PYTHONPATH', 'MYPYPATH', 'MYPY_CACHE_DIR'}}
+            result = subprocess.run(
+                [sys.executable, '-I', '-m', 'mypy', '--strict', '--no-incremental', *samples],
+                cwd=folder, env=env, timeout=90, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

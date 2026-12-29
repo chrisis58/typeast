@@ -4,6 +4,7 @@ from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal, cast
 
 from .diagnostics import DiagnosticError
 from .metadata import (ProfileSelector, local_parameters, merge_metadata, parse_yaml_metadata,
@@ -177,7 +178,7 @@ class SourceMatch:
         """Ordinary fields and inherited providers, without selecting an extension."""
         return self._fields.metadata()
 
-    def meta_for(self, stage: str, name: str) -> Metadata:
+    def meta_for(self, stage: Literal['parser', 'transform', 'write', 'layout', 'hook'], name: str) -> Metadata:
         """View an extension's options without registering or invoking it."""
         return self._fields.metadata(stage, name)
 
@@ -220,7 +221,7 @@ class SourceView:
             owner = match
             # A match can itself be a declaration. The document always owns a scope.
             while (fields := self._scopes.get(id(owner.node))) is None:
-                owner = owner.parent
+                owner = cast(Cursor, owner.parent)
             result.append(SourceMatch(match.node, fields))
         return result
 

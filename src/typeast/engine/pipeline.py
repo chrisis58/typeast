@@ -1,17 +1,18 @@
 """Template dispatch and rendering of a single Pandoc document."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 import os
 from pathlib import Path
+from typing import Any, TypeAlias
 from urllib.parse import quote, unquote, urlsplit
 
 from .diagnostics import DiagnosticError, extension_boundary
 from .docx_options import check_docx_parameters
 from .execution import Execution, ExecutionTrace, emit_progress, extension_logger
-from .extensions import HOOK_KINDS, hook_registration
+from .extensions import HOOK_KINDS, Hook, hook_registration
 from .pandoc_io import nodes
 from .template import Template
 from .source_parameters import LoadedSource, ParameterLoader
@@ -19,11 +20,11 @@ from .sources import SourceDiv, classes, source_name, take_source, with_source
 from .scopes import Scopes
 from .rules import Registration, RuleIndex, TransformPass
 from .selectors import Cursor, select
-from .metadata import build_metadata, merge_metadata, merge_parser_meta, metadata_mapping, same_value, to_meta
+from .metadata import ProfileSelector, build_metadata, merge_metadata, merge_parser_meta, metadata_mapping, same_value, to_meta
 from .options import bind_options
 from .parameters import namespaces, view
 from .providers import Scope, provided
-from .styles import ResolvedStyles, StyleRegistry, StyleSet, explicit_style_keys
+from .styles import ResolvedStyles, StyleRegistry, StyleSet, StyleSpec, explicit_style_keys
 from .resources import image_target, relative_image
 from .validation import validate_document
 
@@ -44,13 +45,13 @@ class ParserContext(Execution):
     _reference_dirs: dict = field(repr=False)
     _source_path: Path | None = field(default=None, kw_only=True, repr=False, compare=False)
 
-    def load_template(self, source, *, relative_to=None):
+    def load_template(self, source: str | Path | Template, *, relative_to: Path | None = None) -> Template:
         """Load a relative path or copy a generated Template without running its build."""
         parent = self.template.path if relative_to is None else relative_to
         path = (parent.parent / (source.path if isinstance(source, Template) else source)).resolve()
         return self._load(path, source)
 
-    def parse(self, template, *, providers=()):
+    def parse(self, template: Template, *, providers: Iterable[Mapping[str, Any]] = ()) -> dict[str, Any]:
         """Parse a child, optionally passing enclosing provide maps from outermost to innermost."""
         layers = tuple(provided({'provide': layer}, template.path) for layer in providers)
         return self._parse(template, layers)
@@ -62,14 +63,14 @@ class _AstContext(Execution):
 
     ast: dict
     resource_base: Path
-    sources: tuple = field(repr=False)
+    sources: tuple[SourceDiv, ...] = field(repr=False)
 
     _progress: Callable | None = field(default=None, kw_only=True, repr=False, compare=False)
 
-    def select(self, selector):
+    def select(self, selector: str) -> list[dict[str, Any]]:
         return select(self.ast, selector)
 
-    def advance(self, name, current, total, *, path=None):
+    def advance(self, name: str, current: int, total: int, *, path: Path | None = None) -> None:
         """Report completed work for a bounded AST operation."""
         emit_progress(self._progress, 'work', name, current=current, total=total, path=path)
 
@@ -108,7 +109,7 @@ def _resolve_images(blocks, base):
             target[0] = url._replace(path=image_target(path)).geturl()
 
 
-def _check_images(blocks):
+def _check_images(blocks: list[dict[str, Any]]) -> None:
     for _, _, target in nodes(blocks, 'Image'):
         if relative_image(target[0]):
             raise DiagnosticError('invalid_ast', f'Transform returned relative image {target[0]!r}',
@@ -119,46 +120,49 @@ def _queue_fields(stage):
     return (stage, 'pre-publish-append') if stage == 'pre-publish' else (stage,)
 
 
+_ParameterCheck: TypeAlias = Callable[[tuple[str, ...], dict[str, Any], Path], object]
+
+
 class RenderPipeline:
     """Parse one document, resolve selectors and execute rules with build-local state."""
 
-    def __init__(self, *handlers, progress=None, default_parser=None,
-                 parameter_loader: ParameterLoader | None = None):
+    def __init__(self, *handlers: Callable[..., Any] | StyleSet, progress: Callable[[str], object] | None = None,
+                 default_parser: str | None = None, parameter_loader: ParameterLoader | None = None) -> None:
         self.parameter_loader = parameter_loader if parameter_loader is not None else ParameterLoader()
         self._default_parser = default_parser
         self._plugin_source, self._plugin_order = 'python', 0
-        self.rules = ()
+        self.rules: tuple[Registration, ...] = ()
         self._progress = progress
-        self.parsers = {}
-        self._hooks = {}
-        self.input_providers = {}
+        self.parsers: dict[str, Callable[[ParserContext], dict]] = {}
+        self._hooks: dict[str, Hook] = {}
+        self.input_providers: dict[str, Callable[..., Any]] = {}
         self.skip_hooks = ()
         self._styles = StyleRegistry()
-        self._parameter_checks = []
+        self._parameter_checks: list[tuple[_ParameterCheck, str | None]] = []
         self._reset_execution()
         self.register(*handlers)
 
     @property
-    def build_profile(self):
+    def build_profile(self) -> str | ProfileSelector | None:
         """The requested profile, independent of the last resolved entry."""
         return self.parameter_loader.profile
 
     @build_profile.setter
-    def build_profile(self, profile):
+    def build_profile(self, profile: str | ProfileSelector | None) -> None:
         self.parameter_loader = replace(self.parameter_loader, profile=profile)
 
     @property
-    def default_parser(self):
+    def default_parser(self) -> str | None:
         if self._default_parser is None and len(self.parsers) == 1:
             return next(iter(self.parsers))
         return self._default_parser
 
     @property
-    def skip_hooks(self):
+    def skip_hooks(self) -> tuple[str, ...]:
         return self._skip_hooks
 
     @skip_hooks.setter
-    def skip_hooks(self, names):
+    def skip_hooks(self, names: Iterable[str]) -> None:
         if isinstance(names, (str, bytes)):
             raise TypeError('skip_hooks must contain hook names, e.g. {"name"}')
         self._skip_hooks = tuple(names)
@@ -178,12 +182,13 @@ class RenderPipeline:
         self._style_rules = set()
         self._style_keys = set()
 
-    def notify(self, message):
+    def notify(self, message: str) -> None:
         """Report work through an optional callback; library use is silent by default."""
         if self._progress is not None:
             self._progress(message)
 
-    def register(self, *handlers, styles=()):
+    def register(self, *handlers: Callable[..., Any] | StyleSet,
+                 styles: Iterable[StyleSpec | StyleSet] = ()) -> None:
         """Atomically add declarations. Re-registering the same rule is idempotent."""
         parsers, hooks = self.parsers.copy(), self._hooks.copy()
         inputs, rules, registry = self.input_providers.copy(), list(self.rules), self._styles.copy()
@@ -229,7 +234,7 @@ class RenderPipeline:
         self._index = RuleIndex(rules)
 
     @contextmanager
-    def plugin(self, source, order):
+    def plugin(self, source: str, order: int) -> Iterator[None]:
         """Group registrations from one plugin, in host-declared order."""
         previous = self._plugin_source, self._plugin_order
         self._plugin_source, self._plugin_order = source, order
@@ -243,7 +248,8 @@ class RenderPipeline:
         if name is not None and (not isinstance(name, str) or name not in self.parsers):
             raise DiagnosticError('unknown_parser', f'Unknown default parser: {name!r}', field='parser')
 
-    def register_parameter_check(self, callback, *, root_layout=None):
+    def register_parameter_check(self, callback: _ParameterCheck, *,
+                                 root_layout: Callable[..., Any] | None = None) -> None:
         """Check each source occurrence, optionally only while a root layout wins."""
         if not callable(callback):
             raise TypeError('parameter check must be callable')
@@ -297,13 +303,13 @@ class RenderPipeline:
             if stage in build:
                 self._queue_steps(stage, build[stage])
 
-    def register_styles(self, *specs):
+    def register_styles(self, *specs: StyleSet | StyleSpec) -> None:
         registry = self._styles.copy()
         registry.add(specs)
         self._styles = registry
 
     @property
-    def active_style_sets(self):
+    def active_style_sets(self) -> list[str]:
         return self._styles.active_names(self._style_rules, self._style_keys)
 
     def _style_defaults(self, tree, *, apply=True):
@@ -347,7 +353,7 @@ class RenderPipeline:
             error.at(path)
             raise
 
-    def resolve_template(self, template):
+    def resolve_template(self, template: Template) -> Template:
         """Resolve structural fields after profile selection."""
         resolved = self._resolve_names(template)
         emit_progress(self._progress, 'template', template.path.name, path=template.path)
@@ -632,7 +638,8 @@ class RenderPipeline:
         self._reference_dirs.clear()
         return root, tree, plan
 
-    def parse(self, target, *, source_base=None, overrides=None, profile=None):
+    def parse(self, target: str | Path, *, source_base: str | Path | None = None,
+              overrides: Mapping | None = None, profile: str | ProfileSelector | None = None) -> dict[str, Any]:
         """Return Pandoc JSON after source hooks and parsing, before AST hooks and rendering."""
         entry = self._load_entry(target, overrides=overrides, profile=profile)
         root, tree, _ = self._parse_source(entry)
@@ -641,7 +648,8 @@ class RenderPipeline:
         tree['meta'] = to_meta(meta, native=self._native_meta)['c']
         return tree
 
-    def render(self, target, *, overrides=None, profile=None):
+    def render(self, target: str | Path, *, overrides: Mapping | None = None,
+               profile: str | ProfileSelector | None = None) -> dict[str, Any]:
         """Return the transformed Pandoc document without invoking any DOCX callbacks."""
         return self._render_ast(self._parse_document(target, overrides=overrides, profile=profile))
 

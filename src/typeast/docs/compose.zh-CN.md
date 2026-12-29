@@ -41,11 +41,11 @@
 ## 自定义清单
 
 ```python
-from typeast import parser
+from typeast import ParserContext, parser
 from typeast.builtins import assemble
 
 @parser("chapters", summary="按固定顺序组合两章。")
-def chapters(ctx):
+def chapters(ctx: ParserContext) -> dict[str, object]:
     return assemble(ctx, ["intro.md", "results.md"])
 ```
 

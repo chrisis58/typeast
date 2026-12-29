@@ -1,7 +1,9 @@
 """Selectors over Pandoc nodes. Arrays such as Table rows do not introduce ancestors."""
+from collections.abc import Iterator
 from dataclasses import dataclass
 from functools import lru_cache
 import re
+from typing import Any, TypeVar, cast
 
 from .diagnostics import DiagnosticError
 from .validation import CONTENT_TYPES, is_content
@@ -160,36 +162,40 @@ def children(value):
             yield node
 
 
+_Cursor = TypeVar('_Cursor', bound='Cursor')
+
+
 @dataclass(slots=True, eq=False)
 class Cursor:
-    node: dict
-    parent: object = None
+    node: dict[str, Any]
+    parent: 'Cursor | None' = None
 
     @property
-    def kind(self):
+    def kind(self) -> str:
         return self.node.get('t', 'Document')
 
     @property
-    def contents(self):
+    def contents(self) -> Any:
         return self.node.get('c') if self.parent is not None else self.node['blocks']
 
-    def matches(self, selector):
+    def matches(self, selector: str) -> bool:
         return compile_selector(selector).score(self) is not None
 
-    def closest(self, selector):
+    def closest(self: _Cursor, selector: str) -> _Cursor | None:
         pattern = compile_selector(selector)
-        current = self
+        current: Cursor | None = self
         while current is not None:
             if pattern.score(current) is not None:
-                return current
+                # A scope's ancestors use the same cursor class as the scope.
+                return cast(_Cursor, current)
             current = current.parent
         return None
 
-    def select(self, selector):
+    def select(self, selector: str) -> list[dict[str, Any]]:
         """Return a snapshot of descendant nodes, preserving the outer ancestry."""
         return [frame.node for frame in self.matching(selector)]
 
-    def matching(self, selector, *, include_self=False):
+    def matching(self, selector: str, *, include_self: bool = False) -> Iterator['Cursor']:
         """Keep the ancestor chain available to callers that need the match's context."""
         pattern = compile_selector(selector)
         if include_self and pattern.score(self) is not None:
@@ -198,14 +204,14 @@ class Cursor:
             if pattern.score(frame) is not None:
                 yield frame
 
-    def descendants(self):
+    def descendants(self) -> Iterator['Cursor']:
         for node in children(self.contents):
             frame = Cursor(node, self)
             yield frame
             yield from frame.descendants()
 
 
-def select(value, selector):
+def select(value: dict | list, selector: str) -> list[dict]:
     """Query a Pandoc document, list of blocks or individual node, including the supplied root."""
     root = Cursor(value if isinstance(value, dict) and 'blocks' in value else {'blocks': value})
     return [frame.node for frame in root.matching(selector, include_self=value is root.node)]

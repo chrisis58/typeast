@@ -4,6 +4,8 @@
 
 The `running-title` Transform rule matches `:root` on leave. It looks for `header-title`, then `title`, then the first level-one heading. If there is no level-one heading it uses the first heading, or the entry filename without its extension. Structured metadata stays intact. The rule stores a fallback in `ctx.state["typeast.title"]` for this build.
 
+The built-in rule uses `when="leave"` to see changes made while visiting headings. A deferred edit runs later. For your own rules `when="enter"` is the default and runs before children. Type checkers read both values from the decorator's `Literal` annotation.
+
 ```markdown
 ---
 classes: [page-layout]
@@ -18,10 +20,10 @@ header:
 The [page layout rule](layout.md) reads an explicit `header-title` section export first. To give each chapter its own title, put `classes: [chapter, section]` and `title` in each chapter’s front matter. The [built-in Transform](section.md) marks the section. The rule below exports the title.
 
 ```python
-from typeast import transform
+from typeast import TransformContext, transform
 
 @transform(".chapter")
-def chapter_title(ctx):
+def chapter_title(ctx: TransformContext) -> None:
     ctx.section.export("header-title", ctx.meta["title"])
 ```
 

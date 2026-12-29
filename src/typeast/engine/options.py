@@ -1,9 +1,10 @@
 """Declarative, single-value extension options. No parser or workspace dependencies."""
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 import math
 import re
 from types import MappingProxyType
+from typing import TypeAlias, cast
 
 from .diagnostics import DiagnosticError
 from .metadata import merge_metadata, parse_overrides
@@ -14,13 +15,16 @@ RESERVED = frozenset('--help --config --output --profile --set --input --skip-ho
                      '--explain --final --format --json --keep-intermediate --lang --builtins'.split())
 
 
+_OptionType: TypeAlias = type[str] | type[int] | type[float] | type[bool]
+
+
 @dataclass(frozen=True)
 class CliOption:
     """Declare a typed CLI spelling for a private key relative to this extension."""
 
     key: str
-    type: Callable = str
-    choices: tuple = ()
+    type: _OptionType = str
+    choices: tuple | list = ()
     metavar: str | None = None
     help: str = ''
 
@@ -37,13 +41,14 @@ class CliOption:
         if not isinstance(self.help, str) or (self.metavar is not None and not isinstance(self.metavar, str)):
             raise TypeError('CliOption help and metavar must be text')
 
-    def parse(self, flag, raw):
+    def parse(self, flag: str, raw: str) -> str | int | float | bool:
+        value: str | int | float | bool
         try:
             if self.type is bool:
                 value = {'true': True, 'false': False}[raw.lower()]
             else:
                 value = self.type(raw)
-            if self.type is float and not math.isfinite(value):
+            if self.type is float and not math.isfinite(cast(float, value)):
                 raise ValueError
         except (ValueError, KeyError):
             expected = 'true or false' if self.type is bool else self.type.__name__

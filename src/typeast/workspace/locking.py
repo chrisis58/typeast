@@ -4,7 +4,9 @@ from contextlib import contextmanager
 import errno
 from hashlib import sha256
 import os
+from pathlib import Path
 from threading import Lock
+from typing import BinaryIO
 
 from .config import find_root
 
@@ -13,7 +15,7 @@ from .config import find_root
 # file would drop every range it holds, and locking the same byte twice would
 # succeed. Share one descriptor and track local owners on both platforms.
 _guard = Lock()
-_active = {}
+_active: dict[Path, tuple[BinaryIO, Counter[int]]] = {}
 
 # One empty lock file. Named publications take a byte in the lower half,
 # concurrent build processes take a byte in the upper half, and clean needs

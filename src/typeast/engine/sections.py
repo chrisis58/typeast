@@ -2,6 +2,7 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 import json
+from typing import Literal, TypeAlias, overload
 
 from .diagnostics import DiagnosticError
 from .providers import freeze
@@ -21,13 +22,14 @@ def _export_snapshot(value):
 
 
 _MISSING = object()
+_PageBreak: TypeAlias = Literal['none', 'before', 'after', 'all']
 
 
 @dataclass(frozen=True)
 class SectionMark:
     transform: str
     exclusive: bool
-    page_break: str
+    page_break: _PageBreak
 
 
 class SectionWriter:
@@ -38,7 +40,7 @@ class SectionWriter:
         self._pending = {}
         self._mark = None
 
-    def mark(self, *, exclusive=False, page_break='none'):
+    def mark(self, *, exclusive: bool = False, page_break: _PageBreak = 'none') -> None:
         """Delimit the matched document or Div if it survives the final AST scan."""
         if self._pending is None:
             raise ValueError('section.mark is only available during rule execution')
@@ -51,7 +53,13 @@ class SectionWriter:
             raise DiagnosticError('section_overlap', 'A node can only be marked once', field='section')
         self._mark = SectionMark(self._name, exclusive, page_break)
 
-    def export(self, key, value=_MISSING):
+    @overload
+    def export(self, key: Mapping[str, object]) -> None: ...
+
+    @overload
+    def export(self, key: str, value: object) -> None: ...
+
+    def export(self, key: str | Mapping[str, object], value: object = _MISSING) -> None:
         if self._pending is None:
             raise ValueError('section.export is only available during rule execution')
         if value is _MISSING:

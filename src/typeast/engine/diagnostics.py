@@ -1,5 +1,7 @@
 """Structured diagnostics shared by library callers and the CLI."""
 from contextlib import contextmanager
+from pathlib import Path
+from typing import Any
 
 
 def match_trail(match):
@@ -12,7 +14,8 @@ def match_trail(match):
 
 
 class DiagnosticError(ValueError):
-    def __init__(self, code, message, *, path=None, field=None, hint=None, stage=None, extension=None):
+    def __init__(self, code: str, message: str, *, path: str | Path | None = None, field: str | None = None,
+                 hint: str | None = None, stage: str | None = None, extension: str | None = None) -> None:
         self.code = code
         self.message = message
         self.path = str(path) if path is not None else None
@@ -20,20 +23,20 @@ class DiagnosticError(ValueError):
         self.hint = hint
         self.stage = stage
         self.extension = extension
-        self.input = None
-        self.cycle = ()
-        self.match = None
-        self.origin = None
+        self.input: dict[str, Any] | None = None
+        self.cycle: tuple[Path, ...] = ()
+        self.match: dict[str, Any] | None = None
+        self.origin: dict[str, Any] | None = None
         super().__init__(message)
 
     @classmethod
-    def ambiguous_node(cls, path):
+    def ambiguous_node(cls, path: str | Path) -> 'DiagnosticError':
         return cls('ambiguous_node', 'A node occurs twice. Use deepcopy for another occurrence.',
                    path=path, field='blocks',
                    hint='Each occurrence needs its own node objects and starts with empty local state.')
 
     @classmethod
-    def template_cycle(cls, paths):
+    def template_cycle(cls, paths: tuple[Path, ...]) -> 'DiagnosticError':
         chain = ' -> '.join(map(str, paths))
         error = cls('template_cycle', f'Circular template reference: {chain}', path=paths[-1],
                     hint='Remove the circular template link or recursive parser call.')
@@ -41,7 +44,7 @@ class DiagnosticError(ValueError):
         return error
 
     @property
-    def match_location(self):
+    def match_location(self) -> str | None:
         if not self.match:
             return None
 
@@ -53,7 +56,7 @@ class DiagnosticError(ValueError):
         return location
 
     @property
-    def origin_location(self):
+    def origin_location(self) -> str | None:
         if not self.origin:
             return None
         origin = self.origin
@@ -64,7 +67,7 @@ class DiagnosticError(ValueError):
         return location
 
     @property
-    def input_label(self):
+    def input_label(self) -> str | None:
         if not self.input:
             return None
         reference = self.input.get('identity') or self.input.get('selector')
@@ -85,13 +88,14 @@ class DiagnosticError(ValueError):
         label = f'{self.stage} {self.extension}' if self.extension else self.stage
         return f'[{label}] {message}' if label else message
 
-    def at(self, path):
+    def at(self, path: str | Path) -> 'DiagnosticError':
         if self.path is None:
             self.path = str(path)
         return self
 
-    def as_dict(self):
-        result = dict(code=self.code, message=self.message, path=self.path, field=self.field, hint=self.hint)
+    def as_dict(self) -> dict[str, Any]:
+        result: dict[str, Any] = dict(code=self.code, message=self.message, path=self.path,
+                                      field=self.field, hint=self.hint)
         if self.input:
             result['input'] = dict(self.input)
         if self.origin:

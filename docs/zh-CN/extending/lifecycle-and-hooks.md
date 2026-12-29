@@ -13,6 +13,7 @@ engine.register(my_parser, my_transform, my_write, my_layout, my_hook)
 ```
 
 - 可以使用函数或插件实例上的绑定方法，通过构造函数传入共享设置。
+- [类型标注](../reference/python-api#extension-typing)可按需使用。为回调参数标注对应阶段的上下文类型，如 `ParserContext` 或 `PostParseContext`。对于实例方法，上下文参数跟在 `self` 后面。
 - 注册失败会回滚整批注册。同一个插件内避免重名，样式键也应保持唯一。
 - 建议为扩展名、`ctx.state` 键名与 `StyleSet` 名称统一加插件前缀（如 `acme.body`、`acme-check`）。
 - 保持模块导入、插件构造及 `pre-parse` / `post-parse` 轻量无副作用——`typeast inspect` 与 `typeast check` 会调用它们。
@@ -22,12 +23,12 @@ engine.register(my_parser, my_transform, my_write, my_layout, my_hook)
 模板加载器先读取开头的 YAML，选定的解析器通过 `ctx.template.body` 获取正文。自定义解析器可以直接把其他语言的正文转换成 Pandoc JSON。单独调用 `RenderPipeline.parse()` 时，这条路径无需启动 Pandoc。要复用内置的 Markdown 语法以及对 `<img>`、`<figure>` 和 `<table>` 的转换，可显式调用 `typeast.builtins.parse_markdown`。核心不会再次转换解析器返回的 HTML 节点。
 
 ```python
-from typeast import parser
+from typeast import ParserContext, parser
 from typeast.builtins import assemble
 
 
 @parser("chapter-list", summary="Read one chapter path per line.")
-def chapter_list(ctx):
+def chapter_list(ctx: ParserContext) -> dict[str, object]:
     paths = [line.strip() for line in ctx.template.body.splitlines() if line.strip()]
     return assemble(ctx, paths)
 ```
@@ -40,12 +41,12 @@ def chapter_list(ctx):
 解析器可在返回值的 `meta` 中使用 Pandoc 元数据节点提供回退内容字段（如默认标题）：
 
 ```python
-from typeast import parser
+from typeast import ParserContext, parser
 from typeast.builtins import parse_markdown
 
 
 @parser("report")
-def report(ctx):
+def report(ctx: ParserContext) -> dict[str, object]:
     doc = parse_markdown(ctx.template.body, ctx.template.path.parent)
     doc["meta"].setdefault("title", {"t": "MetaString", "c": "现场报告"})
     return doc
@@ -76,11 +77,11 @@ Typeast 在加载阶段确定 profile、输出路径和 Hook 队列。`pre-parse
 用 `ctx.select("Div.note")` 查询整棵树。在 `post-parse` 或 `pre-render` 中，`ctx.sources` 可以访问每次引入文稿的来源数据。
 
 ```python
-from typeast import post_parse
+from typeast import PostParseContext, post_parse
 
 
 @post_parse("trim-labels")
-def trim_labels(ctx):
+def trim_labels(ctx: PostParseContext) -> None:
     for source in ctx.sources:
         label = source.params.get("label")
         if isinstance(label, str):
@@ -171,7 +172,7 @@ engine = RenderEngine(check_references, collect)
 用 `StyleSpec` 声明样式并打包为具名 `StyleSet`：
 
 ```python
-from typeast import StyleSet, StyleSpec, transform
+from typeast import StyleSet, StyleSpec, TransformContext, transform
 
 BODY = StyleSpec(
     "Example Body",
@@ -183,7 +184,7 @@ BODY_STYLES = StyleSet("example.body", styles=(BODY,))
 
 
 @transform("Div.example", when="leave", styles=(BODY_STYLES,))
-def apply_body_style(ctx):
+def apply_body_style(ctx: TransformContext) -> None:
     blocks = ctx.node["c"][1]
     blocks[:] = [BODY.wrap(blocks[:])]
 ```

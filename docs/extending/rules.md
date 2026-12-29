@@ -42,22 +42,25 @@ Use Pandoc type names with their original case. Selectors support type, ID, clas
 
 ### Transform
 
+`when` accepts `"enter"` (the default) and `"leave"`. Use enter to initialize a chapter's state and leave to read the changes made by its descendants. Even `:root` leaves before any `defer` callback runs. [Type checking a plugin](../reference/python-api#extension-typing) shows how to catch a misspelled option. `ctx.closest(...)` can return `None`, so check for a match before accessing its state.
+
 Edit `ctx.node` in place and return `None`, or replace a content node by returning a node or a list of nodes. Return `[]` to remove it. Blocks must stay blocks and inlines must stay inlines. Edit `:root` in place. Replacing a subtree on entry skips the removed descendants and their leave callbacks. Put a replacement last among the rules for that event. Returning or reusing one mutable object in two positions is an error.
 
 ```python
-from typeast import transform
+from typeast import TransformContext, transform
 
 @transform("Div.chapter")
-def start_chapter(ctx):
+def start_chapter(ctx: TransformContext) -> None:
     ctx.local["tables"] = 0
 
 @transform(".chapter Table")
-def count_table(ctx):
+def count_table(ctx: TransformContext) -> None:
     chapter = ctx.closest(".chapter")
-    chapter.state["tables"] += 1
+    if chapter is not None:
+        chapter.state["tables"] += 1
 
 @transform("Div.chapter", when="leave")
-def finish_chapter(ctx):
+def finish_chapter(ctx: TransformContext) -> None:
     ctx.report["tables"] = ctx.local["tables"]
 ```
 
@@ -66,12 +69,15 @@ For nested chapters each table increments the nearest chapter only. Add all thre
 ### Write
 
 ```python
-from typeast import write
+from docx.enum.table import WD_TABLE_ALIGNMENT
+from docx.table import Table
+from typeast import WriteContext, write
 
 @write(".chapter Table", key="table.alignment")
-def align(ctx):
-    from docx.enum.table import WD_TABLE_ALIGNMENT
-    ctx.native.alignment = WD_TABLE_ALIGNMENT.CENTER
+def align(ctx: WriteContext) -> None:
+    table = ctx.native
+    if isinstance(table, Table):
+        table.alignment = WD_TABLE_ALIGNMENT.CENTER
 ```
 
 Use `ctx.native` for one python-docx Paragraph (`Para`, `Plain`, `Header`) or the actual Table (`Table`, even with a caption). `ctx.elements` contains all paragraphs and tables in the matched range, in order. A `Figure` can include the image paragraph and its caption. Use the range for `Div`, `Figure`, `BlockQuote`, `BulletList`, `OrderedList`, `DefinitionList`, `LineBlock`, `CodeBlock` and `HorizontalRule`. A range can be empty.
@@ -167,15 +173,15 @@ Reusing an object in two positions raises `ambiguous_node`. Use `copy.deepcopy` 
 These two rules share a paragraph count on one Div. Write matches after Transform adds `counted`. If another rule later copies the Div, the copy matches too, with no saved count.
 
 ```python
-from typeast import transform, write
+from typeast import TransformContext, WriteContext, transform, write
 
 @transform("Div.note", when="leave")
-def count_paragraphs(ctx):
+def count_paragraphs(ctx: TransformContext) -> None:
     ctx.local["notes.count"] = len(ctx.select("Para"))
     ctx.node["c"][0][1].append("counted")
 
 @write("Div.note.counted")
-def report_count(ctx):
+def report_count(ctx: WriteContext) -> None:
     if "notes.count" in ctx.local:
         ctx.report["paragraphs"] = ctx.local["notes.count"]
 ```

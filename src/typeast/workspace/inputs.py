@@ -162,6 +162,6 @@ def open_input(source, config, selector, *, providers=None):
         if selected is host:
             raise
         code = 'io_error' if isinstance(cause, OSError) else 'validation_error'
-        error = DiagnosticError(code, str(cause), path=getattr(cause, 'filename', None) or selected.source)
-        describe_input_error(error, selected)
-        raise error from cause
+        diagnostic = DiagnosticError(code, str(cause), path=getattr(cause, 'filename', None) or selected.source)
+        describe_input_error(diagnostic, selected)
+        raise diagnostic from cause

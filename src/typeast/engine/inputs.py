@@ -14,14 +14,14 @@ class BuildInput:
     _original: 'BuildInput | None' = field(default=None, repr=False)
 
     @property
-    def root(self):
+    def root(self) -> Path:
         return self.config.parent
 
     @property
-    def original(self):
+    def original(self) -> 'BuildInput':
         return self._original or self
 
-    def relocate(self, root, *, provider, identity):
+    def relocate(self, root: str | Path, *, provider: str, identity: str) -> 'BuildInput':
         """Keep relative workspace paths while switching the root that supplies content."""
         root = Path(root).resolve()
         return BuildInput(root / self.source.relative_to(self.root), root / self.config.name,

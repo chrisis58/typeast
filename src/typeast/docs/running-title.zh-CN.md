@@ -4,6 +4,8 @@
 
 `running-title` 是一条在离开 `:root` 时执行的 Transform 规则。它依次查找 `header-title`、`title`、首个一级标题。没有一级标题时使用首个标题，再回退到去掉扩展名的入口文件名。结构化元数据保持原样，默认标题保存在本次构建的 `ctx.state["typeast.title"]`。
 
+内置规则使用 `when="leave"`，可读取遍历标题时所做的修改。`defer` 登记的修改执行得更晚。自定义规则默认使用 `when="enter"`，在访问子节点前运行。类型检查器可从装饰器的 `Literal` 标注读取这两个选项。
+
 ```markdown
 ---
 classes: [page-layout]
@@ -18,10 +20,10 @@ header:
 [页面布局规则](layout.zh-CN.md)优先读取节导出的 `header-title`。要让每章有自己的标题，在每章的前置元数据中写入 `classes: [chapter, section]` 和 `title`。[内置 Transform](section.zh-CN.md) 标记逻辑节，下面的规则导出标题。
 
 ```python
-from typeast import transform
+from typeast import TransformContext, transform
 
 @transform(".chapter")
-def chapter_title(ctx):
+def chapter_title(ctx: TransformContext) -> None:
     ctx.section.export("header-title", ctx.meta["title"])
 ```
 

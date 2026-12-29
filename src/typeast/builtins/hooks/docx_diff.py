@@ -11,6 +11,7 @@ from hashlib import sha256
 from io import BytesIO
 import posixpath
 import re
+from typing import Literal
 from zipfile import ZipFile, ZIP_DEFLATED
 
 from lxml import etree as ET
@@ -364,7 +365,8 @@ def deleted_paragraph(document, new, index, original, units):
     return paragraph
 
 
-def compare_docx(baseline, target, *, base_label='baseline', deletions='comments'):
+def compare_docx(baseline: bytes, target: bytes, *, base_label: str = 'baseline',
+                 deletions: Literal['comments', 'strike'] = 'comments') -> tuple[bytes, dict[str, int]]:
     """Return (annotated target bytes, counts). Neither input is mutated."""
     if deletions not in {'comments', 'strike'}:
         raise ValueError('deletions must be comments or strike')
@@ -373,8 +375,10 @@ def compare_docx(baseline, target, *, base_label='baseline', deletions='comments
     comments = Comments(after)
     counts = {'highlighted_characters': 0, 'highlighted_objects': 0, 'deleted_characters': 0,
               'comments': 0, 'changed_paragraphs': 0}
-    marked, notes = {}, {}
-    inline_deletions, block_deletions = {}, []
+    marked: dict[object, list[Unit]] = {}
+    notes: dict[object, list[str]] = {}
+    inline_deletions: dict[object, list[tuple[int, list[Unit]]]] = {}
+    block_deletions: list[tuple[int, object, list[Unit]]] = []
 
     def anchor(index):
         if new:
@@ -418,7 +422,7 @@ def compare_docx(baseline, target, *, base_label='baseline', deletions='comments
         highlight(units)
     for paragraph, edits in inline_deletions.items():
         current = after.units(paragraph)
-        field_references = {}
+        field_references: dict[object, object] = {}
         for position, removed in sorted(edits, key=lambda item: item[0], reverse=True):
             insert_strike(paragraph, current, position, removed, field_references)
     for index, original, units in block_deletions:

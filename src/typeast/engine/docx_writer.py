@@ -1,4 +1,5 @@
 """Render to an editable DOCX with Pandoc. Apply optional Word layout after citeproc."""
+from collections.abc import Mapping
 from io import BytesIO
 import json
 import os
@@ -8,12 +9,12 @@ from tempfile import TemporaryDirectory
 from zipfile import ZIP_STORED, BadZipFile, ZipFile
 
 from .pandoc_io import nodes, pandoc
-from .pipeline import rebase_resources, relative_target
+from .pipeline import RenderPipeline, rebase_resources, relative_target
 from .diagnostics import DiagnosticError
 from .docx_validation import validate_docx
 from .layouts import dispatch_layouts
 from .tracking import Tracking
-from .metadata import plain
+from .metadata import ProfileSelector, plain
 from .docx_options import check_keys, compress_images, mapping, numeric, page_size, positive, text_value
 
 
@@ -315,7 +316,7 @@ def _page_layout(doc, config):
 
 def style_document(doc, config):
     from docx.enum.style import WD_STYLE_TYPE
-    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.enum.text import WD_PARAGRAPH_ALIGNMENT
     from docx.oxml import OxmlElement
     from docx.oxml.ns import qn
     from docx.shared import Pt, RGBColor
@@ -435,7 +436,7 @@ def style_document(doc, config):
             align = text_value(options["alignment"], where + ".alignment").upper()
             if align not in {"LEFT", "CENTER", "RIGHT", "JUSTIFY"}:
                 raise ValueError(f"{where}.alignment: expected left, center, right or justify")
-            style.paragraph_format.alignment = WD_ALIGN_PARAGRAPH[align]
+            style.paragraph_format.alignment = WD_PARAGRAPH_ALIGNMENT[align]
         for edge in ('before', 'after'):
             point_key, line_key = f'space-{edge}-pt', f'space-{edge}-lines'
             if point_key in options and line_key in options:
@@ -724,7 +725,8 @@ def pandoc_docx(tree, directory, *, reference_doc=None, conversion_warnings=None
         return _pandoc_output([*options, f"--data-dir={folder}"], directory, data, conversion_warnings)
 
 
-def render_docx(source, *, engine=None, output_dir=None, overrides=None, profile=None):
+def render_docx(source: str | Path, *, engine: RenderPipeline | None = None, output_dir: str | Path | None = None,
+                overrides: Mapping | None = None, profile: str | ProfileSelector | None = None) -> bytes:
     """Return DOCX bytes. A caller may pass an engine with registered rules."""
     source = Path(source).resolve()
     from . import RenderEngine

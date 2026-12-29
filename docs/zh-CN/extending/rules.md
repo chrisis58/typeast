@@ -42,22 +42,25 @@ Pandoc 类型名区分大小写。支持类型、ID、类名、属性存在或�
 
 ### Transform
 
+`when` 的可选值为 `"enter"`（默认）和 `"leave"`。进入章节时可以初始化状态，离开时可以读取后代节点的处理结果。即使是 `:root` 的离开回调，也早于所有 `defer` 回调。通过[插件类型检查](../reference/python-api#extension-typing)可以提前发现选项拼写错误。`ctx.closest(...)` 可能返回 `None`，访问状态前先确认匹配结果。
+
 可以原地修改 `ctx.node` 并返回 `None`，也可以返回一个节点或节点列表替换当前内容节点，返回 `[]` 即删除。块只能替换为块，行内节点只能替换为行内节点。`:root` 只能原地修改。进入节点时替换子树，被移除的后代及其离开回调会跳过。同一事件的替换操作应放在最后。同一可变对象放在两个位置会报错。
 
 ```python
-from typeast import transform
+from typeast import TransformContext, transform
 
 @transform("Div.chapter")
-def start_chapter(ctx):
+def start_chapter(ctx: TransformContext) -> None:
     ctx.local["tables"] = 0
 
 @transform(".chapter Table")
-def count_table(ctx):
+def count_table(ctx: TransformContext) -> None:
     chapter = ctx.closest(".chapter")
-    chapter.state["tables"] += 1
+    if chapter is not None:
+        chapter.state["tables"] += 1
 
 @transform("Div.chapter", when="leave")
-def finish_chapter(ctx):
+def finish_chapter(ctx: TransformContext) -> None:
     ctx.report["tables"] = ctx.local["tables"]
 ```
 
@@ -66,12 +69,15 @@ def finish_chapter(ctx):
 ### Write
 
 ```python
-from typeast import write
+from docx.enum.table import WD_TABLE_ALIGNMENT
+from docx.table import Table
+from typeast import WriteContext, write
 
 @write(".chapter Table", key="table.alignment")
-def align(ctx):
-    from docx.enum.table import WD_TABLE_ALIGNMENT
-    ctx.native.alignment = WD_TABLE_ALIGNMENT.CENTER
+def align(ctx: WriteContext) -> None:
+    table = ctx.native
+    if isinstance(table, Table):
+        table.alignment = WD_TABLE_ALIGNMENT.CENTER
 ```
 
 `ctx.native` 可取得单个 python-docx Paragraph（`Para`、`Plain`、`Header`）或 Table（带题注的 `Table` 也能定位到表格本身）。`ctx.elements` 按顺序列出范围内所有段落和表格。一张 `Figure` 可能包含图片段和题注段。`Div`、`Figure`、`BlockQuote`、`BulletList`、`OrderedList`、`DefinitionList`、`LineBlock`、`CodeBlock` 和 `HorizontalRule` 均支持范围访问，范围也可为空。
@@ -167,15 +173,15 @@ Transform、Write、Layout 共享下列规则接口。两个 RENDER Hook 各自�
 下面两条规则在同一个 Div 上传递段落数。Transform 加上 `counted` 后，Write 才会匹配。若其他规则随后复制了这个 Div，副本也能匹配，但没有原节点的计数。
 
 ```python
-from typeast import transform, write
+from typeast import TransformContext, WriteContext, transform, write
 
 @transform("Div.note", when="leave")
-def count_paragraphs(ctx):
+def count_paragraphs(ctx: TransformContext) -> None:
     ctx.local["notes.count"] = len(ctx.select("Para"))
     ctx.node["c"][0][1].append("counted")
 
 @write("Div.note.counted")
-def report_count(ctx):
+def report_count(ctx: WriteContext) -> None:
     if "notes.count" in ctx.local:
         ctx.report["paragraphs"] = ctx.local["notes.count"]
 ```

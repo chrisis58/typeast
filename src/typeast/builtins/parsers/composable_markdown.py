@@ -1,5 +1,9 @@
 """Composable Markdown discovers the reference graph and assembles the document."""
-from typeast.engine import parser
+from collections.abc import Iterable
+from pathlib import Path
+from typing import Any
+
+from typeast.engine import ParserContext, Template, parser
 
 from .assembly import Assembly
 from .composition import COMPOSABLE_MARKDOWN, CompositionGraph, references
@@ -20,7 +24,7 @@ def composable_markdown(ctx):
     return parse_markdown(template.body, template.path.parent)
 
 
-def assemble(ctx, children):
+def assemble(ctx: ParserContext, children: Iterable[str | Path | Template]) -> dict[str, Any]:
     """Use the joint reader with paths or generated Template objects from a plugin."""
     graph = CompositionGraph(ctx).discover(children)
     return Assembly(ctx).read(graph)

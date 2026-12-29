@@ -23,6 +23,7 @@ class PackageBoundaryTests(unittest.TestCase):
                        "builtins/parsers/html_blocks", "builtins/parsers/html_images",
                        "builtins/parsers/composition", "builtins/parsers/assembly"):
             self.assertIn(f"typeast/{module}.py", files)
+        self.assertIn("typeast/py.typed", files)
         self.assertNotIn("typeast/build/pipeline.py", files)
         self.assertNotIn("typeast/engine.py", files)
         self.assertNotIn("typeast/engine/markdown.py", files)
@@ -115,6 +116,7 @@ assert "typeast.workspace" not in sys.modules
             "assert 'running-title' in [r.declaration.name for r in engine.rules] and set(engine.parsers) == {'composable-markdown'} and 'expand' not in engine._hooks\n"
             "assert 'git-review' not in engine._hooks\n"
             "assert 'typeast.workspace' not in sys.modules\n"
+            "assert 'docx' not in sys.modules\n"
         )
         subprocess.run([sys.executable, '-I', '-c', script], check=True)
 

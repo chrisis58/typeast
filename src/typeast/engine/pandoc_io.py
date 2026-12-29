@@ -1,12 +1,14 @@
 """Pandoc process access and JSON traversal shared by readers and writers."""
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 import shutil
 import subprocess
+from typing import Any
 
 from .diagnostics import DiagnosticError
 
 
-def pandoc_executable():
+def pandoc_executable() -> str:
     """Resolve the same executable for every frontend without mutating PATH."""
     import pypandoc
 
@@ -30,12 +32,14 @@ def run_pandoc(args, source_dir, data=None, *, fail_on_warnings=True, check=True
     return process
 
 
-def pandoc(args, source_dir, data=None, *, fail_on_warnings=True):
+def pandoc(args: Iterable[str | Path], source_dir: str | Path, data: bytes | None = None, *,
+           fail_on_warnings: bool = True) -> bytes:
     return run_pandoc(args, source_dir, data, fail_on_warnings=fail_on_warnings).stdout
 
 
-def nodes(value, kind):
+def nodes(value: object, kind: str) -> Iterator[Any]:
     """Yield each matching Pandoc payload in document order, or None for a tag without c."""
+    children: Iterable[Any]
     if isinstance(value, dict):
         if value.get("t") == kind:
             yield value.get("c")

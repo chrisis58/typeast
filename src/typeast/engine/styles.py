@@ -2,7 +2,7 @@
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 import re
-from typing import Literal
+from typing import Any, Literal
 
 from .providers import freeze
 from .metadata import metadata_mapping, to_meta
@@ -38,10 +38,10 @@ class StyleSpec:
             raise ValueError(f'{self.key}: specify kind and display_name on StyleSpec')
         object.__setattr__(self, 'options', freeze(self.options))
 
-    def to_metadata(self):
+    def to_metadata(self) -> dict[str, Any]:
         return to_meta(self.definition())
 
-    def definition(self):
+    def definition(self) -> dict[str, Any]:
         options = dict(self.options)
         if self.kind is not None:
             options['type'] = self.kind
@@ -49,11 +49,11 @@ class StyleSpec:
             options['display-name'] = self.display_name
         return _thaw(options)
 
-    def attribute(self):
+    def attribute(self) -> list[str]:
         """A Pandoc attribute that refers to the stable key."""
         return ['custom-style', self.key]
 
-    def wrap(self, blocks):
+    def wrap(self, blocks: list[dict[str, Any]]) -> dict[str, Any]:
         """Apply a paragraph style to Pandoc blocks."""
         if self.kind not in {None, 'paragraph'}:
             raise ValueError(f'{self.key}: use a paragraph style to wrap blocks')
@@ -104,7 +104,7 @@ class ResolvedStyles(Mapping):
     def __getitem__(self, key):
         return self._styles[key]
 
-    def display_name(self, style):
+    def display_name(self, style: str | StyleSpec) -> str:
         from .docx_writer import style_display_name
         key = style.key if isinstance(style, StyleSpec) else style
         return style_display_name({key: to_meta(self.get(key, {}))}, key)

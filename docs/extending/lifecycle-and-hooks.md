@@ -13,6 +13,7 @@ engine.register(my_parser, my_transform, my_write, my_layout, my_hook)
 ```
 
 - Decorate a function or a bound method. Use the plugin constructor for shared settings.
+- [Type annotations](../reference/python-api#extension-typing) are optional. Annotate the first callback argument with the context for its phase, such as `ParserContext` or `PostParseContext`. For a method this argument follows `self`.
 - A registration error rolls back the batch. Avoid duplicate names within a plugin and conflicting style keys.
 - Prefix extension names, `ctx.state` keys, and `StyleSet` names with your plugin namespace (e.g. `acme.body`, `acme-check`).
 - Keep imports, plugin constructors, and `pre-parse` / `post-parse` hooks fast and side-effect free—`typeast inspect` and `typeast check` invoke them.
@@ -22,12 +23,12 @@ engine.register(my_parser, my_transform, my_write, my_layout, my_hook)
 The template loader reads opening YAML and passes the body to the selected parser as `ctx.template.body`. A custom parser can translate its own language directly into Pandoc JSON. Calling `RenderPipeline.parse()` this way needs no Pandoc process. To reuse the built-in Markdown dialect and conversion of `<img>`, `<figure>` and `<table>`, call `typeast.builtins.parse_markdown` explicitly. The core leaves HTML nodes returned by a parser intact.
 
 ```python
-from typeast import parser
+from typeast import ParserContext, parser
 from typeast.builtins import assemble
 
 
 @parser("chapter-list", summary="Read one chapter path per line.")
-def chapter_list(ctx):
+def chapter_list(ctx: ParserContext) -> dict[str, object]:
     paths = [line.strip() for line in ctx.template.body.splitlines() if line.strip()]
     return assemble(ctx, paths)
 ```
@@ -40,12 +41,12 @@ def chapter_list(ctx):
 Parsers can return Pandoc metadata nodes in `meta` to supply fallback content fields (such as a default title):
 
 ```python
-from typeast import parser
+from typeast import ParserContext, parser
 from typeast.builtins import parse_markdown
 
 
 @parser("report")
-def report(ctx):
+def report(ctx: ParserContext) -> dict[str, object]:
     doc = parse_markdown(ctx.template.body, ctx.template.path.parent)
     doc["meta"].setdefault("title", {"t": "MetaString", "c": "Field report"})
     return doc
@@ -76,11 +77,11 @@ Typeast resolves the profile, output paths and hook queues at load time. A `pre-
 Use `ctx.select("Div.note")` to select nodes in the whole tree. Use `ctx.sources` for per-occurrence source data in `post-parse` or `pre-render`.
 
 ```python
-from typeast import post_parse
+from typeast import PostParseContext, post_parse
 
 
 @post_parse("trim-labels")
-def trim_labels(ctx):
+def trim_labels(ctx: PostParseContext) -> None:
     for source in ctx.sources:
         label = source.params.get("label")
         if isinstance(label, str):
@@ -171,7 +172,7 @@ engine = RenderEngine(check_references, collect)
 Define Word styles with `StyleSpec` and group them into a named `StyleSet`:
 
 ```python
-from typeast import StyleSet, StyleSpec, transform
+from typeast import StyleSet, StyleSpec, TransformContext, transform
 
 BODY = StyleSpec(
     "Example Body",
@@ -183,7 +184,7 @@ BODY_STYLES = StyleSet("example.body", styles=(BODY,))
 
 
 @transform("Div.example", when="leave", styles=(BODY_STYLES,))
-def apply_body_style(ctx):
+def apply_body_style(ctx: TransformContext) -> None:
     blocks = ctx.node["c"][1]
     blocks[:] = [BODY.wrap(blocks[:])]
 ```

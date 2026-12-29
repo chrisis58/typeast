@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 import logging
 from pathlib import Path
 from time import perf_counter
+from typing import Literal
 import warnings
 
 from .parameters import Metadata
@@ -13,9 +14,9 @@ from .parameters import Metadata
 class ProgressEvent:
     """Structured details for observers that opt in alongside string messages."""
 
-    kind: str
+    kind: Literal['stage', 'stage-end', 'profile', 'template', 'hook', 'work', 'warning', 'output', 'build']
     name: str
-    status: str = 'running'
+    status: Literal['running', 'completed', 'failed'] = 'running'
     queue: str | None = None
     elapsed: float | None = None
     current: int | None = None

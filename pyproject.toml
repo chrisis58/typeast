@@ -60,8 +60,10 @@ typeast = "typeast.workspace.cli:main"
 
 [dependency-groups]
 dev = [
+  "mypy>=1.15,<2",
   "packaging>=24",
   "twine>=6",
+  "types-pyyaml>=6,<7",
 ]
 
 [tool.uv]
@@ -75,6 +77,7 @@ exclude = ["typeast.workspace.templates*"]
 
 [tool.setuptools.package-data]
 typeast = [
+  "py.typed",
   "docs/*.md",
   "docs/*.svg",
   "presets/*.yml",

@@ -1,13 +1,22 @@
 """Declare parsers, selector rules, input providers and lifecycle hooks."""
-from collections.abc import Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from inspect import isfunction
 import re
+from typing import Any, Literal, TypeAlias, TypeVar
 
 from .options import CliOption, declarations
 from .styles import StyleSet
 from .selectors import compile_selector
+
+
+# Declarations attach metadata and return the original function or method.
+_Handler = TypeVar('_Handler', bound=Callable[..., Any])
+_Cli: TypeAlias = Mapping[str, CliOption] | None
+_TransformWhen: TypeAlias = Literal['enter', 'leave']
+_Options: TypeAlias = dict[str, Any]
+_Writes: TypeAlias = str | Iterable[str]
 
 
 def extension_name(name, kind):
@@ -21,7 +30,7 @@ class Extension:
     name: str
     summary: str = field(default='', kw_only=True)
     docs: str | None = field(default=None, kw_only=True)
-    cli: Mapping[str, CliOption] | None = field(default=None, kw_only=True, hash=False)
+    cli: _Cli = field(default=None, kw_only=True, hash=False)
 
     def __post_init__(self):
         object.__setattr__(self, 'cli', declarations({} if self.cli is None else self.cli))
@@ -73,21 +82,21 @@ class LayoutTarget(str, Enum):
 
 @dataclass(frozen=True)
 class Rule(Extension):
-    stage: str
+    stage: Literal['transform', 'write', 'layout']
     selector: str
     key: str | None
-    when: str | None = None
+    when: _TransformWhen | None = None
     styles: tuple[StyleSet, ...] = ()
-    validate: object = None
-    style_keys: object = None
-    writes: object = ()
-    docx_keys: tuple = ()
+    validate: Callable[[_Options], object] | None = None
+    style_keys: Callable[[_Options], Iterable[str]] | None = None
+    writes: tuple[str, ...] | Callable[[_Options], _Writes] = ()
+    docx_keys: tuple[str, ...] = ()
 
-    def targets(self, params):
+    def targets(self, params: _Options) -> tuple[str, ...]:
         return write_targets(self.writes(params)) if callable(self.writes) else self.writes
 
 
-def write_targets(values):
+def write_targets(values: _Writes) -> tuple[str, ...]:
     """Dot-separated target names allow a whole region or a named subregion."""
     if isinstance(values, str):
         values = (values,)
@@ -122,7 +131,9 @@ def _rule(stage, selector, *, name, key, summary, docs, cli, styles, when=None, 
     return declare
 
 
-def transform(selector, *, name=None, key=None, when='enter', summary='', docs=None, cli=None, styles=()):
+def transform(selector: str, *, name: str | None = None, key: str | None = None,
+              when: _TransformWhen = 'enter', summary: str = '', docs: str | None = None,
+              cli: _Cli = None, styles: Iterable[StyleSet] = ()) -> Callable[[_Handler], _Handler]:
     """Apply a rule once on entering or leaving a matching AST node."""
     if when not in ('enter', 'leave'):
         raise ValueError("transform when must be 'enter' or 'leave'")
@@ -130,13 +141,19 @@ def transform(selector, *, name=None, key=None, when='enter', summary='', docs=N
                  cli=cli, styles=styles)
 
 
-def write(selector, *, name=None, key=None, summary='', docs=None, cli=None, styles=()):
+def write(selector: str, *, name: str | None = None, key: str | None = None, summary: str = '',
+          docs: str | None = None, cli: _Cli = None,
+          styles: Iterable[StyleSet] = ()) -> Callable[[_Handler], _Handler]:
     """Map matched blocks in the final AST to native document objects."""
     return _rule('write', selector, name=name, key=key, summary=summary, docs=docs, cli=cli, styles=styles)
 
 
-def layout(selector, *, name=None, key=None, summary='', docs=None, cli=None, styles=(),
-           validate=None, style_keys=None, writes=(), docx_keys=()):
+def layout(selector: str, *, name: str | None = None, key: str | None = None, summary: str = '',
+           docs: str | None = None, cli: _Cli = None, styles: Iterable[StyleSet] = (),
+           validate: Callable[[_Options], object] | None = None,
+           style_keys: Callable[[_Options], Iterable[str]] | None = None,
+           writes: _Writes | Callable[[_Options], _Writes] = (),
+           docx_keys: Iterable[str] = ()) -> Callable[[_Handler], _Handler]:
     """Apply page settings to complete sections covered by a document or Div."""
     for check in (validate, style_keys):
         if check is not None and not callable(check):
@@ -146,7 +163,8 @@ def layout(selector, *, name=None, key=None, summary='', docs=None, cli=None, st
                  writes=writes if callable(writes) else write_targets(writes))
 
 
-def parser(name, *, summary='', docs=None, cli=None):
+def parser(name: str, *, summary: str = '', docs: str | None = None,
+           cli: _Cli = None) -> Callable[[_Handler], _Handler]:
     """Declare a Template to Pandoc JSON parser."""
     extension_name(name, 'parser')
     declaration = Extension(name, summary=summary, docs=docs, cli=cli)
@@ -172,8 +190,8 @@ HOOK_KINDS = {
 
 @dataclass(frozen=True)
 class Hook(Extension):
-    stage: str
-    callback: object
+    stage: Literal['pre-parse', 'post-parse', 'pre-render', 'post-render', 'pre-publish', 'post-publish']
+    callback: Callable[..., Any]
     requires_word: bool = False
     layout: bool = False
     read_only: bool = False
@@ -206,27 +224,33 @@ def hook_registration(handler):
     return replace(declaration, callback=handler) if declaration is not None else None
 
 
-def pre_parse(name, *, summary='', docs=None, cli=None):
+def pre_parse(name: str, *, summary: str = '', docs: str | None = None,
+              cli: _Cli = None) -> Callable[[_Handler], _Handler]:
     """Transform ctx.template and return the Template for the next source step."""
     return _declare_hook(name, 'pre-parse', summary=summary, docs=docs, cli=cli)
 
 
-def post_parse(name, *, summary='', docs=None, cli=None):
+def post_parse(name: str, *, summary: str = '', docs: str | None = None,
+               cli: _Cli = None) -> Callable[[_Handler], _Handler]:
     """Declare an AST hook receiving PostParseContext after parsing."""
     return _declare_hook(name, 'post-parse', summary=summary, docs=docs, cli=cli)
 
 
-def pre_render(name, *, summary='', docs=None, cli=None):
+def pre_render(name: str, *, summary: str = '', docs: str | None = None,
+               cli: _Cli = None) -> Callable[[_Handler], _Handler]:
     """Declare an AST preparation hook receiving PreRenderContext before rendering."""
     return _declare_hook(name, 'pre-render', summary=summary, docs=docs, cli=cli)
 
 
-def post_render(name, *, summary='', docs=None, cli=None):
+def post_render(name: str, *, summary: str = '', docs: str | None = None,
+                cli: _Cli = None) -> Callable[[_Handler], _Handler]:
     """Declare a DOCX bytes hook receiving PostRenderContext after rendering."""
     return _declare_hook(name, 'post-render', summary=summary, docs=docs, cli=cli)
 
 
-def pre_publish(name, *, summary='', docs=None, cli=None, requires_word=False, layout=False, read_only=False):
+def pre_publish(name: str, *, summary: str = '', docs: str | None = None, cli: _Cli = None,
+                requires_word: bool = False, layout: bool = False,
+                read_only: bool = False) -> Callable[[_Handler], _Handler]:
     """Declare a PrePublishContext callback for bytes, a Word action or a layout factory.
 
     Only bytes hooks may set read_only=True. They must return the input bytes unchanged.
@@ -235,12 +259,13 @@ def pre_publish(name, *, summary='', docs=None, cli=None, requires_word=False, l
                          requires_word=requires_word, layout=layout, read_only=read_only)
 
 
-def post_publish(name, *, summary='', docs=None, cli=None, requires_word=False):
+def post_publish(name: str, *, summary: str = '', docs: str | None = None, cli: _Cli = None,
+                 requires_word: bool = False) -> Callable[[_Handler], _Handler]:
     """Declare a PostPublishContext callback. Word dependencies are for inspection only."""
     return _declare_hook(name, 'post-publish', summary=summary, docs=docs, cli=cli, requires_word=requires_word)
 
 
-def input_provider(name, *, summary='', docs=None):
+def input_provider(name: str, *, summary: str = '', docs: str | None = None) -> Callable[[_Handler], _Handler]:
     """Register a context manager (original: BuildInput, selector: str) yielding a BuildInput."""
     extension_name(name, 'input provider')
     declaration = Extension(name, summary=summary, docs=docs)

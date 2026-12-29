@@ -34,7 +34,7 @@ class LocalDiv(dict):
 class SourceDiv(dict):
     """A JSON-transparent Div. Repeated insertions each get their own path and metadata."""
 
-    def __init__(self, path, params, attr, blocks):
+    def __init__(self, path: Path, params: dict, attr: list, blocks: list) -> None:
         super().__init__(t='Div', c=[attr, blocks])
         self.source_path = path
         self.params = params

@@ -1,4 +1,5 @@
 """Load a source and its optional YAML parameters before selecting any parser."""
+from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -48,7 +49,7 @@ class Template:
     _declared: dict | None = field(default=None, kw_only=True, repr=False, compare=False)
 
     @classmethod
-    def load(cls, path, *, packages=None):
+    def load(cls, path: Path, *, packages: Mapping | None = None) -> "Template":
         text = path.read_text(encoding="utf-8-sig")
         header = FRONT_MATTER.match(text)
         declared = {}

@@ -1,13 +1,16 @@
 """Per-document node identity and render state for resolved lexical scopes."""
+from pathlib import Path
 from types import MappingProxyType
+from typing import Any
 
 from .diagnostics import DiagnosticError
+from .parameters import Metadata
 from .selectors import Cursor
 from .source_parameters import Fields, walk_parameters
 from .sources import LocalDiv, SourceDiv
 
 
-_EMPTY = MappingProxyType({})
+_EMPTY: MappingProxyType[str, list] = MappingProxyType({})
 
 
 class NodeScope(Cursor):
@@ -25,7 +28,7 @@ class NodeScope(Cursor):
         self.rules = _EMPTY
 
     @property
-    def state(self):
+    def state(self) -> dict[Any, Any]:
         if self._state is None:
             self._state = {}
         return self._state
@@ -39,11 +42,11 @@ class NodeScope(Cursor):
         self.exports += ((name, self.path, values),)
 
     @property
-    def path(self):
+    def path(self) -> Path:
         return self.fields.path
 
     @property
-    def meta(self):
+    def meta(self) -> Metadata:
         return self.fields.metadata()
 
 

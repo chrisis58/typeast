@@ -255,6 +255,34 @@ Import extension building blocks directly from top-level `typeast`:
 - **Word layout helper** (`typeast.workspace.word`): `AppliedWordLayout(data)`
 - **DOCX XML diff helper** (`typeast.builtins.hooks.docx_diff`): `compare_docx(baseline_bytes, target_bytes, base_label="baseline", deletions="comments")`
 
+### Type checking a plugin {#extension-typing}
+
+The Typeast wheel includes `py.typed`. Select the Python environment that contains Typeast in your editor. Annotate `ctx` with the matching context class to get completions for its methods. Decorators preserve the signatures of functions and bound methods. Existing unannotated callbacks work as before.
+
+This example marks each chapter on exit and exports the table count. Use `.chapter` alone here so the built-in `.section` rule does not mark the same node twice.
+
+```python
+from typeast import TransformContext, transform
+
+
+@transform("Div.chapter", when="leave")
+def finish_chapter(ctx: TransformContext) -> None:
+    ctx.section.mark(page_break="before")
+    ctx.section.export("table-count", len(ctx.select("Table")))
+```
+
+Save the example as `rules.py`. If mypy is installed in that environment, run `python -m mypy --strict rules.py`. For example, changing `"leave"` to `"exit"` produces a type error before a build. Python callers still receive the same runtime validation. `typeast check` checks the manuscript and its settings independently of Python type checking.
+
+| Option | Values accepted by the type hint | Default |
+| --- | --- | --- |
+| `transform(when=...)` | `"enter"`, `"leave"` | `"enter"` |
+| `ctx.section.mark(page_break=...)` | `"none"`, `"before"`, `"after"`, `"all"` | `"none"` |
+| `StyleSpec(kind=...)` | `"paragraph"`, `"character"`, `"table"`, `None` | `None` |
+| `hit.meta_for(stage, name)` | `"parser"`, `"transform"`, `"write"`, `"layout"`, `"hook"` | Required |
+| `compare_docx(deletions=...)` | `"comments"`, `"strike"` | `"comments"` |
+
+These fixed strings use `Literal`. Keep using ordinary strings for [selectors and rule keys](../extending/rules#transform). Layouts can use `LayoutTarget` or custom dotted write targets. Values read from the Pandoc tree, metadata and plugin state can vary by document. Check their shape in the plugin before using them.
+
 ## Metadata helpers (`typeast.engine.metadata`)
 
 ```python

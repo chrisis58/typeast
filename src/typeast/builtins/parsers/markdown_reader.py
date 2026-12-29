@@ -1,5 +1,7 @@
 """Pandoc Markdown dialect and HTML normalization for standalone and joint reads."""
 import json
+from pathlib import Path
+from typing import Any
 
 from typeast.engine.pandoc_io import pandoc, run_pandoc
 
@@ -36,7 +38,7 @@ def read_markdown(text, directory, *, fail_on_warnings=True):
     return decode_markdown(process.stdout, directory), process.stderr
 
 
-def parse_markdown(text, directory, *, fail_on_warnings=True):
+def parse_markdown(text: str, directory: str | Path, *, fail_on_warnings: bool = True) -> dict[str, Any]:
     """Parse a fragment with built-in Markdown and HTML support, without composing files."""
     tree, _ = read_markdown(text, directory, fail_on_warnings=fail_on_warnings)
     return tree

@@ -3,6 +3,7 @@ from collections.abc import Callable, Mapping
 from copy import deepcopy
 from pathlib import Path
 import re
+from typing import Any
 
 import yaml
 
@@ -26,7 +27,7 @@ def to_meta(value, *, native=None):
     return {'t': 'MetaString', 'c': '' if value is None else str(value)}
 
 
-def plain(value):
+def plain(value: object) -> str:
     if type(value) in (str, int, float):
         return str(value)
     if isinstance(value, list):
@@ -34,7 +35,7 @@ def plain(value):
     if not isinstance(value, Mapping) or "t" not in value:
         return ""
     kind = value["t"]
-    content = value.get("c")
+    content: Any = value.get("c")
     if kind in {"Space", "SoftBreak", "LineBreak"}:
         return " "
     if kind in {"OrderedList", "BulletList"}:

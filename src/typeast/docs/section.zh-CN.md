@@ -64,11 +64,13 @@ Div 与文档根之间只允许有其他 Div。在 frontmatter 中声明 `classe
 
 可以通过公开接口为指定的选择器分节。在插件中调用 `engine.register(chapter)` 注册下列函数。使用这条规则的章节应省略 `.section`，避免重复标记同一节点。
 
+Typeast 随包提供 `py.typed`。标注 `ctx: TransformContext` 后，编辑器可以根据 `Literal` 提示 `when` 的 `"enter"`、`"leave"` 和 `page_break` 的 `"none"`、`"before"`、`"after"`、`"all"`。调用时仍传普通字符串，Markdown 属性仍写作 `page-break`。Python 会照常执行运行时校验。
+
 ```python
-from typeast import transform
+from typeast import TransformContext, transform
 
 @transform("Div.chapter")
-def chapter(ctx):
+def chapter(ctx: TransformContext) -> None:
     ctx.section.mark(exclusive=True, page_break="before")
     ctx.section.export("header-title", ctx.meta["title"])
 ```

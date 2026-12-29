@@ -255,6 +255,34 @@ headers = select(tree, "Header")
 - **Word 排版辅助**（`typeast.workspace.word`）：`AppliedWordLayout(data)`
 - **DOCX XML 差异对比**（`typeast.builtins.hooks.docx_diff`）：`compare_docx(baseline_bytes, target_bytes, base_label="baseline", deletions="comments")`
 
+### 插件类型检查 {#extension-typing}
+
+Typeast 的 wheel 包含 `py.typed`。在编辑器中选中安装了 Typeast 的 Python 环境，为 `ctx` 标注对应的上下文类型，即可获得方法和参数提示。装饰器保留函数及绑定方法的签名，已有的无标注回调仍可直接使用。
+
+下面的规则在离开章节时标记分节并导出表格数量。示例只使用 `.chapter`，避免内置 `.section` 规则重复标记同一个节点。
+
+```python
+from typeast import TransformContext, transform
+
+
+@transform("Div.chapter", when="leave")
+def finish_chapter(ctx: TransformContext) -> None:
+    ctx.section.mark(page_break="before")
+    ctx.section.export("table-count", len(ctx.select("Table")))
+```
+
+将示例保存为 `rules.py`。如果该环境安装了 mypy，可运行 `python -m mypy --strict rules.py`。例如，将 `"leave"` 误写成 `"exit"` 会在构建前得到类型错误。Python 调用仍会执行原有的运行时校验。`typeast check` 负责预检文稿与配置，插件代码的类型检查独立进行。
+
+| 参数 | 类型提示中的可选值 | 默认值 |
+| --- | --- | --- |
+| `transform(when=...)` | `"enter"`、`"leave"` | `"enter"` |
+| `ctx.section.mark(page_break=...)` | `"none"`、`"before"`、`"after"`、`"all"` | `"none"` |
+| `StyleSpec(kind=...)` | `"paragraph"`、`"character"`、`"table"`、`None` | `None` |
+| `hit.meta_for(stage, name)` | `"parser"`、`"transform"`、`"write"`、`"layout"`、`"hook"` | 必填 |
+| `compare_docx(deletions=...)` | `"comments"`、`"strike"` | `"comments"` |
+
+这些固定字符串使用 `Literal` 标注。[选择器与规则键](../extending/rules#transform)仍可使用普通字符串。Layout 写入目标既可使用 `LayoutTarget`，也可使用自定义点分名称。Pandoc 节点、元数据和插件状态的值会随文稿变化，插件应在使用前确认数据结构。
+
 ## 元数据工具（`typeast.engine.metadata`）
 
 ```python

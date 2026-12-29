@@ -1,6 +1,7 @@
 """Per-invocation views of document fields, extension options and lexical providers."""
 from collections.abc import Mapping
 from copy import deepcopy
+from typing import Any
 
 from .diagnostics import DiagnosticError
 from .providers import Scope, overlay
@@ -34,7 +35,8 @@ def namespaces(fields, path):
 class Metadata(Mapping):
     """Read-only snapshot. Access returns independent YAML values, even for mutable fields."""
 
-    def __init__(self, fields=None, *, params=None, scope=None):
+    def __init__(self, fields: Mapping[str, Any] | None = None, *, params: Mapping[str, Any] | None = None,
+                 scope: Scope | None = None) -> None:
         values = {k: v for k, v in (fields or {}).items() if k not in CONTROL_FIELDS}
         # A local value can also be a parameter. Snapshot each shared subtree once.
         self._fields, self._params = deepcopy((values, params or {}))
@@ -49,7 +51,7 @@ class Metadata(Mapping):
     def __len__(self):
         return len(self._fields)
 
-    def param(self, key, default=None):
+    def param(self, key: str, default: Any = None) -> Any:
         """Read a dotted path in this extension's namespace, preserving explicit nulls."""
         if not isinstance(key, str) or not all(s.strip() for s in key.split('.')):
             raise ValueError('param requires a nonempty dotted key')
@@ -60,7 +62,7 @@ class Metadata(Mapping):
             value = value[segment]
         return deepcopy(value)
 
-    def inject(self, key, *, default):
+    def inject(self, key: str, *, default: Any) -> Any:
         """Resolve an immutable value in the current lexical provide scope."""
         return self._scope.get(key, default=default)
 

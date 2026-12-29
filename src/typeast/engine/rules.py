@@ -1,22 +1,36 @@
 """Resolve selector conflicts before running a single document-order transformation."""
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import cached_property
 from itertools import chain
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 from .diagnostics import DiagnosticError, extension_boundary
 from .execution import Execution, emit_progress
 from .extensions import Rule
+from .scopes import NodeScope
 from .sections import SectionWriter
 from .selectors import Cursor, attributes, compile_selector
 from .sources import source_name
+from .styles import ResolvedStyles
 from .validation import validate_document, validate_replacement
+
+if TYPE_CHECKING:
+    from docx.table import Table
+    from docx.text.paragraph import Paragraph
+
+    _NativeBlock = Paragraph | Table
+else:
+    # Keep python-docx out of the import path for parsing and static checks.
+    _NativeBlock = Any
 
 
 @dataclass(frozen=True, eq=False)
 class Registration:
     declaration: Rule
-    callback: object
+    callback: Callable[..., Any]
     source: str
     order: int
 
@@ -126,21 +140,21 @@ class RuleIndex:
 @dataclass(kw_only=True)
 class RuleContext(Execution):
     """A rule sees the current node, its ancestors, and document-local services."""
-    _frame: object = field(repr=False)
-    root: object
-    state: dict
-    styles: object
+    _frame: NodeScope = field(repr=False)
+    root: NodeScope
+    state: dict[Any, Any]
+    styles: ResolvedStyles
 
     @property
-    def path(self):
+    def path(self) -> Path:
         return self._frame.path
 
     @property
-    def node(self):
+    def node(self) -> dict[str, Any]:
         return self._frame.node
 
     @property
-    def local(self):
+    def local(self) -> dict[Any, Any]:
         """Build-local state of this node object, shared across rules and stages.
 
         Retain the node to retain its state. New nodes, including copies with
@@ -148,22 +162,22 @@ class RuleContext(Execution):
         """
         return self._frame.state
 
-    def closest(self, selector):
+    def closest(self, selector: str) -> NodeScope | None:
         return self._frame.closest(selector)
 
-    def select(self, selector):
+    def select(self, selector: str) -> list[dict[str, Any]]:
         return self._frame.select(selector)
 
-    def matches(self, selector):
+    def matches(self, selector: str) -> bool:
         return self._frame.matches(selector)
 
 
 @dataclass(kw_only=True)
 class TransformContext(RuleContext):
     section: SectionWriter
-    _callbacks: list | None = field(default_factory=list, repr=False)
+    _callbacks: list[Callable[[], object]] | None = field(default_factory=list, repr=False)
 
-    def defer(self, callback):
+    def defer(self, callback: Callable[[], object]) -> None:
         if self._callbacks is None:
             raise RuntimeError('defer is only available during a transform')
         if not callable(callback):
@@ -173,10 +187,10 @@ class TransformContext(RuleContext):
 
 @dataclass(kw_only=True)
 class WriteContext(RuleContext):
-    elements: tuple
+    elements: tuple[_NativeBlock, ...]
 
     @property
-    def native(self):
+    def native(self) -> _NativeBlock:
         from docx.table import Table
         from docx.text.paragraph import Paragraph
 

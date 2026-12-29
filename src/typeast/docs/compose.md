@@ -41,11 +41,11 @@ Use `RenderEngine.parse()` to inspect the assembled Pandoc AST before the entryâ
 ## Custom lists
 
 ```python
-from typeast import parser
+from typeast import ParserContext, parser
 from typeast.builtins import assemble
 
 @parser("chapters", summary="Assemble two chapters in a fixed order.")
-def chapters(ctx):
+def chapters(ctx: ParserContext) -> dict[str, object]:
     return assemble(ctx, ["intro.md", "results.md"])
 ```
 

@@ -1,9 +1,11 @@
 """Resolve layout rules against final semantic scopes, then dispatch per physical section."""
 from __future__ import annotations
 
+from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field
 from itertools import count
+from typing import TYPE_CHECKING, Any
 
 from .diagnostics import DiagnosticError, extension_boundary
 from .rules import RuleContext, context_fields, rule_record
@@ -11,24 +13,30 @@ from .metadata import metadata_mapping
 from .sections import SectionData
 from .sources import SourceDiv, source_name
 
+if TYPE_CHECKING:
+    from docx.document import Document as _Document
+    from docx.section import Section as _Section
+else:
+    _Document = _Section = Any
+
 
 @dataclass(kw_only=True)
 class LayoutContext(RuleContext):
-    document: object
-    section: object
+    document: _Document
+    section: _Section
     is_first: bool
     section_index: int
-    _exports: object
+    _exports: Mapping[str, Any]
     docx: dict
     section_options: dict
     previous_options: dict
-    targets: tuple
-    written: tuple
+    targets: tuple[str, ...]
+    written: tuple[str, ...]
     created: bool
     continuation: bool
 
     @property
-    def exports(self):
+    def exports(self) -> Mapping[str, Any]:
         return self._exports
 
 

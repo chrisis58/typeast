@@ -133,7 +133,14 @@ class InspectionTests(unittest.TestCase):
                             self.assertIn(term, text)
                         for removed in ('ctx.origin', 'RuleOrigin', 'origin.error('):
                             self.assertNotIn(removed, text)
+                    if name in ('section', 'running-title'):
+                        self.assertIn('Literal', text)
+                        self.assertIn('ctx: TransformContext', text)
+                    if name == 'section':
+                        self.assertIn('py.typed', text)
+                        self.assertIn('page_break', text)
                     if name == 'page-layout':
+                        self.assertIn('ctx: LayoutContext', text)
                         self.assertIn('root_layout=my_layout', text)
                         self.assertNotIn('section', detail)
                         self.assertNotIn('page_break', detail)
