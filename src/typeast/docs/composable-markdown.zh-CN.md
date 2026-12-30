@@ -87,11 +87,15 @@ restored = ParsedDocument.from_json(payload, config="pyproject.toml")
 data = render_bytes(restored)
 ```
 
-`pandoc` 与 CLI 导出内容一致。`typeast` 保存来源、作用域和带类型的参数。第 3 版快照（`typeast.schema_version`）将 LOAD 冻结的构建计划保存在 `typeast.plan`。直接调用 `json.dumps(doc)` 会丢失这些信息。
+`pandoc` 与 CLI 导出内容一致。`typeast` 保存来源、作用域和带类型的参数。第 4 版快照（`typeast.schema_version`）将 LOAD 冻结的构建计划保存在 `typeast.plan`。直接调用 `json.dumps(doc)` 会丢失这些信息。
 
 `parse()` 在输入关闭前记录本地图片、`docx.reference-doc`、`bibliography`、`csl` 和 `citation-abbreviations` 的 SHA-256 与字节数。快照不复制文件。编辑内存中的 AST 后，`doc.to_json()` 保留仍在引用的指纹，移除已删除的引用，并为新目标补算指纹。暂时无法读取的文件会在下次保存时重试。要采纳同一路径下的新内容，请重新解析。
 
-换工作区恢复时，`typeast.resources` 中的相对路径跟随新工作区。`typeast.absolute_resources` 对应的绝对路径和本地绝对 `file:` URI 仍指向原文件。`pre-render` 前只核对仍被引用的文件。变化、缺失或不可读时，分别发出 `resource_changed`、`resource_missing` 或 `resource_unreadable` 警告。检查后继续渲染，Writer 仍需能读取必需文件。CLI `parse -o` 只写标准 AST。
+插件还可在 `pre-parse`、Parser 和 `post-parse` 中用 `ctx.resources.add("values.csv")` 声明本地输入。相对路径以当前模板目录为准，`post-parse` 中以入口目录为准。处理组合子稿时用 `ctx.resources.add("values.csv", relative_to=source.source_path)` 指定声明文件。`typeast.dependencies` 保存这些路径，删除 AST 引用后仍会核对。声明时不读文件，普通构建和 CLI 导出不计算指纹。远程地址会触发 `invalid_resource`。
+
+恢复时，`typeast.resources` 中的相对路径跟随新工作区。绝对路径和本地绝对 `file:` URI 仍指向原文件。`typeast.absolute_resources` 使用规范化绝对路径的 SHA-256 作为稳定标识，值中的 `sha256` 记录文件内容的指纹。文件暂时不可读时值为 `null`。JSON 对象键的顺序不影响匹配。
+
+`pre-render` 前核对当前引用和插件声明的文件。变化、缺失或不可读时，分别发出 `resource_changed`、`resource_missing` 或 `resource_unreadable` 警告。检查后继续渲染，Writer 仍需能读取必需文件。CLI `parse -o` 只写标准 AST。
 
 公式保留 Pandoc `Math` 节点、行内或独立类型及 TeX。需要纯文本保留公式源码时，使用 `pandoc -f json -t plain+tex_math_dollars`。DOCX 转换失败时查看 `pandoc_conversion_failed` 的 `pandoc_event` 和来源文件。`render` 和 `publish` 先显示主错误，再依次显示 `error.related` 中的诊断，`--quiet` 下也会全部显示。
 
@@ -331,10 +335,14 @@ print(source.declared["title"], source.params["title"])
 
 view = read_source(source)
 for hit in view.select("Image, Link"):
-    print(hit.path.name, hit.node["c"][2][0], hit.meta.get("label"))
+    owner = hit.closest("Div.example")
+    label = owner.meta.get("label") if owner else None
+    print(hit.path.name, hit.node["c"][2][0], label)
 ```
 
 先输出 `Notes Review`，再依次输出 `intro.md data.csv draft` 和 `main.md overview.md None`。链接目标保留原文。`view.parameters` 返回入口和局部声明，重复查询同一视图会复用已读取的树和作用域。用 `hit.meta.inject(...)` 读取继承值，或用 `hit.meta_for("transform", "note").param("level")` 在不执行规则的情况下检查规则参数。
+
+`SourceMatch.closest(selector)` 从当前节点开始向上查找最近的匹配项。本例中第一个链接命中 `Div.example`，返回该 Div 的 `path` 和 `meta`。第二个链接位于 Div 外，返回 `None`。查询沿现有祖先链查找，不会重新解析。
 
 ## HTML 与资源路径
 
@@ -381,7 +389,11 @@ for hit in view.select("Image, Link"):
 | 校验开关和标签 | `toolkit.bool(value, "note.enabled")` 只接受布尔值。`toolkit.text(value, "note.label", nonempty=True)` 接受非空白文本或数字。 |
 | 校验配置结构 | `toolkit.mapping(options, "note", keys={"label", "tags"})` 校验字典及允许的键。`toolkit.list(tags, "note.tags")` 校验列表，元素由插件逐项检查。 |
 | 合并元数据 | `toolkit.merge_metadata(defaults, overrides)` 递归合并字典，列表整体替换。 |
-| 构造本地图片地址 | 先用 `path = toolkit.resource_path(ctx.path, "plot.png")` 相对于源文件解析路径，再用 `toolkit.image_target(path)` 为 Pandoc 的 `Image` 节点编码地址。 |
+| 读取模板或插件自带资源 | 在 Parser 和 `pre-parse` 中用 `toolkit.resource_path(ctx.template.path, "plot.png")`。插件自带资源改用 `__file__` 作第一个参数。 |
+| 在整棵 AST 上处理资源 | `post-parse` 和 `pre-render` 使用入口目录 `ctx.resource_base / "figures/plot.png"`。在 `post-parse` 保留相对引用，便于在其他工作区恢复。 |
+| 在 Renderer 规则中新增本地图片 | 用 `path = toolkit.resource_path(ctx.path, "plot.png")` 相对于匹配节点的源文件解析，再用 `toolkit.image_target(path)` 为 `Image` 节点编码绝对路径。 |
+
+插件负责临时资源的创建和清理。需要时可在 `pre-render` 重新生成文件，并保留到 Writer 读取完毕。Typeast 不会替插件保留临时文件或重定向失效路径。
 
 用 `toolkit.plain` 提取标题中的文字，保留 AST 中的强调等格式。要写入 Pandoc 元数据，用 `toolkit.to_meta` 编码，读取时用 `toolkit.from_meta` 解码。下面的示例输出 `Field notes`。
 

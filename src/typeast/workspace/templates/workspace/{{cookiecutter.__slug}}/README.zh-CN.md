@@ -87,6 +87,7 @@ poetry run typeast publish manuscript/main.md
 - **公开导入**：从 `typeast` 导入 `renderer`、`hook`、`toolkit` 和 `read_source`；Markdown 辅助函数（如 `parse_markdown`）从 `typeast.builtins` 导入；`parse`、`ParsedDocument`、`render_bytes` 和 `publish` 从 `typeast.workspace` 导入。
 - **规则与 Hook**：用 `@renderer.transform`、`@renderer.write`、`@renderer.layout` 声明规则并在 `Plugin.install(engine)` 注册；整篇文档回调用 `@hook.post_render` 声明并在 `build.post-render` 调度；用 `toolkit.text(..., nonempty=True)` 校验标签。
 - **AST 查询与跨进程恢复**：用 `tree = parse(source)` 和 `read_source(source, tree)` 查询作用域与参数；需跨进程渲染时保存 `tree.to_json()`，再通过 `ParsedDocument.from_json(...)` 与 `render_bytes(...)` 恢复。
+- 快照记录本地资源指纹。`post-parse` 中尽量保留图片的相对引用，用 `ctx.resource_base` 定位文件。插件可在 `pre-render` 按需重新生成临时图片，待 Writer 嵌入后再清理。
 - **测试**：运行 `uv run python -m unittest discover -s tests -v`（见 [test_plugin.py](tests/test_plugin.py)）。
 {% endif -%}
 {% if cookiecutter.starter == 'combined' %}

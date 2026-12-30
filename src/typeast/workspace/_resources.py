@@ -1,10 +1,12 @@
 """File fingerprints for resumable PARSE results, independent of Pandoc JSON."""
+from collections.abc import Iterable
 from hashlib import sha256
 import os
 from pathlib import Path
 from stat import S_ISREG
 import warnings
 
+from typeast.engine.inputs import BuildInput
 from typeast.engine.pandoc_io import nodes
 from typeast.engine.resources import CITATION_FILES, local_resource_path
 from typeast.engine.sources import source_name
@@ -27,18 +29,43 @@ def _paths(tree, pandoc):
                 yield local_resource_path(target)
 
 
+def _key(directory: Path, base: Path, path: Path) -> Path:
+    # A rooted Windows path without a drive inherits the input's drive.
+    return Path(os.path.normpath((directory if path.anchor else base) / path))
+
+
+def declared_resources(declarations: Iterable[tuple[Path, Path]], selected: BuildInput) -> tuple[Path, ...]:
+    """Keep relative declarations portable, including files in a temporary input tree."""
+    paths: dict[Path, None] = {}
+    for directory, target in declarations:
+        base = Path(source_name(directory, selected.root))
+        path = _key(directory, base, target)
+        if selected.provider and path.is_relative_to(selected.root):
+            path = path.relative_to(selected.root)
+        paths[path] = None
+    return tuple(paths)
+
+
 def resource_paths(tree, root, *, pandoc=None):
     """Relative keys follow the input root. Explicit absolute keys follow the file."""
     base = Path(source_name(tree.path.parent, root))
-    paths = {}
+    paths: dict[Path, None] = {}
     for value in _paths(tree, tree._pandoc() if pandoc is None else pandoc):
         if not value:
             continue
-        path = Path(value)
-        # A rooted Windows path without a drive inherits the input's drive.
-        path = (tree.path.parent if path.anchor else base) / path
-        paths[Path(os.path.normpath(path))] = None
+        paths[_key(tree.path.parent, base, Path(value))] = None
+    for path in tree._dependencies:
+        paths[path] = None
     return list(paths)
+
+
+def absolute_resource_id(path: Path) -> str:
+    """Identify a normalized absolute resource without reading it or repeating the path."""
+    # Match Path's case handling when aliases occur in a different order.
+    name = path.as_posix()
+    if os.name == 'nt':
+        name = name.lower()
+    return sha256(name.encode('utf8')).hexdigest()
 
 
 def _fingerprint(path):
@@ -94,10 +121,10 @@ def resource_fingerprints(paths, root, trace=None, *, previous=None):
 
 
 def verify_resources(tree, root, trace, expected):
-    """Read only currently referenced files, never paths from the snapshot alone."""
+    """Read current references and explicit dependencies, never orphaned fingerprints."""
     # Paths can also converge after a move. Check every baseline before
     # declaring a file unchanged, but read and warn at most once per file.
-    groups = {}
+    groups: dict[Path, list[Path]] = {}
     for key in resource_paths(tree, root):
         if key in expected:
             groups.setdefault(_location(root, key), []).append(key)

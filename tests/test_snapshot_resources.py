@@ -5,18 +5,22 @@ from io import BytesIO, StringIO
 import json
 import os
 from pathlib import Path
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
+from urllib.parse import quote
 import warnings
 from zipfile import ZipFile
 
 from docx import Document
 from PIL import Image
 
-from typeast import DiagnosticError, hook, nodes, pandoc, toolkit
-from typeast.workspace import ParsedDocument, init_workspace, parse, publish, render, render_bytes
+from typeast import DiagnosticError, hook, nodes, pandoc, parser, toolkit
+from typeast.builtins import parse_markdown
+from typeast.workspace import ParsedDocument, init_workspace, inspect_pipeline, parse, publish, render, render_bytes
 from typeast.workspace import _resources
 from typeast.workspace.cli import main
 
@@ -29,6 +33,11 @@ def picture(color):
 
 def digest(data):
     return {'sha256': sha256(data).hexdigest(), 'bytes': len(data)}
+
+
+def path_id(path):
+    name = path.as_posix()
+    return sha256((name.lower() if os.name == 'nt' else name).encode('utf8')).hexdigest()
 
 
 class SnapshotResourceTests(unittest.TestCase):
@@ -52,6 +61,175 @@ class SnapshotResourceTests(unittest.TestCase):
         self.config.write_text('[tool.typeast]\nplugins = [{factory="demo::Plugin"}]\n', encoding='utf8')
         plugin = SimpleNamespace(install=lambda engine: engine.register(*hooks))
         return patch('typeast.workspace.pipeline.load_callable', return_value=lambda *_: plugin)
+
+    def test_parse_callbacks_share_one_file_set_with_source_relative_bases(self):
+        self.entry.write_text('---\nparser: delegate\nbuild: {pre-parse: [first], post-parse: [last]}\n---\n',
+                              encoding='utf8')
+        self.part.write_text('---\nparser: leaf\n---\nBody', encoding='utf8')
+        files = [self.entry.with_name('first.dat'), self.entry.with_name('parent.csv'),
+                 self.part.with_name('#child%20.csv'), self.part.with_name('last.json')]
+        for path in files:
+            path.write_bytes(b'private input')
+
+        @hook.pre_parse('first')
+        def first(ctx):
+            ctx.resources.add('first.dat')
+            return ctx.template
+
+        @parser('delegate')
+        def delegate(ctx):
+            ctx.resources.add(Path('parent.csv'))
+            return ctx.parse(ctx.load_template('chapters/test.md'))
+
+        @parser('leaf')
+        def leaf(ctx):
+            ctx.resources.add('#child%20.csv')
+            return parse_markdown(ctx.template.body, ctx.template.path.parent)
+
+        @hook.post_parse('last')
+        def last(ctx):
+            ctx.resources.add('chapters/../first.dat')
+            ctx.resources.add('last.json', relative_to='chapters/test.md')
+
+        with self.plugin(first, delegate, leaf, last):
+            with patch.object(_resources, '_fingerprint', wraps=_resources._fingerprint) as read:
+                raw = parse(self.entry).to_json()
+                self.assertEqual(self.restore(raw).to_json(), raw)
+                self.assertEqual([call.args[0] for call in read.call_args_list], files)
+            self.entry.write_text('Unrelated document', encoding='utf8')
+            self.assertEqual(json.loads(parse(self.entry).to_json())['typeast']['dependencies'], [])
+        snapshot = json.loads(raw)
+        expected = {p.relative_to(self.root).as_posix(): digest(p.read_bytes()) for p in files}
+        self.assertEqual(snapshot['typeast']['dependencies'], list(expected))
+        self.assertEqual(snapshot['typeast']['resources'], expected)
+        self.assertNotIn('private input', raw)
+        self.assertNotIn('parent.csv', json.dumps(snapshot['pandoc']))
+
+    def test_explicit_dependency_survives_ast_removal_and_checks_before_pre_render(self):
+        self.entry.write_text('---\nbuild: {post-parse: [declare], pre-render: [read]}\n---\n'
+                              '[Part](chapters/test.md){.compose}', encoding='utf8')
+        original = self.image.read_bytes()
+        calls = []
+
+        @hook.post_parse('declare')
+        def declare(ctx):
+            part, = ctx.sources
+            calls.append(part.source_path)
+            ctx.resources.add('test image.png', relative_to=part.source_path)
+
+        @hook.pre_render('read')
+        def read(ctx):
+            self.assertFalse(hasattr(ctx, 'resources'))
+            ctx.ast['blocks'] = parse_markdown('Rendered', ctx.resource_base)['blocks']
+
+        with self.plugin(declare, read):
+            with patch.object(_resources, '_fingerprint', wraps=_resources._fingerprint) as fingerprint:
+                doc = parse(self.entry)
+                doc['blocks'] = []
+                raw = doc.to_json()
+                fingerprint.assert_called_once_with(self.image)
+            self.image.write_bytes(b'changed')
+            for target in (doc, self.restore(raw)):
+                progress = Mock()
+                data = render_bytes(target, progress=progress)
+                event, = [c.args[0] for c in progress.on_progress_event.call_args_list if c.args[0].kind == 'warning']
+                self.assertEqual((event.path, event.diagnostic['code']), (self.image, 'resource_changed'))
+                self.assertEqual(event.diagnostic['expected_sha256'], digest(original)['sha256'])
+                self.assertEqual(event.diagnostic['actual_sha256'], digest(b'changed')['sha256'])
+                self.assertEqual(Document(BytesIO(data)).paragraphs[0].text, 'Rendered')
+                self.assertEqual(target.to_json(), raw)
+            self.image.unlink()
+            with self.assertWarnsRegex(UserWarning, 'resource_missing'):
+                render_bytes(self.restore(raw))
+            self.assertEqual(calls, [self.part])
+
+    def test_declarations_are_lazy_for_standard_json_and_ordinary_builds(self):
+        self.entry.write_text('---\nbuild: {post-parse: [declare]}\n---\nBody', encoding='utf8')
+        extra = self.entry.with_name('optional.dat')
+        output = self.root / 'ast.json'
+
+        @hook.post_parse('declare')
+        def declare(ctx):
+            ctx.resources.add(extra.name)
+
+        with self.plugin(declare):
+            with patch.object(_resources, '_fingerprint', side_effect=AssertionError('unexpected read')):
+                with redirect_stdout(StringIO()):
+                    main(['parse', str(self.entry), '-o', str(output), '--json'])
+                inspect_pipeline(self.entry)
+                inspect_pipeline(self.entry, final=True)
+                render_bytes(self.entry)
+                publish(self.entry)
+            with self.assertWarnsRegex(UserWarning, 'resource_missing'):
+                doc = parse(self.entry)
+            extra.write_bytes(b'now present')
+            snapshot = json.loads(doc.to_json())
+            self.assertEqual(snapshot['typeast']['resources'], {'manuscript/optional.dat': digest(extra.read_bytes())})
+            self.assertEqual(snapshot['pandoc'], json.loads(output.read_bytes()))
+
+    def test_moved_declarations_rebind_only_relative_files_in_a_fresh_process(self):
+        self.entry.write_text('---\nbuild: {post-parse: [declare]}\n---\nBody', encoding='utf8')
+        data = self.entry.with_name('extra #1.dat')
+        data.write_bytes(b'original')
+
+        @hook.post_parse('declare')
+        def declare(ctx):
+            ctx.resources.add(data.name)
+            ctx.resources.add(data.as_uri())
+
+        with self.plugin(declare), patch.object(_resources, '_fingerprint', wraps=_resources._fingerprint) as read:
+            snapshot = json.loads(parse(self.entry).to_json())
+            read.assert_called_once_with(data)
+        self.assertEqual(snapshot['typeast']['absolute_resources'], {path_id(data): digest(data.read_bytes())})
+        self.assertEqual(snapshot['typeast']['dependencies'], ['manuscript/extra #1.dat', data.as_posix()])
+        moved = init_workspace('.', output_dir=self.root / 'other', no_input=True)
+        other = moved / data.relative_to(self.root)
+        other.write_bytes(b'new')
+        (moved / 'manuscript/main.md').unlink()
+        code = """
+from unittest.mock import Mock
+import json, sys
+from typeast.workspace import ParsedDocument, render_bytes
+tree = ParsedDocument.from_json(sys.stdin.buffer.read())
+events = Mock()
+render_bytes(tree, progress=events)
+print(json.dumps([[c.args[0].path.as_posix(), c.args[0].diagnostic['code']]
+                  for c in events.on_progress_event.call_args_list if c.args[0].kind == 'warning']))
+"""
+        result = subprocess.run([sys.executable, '-I', '-B', '-c', code], input=json.dumps(snapshot, sort_keys=True).encode(),
+                                cwd=moved, capture_output=True, timeout=45)
+        self.assertEqual(result.returncode, 0, result.stderr.decode(errors='replace'))
+        self.assertEqual(json.loads(result.stdout), [[other.as_posix(), 'resource_changed']])
+
+    def test_invalid_declarations_report_the_parse_callback_without_opening_targets(self):
+        self.entry.write_text('---\nbuild: {post-parse: [declare]}\n---\nBody', encoding='utf8')
+
+        @hook.post_parse('declare')
+        def declare(ctx):
+            ctx.resources.add(target, relative_to=owner)
+
+        with self.plugin(declare), patch.object(_resources, '_fingerprint', side_effect=AssertionError('unexpected read')):
+            for target, owner in [(None, None), ('', None), ('\0', None), ('https://example.invalid', None),
+                                  ('data:text/plain,hello', None), ('file://server/file', None),
+                                  (r'\/server/share/x', None), ('file:/%5Cshare/file', None),
+                                  ('file:Z%3Asecret', None), ('../v2.0:rows.txt', None),
+                                  ('data.csv', 'https://example.invalid/source.md'), ('a', 2)]:
+                with self.subTest(target=target, owner=owner), self.assertRaises(DiagnosticError) as caught:
+                    parse(self.entry)
+                error = caught.exception
+                self.assertEqual((error.code, error.stage, error.extension, error.field, error.path),
+                                 ('invalid_resource', 'post-parse', 'declare', 'resources', str(self.entry)))
+
+    def test_bad_declaration_records_are_rejected_without_file_io(self):
+        snapshot = json.loads(parse(self.entry).to_json())
+        with patch.object(_resources, '_fingerprint', side_effect=AssertionError('unexpected read')):
+            for invalid in [None, {}, [1], [''], ['data.csv', 'data.csv'], ['a/../b'], ['a\\b'], ['\0'],
+                            ['https://example.invalid'], ['file:///tmp/input.dat'], ['//server/file'],
+                            ['sub/name:rows.csv']]:
+                snapshot['typeast']['dependencies'] = invalid
+                with self.subTest(invalid=invalid), self.assertRaises(DiagnosticError) as caught:
+                    self.restore(json.dumps(snapshot))
+                self.assertTrue(caught.exception.field.startswith('typeast.dependencies'))
 
     def test_capture_uses_post_parse_targets_and_deduplicates_a_file_uri(self):
         self.entry.write_text('---\nbuild: {post-parse: [swap]}\n---\n![Old](unused.png)\n\n'
@@ -165,6 +343,29 @@ $\sqrt{x}$""", encoding='utf8')
                 warnings.simplefilter('always')
                 data = render_bytes(doc)
                 self.assertTrue(data.startswith(b'PK'))
+
+    def test_plugin_manages_temporary_files_and_missing_targets_are_not_rebound(self):
+        self.entry.write_text('---\nbuild: {post-parse: [attach]}\n---\n![Plot](plot.png)\n', encoding='utf8')
+        self.entry.with_name('plot.png').write_bytes(picture('red'))
+
+        @hook.post_parse('attach')
+        def attach(ctx):
+            next(nodes(ctx.ast, 'Image'))[2][0] = toolkit.image_target(generated)
+
+        with self.plugin(attach):
+            with TemporaryDirectory(dir=self.root) as folder:
+                generated = Path(folder) / 'plot.png'
+                generated.write_bytes(picture('blue'))
+                saved = parse(self.entry).to_json()
+                self.assertEqual(json.loads(saved)['typeast']['absolute_resources'],
+                                 {path_id(generated): digest(generated.read_bytes())})
+
+            restored = self.restore(saved)
+            with self.assertWarnsRegex(UserWarning, 'resource_missing'), self.assertRaises(DiagnosticError) as caught:
+                render_bytes(restored)
+            self.assertEqual(caught.exception.pandoc_event, 'CouldNotFetchResource')
+            self.assertFalse(generated.exists())
+            self.assertEqual(next(nodes(restored, 'Image'))[2][0], toolkit.image_target(generated))
 
     def test_reference_doc_is_tracked_and_an_unreadable_fingerprint_is_nonfatal(self):
         template = self.entry.parent / 'base #1.docx'
@@ -299,7 +500,7 @@ $\sqrt{x}$""", encoding='utf8')
         init_workspace('.', output_dir=moved, no_input=True)
         other = moved / self.image.relative_to(self.root)
         other.write_bytes(picture('orange'))
-        for target in (self.image.as_posix().replace(' ', '%20'), self.image.as_uri()):
+        for target in (quote(self.image.as_posix(), safe='/:'), self.image.as_uri()):
             with self.subTest(target=target):
                 original = picture('red')
                 self.image.write_bytes(original)
@@ -385,7 +586,9 @@ $\sqrt{x}$""", encoding='utf8')
                               f'---\n% Title ![Test]({self.image.as_uri()})\n\nSee [@ref].', encoding='utf8')
         raw = parse(self.entry).to_json()
         state = json.loads(raw)
-        self.assertEqual(len(state['typeast']['absolute_resources']), 5)
+        self.assertEqual(state['typeast']['absolute_resources'], {
+            path_id(p): digest(p.read_bytes()) for p in (self.image, ref, bib, style, abbr)
+        })
         self.assertEqual(next(nodes(state['pandoc']['meta']['title'], 'Image'))[2][0], self.image.as_uri())
         # Absolute paths live in the original references. The extra records contain no paths.
         self.assertNotIn(str(self.root), json.dumps(state['typeast']['absolute_resources']))
@@ -469,27 +672,105 @@ $\sqrt{x}$""", encoding='utf8')
         self.assertEqual(json.loads(doc.to_json())['typeast']['resources'],
                          {'manuscript/another.png': digest(added.read_bytes())})
 
-    def test_absolute_slots_follow_edited_targets_and_validate_without_reading(self):
+    def test_absolute_fingerprints_survive_json_key_sorting_in_nested_native_metadata(self):
+        other = self.entry.with_name('second.png')
+        other.write_bytes(picture('blue'))
+        self.entry.write_text('---\nparser: artwork\n---\nText', encoding='utf8')
+
+        def image(path):
+            return {'t': 'MetaInlines', 'c': [
+                {'t': 'Image', 'c': [['', [], []], [], [path.as_uri(), '']]},
+            ]}
+
+        @parser('artwork')
+        def artwork(ctx):
+            tree = parse_markdown(ctx.template.body, ctx.template.path.parent)
+            tree['meta']['gallery'] = {'t': 'MetaMap', 'c': {'z': image(self.image), 'a': image(other)}}
+            return tree
+
+        original = {p: p.read_bytes() for p in (self.image, other)}
+        with self.plugin(artwork):
+            saved = json.loads(parse(self.entry).to_json())
+            ordered = json.dumps(saved, sort_keys=True)
+            self.assertEqual(json.loads(ordered), saved)
+            with patch.object(_resources, '_fingerprint', side_effect=AssertionError('unexpected read')):
+                restored = self.restore(ordered)
+                self.assertEqual(json.loads(restored.to_json()), saved)
+            with warnings.catch_warnings():
+                warnings.simplefilter('error', UserWarning)
+                render_bytes(restored)
+
+            # Exchanging the bytes used to hide both changes when the keys were sorted.
+            self.image.write_bytes(original[other])
+            other.write_bytes(original[self.image])
+            progress = Mock()
+            render_bytes(self.restore(ordered), progress=progress)
+            events = [c.args[0] for c in progress.on_progress_event.call_args_list if c.args[0].kind == 'warning']
+            self.assertCountEqual([e.path for e in events], original)
+            for event in events:
+                detail = event.diagnostic
+                self.assertEqual(detail['code'], 'resource_changed')
+                self.assertEqual(detail['expected_sha256'], digest(original[event.path])['sha256'])
+                self.assertEqual(detail['actual_sha256'], digest(event.path.read_bytes())['sha256'])
+
+    def test_absolute_ids_follow_edited_targets_and_validate_without_reading(self):
         other = self.entry.with_name('second.png')
         other.write_bytes(picture('blue'))
         self.entry.write_text(f'![One]({self.image.as_uri()})\n\n![Two]({other.as_uri()})', encoding='utf8')
         doc = parse(self.entry)
         one, two = digest(self.image.read_bytes()), digest(other.read_bytes())
+        left, right = path_id(self.image), path_id(other)
+        expected = {left: one, right: two}
         doc['blocks'].reverse()
         other.write_bytes(picture('green'))
         with patch.object(_resources, '_fingerprint', side_effect=AssertionError('unexpected file read')):
             snap = json.loads(doc.to_json())
-            self.assertEqual(snap['typeast']['absolute_resources'], [two, one])
-            for bad in ([], {}, [one], [one, two, two], [dict(one, bytes=False), two], [one, '/entry']):
+            self.assertEqual(snap['typeast']['absolute_resources'], expected)
+            for bad in ([two, one], {}, {left: one}, {left: one, '0' * 64: two},
+                        {**expected, 'unknown': two}, {left: dict(one, bytes=False), right: two},
+                        {left: one, right: '/entry'}):
                 snap['typeast']['absolute_resources'] = bad
                 with self.subTest(bad=bad), self.assertRaises(DiagnosticError) as failure:
                     self.restore(json.dumps(snap))
                 self.assertEqual(failure.exception.code, 'invalid_parsed_document')
                 self.assertTrue(failure.exception.field.startswith('typeast.absolute_resources'))
         doc['blocks'].pop()
-        restored = self.restore(doc.to_json())
+        raw = doc.to_json()
+        self.assertEqual(json.loads(raw)['typeast']['absolute_resources'], {right: two})
         with self.assertWarnsRegex(UserWarning, 'resource_changed.*second.png'):
-            render_bytes(restored)
+            render_bytes(self.restore(raw))
+
+    def test_absolute_ids_distinguish_identical_files_and_coalesce_path_aliases(self):
+        other = self.entry.with_name('副本.png')
+        other.write_bytes(self.image.read_bytes())
+        uri = self.image.as_uri()
+        alias = toolkit.image_target(self.image)
+        if os.name == 'nt':
+            alias = alias.swapcase()
+        self.entry.write_text(f'![A]({uri})\n\n![B]({other.as_uri()})\n\n![A]({alias}?v=2#test)', encoding='utf8')
+        raw = parse(self.entry).to_json()
+        record = digest(self.image.read_bytes())
+        ids = {path_id(self.image): record, path_id(other): record}
+        self.assertEqual(json.loads(raw)['typeast']['absolute_resources'], ids)
+        doc = self.restore(raw)
+        doc['blocks'].reverse()
+        self.assertEqual(json.loads(doc.to_json())['typeast']['absolute_resources'], ids)
+        other.write_bytes(picture('yellow'))
+        with self.assertWarnsRegex(UserWarning, 'resource_changed.*副本') as caught:
+            render_bytes(doc)
+        self.assertEqual(len(caught.warnings), 1)
+
+    def test_missing_absolute_target_gets_the_same_id_when_it_becomes_readable(self):
+        doc = parse(self.entry)
+        later = self.entry.with_name('later.png')
+        next(nodes(doc['blocks'], 'Image'))[2][0] = later.as_uri()
+        with self.assertWarnsRegex(UserWarning, 'resource_missing'):
+            raw = doc.to_json()
+        self.assertEqual(json.loads(raw)['typeast']['absolute_resources'], {path_id(later): None})
+        restored = self.restore(raw)
+        later.write_bytes(picture('navy'))
+        self.assertEqual(json.loads(restored.to_json())['typeast']['absolute_resources'],
+                         {path_id(later): digest(later.read_bytes())})
 
     def test_bad_records_are_rejected_and_unreferenced_paths_are_never_opened(self):
         snap = json.loads(parse(self.entry).to_json())

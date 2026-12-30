@@ -20,6 +20,7 @@
 10. 改动是否符合[公开 API 与依赖方向](docs/zh-CN/guide/what-is-typeast.md#public-api)的四条原则？核对公开入口、核心依赖、默认配置的选择位置，以及是否引入了重复的导入路径。
 11. 改动是否遵循[单一构建生命周期](docs/zh-CN/guide/what-is-typeast.md#single-build-lifecycle)？`parse`、`render` 和 `publish` 是否只执行一次共同经过的阶段，并在各自的终止阶段结束？
 12. 新进程能否从阶段结果中取得[下一阶段所需的全部数据](docs/zh-CN/guide/what-is-typeast.md#phase-data)？对照正常构建与 `ParsedDocument.from_json(document.to_json())` 恢复后的渲染结果，检查局部参数、资源和版式。
+13. 插件创建的[临时资源](docs/zh-CN/guide/what-is-typeast.md#temporary-resources)能否保留到最后一次读取并在之后清理？从快照恢复时，插件能否重新生成所需文件？
 
 ## 使用 uv 本地开发
 

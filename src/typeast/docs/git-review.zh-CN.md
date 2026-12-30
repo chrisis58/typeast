@@ -66,7 +66,11 @@ typeast inspect pipeline layout.md --input git:HEAD~1 --final --json
 
 失败时查看 `diagnostics[].input`。Git 输入的 `input.provider` 为 `git`，`input.identity` 是完整提交哈希。若未能打开该输入，`input.selector` 会记录请求的版本。HEAD 移动后，可用已解析的完整哈希复现问题。`chapters/body.md` 等路径相对于该版本的工作区根目录。上面两条命令将这个版本作为目标单独检查，不执行审阅 Hook。
 
-`parse --json` 成功时也返回已解析的 `input.identity` 和该版本的 `resource_base`。标准 Pandoc JSON 只含资源引用。完整快照在 Git 临时目录关闭前计算本地资源指纹，恢复后在原提交中核对。编辑 AST 后，`doc.to_json()` 从已锁定的提交读取新增的相对引用。输入版本不一致时，保存会报告 `input_mismatch`。绝对路径仍指向原文件。
+`parse --json` 成功时也返回已解析的 `input.identity` 和该版本的 `resource_base`。标准 Pandoc JSON 只含资源引用。完整快照在 Git 临时目录关闭前计算本地资源指纹，恢复后在原提交中核对。编辑 AST 后，`doc.to_json()` 从已锁定的提交读取新增的相对引用。输入版本不一致时，保存会报告 `input_mismatch`。外部绝对路径仍指向原文件。
+
+插件可在 PARSE 阶段用 `ctx.resources.add("values.csv")` 声明额外的本地文件。对 Git 临时检出目录中的文件，即使传入绝对路径，`typeast.dependencies` 也会保存提交内的相对路径，保证恢复时读取同一版本。
+
+Git 的临时输入目录在本次读取结束后释放。`post-parse` Hook 可以用 `ctx.resource_base / "figures/plot.png"` 检查当前版本中的文件，在 AST 中保留 `figures/plot.png`。避免把临时目录的绝对地址写入快照或 `parse -o` 导出。临时文件由插件管理，可在 `pre-render` 重新生成，待 Writer 读取后再清理。
 
 审阅基线的结构化警告会出现在发布报告的 `warnings` 和进度事件中，`input.role` 为 `baseline`。查看警告自身的 `input.identity` 和 `path`，即使目标来自另一个提交也能定位到基线。Writer 转换失败时，`pandoc_event` 会在有对应 Pandoc 事件时提供事件名。即使使用 `--quiet`，CLI 也会逐条显示主错误和 `error.related` 中的关联诊断。每条基线错误都保留对应的提交和路径。
 

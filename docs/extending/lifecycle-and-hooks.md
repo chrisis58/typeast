@@ -33,7 +33,7 @@ def chapter_list(ctx: ParserContext) -> dict[str, object]:
     return assemble(ctx, paths)
 ```
 
-- Set `parser: chapter-list` in the entry. `ParserContext` provides `template`, `profile`, `log`, `report`, `load_template(source, relative_to=...)` and `parse(child, providers=...)`. Return a Pandoc JSON document.
+- Set `parser: chapter-list` in the entry. `ParserContext` provides `template`, `profile`, `resources`, `log`, `report`, `load_template(source, relative_to=...)` and `parse(child, providers=...)`. Return a Pandoc JSON document.
 - To give a chapter its own section, add [`.section`](/builtins/section) or call `ctx.section.mark()` in a Transform. The Writer creates breaks before [Layout](/builtins/layout) formats the complete sections.
 
 ### Parser metadata {#parser-metadata}
@@ -61,8 +61,8 @@ Decorators use underscores (`@hook.pre_parse`), while YAML `build` queues use hy
 
 | Decorator | YAML queue | Context & contract | Commands |
 | --- | --- | --- | --- |
-| `@hook.pre_parse(name)` | `build.pre-parse` | `PreParseContext` (`template`, `log`, `report`) → return same or new `Template` | `parse`, `inspect pipeline`, `render`, `publish` |
-| `@hook.post_parse(name)` | `build.post-parse` | `PostParseContext` (`ast`, `resource_base`, `sources`, `select`, `log`, `report`, `advance`) → edit AST in place | `parse`, `inspect pipeline`, `render`, `publish` |
+| `@hook.pre_parse(name)` | `build.pre-parse` | `PreParseContext` (`template`, `resources`, `log`, `report`) → return same or new `Template` | `parse`, `inspect pipeline`, `render`, `publish` |
+| `@hook.post_parse(name)` | `build.post-parse` | `PostParseContext` (`ast`, `resource_base`, `resources`, `sources`, `select`, `log`, `report`, `advance`) → edit AST in place | `parse`, `inspect pipeline`, `render`, `publish` |
 | `@hook.pre_render(name)` | `build.pre-render` | `PreRenderContext` (`ast`, `resource_base`, `sources`, `select`, `log`, `report`, `advance`) → prepare AST/resources in place | `inspect pipeline --final`, `render`, `publish` |
 | `@hook.post_render(name)` | `build.post-render` | `PostRenderContext` (`data`, `log`, `report`) → return DOCX `bytes` | `render`, `publish` |
 | `@hook.pre_publish(name, requires_word=False, layout=False, read_only=False)` | `build.pre-publish` | `PrePublishContext` → return DOCX `bytes`, edit `ctx.document`, or return Word layout callback | `publish` |
@@ -233,19 +233,63 @@ Pass a `LoadedSource` to [`engine.validate_parameters(source)`](../reference/pyt
 
 All builds run the same parameter checks after `post-parse`, once for the entry and once for each composed source occurrence. If `pre-render` changes a source path or its parameters, or adds or replaces an occurrence, Typeast checks the affected occurrences before Transform. Ordinary Divs do not trigger source checks.
 
-### Assets & Pandoc image targets
+### Assets & Pandoc image targets {#resource-paths}
+
+`toolkit.resource_path` takes the path of the **file** that declares an asset and resolves names from its parent. The `post-parse` and `pre-render` hooks work on the whole AST. Their `ctx.resource_base` is already the entry **directory**, so join the filename directly.
+
+| Where the asset is declared | How to locate it |
+| --- | --- |
+| Current template in `pre-parse` or a Parser | `toolkit.resource_path(ctx.template.path, "plot.png")` |
+| Entry directory in `post-parse` or `pre-render` | `ctx.resource_base / "figures/plot.png"` |
+| Matched node’s source in Transform, Write or Layout | `toolkit.resource_path(ctx.path, "plot.png")` |
+| Plugin assets | `toolkit.resource_path(__file__, "assets/logo.png")` |
+
+For example, register this hook and add `print-image` to `build.post-parse`. It looks for a print copy in the selected input and keeps the target relative in the AST. The same reference works when Git reopens the revision in another directory.
 
 ```python
-from typeast import toolkit
+from typeast import hook, nodes
 
-LOGO = toolkit.resource_path(__file__, "assets/logo.png")
-user_file = toolkit.resource_path(ctx.path, value)
-pandoc_image = {"t": "Image", "c": [["", [], []], [], [toolkit.image_target(LOGO), ""]]}
+
+@hook.post_parse("print-image")
+def print_image(ctx):
+    replacement = "figures/print.png"
+    if (ctx.resource_base / replacement).is_file():
+        for _, _, target in nodes(ctx.ast["blocks"], "Image"):
+            if target[0] == "figures/preview.png":
+                target[0] = replacement
 ```
 
-- Resolve packaged plugin assets against `__file__` and author files against `ctx.path`.
-- Before Transform, Typeast resolves local body images to encoded absolute paths. Queries, fragments, remote URLs and data URIs are preserved.
-- Use `toolkit.image_target(path)` for local images created by a rule.
+Before Transform, Typeast resolves relative body image targets to encoded absolute paths and keeps queries and fragments. Remote URLs and data URIs pass through unchanged. For a local image created by a rule, encode its absolute path with `toolkit.image_target(path)`.
+
+[Plugins manage temporary resources](../guide/what-is-typeast#temporary-resources). If a picture must be generated in `pre-render`, save the inputs needed to generate it and clean up after the Writer embeds it. Deleting the file when the hook returns leaves the Writer without a picture to read.
+
+## Declare local files used by a plugin {#snapshot-dependencies}
+
+Suppose a composed chapter `chapters/intro.md` sets `data_file: values.csv` for a chart drawn during RENDER. Register this hook and add it to the entry’s `build.post-parse` queue. The [parse snapshot](../reference/python-api#restore-parse) can then check `chapters/values.csv` when rendering resumes. Keep `data_file` in the chapter so the plugin can locate the file.
+
+```python
+from typeast import PostParseContext, hook
+
+
+@hook.post_parse("chapter-data")
+def chapter_data(ctx: PostParseContext) -> None:
+    for source in ctx.sources:
+        filename = source.params.get("data_file")
+        if filename is not None:
+            ctx.resources.add(filename, relative_to=source.source_path)
+```
+
+`ctx.resources.add(path, *, relative_to=None)` accepts a `str` or `Path`, including a local `file:` URI. Ordinary filenames keep literal `#` and `%` characters. Reserve colons for the `file:` scheme and Windows drives. A remote URL, network share or empty string raises `invalid_resource` with the extension and source location.
+
+| Call site | Base for a relative path |
+| --- | --- |
+| `pre-parse` or a Parser | The current template’s directory. A Parser invoked by `ctx.parse(child)` uses the child’s directory. |
+| `post-parse` | The entry directory, `ctx.resource_base`. |
+| Explicit `relative_to` | The parent of the declaring **file**. A relative filename uses the callback’s default directory. |
+
+Declaring a file performs no I/O. `typeast.workspace.parse()` fingerprints files after all `post-parse` hooks finish, reading each path once across declarations and AST references. Declarations live in `typeast.dependencies`, separate from the Pandoc AST. Ordinary builds, `inspect pipeline` and CLI `parse -o` skip fingerprinting.
+
+Relative paths follow the workspace on restore. Files inside a temporary Git checkout use paths relative to that revision’s root. Other explicit absolute paths keep pointing to the original files. A failed check issues a warning. The plugin still handles missing inputs. RENDER callbacks cannot add declarations.
 
 ## Extension metadata & packaged bilingual help
 

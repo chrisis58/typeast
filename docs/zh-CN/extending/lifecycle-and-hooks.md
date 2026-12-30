@@ -33,7 +33,7 @@ def chapter_list(ctx: ParserContext) -> dict[str, object]:
     return assemble(ctx, paths)
 ```
 
-- 入口可用 `parser: chapter-list` 选择解析器。`ParserContext` 提供 `template`、`profile`、`log`、`report`、`load_template(source, relative_to=...)` 和 `parse(child, providers=...)`。请返回 Pandoc JSON 文档。
+- 入口可用 `parser: chapter-list` 选择解析器。`ParserContext` 提供 `template`、`profile`、`resources`、`log`、`report`、`load_template(source, relative_to=...)` 和 `parse(child, providers=...)`。请返回 Pandoc JSON 文档。
 - 单独为章节分节时，使用 [`.section`](/zh-CN/builtins/section) 或在 Transform 中调用 `ctx.section.mark()`。Writer 完成分节后，再由 [Layout](/zh-CN/builtins/layout) 处理完整的节。
 
 ### 解析器元数据 {#parser-metadata}
@@ -61,8 +61,8 @@ Python 装饰器使用下划线（`@hook.pre_parse`），YAML `build` 队列使�
 
 | 装饰器 | YAML 队列 | 上下文与返回值契约 | 触发命令 |
 | --- | --- | --- | --- |
-| `@hook.pre_parse(name)` | `build.pre-parse` | `PreParseContext`（`template`、`log`、`report`）→ 返回当前或新 `Template` | `parse`、`inspect pipeline`、`render`、`publish` |
-| `@hook.post_parse(name)` | `build.post-parse` | `PostParseContext`（`ast`、`resource_base`、`sources`、`select`、`log`、`report`、`advance`）→ 就地修改 AST | `parse`、`inspect pipeline`、`render`、`publish` |
+| `@hook.pre_parse(name)` | `build.pre-parse` | `PreParseContext`（`template`、`resources`、`log`、`report`）→ 返回当前或新 `Template` | `parse`、`inspect pipeline`、`render`、`publish` |
+| `@hook.post_parse(name)` | `build.post-parse` | `PostParseContext`（`ast`、`resource_base`、`resources`、`sources`、`select`、`log`、`report`、`advance`）→ 就地修改 AST | `parse`、`inspect pipeline`、`render`、`publish` |
 | `@hook.pre_render(name)` | `build.pre-render` | `PreRenderContext`（`ast`、`resource_base`、`sources`、`select`、`log`、`report`、`advance`）→ 渲染前准备 AST 与资源 | `inspect pipeline --final`、`render`、`publish` |
 | `@hook.post_render(name)` | `build.post-render` | `PostRenderContext`（`data`、`log`、`report`）→ 返回 DOCX `bytes` | `render`、`publish` |
 | `@hook.pre_publish(name, requires_word=False, layout=False, read_only=False)` | `build.pre-publish` | `PrePublishContext` → 返回 DOCX `bytes`、就地编辑 `ctx.document` 或返回 Word 分页回调 | `publish` |
@@ -233,19 +233,63 @@ engine.register_parameter_check(validate_params)
 
 所有构建都在 `post-parse` 后执行相同的参数校验，入口和每次组合进来的来源各检查一次。若 `pre-render` 修改了来源路径或参数，或新增、替换了某个来源，Typeast 会在 Transform 前校验受影响的来源。普通 Div 不自动触发来源检查。
 
-### 包内素材与 Pandoc 图片目标
+### 包内素材与 Pandoc 图片目标 {#resource-paths}
+
+`toolkit.resource_path` 接受声明资源的**文件**路径，以该文件的父目录为起点。`post-parse` 和 `pre-render` 处理整棵 AST，`ctx.resource_base` 已经是入口**目录**，可以直接拼接路径。
+
+| 读取位置 | 用法 |
+| --- | --- |
+| `pre-parse` 或 Parser 中的当前模板 | `toolkit.resource_path(ctx.template.path, "plot.png")` |
+| `post-parse` 或 `pre-render` 中的入口目录 | `ctx.resource_base / "figures/plot.png"` |
+| Transform、Write 或 Layout 中匹配节点的源文件 | `toolkit.resource_path(ctx.path, "plot.png")` |
+| 插件自带素材 | `toolkit.resource_path(__file__, "assets/logo.png")` |
+
+例如，注册以下 Hook 并将 `print-image` 加入 `build.post-parse`。它在当前输入目录查找印刷版图片，写回 AST 的地址仍为相对路径。恢复 Git 历史输入时，同一引用可以在新检出的目录中解析。
 
 ```python
-from typeast import toolkit
+from typeast import hook, nodes
 
-LOGO = toolkit.resource_path(__file__, "assets/logo.png")
-user_file = toolkit.resource_path(ctx.path, value)
-pandoc_image = {"t": "Image", "c": [["", [], []], [], [toolkit.image_target(LOGO), ""]]}
+
+@hook.post_parse("print-image")
+def print_image(ctx):
+    replacement = "figures/print.png"
+    if (ctx.resource_base / replacement).is_file():
+        for _, _, target in nodes(ctx.ast["blocks"], "Image"):
+            if target[0] == "figures/preview.png":
+                target[0] = replacement
 ```
 
-- 插件自带素材基于 `__file__` 解析，作者文稿中的相对文件基于 `ctx.path` 解析。
-- 在 Transform 运行前，Typeast 将正文的本地图片路径解析为编码后的绝对路径，保留查询串、片段、远程 URL 和数据 URI。
-- 规则创建本地图片节点时，使用 `toolkit.image_target(path)` 编码路径。
+Transform 运行前，Typeast 将正文中的相对图片地址解析为编码后的绝对路径，保留查询串和片段。远程 URL 和 data URI 保持原样。规则新增本地图片时，用 `toolkit.image_target(path)` 编码绝对路径。
+
+[临时资源由插件管理](../guide/what-is-typeast#temporary-resources)。如果图片需要在 `pre-render` 生成，保留生成参数，待 Writer 完成嵌入后再清理文件。若在 Hook 返回时就删除文件，Writer 将无法读取它。
+
+## 声明插件依赖的本地文件 {#snapshot-dependencies}
+
+假设组合子稿 `chapters/intro.md` 通过 `data_file: values.csv` 指定绘图数据，插件到 RENDER 才读取它。注册以下 Hook 并加入入口的 `build.post-parse`，就能让[解析快照](../reference/python-api#restore-parse)在恢复渲染时核对 `chapters/values.csv`。子稿中仍需保留 `data_file`，供插件定位文件。
+
+```python
+from typeast import PostParseContext, hook
+
+
+@hook.post_parse("chapter-data")
+def chapter_data(ctx: PostParseContext) -> None:
+    for source in ctx.sources:
+        filename = source.params.get("data_file")
+        if filename is not None:
+            ctx.resources.add(filename, relative_to=source.source_path)
+```
+
+`ctx.resources.add(path, *, relative_to=None)` 接受 `str` 或 `Path`，也支持本地 `file:` URI。普通文件名中的 `#` 和 `%` 按字面处理。冒号仅用于 `file:` 协议和 Windows 盘符。远程地址、网络共享和空字符串会触发 `invalid_resource`，诊断会标明扩展和来源。
+
+| 调用位置 | 相对路径的起点 |
+| --- | --- |
+| `pre-parse` 和 Parser | 当前模板的目录。`ctx.parse(child)` 中的 Parser 从子模板目录开始。 |
+| `post-parse` | 入口目录 `ctx.resource_base`。 |
+| 显式传入 `relative_to` | 声明资源的**文件**所在目录。相对的文件名以该回调的默认目录为准。 |
+
+声明时不读取文件。`typeast.workspace.parse()` 在所有 `post-parse` 回调结束后统一计算指纹。重复路径和 AST 中指向同一文件的引用只需读取一次。声明保存在 `typeast.dependencies`，不会写进 Pandoc AST。普通构建、`inspect pipeline` 和 CLI `parse -o` 跳过指纹计算。
+
+在新工作区恢复时，相对路径随工作区迁移。Git 临时检出目录中的文件按提交内的相对路径保存。其他显式绝对路径仍指向原文件。核对失败会产生警告，后续插件仍须自行处理不可用的文件。RENDER 阶段无法再追加声明。
 
 ## 扩展元数据与双语包内文档
 

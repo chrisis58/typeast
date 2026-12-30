@@ -1,6 +1,7 @@
 """Exercise the bilingual site examples against the installed distribution."""
 import ast
 from importlib.resources import files
+from io import BytesIO
 import json
 from pathlib import Path
 import re
@@ -14,10 +15,11 @@ from zipfile import ZipFile
 from docx import Document
 from docx.enum.section import WD_SECTION
 from lxml import etree as ET
+from PIL import Image
 
-from typeast import DiagnosticError
+from typeast import DiagnosticError, nodes, read_source
 from typeast.builtins.git_input import git
-from typeast.workspace import init_workspace, inspect_pipeline, publish
+from typeast.workspace import ParsedDocument, init_workspace, inspect_pipeline, parse, publish, render_bytes
 
 
 DOCS = Path(__file__).resolve().parents[1] / 'docs'
@@ -345,6 +347,76 @@ assert Document(BytesIO(data)).paragraphs[0].text == 'Example'
                 self.assertEqual(len(inline.sections), 1)
                 self.assertEqual(len(inline.paragraphs), 3)
                 self.assertEqual(inline.paragraphs[1].text, 'Content')
+
+    def test_chapter_data_hook_and_closest_example_in_both_languages(self):
+        for lang in ('', 'zh-CN'):
+            with self.subTest(lang=lang), TemporaryDirectory() as temp:
+                root = init_workspace('.', output_dir=temp, lang=lang or 'en')
+                guide = (DOCS / lang / 'extending/lifecycle-and-hooks.md').read_text(encoding='utf8')
+                hook, = snippets(guide.split('{#snapshot-dependencies}')[1].split('\n## ')[0], 'python')
+                plugin = root / 'src/chart_data'
+                plugin.mkdir(parents=True)
+                (plugin / '__init__.py').write_text(
+                    hook + '\nclass Plugin:\n'
+                    '    def __init__(self, root, options): pass\n'
+                    '    def install(self, engine): engine.register(chapter_data)\n', encoding='utf8')
+                config = root / 'pyproject.toml'
+                with config.open('a', encoding='utf8') as project:
+                    project.write('\n[[tool.typeast.plugins]]\nfactory = "chart_data::Plugin"\npath = "src"\n')
+                entry = root / 'manuscript/main.md'
+                entry.write_text('---\nbuild: {post-parse: [chapter-data]}\n---\n[Intro](chapters/intro.md){.compose}',
+                                 encoding='utf8')
+                part = entry.parent / 'chapters/intro.md'
+                part.write_text('---\nclasses: [chapter]\ndata_file: values.csv\n---\n[Table](table.html)', encoding='utf8')
+                data = part.with_name('values.csv')
+                data.write_bytes(b'1,2')
+                raw = parse(entry).to_json()
+                self.assertEqual(json.loads(raw)['typeast']['dependencies'], ['manuscript/chapters/values.csv'])
+                doc = ParsedDocument.from_json(raw, config=config)
+                link, = read_source(entry, doc).select('Link')
+                chapter = link.closest('Div.chapter')
+                self.assertEqual((chapter.path, chapter.meta['data_file']), (part.resolve(), data.name))
+                data.write_bytes(b'3,4')
+                with self.assertWarnsRegex(UserWarning, 'resource_changed'):
+                    render_bytes(doc)
+
+    def test_post_parse_image_example_keeps_the_selected_revision_portable(self):
+        for lang in ('', 'zh-CN'):
+            with self.subTest(lang=lang), TemporaryDirectory() as temp:
+                root = init_workspace('.', output_dir=temp, lang=lang or 'en')
+                guide = (DOCS / lang / 'extending/lifecycle-and-hooks.md').read_text(encoding='utf8')
+                example, = snippets(guide.split('{#resource-paths}')[1].split('\n## ')[0], 'python')
+                plugin = root / 'src/print_assets'
+                plugin.mkdir(parents=True)
+                (plugin / '__init__.py').write_text(
+                    example + '\nclass Plugin:\n'
+                    '    def __init__(self, root, options): pass\n'
+                    '    def install(self, engine): engine.register(print_image)\n', encoding='utf8')
+                config = root / 'pyproject.toml'
+                with config.open('a', encoding='utf8') as project:
+                    project.write('\n[[tool.typeast.plugins]]\nfactory = "print_assets::Plugin"\npath = "src"\n')
+                entry = root / 'manuscript/main.md'
+                entry.write_text('---\nbuild: {post-parse: [print-image]}\n---\n![Plot](figures/preview.png)\n',
+                                 encoding='utf8')
+                figures = entry.parent / 'figures'
+                figures.mkdir(exist_ok=True)
+                Image.new('RGB', (8, 8), 'red').save(figures / 'preview.png')
+                Image.new('RGB', (8, 8), 'blue').save(figures / 'print.png')
+                original = (figures / 'print.png').read_bytes()
+                git(root, 'init', '-q')
+                git(root, 'add', 'pyproject.toml', 'src', 'manuscript')
+                git(root, '-c', 'user.name=Guide Test', '-c', 'user.email=guide@example.invalid',
+                    '-c', 'commit.gpgSign=false', 'commit', '-qm', 'Print edition')
+                (figures / 'print.png').unlink()
+
+                self.assertEqual(next(nodes(parse(entry), 'Image'))[2][0], 'figures/preview.png')
+                saved = parse(entry, input='git:HEAD').to_json()
+                self.assertEqual(json.loads(saved)['typeast']['absolute_resources'], {})
+                restored = ParsedDocument.from_json(saved, config=config)
+                self.assertEqual(next(nodes(restored, 'Image'))[2][0], 'figures/print.png')
+                with ZipFile(BytesIO(render_bytes(restored))) as docx:
+                    media = [docx.read(name) for name in docx.namelist() if name.startswith('word/media/')]
+                    self.assertIn(original, media)
 
     def test_git_review_examples_and_baseline_diagnostic(self):
         for lang, help_file in [('', 'git-review.md'), ('zh-CN', 'git-review.zh-CN.md')]:

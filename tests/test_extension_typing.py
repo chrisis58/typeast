@@ -62,7 +62,8 @@ class ExtensionTypingTests(unittest.TestCase):
 from pathlib import Path
 from docx.table import Table
 from typeast import (
-    CliOption, LayoutContext, LayoutTarget, ParserContext, PostRenderContext, PreRenderContext,
+    CliOption, LayoutContext, LayoutTarget, ParserContext, PostParseContext, PostRenderContext,
+    PreParseContext, PreRenderContext, Template,
     RenderEngine, RenderPipeline, SourceMatch, StyleSet, StyleSpec, TransformContext, WriteContext,
     hook, nodes, pandoc, parser, renderer, toolkit,
 )
@@ -118,13 +119,29 @@ def apply(ctx: LayoutContext) -> None:
     ctx.report["label"] = ctx.exports.get("label")
 
 
+@hook.pre_parse("before")
+def before(ctx: PreParseContext) -> Template:
+    ctx.resources.add("data.csv")
+    return ctx.template
+
+
 @parser("one")
 def parse_one(ctx: ParserContext) -> dict[str, object]:
+    ctx.resources.add(Path("data.csv"), relative_to=ctx.template.path)
+    ctx.resources.add(1)  # type: ignore[arg-type]
     return ctx.parse(ctx.load_template("part.md"))
+
+
+@hook.post_parse("after")
+def after(ctx: PostParseContext) -> None:
+    for source in ctx.sources:
+        ctx.resources.add("data.csv", relative_to=source.source_path)
+    ctx.resources.add("data.csv", relative_to=42)  # type: ignore[arg-type]
 
 
 @hook.pre_render("images")
 def images(ctx: PreRenderContext) -> None:
+    ctx.resources.add("late.csv")  # type: ignore[attr-defined]
     ctx.advance("Images", 0, len(ctx.select("Image")), path=Path("part.md"))
 
 
@@ -154,6 +171,10 @@ def check(ctx: TransformContext, hit: SourceMatch) -> None:
     RenderPipeline(composable_markdown)
     rules.close_chapter(ctx)
     hit.meta_for("transform", "open_chapter")
+    ancestor: SourceMatch | None = hit.closest("Div.chapter")
+    if ancestor is not None:
+        ancestor.meta_for("transform", "open_chapter")
+    hit.closest(1)  # type: ignore[arg-type]
     renderer.transform("Div", when="exit")  # type: ignore[arg-type]
     renderer.writer("Table")  # type: ignore[attr-defined]
     hook.transform("Div")  # type: ignore[attr-defined]

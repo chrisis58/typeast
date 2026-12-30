@@ -26,20 +26,23 @@ from .options import bind_options
 from .parameters import namespaces, view
 from .providers import Scope, provided
 from .styles import ResolvedStyles, StyleRegistry, StyleSet, StyleSpec, explicit_style_keys
-from .resources import image_target, relative_image
+from .resources import ResourceDeclarations, image_target, relative_image
 from .validation import validate_document
 
 
 @dataclass
-class PreParseContext(Execution):
-    """One source transformation, before parser dispatch."""
+class _SourceContext(Execution):
     template: Template
+    resources: ResourceDeclarations = field(kw_only=True, repr=False, compare=False)
+
+
+class PreParseContext(_SourceContext):
+    """One source transformation, before parser dispatch."""
 
 
 @dataclass
-class ParserContext(Execution):
+class ParserContext(_SourceContext):
     """One parser invocation. Child sources inherit the entry profile and lexical providers."""
-    template: Template
     profile: str | None
     _load: Callable = field(repr=False)
     _parse: Callable = field(repr=False)
@@ -76,8 +79,10 @@ class _AstContext(Execution):
         emit_progress(self._progress, 'work', name, current=current, total=total, path=path)
 
 
+@dataclass(kw_only=True)
 class PostParseContext(_AstContext):
     """Parsed document available to post-parse hooks before validation and rendering."""
+    resources: ResourceDeclarations = field(repr=False, compare=False)
 
 
 class PreRenderContext(_AstContext):
@@ -137,6 +142,7 @@ class RenderPipeline:
     """Parse one document, resolve selectors and execute rules with build-local state."""
 
     _tree_type = ParsedTree
+    _resource_dependencies: dict[tuple[Path, Path], None]
 
     def __init__(self, *handlers: Callable[..., Any] | StyleSet, progress: Callable[[str], object] | None = None,
                  default_parser: str | None = None, parameter_loader: ParameterLoader | None = None) -> None:
@@ -186,6 +192,7 @@ class RenderPipeline:
         self.scopes = self.layout_plan = None
         self.parts = []
         self._reference_dirs = {}
+        self._resource_dependencies = {}
         self.effective_profile = None
         self._entry_build = {}
         self._rule_overrides = set()
@@ -569,7 +576,9 @@ class RenderPipeline:
             for name, prepare in steps:
                 with extension_boundary('pre-parse', name, template.path), self.trace.run('pre-parse', name) as run:
                     meta = self._hook_meta(name, template.params, template.path)
-                    result = prepare(PreParseContext(template, meta=meta, log=run.log, report=run.report))
+                    resources = ResourceDeclarations(template.path, self._resource_dependencies)
+                    result = prepare(PreParseContext(template, resources=resources, meta=meta,
+                                                     log=run.log, report=run.report))
                     if not isinstance(result, Template):
                         raise DiagnosticError('invalid_source_result', f'{name}: pre-parse must return a Template',
                                               field='build.pre-parse', path=template.path)
@@ -603,6 +612,7 @@ class RenderPipeline:
 
             ctx = ParserContext(template, self.effective_profile, self._load_input, parse_child,
                                 self._reference_dirs, _source_path=None if parents else self._source,
+                                resources=ResourceDeclarations(path, self._resource_dependencies),
                                 meta=meta, log=run.log, report=run.report)
             structural = {'parser': name, 'path': template.path}
             tree = self.parsers[name](ctx)
@@ -624,14 +634,18 @@ class RenderPipeline:
 
         return [(step.name, step.callback) for step in self._bind_hooks(stage, queue)]
 
-    def _apply_ast_steps(self, stage, steps, parsed):
+    def _apply_ast_steps(self, stage, steps, parsed: tuple[ParsedTree, Scopes]):
         tree, plan = parsed
-        context_type = {'post-parse': PostParseContext, 'pre-render': PreRenderContext}[stage]
         for name, prepare in steps:
             with extension_boundary(stage, name, tree.path), self.trace.run(stage, name) as run:
                 meta = self._hook_meta(name, tree['meta'], tree.path)
-                ctx = context_type(tree, tree.path.parent, tuple(plan.sources), meta=meta, log=run.log, report=run.report,
-                                   _progress=self._progress)
+                options = dict(meta=meta, log=run.log, report=run.report, _progress=self._progress)
+                ctx: _AstContext
+                if stage == 'post-parse':
+                    ctx = PostParseContext(tree, tree.path.parent, tuple(plan.sources), **options,
+                                           resources=ResourceDeclarations(tree.path, self._resource_dependencies))
+                else:
+                    ctx = PreRenderContext(tree, tree.path.parent, tuple(plan.sources), **options)
                 if prepare(ctx) is not None or ctx.ast is not tree:
                     raise DiagnosticError('invalid_ast', 'AST hooks must edit ctx.ast in place and return None',
                                           field='ast', hint='Edit ctx.ast["blocks"] or ctx.ast["meta"] directly.')

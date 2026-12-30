@@ -4,7 +4,7 @@
 
 1. **构建报告使用格式版本 1**。`typeast publish` 在成品 DOCX 旁写出 `.build.json`。
 2. **CLI 查询使用格式版本 2**。`init --json`、`parse --json` 和全部 `inspect --json` 查询无论成功或失败，都向 stdout 写出一个对象。
-3. **[解析快照](./python-api#restore-parse)使用格式版本 3**。版本号位于 `typeast.schema_version`。恢复渲染时需要同时保留 `pandoc` 和 `typeast`。
+3. **[解析快照](./python-api#restore-parse)使用格式版本 4**。版本号位于 `typeast.schema_version`。恢复渲染时需要同时保留 `pandoc` 和 `typeast`。
 
 [`parse -o`](./cli#parse-output) 写出标准 Pandoc JSON。文件中的 `pandoc-api-version` 描述 Pandoc AST 格式，不含 Typeast 格式版本。
 

@@ -56,6 +56,12 @@ Every build follows one path—`INIT → LOAD → PARSE → RENDER → PUBLISH`�
 
 Later phases must be able to run in a fresh process from the phase result alone. Store cross-phase data in JSON-compatible AST nodes, metadata, or scoped parameters—never in plugin instance fields, globals, or closures (use `ctx.local` / `ctx.state` only within one `RENDER` run). Verify with [restoring a parsed document](../reference/python-api#restore-parse).
 
+### Plugins manage temporary resources {#temporary-resources}
+
+The plugin that creates a temporary file keeps it available through the last read and cleans it up afterward. If rendering may resume in a new process, keep a relative reference or the inputs needed to recreate the file in `post-parse`. A plugin can generate a picture in `pre-render` and keep it until the Writer has embedded it.
+
+A [parsed snapshot](../reference/python-api#restore-parse) records references and fingerprints. Typeast does not cache temporary files, extend their lifetime or redirect expired references. If a fingerprinted file is missing on resume, Typeast warns with `resource_missing`. The Writer may still fail if the plugin cannot supply a required file.
+
 ### Give fast feedback {#fast-feedback}
 
 Run [`typeast parse`](../reference/cli#parse) after editing a chapter to catch broken `.compose` links, invalid parameters, and parser errors before generating a DOCX. Keep `PARSE` hooks inexpensive.

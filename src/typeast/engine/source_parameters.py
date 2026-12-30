@@ -155,6 +155,15 @@ class SourceMatch:
     """A selected Pandoc node and the lexical fields visible at this occurrence."""
     node: dict
     _fields: Fields = field(repr=False)
+    _cursor: Cursor = field(repr=False)
+    _view: 'SourceView' = field(repr=False)
+
+    def closest(self, selector: str) -> 'SourceMatch | None':
+        """Match this occurrence or its nearest matching ancestor, with that node's fields."""
+        match = self._cursor.closest(selector)
+        if match is self._cursor:
+            return self
+        return self._view._match(match) if match is not None else None
 
     @property
     def path(self) -> Path:
@@ -208,14 +217,14 @@ class SourceView:
 
     def select(self, selector: str) -> list[SourceMatch]:
         """Select in document order, including the document itself for :root."""
-        result = []
-        for match in Cursor(self.tree).matching(selector, include_self=True):
-            owner = match
-            # A match can itself be a declaration. The document always owns a scope.
-            while (fields := self._scopes.get(id(owner.node))) is None:
-                owner = cast(Cursor, owner.parent)
-            result.append(SourceMatch(match.node, fields))
-        return result
+        return [self._match(cursor) for cursor in Cursor(self.tree).matching(selector, include_self=True)]
+
+    def _match(self, cursor: Cursor) -> SourceMatch:
+        # A match can itself be a declaration. The document always owns a scope.
+        owner = cursor
+        while (fields := self._scopes.get(id(owner.node))) is None:
+            owner = cast(Cursor, owner.parent)
+        return SourceMatch(cursor.node, fields, cursor, self)
 
 
 def walk_parameters(items, inherited, profile, *, declare=None, bind=None, parent=None):

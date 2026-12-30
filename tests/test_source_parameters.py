@@ -83,6 +83,63 @@ See ![inside](icon.png).
             view.select('Div + Image')
         self.assertEqual((caught.exception.code, caught.exception.field), ('invalid_selector', 'selector'))
 
+    def test_closest_keeps_the_ancestor_occurrence_and_its_lexical_fields(self):
+        source = self.write('main.md', """---
+title: Book
+---
+::::: {.part #first}
+~~~typeast-params
+typeast: {context: {source: outer/main.md}}
+params: {transform: {note: {label: outer}}}
+provide: {theme: {ink: blue}}
+~~~
+
+:::: transparent
+
+::: {.part #second}
+~~~typeast-params
+typeast: {context: {source: sub/inner.md}}
+params: {transform: {note: {label: inner}}}
+provide: {theme: {ink: red}}
+~~~
+
+[Inside](example.txt)
+
+:::
+
+::::
+
+:::::
+
+[Outside](other.txt)
+""")
+        view = read_source(source)
+        inside, outside = view.select('Link')
+        outer, transparent, inner = view.select('Div')
+        with (patch.object(SourceView, 'select', side_effect=AssertionError('reselected the document')),
+              patch.object(RenderPipeline, '__init__', side_effect=AssertionError('created a pipeline'))):
+            self.assertIs(inside.closest('Link'), inside)
+            self.assertIs(inside.closest('Div.part, :root').node, inner.node)
+            self.assertIsNone(outside.closest('Div.part'))
+            nearest = inside.closest('Div.transparent > Div.part')
+            self.assertEqual(nearest.path, self.root / 'outer/sub/inner.md')
+            self.assertEqual(nearest.meta_for('transform', 'note').param('label'), 'inner')
+            owner = nearest.closest('.transparent')
+            self.assertIs(owner.node, transparent.node)
+            self.assertIs(owner.meta, outer.meta)
+            self.assertEqual(owner.path, self.root / 'outer/main.md')
+            self.assertEqual(owner.meta.inject('theme.ink', default=None), 'blue')
+            self.assertEqual(owner.meta_for('transform', 'note').param('label'), 'outer')
+            self.assertIs(owner.closest(':root > Div#first').node, outer.node)
+            root = owner.closest(':root')
+            self.assertIs(root.node, view.tree)
+            self.assertEqual((root.path, root.meta['title']), (source, 'Book'))
+            self.assertIs(root.closest('Document'), root)
+            self.assertIsNone(root.closest('Div'))
+            with self.assertRaises(DiagnosticError) as caught:
+                inside.closest('Div + Image')
+            self.assertEqual((caught.exception.code, caught.exception.field), ('invalid_selector', 'selector'))
+
     def test_reused_div_cannot_silently_replace_an_earlier_scope(self):
         template = Template(self.root / 'main.md', {}, '')
         tree = parse_markdown('::: {.box level="1"}\nText\n:::', self.root)
@@ -118,6 +175,11 @@ Text.[^item]
         self.assertEqual([(m.path, m.meta['label'], m.node['c'][2][0]) for m in matches],
                          [(self.root / 'part/content.md', 'example', target)
                           for target in ('cell.txt', 'note.txt')])
+        for hit, kind in zip(matches, ('Table', 'Note')):
+            owner = hit.closest('Table, Note')
+            self.assertEqual(owner.node['t'], kind)
+            self.assertIs(owner.closest('Div.region').node, view.tree['blocks'][0])
+            self.assertEqual(owner.path, hit.path)
 
     def test_select_reuses_the_body_and_scopes_without_a_build_or_consuming_fences(self):
         from typeast.builtins import parse_markdown as read_body

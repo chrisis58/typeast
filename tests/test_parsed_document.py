@@ -305,7 +305,8 @@ Body
             raw = original.to_json()
             envelope = json.loads(raw)
             state = envelope['typeast']
-            self.assertEqual(state['schema_version'], 3)
+            self.assertEqual(state['schema_version'], 4)
+            self.assertEqual(state['dependencies'], [])
             self.assertNotIn('build', state['parameters'])
             self.assertNotIn('build', envelope['pandoc']['meta'])
             self.assertNotIn('pre_render', state)
@@ -494,6 +495,8 @@ sys.stdout.buffer.write(render_bytes(tree))
             lambda x: x['typeast'].update(schema_version=999),
             lambda x: x['typeast'].update(schema_version=1),
             lambda x: x['typeast'].update(schema_version=2),
+            lambda x: x['typeast'].update(schema_version=3),
+            lambda x: x['typeast'].pop('dependencies'),
             lambda x: x['typeast'].pop('plan'),
             lambda x: x['typeast']['plan'].update(profile=[]),
             lambda x: x['typeast']['plan']['build'].update({'pre-render': 'step'}),

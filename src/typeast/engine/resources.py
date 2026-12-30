@@ -5,6 +5,8 @@ from pathlib import Path
 import sys
 from urllib.parse import quote, unquote, urlsplit
 
+from .diagnostics import DiagnosticError
+
 
 CITATION_FILES = ('bibliography', 'csl', 'citation-abbreviations')
 
@@ -47,6 +49,43 @@ def local_resource_path(target: object, *, image: bool = False) -> str | None:
         # Ordinary metadata filenames can contain literal '#' and '%'.
         value = target
     return None if value.startswith(('//', '\\\\')) else value
+
+
+def dependency_path(target: object) -> Path | None:
+    """Decode a declaration to a local filename that can round-trip in a snapshot."""
+    value = local_resource_path(str(target) if isinstance(target, Path) else target)
+    if not value or not value.strip() or '\0' in value:
+        return None
+    path = Path(value)
+    name = path.as_posix()
+    # Mixed separators and file URI escapes can reveal a share or a drive-relative
+    # path. A colon outside the drive can become a URI scheme after rebasing.
+    if (name.startswith('//') or '\\' in name or (path.drive and not path.root)
+            or ':' in name[len(path.drive):]):
+        return None
+    return path
+
+
+@dataclass(frozen=True, slots=True)
+class ResourceDeclarations:
+    """Local inputs explicitly declared during one PARSE run. No filesystem reads."""
+
+    _source: Path
+    _targets: dict[tuple[Path, Path], None]
+
+    def add(self, path: str | Path, *, relative_to: str | Path | None = None) -> None:
+        """Declare a file relative to the current source or another declaring file."""
+        source = self._source
+        if relative_to is not None:
+            source = source.parent / self._local(relative_to, 'relative_to')
+        self._targets[source.parent, self._local(path, 'path')] = None
+
+    def _local(self, target: str | Path, label: str) -> Path:
+        path = dependency_path(target)
+        if path is None:
+            raise DiagnosticError('invalid_resource', f'{label} must be a local file path or local file URI',
+                                  field='resources', path=self._source)
+        return path
 
 
 def relative_image(target: str) -> bool:

@@ -25,6 +25,7 @@ Run `typeast inspect pipeline {% if cookiecutter.starter == 'plugin' %}entry.md{
 - Ship `src/{{ cookiecutter.__module }}/presets/reading.yml` with the plugin. Test its `include` from the consumer workspace.
 - Keep runtime values in `params.<kind>.<name>`. Rule names must be unique within each stage across plugins. Check declared CLI flags with `typeast inspect renderer transform::reading-note`.
 - Read `src/AGENTS.md` before editing `src/{{ cookiecutter.__module }}/` or `tests/`. Register extensions in `__init__.py`.
+- Check entry-relative assets against `ctx.resource_base` in AST hooks. Keep temporary files available through the last read and clean them up in the plugin.
 - Run `uv run typeast inspect renderer transform::reading-note` and `uv run python -m unittest discover -s tests -v`. Use synthetic inputs.
 {% endif %}
 ## Environment and handoff
@@ -57,6 +58,7 @@ With uv, use `uv sync --locked` for a checked-in lockfile. With Poetry, run `poe
 - 随插件分发 `src/{{ cookiecutter.__module }}/presets/reading.yml`，在使用插件的工作区验证 `include` 引用。
 - 扩展参数放在 `params.<类别>.<名称>` 下。同一阶段的规则名在所有插件中必须唯一。通过 `typeast inspect renderer transform::reading-note` 核对声明的命令行选项。
 - 编辑 `src/{{ cookiecutter.__module }}/` 或 `tests/` 前阅读 `src/AGENTS.md`。在 `__init__.py` 注册扩展。
+- 在 AST Hook 中用 `ctx.resource_base` 检查相对入口目录的资源。插件负责让临时文件保留到最后一次读取，之后再清理。
 - 运行 `uv run typeast inspect renderer transform::reading-note` 和 `uv run python -m unittest discover -s tests -v`，测试使用虚构语料。
 {% endif %}
 ## 环境与交接

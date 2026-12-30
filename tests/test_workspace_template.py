@@ -67,7 +67,10 @@ class WorkspaceTemplateTests(unittest.TestCase):
                         self.assertIn("-o output/main.ast.json --json",
                                       (root / "manuscript/AGENTS.md").read_text("utf-8"))
                     if coding:
-                        self.assertIn("read_source(source, tree)", (root / "src/AGENTS.md").read_text("utf-8"))
+                        plugin_guide = (root / "src/AGENTS.md").read_text("utf-8")
+                        for example in ("read_source(source, tree)", "toolkit.resource_path(ctx.template.path, value)",
+                                        "ctx.resource_base / value", "toolkit.resource_path(ctx.path, value)"):
+                            self.assertIn(example, plugin_guide)
                     heading = "工作区协作约定" if lang == "zh-CN" else "workspace guidelines"
                     self.assertTrue((root / "AGENTS.md").read_text("utf-8").startswith(f"# sample {heading}"))
                     for name in ("README.md", "README.zh-CN.md", "AGENTS.md"):
@@ -103,6 +106,7 @@ class WorkspaceTemplateTests(unittest.TestCase):
                         for decorator in ("@renderer.transform", "@renderer.write", "@renderer.layout", "@hook.post_render"):
                             self.assertEqual(decorator in guide, coding)
                         self.assertEqual("toolkit.text" in guide, coding)
+                        self.assertEqual("ctx.resource_base" in guide, coding)
                         self.assertEqual("typeast.builtins" in guide, coding)
                         self.assertEqual("typeast.workspace" in guide, coding)
                         self.assertEqual("python -m unittest discover -s tests" in guide, coding)

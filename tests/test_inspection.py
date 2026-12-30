@@ -110,6 +110,12 @@ class InspectionTests(unittest.TestCase):
                                                      'doc.to_json()', '["pandoc"]', 'ParsedDocument.from_json(',
                                                      'render_bytes(restored)', 'typeast.plan', 'frozen_entry_config',
                                                      'typeast.resources', 'typeast.absolute_resources', '`file:`',
+                                                     'ctx.resources.add(', 'typeast.dependencies', 'invalid_resource',
+                                                     'SourceMatch.closest(selector)', 'hit.closest("Div.example")',
+                                                     'SHA-256', '`sha256`', '`null`',
+                                                     'toolkit.resource_path(ctx.template.path,',
+                                                     'ctx.resource_base / "figures/plot.png"',
+                                                     'toolkit.resource_path(ctx.path,',
                                                      'assets/plot%231.png?v=2#detail', 'assets/plot#1.png',
                                                      'resource_changed', 'resource_missing', 'error.related', '`--quiet`',
                                                      'bibliography', 'citation-abbreviations', 'plain+tex_math_dollars',
@@ -127,7 +133,8 @@ class InspectionTests(unittest.TestCase):
                 ('hooks', 'blank-compact', ('@hook.post_parse(',)),
                 ('hooks', 'git-review', ('from typeast.builtins import compare_docx', 'input.role',
                                          'input.identity', '`warnings`', 'pandoc_event', 'doc.to_json()',
-                                         'input_mismatch', 'error.related', '`--quiet`')),
+                                         'input_mismatch', 'ctx.resources.add(', 'typeast.dependencies',
+                                         'error.related', '`--quiet`')),
                 ('hooks', 'word-update', ('from typeast.workspace import AppliedWordLayout',)),
             ):
                 with self.subTest(lang=lang, name=name):
@@ -163,7 +170,8 @@ class InspectionTests(unittest.TestCase):
                 with self.subTest(lang=lang, kind=kind):
                     detail = inspect_extensions(kind, name=name, builtins=True, lang=lang)['detail']
                     for field in ('input.provider', 'input.identity', 'input.selector', 'input.role',
-                                  'baseline', '--input git:HEAD~1 --json'):
+                                  'baseline', '--input git:HEAD~1 --json', 'ctx.resource_base / "figures/plot.png"',
+                                  '`post-parse`', '`pre-render`'):
                         self.assertIn(field, detail['documentation'])
 
     def test_bundled_help_explains_final_matches_and_state_in_both_languages(self):

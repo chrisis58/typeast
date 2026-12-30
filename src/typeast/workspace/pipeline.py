@@ -25,7 +25,7 @@ from typeast.engine.execution import emit_progress
 from typeast.engine.options import OptionValues
 from typeast.engine.pandoc_io import pandoc_executable
 
-from ._resources import resource_fingerprints, resource_paths, verify_resources
+from ._resources import declared_resources, resource_fingerprints, resource_paths, verify_resources
 from ._versions import BUILD_REPORT_SCHEMA_VERSION, typeast_version
 from .document import ParsedDocument
 from .inputs import (
@@ -736,7 +736,10 @@ def _build_document(selected, project, *, stages, output, profile, overrides, sk
                 _write_ast(destination, tree)
                 emit_progress(progress, 'output', 'AST', path=destination)
             # Fingerprint the selected input before releasing a temporary provider.
-            resources = resource_fingerprints(resource_paths(tree, root), root, engine.trace) if capture_resources else {}
+            resources = {}
+            if capture_resources:
+                tree._dependencies = declared_resources(engine._resource_dependencies, selected)
+                resources = resource_fingerprints(resource_paths(tree, root), root, engine.trace)
             tree._capture(selected, scopes, resources)
             return tree
     else:

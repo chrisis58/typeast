@@ -4,7 +4,7 @@ Check the producer and the version field before reading JSON. Each format evolve
 
 1. **Build reports (schema 1)** are written beside the DOCX as `.build.json` by `typeast publish`.
 2. **CLI queries (schema 2)** write one object to stdout on success or failure. This applies to `init --json`, `parse --json` and all `inspect --json` queries.
-3. **[Parsed documents](./python-api#restore-parse) (schema 3)** store their version in `typeast.schema_version`. Keep `pandoc` and `typeast` together to resume rendering.
+3. **[Parsed documents](./python-api#restore-parse) (schema 4)** store their version in `typeast.schema_version`. Keep `pandoc` and `typeast` together to resume rendering.
 
 The file from [`parse -o`](./cli#parse-output) is standard Pandoc JSON. Its `pandoc-api-version` describes the Pandoc AST. It carries no Typeast schema version.
 

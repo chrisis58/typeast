@@ -20,6 +20,7 @@ Use the [project’s vision and design principles](docs/guide/what-is-typeast.md
 10. Does the change follow the [public API principles](docs/guide/what-is-typeast.md#public-api)? Check the documented import path, the core dependencies, who chooses the defaults and whether another entry point duplicates this one.
 11. Does the change preserve [one build lifecycle](docs/guide/what-is-typeast.md#single-build-lifecycle)? Do `parse`, `render` and `publish` run each shared phase once and stop at the requested boundary?
 12. Does a fresh process have [all the data the next phase needs](docs/guide/what-is-typeast.md#phase-data)? Compare a regular render with one from `ParsedDocument.from_json(document.to_json())`, including scoped options, assets and layout.
+13. Does the plugin keep its [temporary resources](docs/guide/what-is-typeast.md#temporary-resources) available through the last read and clean them up afterward? Can it recreate required files when rendering resumes?
 
 ## Local development with uv
 

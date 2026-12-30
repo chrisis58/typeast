@@ -436,6 +436,42 @@ class GitReviewTests(unittest.TestCase):
             'manuscripts/image.png': {'sha256': sha256(b'old').hexdigest(), 'bytes': 3}})
         self.assertNotIn('typeast-git-', out.getvalue())
 
+    def test_plugin_files_inside_git_input_survive_reopening_in_a_new_directory(self):
+        from hashlib import sha256
+        from typeast.workspace import ParsedDocument, parse, render_bytes
+
+        config = self.root / 'pyproject.toml'
+        with config.open('a', encoding='utf8') as stream:
+            stream.write('[[tool.typeast.plugins]]\nfactory = "data_files::Plugin"\npath = "src"\n')
+        self.write('src/data_files/__init__.py', """from typeast import hook
+
+@hook.post_parse("inputs")
+def inputs(ctx):
+    ctx.resources.add("values.csv")
+    ctx.resources.add(ctx.resource_base / "colors.json")
+
+class Plugin:
+    def __init__(self, root, options): pass
+    def install(self, engine): engine.register(inputs)
+""")
+        self.write('manuscripts/layout.md', '---\nbuild: {post-parse: [inputs]}\n---\nExample')
+        values = self.write('manuscripts/values.csv', 'committed')
+        colors = self.write('manuscripts/colors.json', '[]')
+        revision = self.commit()
+        values.write_bytes(b'uncommitted')
+        colors.unlink()
+        with warnings.catch_warnings():
+            warnings.simplefilter('error', UserWarning)
+            raw = parse(self.source, input='git:' + revision).to_json()
+            self.assertNotIn('typeast-git-', raw)
+            state = json.loads(raw)['typeast']
+            self.assertEqual(state['dependencies'], ['manuscripts/values.csv', 'manuscripts/colors.json'])
+            self.assertEqual(state['absolute_resources'], {})
+            self.assertEqual(state['resources']['manuscripts/values.csv']['sha256'], sha256(b'committed').hexdigest())
+            restored = ParsedDocument.from_json(raw, config=config)
+            self.assertEqual(restored.to_json(), raw)
+            self.assertEqual(Document(BytesIO(render_bytes(restored))).paragraphs[0].text, 'Example')
+
     def test_baseline_warning_survives_a_second_historical_input_without_relabelling(self):
         from unittest.mock import Mock
 

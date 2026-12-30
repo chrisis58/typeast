@@ -87,6 +87,7 @@ In the commands below, replace `uv run` with `poetry run`, or omit it in an acti
 - **Imports**: Import `renderer`, `hook`, `toolkit`, and `read_source` from `typeast`; use `typeast.builtins` for Markdown helpers (`parse_markdown`) and `typeast.workspace` for `parse`, `ParsedDocument`, `render_bytes`, and `publish`.
 - **Rules & hooks**: Declare rules with `@renderer.transform`, `@renderer.write`, and `@renderer.layout` (register in `Plugin.install(engine)`), and whole-document callbacks with `@hook.post_render` (queued via `build.post-render`). Validate labels with `toolkit.text(..., nonempty=True)`.
 - **AST inspection & resume**: Call `tree = parse(source)` and `read_source(source, tree)` for scoped lookups, or serialize with `tree.to_json()` / `ParsedDocument.from_json(...)` to resume `render_bytes(...)` in another process.
+- Snapshots record local resource fingerprints. Keep image targets relative in `post-parse`. Use `ctx.resource_base` to locate files and recreate temporary images in `pre-render` when needed. Clean up after the Writer has embedded them.
 - **Tests**: Run `uv run python -m unittest discover -s tests -v` ([test_plugin.py](tests/test_plugin.py)).
 {% endif -%}
 {% if cookiecutter.starter == 'combined' %}

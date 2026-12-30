@@ -120,8 +120,10 @@ uv 项目在命令前加 `uv run`，Poetry 项目加 `poetry run`。已激活 Co
 - 从 `typeast` 导入 `renderer`、`hook` 和 [`toolkit`](../reference/python-api#toolkit)。对照[装饰器参考](../reference/python-api#decorators)，按需选择匹配节点的规则或进入队列的 Hook。
 - 在 `[[tool.typeast.plugins]]` 中声明插件。包内使用 `from .renderer import add_label` 等相对导入，通过 `Plugin.install(engine)` 注册回调。
 - 普通字段用 `ctx.meta.get(...)` 读取，扩展专用参数用 `ctx.meta.param(...)`，继承值用 `ctx.meta.inject(..., default=...)`。用 `CliOption` 声明有类型的命令行选项。来自 YAML 和 Python 的值也要校验。
-- 在 `post-parse` 与 `pre-render` 中使用 `ctx.select(...)` 查询节点，原地修改 `ctx.ast` 并返回 `None`。通过 `toolkit.resource_path(__file__, ...)` 或 `toolkit.resource_path(ctx.path, ...)` 定位资源，用 `toolkit.image_target(path)` 编码生成的 `Image` 目标。只读 Hook 应原样保留 `ctx.data`。
-- 跨阶段数据通过 JSON 兼容的 AST 节点、元数据或作用域参数传递，避免依赖插件实例字段或全局变量。可用 `ParsedDocument.from_json(parse(source).to_json(), config=...)`（`typeast.schema_version: 3`）配合 `render_bytes(...)` 验证跨进程恢复；重复插入块时使用 `copy.deepcopy` 以避免 `ambiguous_node`。
+- 在 `post-parse` 和 `pre-render` 中使用 `ctx.select(...)`，原地修改 `ctx.ast` 并返回 `None`。用 `ctx.resource_base / "plot.png"` 访问入口目录中的文件。解析时保留相对引用，插件按需在渲染时重新生成[临时资源](./what-is-typeast#temporary-resources)，并在使用结束后清理。
+- 在 Parser 中用 `ctx.template.path` 定位模板，在 Renderer 规则中用 `ctx.path` 定位当前节点的源文件。插件自带资源用 `toolkit.resource_path(__file__, ...)` 定位，用 `toolkit.image_target(path)` 编码本地绝对图片路径。只读 DOCX Hook 应原样保留 `ctx.data`。
+- 用 AST、元数据或作用域参数传递 JSON 兼容的跨阶段数据，避免依赖插件实例字段或全局变量。重复插入块时使用 `copy.deepcopy` 以避免 `ambiguous_node`。
+- 在 PARSE 阶段用 [`ctx.resources.add(...)`](../extending/lifecycle-and-hooks#snapshot-dependencies) 声明插件依赖的本地文件。用 `ParsedDocument.from_json(parse(source).to_json(), config=...)`（`typeast.schema_version: 4`）和 `render_bytes(...)` 验证跨进程恢复。
 - 在 `[tool.setuptools.package-data]` 中列出插件使用的资源，例如 `presets/*.yml`、`docs/*.md` 和 `assets/*`。提供双语帮助时，声明 `docs="pkg::docs/topic.md"` 并打包同目录的 `topic.md` 和 `topic.zh-CN.md`。
 - 在 `TemporaryDirectory()` 中用虚构原稿运行 `unittest`。分发前执行 `uv build --wheel`，在独立环境中安装 wheel。用 `typeast inspect renderer transform::reading-note --json` 检查规则（替换为实际标识），再用 `include: <包名>::presets/...` 加载预设。
 

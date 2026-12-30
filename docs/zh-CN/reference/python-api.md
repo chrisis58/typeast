@@ -166,7 +166,7 @@ data = render_bytes(restored)
 | JSON 字段 | 保存的内容 |
 | --- | --- |
 | `pandoc` | 完整的标准 Pandoc 文档。与同一次解析[导出的 Pandoc JSON](./cli#parse-output) 一致。ID、class、属性、行内格式和正文块都保留在这里。 |
-| `typeast` | 来源路径、选定的输入版本、作用域声明、带类型的参数、构建计划和资源指纹。快照格式版本 `typeast.schema_version` 为 `3`。 |
+| `typeast` | 来源路径、选定的输入版本、作用域声明、带类型的参数、构建计划、插件声明的文件和资源指纹。快照格式版本 `typeast.schema_version` 为 `4`。 |
 
 交给 Pandoc 时只取 `pandoc`。用 Typeast 恢复时请保留两部分。每个 Div 按文档顺序对应一个作用域位置，没有声明参数的普通 Div 对应空值。重复插入同一文件也会分别记录。单独调整导出后节点的顺序可能破坏对应关系。直接执行 `json.dumps(doc)` 会丢失作用域信息。
 
@@ -178,7 +178,9 @@ LOAD 冻结已选 profile、待执行的 Hook 队列、输出设置和显式覆�
 
 **核对本地资源**
 
-`typeast.workspace.parse()` 在 `post-parse` 结束后、关闭输入目录前计算 SHA-256 指纹。范围包括富文本元数据和正文中的本地 `Image`，以及 `docx.reference-doc`、`bibliography`、`csl` 和 `citation-abbreviations`。普通超链接、远程 URL、网络共享路径、data URI 和插件自定义参数不参与计算。CLI `parse -o` 只导出标准 Pandoc AST。直接从源文件构建时跳过指纹计算。
+`typeast.workspace.parse()` 在 `post-parse` 结束后、关闭输入目录前计算 SHA-256 指纹。范围包括富文本元数据和正文中的本地 `Image`，以及 `docx.reference-doc`、`bibliography`、`csl` 和 `citation-abbreviations`。Typeast 跳过普通超链接、远程 URL、网络共享路径和 data URI，也不会猜测插件参数里哪些值是文件名。CLI `parse -o` 只导出标准 Pandoc AST。直接从源文件构建时跳过指纹计算。
+
+若插件还会读取其他本地文件，在 `pre-parse`、Parser 或 `post-parse` 中调用 [`ctx.resources.add(path, *, relative_to=None)`](../extending/lifecycle-and-hooks#snapshot-dependencies)。例如，`ctx.resources.add("values.csv", relative_to=source.source_path)` 声明与组合子稿同目录的输入。声明只记录路径，所有插件和 AST 共用一次指纹采集。旧版快照需要重新解析源文件。
 
 本地图片地址和 `file:` URI 先去掉查询参数和片段，再解码文件名。元数据中的普通文件路径按字面读取，例如 `"base #1.docx"`。
 
@@ -187,17 +189,22 @@ LOAD 冻结已选 profile、待执行的 Hook 队列、输出设置和显式覆�
 | 编辑操作 | 保存时的处理 |
 | --- | --- |
 | 保留、重排或重复引用 | 沿用原指纹，即使磁盘上的文件已经变化。 |
-| 删除最后一处引用 | 移除对应指纹，无需打开文件。 |
+| 删除最后一处 AST 引用 | 若插件仍声明该文件，保留指纹。否则直接移除指纹，无需打开文件。 |
 | 新增或替换引用目标 | 每个新文件读取一次。暂时无法读取时发出 Python 警告，下次保存时重试。 |
 
 例如，把 `doc["meta"]["bibliography"]` 从 `"draft.bib"` 改为 `"final.bib"`，保存时会为 `final.bib` 计算指纹。如果路径不变，希望采纳新的文件内容，请重新解析源文件。对于历史输入，新增的相对引用从已锁定的版本读取。输入提供者重新打开的版本不一致时，保存会报告 `input_mismatch`。
 
 每条指纹记录包含小写十六进制的 `sha256` 和字节数 `bytes`。快照不复制文件内容。
 
+- `typeast.dependencies` 列出插件显式声明的路径，按规范化后的路径去重。声明随快照保存，独立于 AST 编辑。重新解析可更新声明。绝对路径会出现在该列表中，分享前请核对。
 - `typeast.resources` 按规范化的工作区相对路径保存指纹。用 `ParsedDocument.from_json(data, config="copy/pyproject.toml")` 恢复时，相对引用跟随新工作区。
-- `typeast.absolute_resources` 对应绝对路径和指向绝对路径的本地 `file:` URI。它们始终指向原文件，跨盘也一样。数组按不同绝对路径首次出现的顺序保存指纹，暂时无法读取的位置为 `null`。Typeast 先遍历元数据和正文中的图片，再依次检查上面四项文件设置。路径本身保留在 AST 或元数据中。
+- `typeast.absolute_resources` 按稳定标识保存绝对路径和本地绝对 `file:` URI 的指纹。换工作区时，这些引用仍指向原文件。每个键是规范化绝对路径的 SHA-256 小写十六进制摘要。计算时采用 `/` 作为分隔符，Windows 上将路径转为小写，再按 UTF-8 编码。值中的 `sha256` 来自文件内容。文件暂时不可读时保留键，值为 `null`。
 
-`from_json()` 只校验记录格式，不打开资源。`render(doc)` 和 `render_bytes(doc)` 在 `pre-render` 前只核对仍被引用的文件。多个引用指向同一路径时只读一次。内容变化时，`resource_changed` 包含 `expected_sha256` 和 `actual_sha256`。文件缺失或不可读时，分别发出 `resource_missing`、`resource_unreadable` 警告。检查后继续使用当前文件渲染，后续 Writer 仍可能因缺少必需文件而失败。
+同一路径及其等价的 `file:` URI 共用一个标识。两个内容相同的不同文件各有自己的标识。调整 JSON 对象键的顺序不会改变对应关系。恢复时，Typeast 从实际引用重新计算标识。缺少或多出标识会触发 `invalid_parsed_document`。
+
+`from_json()` 只校验记录格式，不打开资源。`render(doc)` 和 `render_bytes(doc)` 在 `pre-render` 前核对当前 AST 引用和插件声明的文件。多个引用指向同一路径时只读一次。内容变化时，`resource_changed` 包含 `expected_sha256` 和 `actual_sha256`。文件缺失或不可读时，分别发出 `resource_missing`、`resource_unreadable` 警告。检查后继续使用当前文件渲染，后续 Writer 仍可能因缺少必需文件而失败。
+
+[临时资源](../guide/what-is-typeast#temporary-resources)由插件管理。解析后要保留的引用宜使用相对路径。插件若在 `pre-render` 生成新文件，需让它保留到 Writer 读取完毕。
 
 **恢复构建时的约定**
 
@@ -357,13 +364,15 @@ from typeast import read_source
 view = read_source(source)
 for hit in view.select("Image, Link"):
     target = hit.node["c"][2][0]
-    print(hit.path, target, hit.meta.get("label"))
+    chapter = hit.closest("Div.chapter")
+    print(hit.path, target, chapter.meta.get("label") if chapter else None)
 
 entry, *local = view.parameters
 ```
 
 - `view.tree` 是 Pandoc 文档。传入已有的树即可完全跳过 Pandoc。入口字段取自模板，读取过程保留模板和 AST 原样。
 - `view.select(selector)` 按文档顺序返回 `SourceMatch` 列表，与 `typeast.select(view.tree, selector)` 共用[选择器语法](../extending/renderer)。`:root` 匹配文档，`*` 匹配其内容节点。一个节点命中多个分支时只返回一次。
+- `hit.closest(selector)` 从当前节点开始逐级向上查找，返回最近的 `SourceMatch`，未命中时返回 `None`。例如，`hit.closest("Div.chapter")` 可定位链接所属的章节。结果的 `path`、`meta` 和 `meta_for(...)` 都取自命中位置。查询复用已有的祖先链，不会重新遍历全文。
 - `hit.node` 是原节点。`hit.path` 是当前作用域的绝对来源路径，已处理局部 `typeast.context.source`。只有 ID 或类名的普通 Div 沿用外层作用域。请将查询中的树视为只读，修改后重新读取。
 - `hit.meta` 提供普通字段，`hit.meta.inject("theme.ink", default=None)` 读取继承值。检查具体规则时，`hit.meta_for("transform", "note").param("level")` 按该规则的命名空间默认值和局部覆盖规则取值。查询不检查注册情况，也不判断规则是否会执行。
 - `view.parameters` 按文档顺序返回独立的 `(Path, dict)` 元组。第一项是入口，其后是各处局部声明，重复插入分别保留。视图只在树之外保留入口和局部参数作用域，重复查询无需重新加载 YAML、解析正文或创建渲染节点索引。
@@ -498,7 +507,7 @@ def note(ctx: TransformContext) -> None:
 | `toolkit.to_meta(value, *, native=None)` | 将 Python 值编码为 Pandoc 元数据，数字转为文本。传入原始 `native` 节点可保留未改动文本的格式。 |
 | `toolkit.from_meta(node)` | 将 Pandoc 元数据节点解码为 Python 值，带格式的文字转为纯文本。 |
 | `toolkit.plain(node)` | 提取 Pandoc 节点或节点列表中的纯文本，保留原树。 |
-| `toolkit.resource_path(ctx.path, "images/plot.png")` | 相对于声明资源的源文件解析路径。插件自带资源使用 `__file__`。 |
+| `toolkit.resource_path(ctx.path, "images/plot.png")` | 在 Renderer 规则中相对于匹配节点的源文件解析路径。Parser 使用 `ctx.template.path`，插件自带资源使用 `__file__`。`post-parse` 和 `pre-render` 直接用 [`ctx.resource_base / "images/plot.png"`](../extending/lifecycle-and-hooks#resource-paths)。 |
 | `toolkit.image_target(path)` | 把本地绝对路径编码为 Pandoc `Image` 的目标地址。 |
 
 查询 AST 用 `from typeast import nodes, select`，[调用 Pandoc](#pandoc) 用 `from typeast import pandoc`。

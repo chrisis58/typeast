@@ -56,6 +56,12 @@ Typeast 尤其适合**学位论文与研究报告**、**技术规格书**、**�
 
 后续阶段须能仅凭阶段结果在新进程中启动。跨阶段数据通过 JSON 兼容的 AST 节点、元数据或作用域参数传递，不依赖插件实例字段、全局变量或闭包（`ctx.local` 与 `ctx.state` 仅限同一次 `RENDER` 使用）。可通过[恢复解析结果](../reference/python-api#restore-parse)验证。
 
+### 插件管理临时资源的生命周期 {#temporary-resources}
+
+插件负责创建临时资源、让文件保留到最后一次读取，并在使用结束后清理。解析结果需要跨进程使用时，在 `post-parse` 保留相对引用或生成资源所需的参数。可在 `pre-render` 重新生成图片，并让它保留到 Writer 完成嵌入。
+
+[解析快照](../reference/python-api#restore-parse)记录资源引用和指纹。Typeast 不缓存临时文件、不延长其生命周期，也不会自动改写失效的引用。恢复时发现已有指纹的文件缺失，会发出 `resource_missing` 警告。若插件未能补齐必需文件，Writer 仍可能报告转换失败。
+
 ### 快速反馈（Fast Feedback） {#fast-feedback}
 
 修改章节后运行 [`typeast parse`](../reference/cli#parse)，在生成 DOCX 前快速捕获 `.compose` 断裂、参数无效与解析错误。`PARSE` 阶段的 Hook 应保持轻量。

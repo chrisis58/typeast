@@ -87,11 +87,15 @@ restored = ParsedDocument.from_json(payload, config="pyproject.toml")
 data = render_bytes(restored)
 ```
 
-`pandoc` matches the CLI export. `typeast` preserves sources, scopes and typed options. Snapshot schema 3 (`typeast.schema_version`) stores the plan frozen at LOAD in `typeast.plan`. Plain `json.dumps(doc)` drops this information.
+`pandoc` matches the CLI export. `typeast` preserves sources, scopes and typed options. Snapshot schema 4 (`typeast.schema_version`) stores the plan frozen at LOAD in `typeast.plan`. Plain `json.dumps(doc)` drops this information.
 
 Before the input closes, `parse()` records SHA-256 digests and byte counts for local images, `docx.reference-doc`, `bibliography`, `csl` and `citation-abbreviations` without copying files. After edits to the in-memory AST, `doc.to_json()` retains existing fingerprints, drops unused ones and captures new targets. A later save retries unavailable files. Parse again to accept changed content at the same path.
 
-On restore, relative paths in `typeast.resources` follow the new workspace. Absolute paths and local absolute `file:` URIs tracked by `typeast.absolute_resources` still refer to the original files. Before `pre-render`, the check covers only files still referenced. It warns with `resource_changed`, `resource_missing` or `resource_unreadable` and lets rendering continue. The Writer may still require the file. CLI `parse -o` writes only the standard AST.
+In `pre-parse`, a Parser or `post-parse`, plugins can declare extra local inputs with `ctx.resources.add("values.csv")`. Relative paths use the current template’s directory or the entry directory in `post-parse`. For a composed chapter, pass its declaring file with `ctx.resources.add("values.csv", relative_to=source.source_path)`. The paths in `typeast.dependencies` survive removal of AST references. Declaring a file does no I/O. Ordinary builds and CLI exports skip fingerprinting. Remote URLs raise `invalid_resource`.
+
+On restore, relative paths in `typeast.resources` follow the new workspace. Absolute paths and local absolute `file:` URIs keep pointing to the original files. In `typeast.absolute_resources` the stable ID is the SHA-256 of the normalized absolute path. The `sha256` in the value fingerprints the contents. An unavailable file has a `null` value. JSON object key order has no effect on matching.
+
+Before `pre-render` the check covers current references and plugin declarations. It warns with `resource_changed`, `resource_missing` or `resource_unreadable` and lets rendering continue. The Writer may still require the file. CLI `parse -o` writes only the standard AST.
 
 Formulas retain their Pandoc `Math` nodes, inline or display type and TeX. Use `pandoc -f json -t plain+tex_math_dollars` to keep TeX in text output. For DOCX failures, check `pandoc_event` and the source path on `pandoc_conversion_failed`. Both `render` and `publish` print the primary error followed by all diagnostics in `error.related`, even with `--quiet`.
 
@@ -330,10 +334,14 @@ print(source.declared["title"], source.params["title"])
 
 view = read_source(source)
 for hit in view.select("Image, Link"):
-    print(hit.path.name, hit.node["c"][2][0], hit.meta.get("label"))
+    owner = hit.closest("Div.example")
+    label = owner.meta.get("label") if owner else None
+    print(hit.path.name, hit.node["c"][2][0], label)
 ```
 
 The first line is `Notes Review`. The links print `intro.md data.csv draft` and `main.md overview.md None` in order. The target strings stay as written. `view.parameters` returns the entry and local declarations. Repeating a query on `view` reuses the same tree and scopes. Use `hit.meta.inject(...)` for inherited values or `hit.meta_for("transform", "note").param("level")` to inspect a rule's options without running it.
+
+`SourceMatch.closest(selector)` tests the current node, then walks up to the nearest match. The first link finds `Div.example` with that Div’s `path` and `meta`. The second link is outside it, so the result is `None`. The lookup reuses the ancestor chain without parsing again.
 
 ## HTML and resource paths
 
@@ -380,7 +388,11 @@ Import the stateless helpers with `from typeast import toolkit`. When validating
 | Check a switch or label | `toolkit.bool(value, "note.enabled")` accepts only booleans. `toolkit.text(value, "note.label", nonempty=True)` accepts nonblank strings and numbers. |
 | Check the shape of an option | `toolkit.mapping(options, "note", keys={"label", "tags"})` checks a dictionary and its allowed keys. `toolkit.list(tags, "note.tags")` checks the list. Validate its items separately. |
 | Merge metadata | `toolkit.merge_metadata(defaults, overrides)` merges dictionaries recursively and replaces lists as a whole. |
-| Build a local image target | Resolve `path = toolkit.resource_path(ctx.path, "plot.png")` relative to the source file. Encode it with `toolkit.image_target(path)` for a Pandoc `Image` node. |
+| Read a template or plugin asset | In a Parser or `pre-parse`, use `toolkit.resource_path(ctx.template.path, "plot.png")`. For plugin assets, pass `__file__` as the first argument. |
+| Handle assets in the whole AST | In `post-parse` and `pre-render`, use `ctx.resource_base / "figures/plot.png"` for the entry directory. Keep targets relative in `post-parse` so they can move with the workspace. |
+| Add a local image in a Renderer rule | Resolve `path = toolkit.resource_path(ctx.path, "plot.png")` from the matched node’s source. Encode the absolute path with `toolkit.image_target(path)` for the `Image` node. |
+
+Plugins create and clean up their own temporary resources. Recreate files in `pre-render` when needed and keep them until the Writer has read them. Typeast does not retain temporary files or redirect expired paths.
 
 Use `toolkit.plain` to read a heading without changing its inline formatting in the AST. Encode values with `toolkit.to_meta` when writing Pandoc metadata and decode them with `toolkit.from_meta`. This example prints `Field notes`.
 

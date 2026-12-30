@@ -180,7 +180,7 @@ build:
 
         @hook.pre_parse('select')
         def select(ctx):
-            self.assertEqual(set(vars(ctx)), {'template', 'log', 'report', 'meta'})
+            self.assertEqual(set(vars(ctx)), {'template', 'resources', 'log', 'report', 'meta'})
             self.assertFalse(hasattr(ctx, 'params') or hasattr(ctx, 'inject'))
             return replace(ctx.template, body='Changed', parser='custom')
 

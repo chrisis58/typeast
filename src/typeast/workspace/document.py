@@ -11,12 +11,13 @@ from typeast import DiagnosticError
 from typeast.engine.metadata import from_meta, same_value, to_meta
 from typeast.engine.parameters import CONTROL_FIELDS
 from typeast.engine.plan import BuildPlan, check_entry_config
+from typeast.engine.resources import dependency_path
 from typeast.engine.scopes import checked_divs
 from typeast.engine.selectors import child_slots
 from typeast.engine.sources import LocalDiv, ParsedTree, SourceDiv, source_name
 from typeast.engine.validation import validate_document, validate_native_meta
 
-from ._resources import resource_fingerprints, resource_paths
+from ._resources import absolute_resource_id, resource_fingerprints, resource_paths
 from ._versions import PARSED_DOCUMENT_SCHEMA_VERSION, typeast_version
 from .config import PROJECT_FILE, build_options, queue_names
 from .inputs import open_input, original_path
@@ -131,6 +132,20 @@ def _digest(record, field):
     return record
 
 
+def _restore_dependencies(value) -> tuple[Path, ...]:
+    """Validate portable declarations without touching the filesystem."""
+    field = 'typeast.dependencies'
+    paths: dict[Path, None] = {}
+    for i, item in enumerate(_array(value, field)):
+        name = _text(item, f'{field}[{i}]')
+        path = dependency_path(name)
+        if (path is None or (path.anchor and not path.is_absolute())
+                or Path(os.path.normpath(path)).as_posix() != name or path in paths):
+            _invalid(f'{field}[{i}]', 'Expected a unique normalized local file path')
+        paths[path] = None
+    return tuple(paths)
+
+
 def _restore_resources(state, paths):
     field = 'typeast.resources'
     relative = {}
@@ -140,17 +155,17 @@ def _restore_resources(state, paths):
         if Path(os.path.normpath(path)).as_posix() != name or name == '.' or path in relative:
             _invalid(field, 'Expected a unique normalized relative resource path')
         relative[path] = _digest(record, field)
-    # The target itself is already in the AST or metadata. Bind the saved
-    # slots back to their absolute paths before any live AST edits can occur.
+    # Rebuild the bindings from the actual targets. JSON object order is insignificant.
     field = 'typeast.absolute_resources'
-    slots = _array(state['absolute_resources'], field)
-    absolute = [p for p in paths if p.is_absolute()]
-    if len(slots) != len(absolute):
-        _invalid(field, 'Expected a slot for each distinct absolute resource')
+    records = _mapping(state['absolute_resources'], field)
+    absolute = {absolute_resource_id(p): p for p in paths if p.is_absolute()}
+    if records.keys() != absolute.keys():
+        _invalid(field, 'Expected one entry for each referenced absolute resource ID')
     result = {p: relative[p] for p in paths if p in relative}
-    for i, (path, record) in enumerate(zip(absolute, slots)):
+    for identifier, path in absolute.items():
+        record = records[identifier]
         if record is not None:
-            result[path] = _digest(record, f'{field}[{i}]')
+            result[path] = _digest(record, f'{field}.{identifier}')
     return result
 
 
@@ -187,6 +202,7 @@ class ParsedDocument(ParsedTree):
     provider: str | None = None
     identity: str | None = None
     selector: str | None = None
+    _dependencies: tuple[Path, ...] = ()
 
     def _capture(self, selected, scopes, resources):
         self._resources = resources
@@ -270,8 +286,9 @@ class ParsedDocument(ParsedTree):
                 'build': {'pre-render': list(self.plan.pre_render), **self.plan.settings()},
                 'rule_overrides': [list(pair) for pair in sorted(self.plan.rule_overrides)],
             },
+            'dependencies': [p.as_posix() for p in self._dependencies],
             'resources': {p.as_posix(): record for p, record in resources.items() if not p.is_absolute()},
-            'absolute_resources': [resources.get(p) for p in paths if p.is_absolute()],
+            'absolute_resources': {absolute_resource_id(p): resources.get(p) for p in paths if p.is_absolute()},
             'parameters': params, 'meta_order': list(self['meta']), 'native_meta': retained,
             'scopes': [_scope(node, root, i) for i, node in enumerate(divs)],
             'extra': {key: value for key, value in self.items() if key not in pandoc},
@@ -311,7 +328,7 @@ class ParsedDocument(ParsedTree):
         if type(version) is not int or version != PARSED_DOCUMENT_SCHEMA_VERSION:
             _invalid('typeast.schema_version', 'Unsupported parsed document schema')
         _mapping(state, 'typeast', ['schema_version', 'typeast_version', 'entry', 'path', 'source', 'plan',
-                                    'parser', 'input', 'resources', 'absolute_resources', 'parameters',
+                                    'parser', 'input', 'dependencies', 'resources', 'absolute_resources', 'parameters',
                                     'meta_order', 'native_meta', 'scopes', 'extra'])
         _text(state['typeast_version'], 'typeast.typeast_version')
         ast = _mapping(result['pandoc'], 'pandoc', ['pandoc-api-version', 'meta', 'blocks'])
@@ -348,6 +365,7 @@ class ParsedDocument(ParsedTree):
             _invalid('typeast.parameters', 'Typed values conflict with Pandoc metadata')
         doc.entry = _path(root, state['entry'], 'typeast.entry')
         doc.config = config
+        doc._dependencies = _restore_dependencies(state['dependencies'])
         doc._resources = _restore_resources(state, resource_paths(doc, root, pandoc=pandoc))
         if state['input'] is not None:
             origin = _mapping(state['input'], 'typeast.input', ['provider', 'identity', 'selector'])

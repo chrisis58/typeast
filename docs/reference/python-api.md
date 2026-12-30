@@ -166,7 +166,7 @@ data = render_bytes(restored)
 | JSON field | What it carries |
 | --- | --- |
 | `pandoc` | The complete standard document, identical to the [Pandoc JSON export](./cli#parse-output) for the same parse. IDs, classes, attributes, inline markup and blocks stay here. |
-| `typeast` | Source paths, selected input, scope declarations, typed values, the build plan and resource fingerprints. Snapshot format `typeast.schema_version` is `3`. |
+| `typeast` | Source paths, selected input, scope declarations, typed values, the build plan, plugin file declarations and resource fingerprints. Snapshot format `typeast.schema_version` is `4`. |
 
 Only the `pandoc` member goes to Pandoc. Keep both members together for Typeast. Each Div has a scope slot in document order, including a null slot for a transparent Div. Repeated insertions have distinct slots. Editing or reordering the exported blocks independently can invalidate this correspondence. `json.dumps(doc)` omits the scope data.
 
@@ -178,7 +178,9 @@ LOAD freezes the selected profile, pending hook queues, output settings and expl
 
 **Check local resources**
 
-`typeast.workspace.parse()` records SHA-256 fingerprints after `post-parse`, before the input closes. It covers local `Image` targets in rich metadata and body blocks, `docx.reference-doc`, `bibliography`, `csl` and `citation-abbreviations`. It skips hyperlinks, remote URLs, network shares, data URIs and arbitrary plugin parameters. CLI `parse -o` exports the standard Pandoc AST. Builds from source skip fingerprinting.
+`typeast.workspace.parse()` records SHA-256 fingerprints after `post-parse`, before the input closes. It covers local `Image` targets in rich metadata and body blocks, `docx.reference-doc`, `bibliography`, `csl` and `citation-abbreviations`. It skips hyperlinks, remote URLs, network shares and data URIs. It never guesses which plugin parameters name files. CLI `parse -o` exports the standard Pandoc AST. Builds from source skip fingerprinting.
+
+For other local inputs, call [`ctx.resources.add(path, *, relative_to=None)`](../extending/lifecycle-and-hooks#snapshot-dependencies) in `pre-parse`, a Parser or `post-parse`. For example, `ctx.resources.add("values.csv", relative_to=source.source_path)` declares an input beside a composed chapter. The call records the path. Typeast fingerprints plugin inputs and AST references together in one pass. Reparse the source to replace an older snapshot.
 
 For local image targets and `file:` URIs, Typeast removes the query and fragment before decoding the filename. Plain metadata paths such as `"base #1.docx"` are literal.
 
@@ -187,17 +189,22 @@ Edit the in-memory document and then call `doc.to_json()`. The saved snapshot an
 | Edit | What happens on save |
 | --- | --- |
 | Keep, reorder or repeat a reference | Keep its original digest, even if the file changed on disk. |
-| Remove the last reference | Drop its fingerprint without opening the file. |
+| Remove the last AST reference | Keep the fingerprint if a plugin declared the file. Otherwise drop it without opening the file. |
 | Add or replace a target | Capture the new file once. If it is unavailable, saving emits a Python warning and a later save retries. |
 
 For example, changing `doc["meta"]["bibliography"]` from `"draft.bib"` to `"final.bib"` captures `final.bib` at save time. To accept new contents at an unchanged path, parse the source again. For a historical input, a new relative reference is read from the pinned revision. A provider that reopens a different input causes `input_mismatch`.
 
 Each fingerprint has a lowercase hexadecimal `sha256` and a byte count `bytes`. The snapshot stores no file contents.
 
+- `typeast.dependencies` lists the normalized, distinct paths that plugins explicitly declared. Declarations survive AST edits. Reparse to update them. Check this list before sharing a snapshot because it can contain absolute paths.
 - `typeast.resources` maps normalized workspace-relative paths to fingerprints. After `ParsedDocument.from_json(data, config="copy/pyproject.toml")`, relative references follow the copy.
-- `typeast.absolute_resources` preserves absolute paths and local absolute `file:` URIs by reference. They still point to the original files, even on another drive. The array holds one fingerprint per distinct absolute path in first-use order, or `null` if unavailable. Typeast visits images in metadata and blocks, then the four file settings above. The paths themselves stay in the AST or metadata.
+- `typeast.absolute_resources` maps stable IDs to fingerprints for absolute paths and local absolute `file:` URIs. These references keep pointing to the original files when the workspace moves. Each key is the lowercase hexadecimal SHA-256 of the normalized absolute path. Typeast uses `/` separators, lowercases the path on Windows and encodes it as UTF-8. The `sha256` in the value covers the file contents. An unavailable file keeps its key with a `null` value.
 
-`from_json()` validates records without opening resources. Before `pre-render`, `render(doc)` and `render_bytes(doc)` check only files still referenced, reading each path once even when several references resolve to it. `resource_changed` includes `expected_sha256` and `actual_sha256`. A missing or unreadable file gives `resource_missing` or `resource_unreadable`. The check lets rendering proceed with the current files. A later Writer step may still require a missing file.
+A path and its equivalent `file:` URI share an ID. Two distinct paths retain separate IDs even if their contents match. Reordering JSON object keys preserves these bindings. On restore, Typeast derives the IDs from the actual references. Missing or unexpected IDs give `invalid_parsed_document`.
+
+`from_json()` validates records without opening resources. Before `pre-render`, `render(doc)` and `render_bytes(doc)` check current AST references and plugin declarations, reading each path once even when several references resolve to it. `resource_changed` includes `expected_sha256` and `actual_sha256`. A missing or unreadable file gives `resource_missing` or `resource_unreadable`. The check lets rendering proceed with the current files. A later Writer step may still require a missing file.
+
+Plugins manage [temporary resources](../guide/what-is-typeast#temporary-resources). Prefer relative references for files needed after parsing. If a plugin generates a file in `pre-render`, keep it available until the Writer finishes reading it.
 
 **Resuming a build**
 
@@ -357,13 +364,15 @@ from typeast import read_source
 view = read_source(source)
 for hit in view.select("Image, Link"):
     target = hit.node["c"][2][0]
-    print(hit.path, target, hit.meta.get("label"))
+    chapter = hit.closest("Div.chapter")
+    print(hit.path, target, chapter.meta.get("label") if chapter else None)
 
 entry, *local = view.parameters
 ```
 
 - `view.tree` is the Pandoc document. Pass an existing tree to skip Pandoc entirely. The reader uses the template for entry fields and leaves both inputs untouched.
 - `view.select(selector)` returns a list of `SourceMatch` objects in document order. It uses the [same selectors](../extending/renderer) as `typeast.select(view.tree, selector)`. `:root` matches the document. `*` matches its content nodes. A node matching multiple branches appears once.
+- `hit.closest(selector)` tests the current node first and walks up to the nearest matching ancestor. It returns a `SourceMatch` or `None`. For example, `hit.closest("Div.chapter")` finds the chapter containing a link. The result’s `path`, `meta` and `meta_for(...)` belong to the matched occurrence. The lookup reuses the ancestor chain without scanning the document again.
 - `hit.node` is the original node. `hit.path` is the absolute source path for its scope, including a local `typeast.context.source`. An ordinary Div with only an ID or classes keeps the enclosing scope. Treat the tree as read-only and read it again after edits.
 - `hit.meta` exposes ordinary fields and `hit.meta.inject("theme.ink", default=None)` reads inherited values. For a specific rule, `hit.meta_for("transform", "note").param("level")` applies the same namespace defaults and local overrides as the rule. This lookup neither checks registration nor predicts whether a rule will run.
 - `view.parameters` returns a tuple of independent `(Path, dict)` pairs in document order. The entry comes first, followed by local declarations, including repeated insertions. Only the entry and declaring scopes are stored alongside the tree. Further queries reuse both without reloading YAML, parsing the body or creating a render index.
@@ -498,7 +507,7 @@ The four validators raise `ValueError` with the supplied field name. For instanc
 | `toolkit.to_meta(value, *, native=None)` | Encodes a Python value as Pandoc metadata. Numbers become text. Supply the original node as `native` to retain unchanged rich text. |
 | `toolkit.from_meta(node)` | Decodes a Pandoc metadata node to Python values, flattening formatted text. |
 | `toolkit.plain(node)` | Extracts plain text from Pandoc nodes or lists without changing the tree. |
-| `toolkit.resource_path(ctx.path, "images/plot.png")` | Resolves a file relative to the declaring source. Use `__file__` for plugin assets. |
+| `toolkit.resource_path(ctx.path, "images/plot.png")` | In a Renderer rule, resolve a path against the matched node’s source file. Pass `ctx.template.path` in a Parser and `__file__` for plugin assets. In `post-parse` and `pre-render`, use [`ctx.resource_base / "images/plot.png"`](../extending/lifecycle-and-hooks#resource-paths) directly. |
 | `toolkit.image_target(path)` | Encodes an absolute local path for a Pandoc `Image` target. |
 
 Use `from typeast import nodes, select` to query an AST and `from typeast import pandoc` to [invoke Pandoc](#pandoc).
