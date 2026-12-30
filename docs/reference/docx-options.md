@@ -6,7 +6,7 @@ All document-wide Word formatting lives under the top-level `docx` mapping in `m
 
 | Key | Type / Values | Description |
 | --- | --- | --- |
-| `reference-doc` | Relative path (`.docx`) | Base Word template resolved relative to entry Markdown; Typeast applies styles and layout afterward |
+| `reference-doc` | Path to a `.docx` file | Relative paths start at the entry Markdown file’s directory, even when a YAML preset supplies the path. Typeast applies the configured styles and layout to this base document. |
 | `page-size` | `A4`, `A3`, `Letter` | Paper size (also updates temporary blank reference when `reference-doc` is omitted) |
 | `margin-cm` | Positive number | Uniform page margin in centimeters |
 | `header-distance-cm` | Number (`>= 0`) | Distance from top paper edge to header |
@@ -15,11 +15,17 @@ All document-wide Word formatting lives under the top-level `docx` mapping in `m
 | `initial-header-style` | Style key string | Styles the first default header (creating a blank header if needed) |
 | `header-style` | Style key string | Selects a paragraph style for headers (part > layout `header.style` > document default) |
 | `page-numbering` | `{format, start}` | Document/part page numbering (`upperRoman`, `lowerRoman`, `decimal`, optional positive `start`) |
-| `page-number-position` | `{relative-to: bottom-margin, offset-pt: N}` | Anchors a borderless DrawingML PAGE-field box relative to the bottom margin (`+` down, `-` up) |
+| `page-number-position` | `{relative-to: bottom-margin, offset-pt: N}` | Anchors a native Word footer frame (`w:framePr`) containing the `PAGE` field relative to the bottom margin (`+` down, `-` up), keeping it in the footer story |
 | `defaults` | Mapping | Writes `w:docDefaults`: `reset`, `font-east-asian`, `font-latin`, `language`, `language-east-asian` |
 | `grid` | Mapping | East Asian document grid: `type` (`default`, `lines`, `linesAndChars`, `snapToChars`), `line-pitch-pt` |
 | `typography` | Mapping | `punctuation-compression` (bool), `balance-fullwidth-halfwidth` (bool), `compatibility-mode` (`11`, `12`, `14`, `15`) |
 | `styles` | Mapping by Word style key | Overrides or creates paragraph, character, and table styles |
+
+`parse` checks the top-level keys, mapping shapes and simple values. The built-in `layout::page-defaults` rule supplies the header and page numbering options. `render` and `publish` check the final Layout matches, open the reference document and resolve styles. Use a real render to test a new style or template.
+
+- `defaults.reset: true` clears the reference document’s `w:docDefaults` before applying the supplied fallback fonts and languages. It leaves the `Normal` style intact.
+- `grid.type` defaults to `lines` when a grid is supplied. A positive `line-pitch-pt` must round to at least one twip (1/20 pt).
+- `page-number-position` requires `relative-to: bottom-margin`. The optional `offset-pt` defaults to `0` and must be finite. Supply page width and margins through page settings or the reference document.
 
 ## Embedded picture descriptions
 
@@ -59,13 +65,19 @@ Configure existing styles by Word name (`Normal`, `Body Text`, `Heading 1`, `Hea
 
 | Field | Values | Meaning |
 | --- | --- | --- |
-| `type` | `paragraph`, `character`, `table` | Required when creating a style that does not exist in the reference DOCX |
-| `built-in` | Boolean | Marks Word built-ins (`Header`, `Footer`, etc.) to prevent duplicate style definitions |
-| `inherit` | `false` | Removes parent style inheritance |
+| `type` | `paragraph`, `character`, `table` | Required to create a style. For an existing style, the declared type must match. |
+| `built-in` | Boolean | `true` marks the style as a Word built-in and `false` marks it as custom. Omit the field to preserve the existing setting. |
+| `inherit` | Boolean | `false` removes the base style. A new paragraph style otherwise inherits `Normal`. |
 | `display-name` | String | Renames a custom style's display name in Word while keeping the stable YAML/Python key |
-| `retain-name-alias` | Boolean | Preserves lookup by the previous name when renaming |
+| `retain-name-alias` | Boolean | Set `true` to add the previous name to the Word style’s aliases when renaming it. |
 
-### Font & text properties (paragraph & character styles)
+If a style is missing and the only setting is `display-name`, Typeast skips it. This lets a shared preset rename an optional plugin style. A character style cannot set paragraph properties. Only a table style can use the `table` section.
+
+Choose a nonempty `display-name` without surrounding whitespace, commas, double quotes, backslashes, tabs or line breaks. The name must be unique across style names and aliases, ignoring case. Word localizes built-in style names, so Typeast only renames custom styles.
+
+When merging `docx.styles`, a later `font` clears earlier `font-latin` and `font-east-asian` unless the same layer sets them too. Switching units for line spacing, paragraph spacing or indentation replaces the earlier unit. A first-line indent also replaces a hanging indent and vice versa. Choose one alternative per layer.
+
+### Font & text properties
 
 | Field | Values | Meaning |
 | --- | --- | --- |
@@ -74,19 +86,21 @@ Configure existing styles by Word name (`Normal`, `Body Text`, `Heading 1`, `Hea
 | `size-pt` | Positive number | Font size in points |
 | `bold` | Boolean | Bold text |
 | `font-color` | Quoted 6-digit hex RGB (optional `#`) | Fixed text color overriding reference-doc color and theme tint/shade (e.g. `'000000'`) |
-| `kerning-pt` | Number | Minimum font size in points for kerning |
+| `kerning-pt` | Nonnegative number | Minimum font size in points for kerning |
 
-### Paragraph properties (`paragraph` styles only)
+### Paragraph properties
+
+Character styles cannot set paragraph layout.
 
 | Field | Values | Meaning |
 | --- | --- | --- |
 | `alignment` | `left`, `center`, `right`, `justify` | Paragraph horizontal alignment |
-| `line-spacing` / `line-spacing-pt` | Number | Multiple line spacing or fixed points (choose one) |
+| `line-spacing` / `line-spacing-pt` | Positive number | Multiple line spacing or fixed points (choose one) |
 | `space-before-pt` / `space-before-lines` | Number (`>= 0`) | Space before paragraph in points or lines (choose one unit) |
 | `space-after-pt` / `space-after-lines` | Number (`>= 0`) | Space after paragraph in points or lines (choose one unit) |
 | `first-line-chars` | Number (`>= 0`) | First-line indent in characters (`0` disables; includes pt fallback when font size is known) |
-| `left-indent-pt` / `left-indent-chars` | Number | Left indent in points or characters |
-| `hanging-indent-pt` / `hanging-indent-chars` | Number | Hanging indent (mutually exclusive with `first-line-chars`) |
+| `left-indent-pt` / `left-indent-chars` | Nonnegative number | Left indent in points or characters |
+| `hanging-indent-pt` / `hanging-indent-chars` | Nonnegative number | Hanging indent (mutually exclusive with `first-line-chars`) |
 | `outline-level` | `1`–`9` or `body` | Enables custom heading styles to appear in Word's automatic TOC |
 | `numbering` | `false` | Clears inherited list/bullet numbering to avoid stale Pandoc numbering IDs |
 | `page-break-before` | Boolean | Starts paragraph on a new page |
@@ -123,8 +137,10 @@ docx:
 ```
 
 - Reference a table style via Pandoc Table `custom-style`.
+- `alignment` accepts `left`, `center` or `right`. `vertical-alignment` accepts `top`, `center` or `bottom`. Use a nonnegative `cell-padding-pt` and a positive `body-row-min-height-cm`. Minimum height applies to data rows only.
+- Table border widths, including `header-border-bottom-pt`, must be `0` or between `0.25` and `12` pt inclusive.
 - `borders` accepts `top`, `bottom`, `left`, `right`, `insideH`, and `insideV` in points (`0` means no border).
-- `header-border-bottom-pt` places the rule below the last repeated header row and draws group rules for split subcolumns in multi-row headers while skipping vertical merge continuations.
+- The [`write::table-header` rule](../builtins/table-header) uses `header-border-bottom-pt` to place the rule below the last repeated header row and draws group rules for split subcolumns in multi-row headers while skipping vertical merge continuations.
 - `allow-row-split: false` keeps table rows from splitting across pages.
 
 ::: tip Raw OpenXML style names

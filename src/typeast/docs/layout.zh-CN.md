@@ -54,7 +54,7 @@ Transform、Write 或 Layout 回调失败时，Typeast 自动在诊断的 `origi
 
 ## 内置 page-layout
 
-`header.style` 可以搭配一种内容模式。`text` 指定固定文字，`heading` 使用 1–9 级 Word STYLEREF 域，`left` 和 `right` 用制表位对齐左右内容，需要设置纸张宽度和左右页边距。任一侧可以写 `{title: true}`，规则先读取 `ctx.exports["header-title"]`，再回退到[文档标题](running-title.zh-CN.md)。
+只写 `header.style` 可调整已有页眉的样式。要写入内容，请从以下三种模式中选一种，样式可选。`text` 指定固定文字，`heading` 使用 1–9 级 Word STYLEREF 域，`left` 和 `right` 用制表位对齐左右内容，需要通过 `docx.page-size` 和 `docx.margin-cm` 或参考 DOCX 提供纸张宽度和左右页边距。任一侧可以写 `{title: true}`，规则先读取 `ctx.exports["header-title"]`，再回退到[文档标题](running-title.zh-CN.md)。
 
 `page-numbering` 的 `format` 可取 `decimal`、`upperRoman` 或 `lowerRoman`。可选的正整数 `start` 在首次进入作用域时生效，后续物理节连续编号。`layout::page-defaults` 规则匹配 `:root` 并读取 `docx` 下的文档默认值。被组合文稿可用局部 `docx.header-style` 和 `docx.page-numbering` 覆盖对应设置。
 
@@ -122,6 +122,8 @@ def chapter_header(ctx: LayoutContext) -> None:
 
 ## 构建报告
 
-构建报告用 `renderer.transform` 和 `renderer.write` 分别记录 Transform 和 Write 调用。`renderer.layout` 按匹配的作用域汇总 Layout 调用。记录包含来源文件、物理节序号、回调总耗时和非空的逐节报告。物理节 `i` 对应的逻辑节 ID 用 `record.get("section_ids", {}).get(str(i), i)` 读取。失败记录还包含 `failed_section` 和 `error`。通过完整标识读取作用域，例如 `scope["layout::page-layout"]`。Transform 和 Write 的完整标识位于每条记录的 `identifier`。报告的 `schema_version` 为 `1`，`typeast_version` 记录引擎版本。
+构建报告用 `renderer.transform` 和 `renderer.write` 分别记录 Transform 和 Write 调用。`renderer.layout` 按匹配的作用域汇总 Layout 调用。记录包含来源文件、物理节序号、回调总耗时和非空的逐节报告。物理节 `i` 对应的逻辑节 ID 用 `record.get("section_ids", {}).get(str(i), i)` 读取。通过完整标识读取作用域，例如 `scope["layout::page-layout"]`。Transform 和 Write 的完整标识位于每条记录的 `identifier`。报告的 `schema_version` 为 `1`，`typeast_version` 记录引擎版本。
+
+如果 Layout 回调失败，`engine.trace.layouts` 中的内存记录会包含 `failed_section` 和 `error`。构建在渲染阶段中止，不会生成新的发布报告。请先读本次诊断，避免把旧报告当作本次结果。
 
 如果 Transform 调整了容器或类名，用 `typeast inspect pipeline entry.md --final --explain .page-layout --json` 检查最终 AST。查询会执行 AST 回调和布局参数检查，`sections` 列出保留的分节标记，`layouts` 列出布局作用域及写入目标。实际物理节在生成 DOCX 后确定。Layout 可以读取同一节点上 Transform 和 Write 留下的 `ctx.local`。同一节点上的 Layout 跨物理节调用时共用这个字典。移动节点后，祖先与所属节按新位置确定。

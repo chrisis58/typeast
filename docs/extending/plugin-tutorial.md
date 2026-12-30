@@ -10,11 +10,12 @@ Run `uvx typeast init . --starter plugin` in a new directory for a standalone pa
 
 ## Part 1: Minimal plugin
 
-Create an empty `note-demo` directory outside the Typeast repository (save all files as UTF-8):
+Create an empty `note-demo` directory outside the Typeast checkout. The tree shows the finished project. Add each file when its step appears and save it as UTF-8.
 
 ```text
 note-demo/
 ├── pyproject.toml
+├── verify_demo.py
 ├── src/
 │   └── demo_notes/
 │       ├── __init__.py
@@ -24,7 +25,8 @@ note-demo/
 └── manuscript/
     ├── main.md
     └── chapters/
-        └── checklist.md
+        ├── checklist.md
+        └── intro.md
 ```
 
 ### 1. Declare the package
@@ -47,7 +49,7 @@ dependencies = ["typeast>=0.2.0a8.dev0,<0.3", "python-docx>=1.1,<2"]
 where = ["src"]
 
 [tool.setuptools.package-data]
-demo_notes = ["presets/**/*.yml", "presets/**/*.yaml"]
+demo_notes = ["presets/*.yml", "presets/*.yaml"]
 ```
 
 ### 2. Transform a note and style its body
@@ -125,7 +127,7 @@ class Plugin:
         return ctx.data
 ```
 
-A `read_only=True` hook must return identical bytes—return `ctx.data` directly because re-saving a DOCX can alter ZIP/XML bytes.
+`doc.paragraphs` counts only top-level body paragraphs here. Titles inside tables, headers or footers do not count. A `read_only=True` hook must return identical bytes. Return `ctx.data` directly because saving a DOCX again can alter the package.
 
 ### 4. Configure the workspace and sample entry
 
@@ -329,7 +331,7 @@ short-title: Editorial digest
 ---
 ```
 
-Inspect and publish:
+Inspect the assembled entry and publish it. The resulting `output/main.docx` has an “Editorial digest” header and a quoted introduction. The shared preset schedules `guide-check` once for the whole document. The checklist’s own queue runs only when it is the entry.
 
 ```sh
 uv run typeast inspect parsers guide-digest
@@ -356,7 +358,7 @@ uv run typeast publish manuscript/main.md
 | --- | --- |
 | `plugin_load_error` | Verify `path = "src"`, the package imports and the `module::callable` factory. For syntax errors, open the reported Python file at `line` and `column`. |
 | `plugin_init_error` | The import succeeded. Check the factory arguments, options and `install(engine)`. Use `typeast inspect renderer --json` to retry without building the document. |
-| Listed hook never runs | Inspect `queues` with `uv run typeast inspect pipeline ... --profile ...`. Confirm the hook is declared on the entry (not only on a child) and not cleared by a profile. |
+| Listed hook never runs | Compare `uv run typeast inspect pipeline manuscript/main.md --json` with the same command using `--profile draft`. In this example `draft` clears `queues.pre-publish`. |
 | `parse` passes but `publish` fails | Run `uv run typeast render manuscript/chapters/checklist.md -o preview.docx` to an unused path to separate rendering errors from `pre-publish` steps. |
 | `rule_conflict` or `layout_conflict` | If it appears in `warnings`, [check with `--final`](../reference/cli#inspection-diagnostics) before editing. For an error, compare equal priorities under `match.key` or overlapping `writes` declarations on one scope chain. |
 | Missing help after wheel install | Check `[tool.setuptools.package-data]`, `docs="pkg::path.md"` syntax, and inspect the archive with `python -m zipfile -l file.whl`. |

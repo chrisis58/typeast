@@ -32,12 +32,16 @@ Measure the sample twice.
 
 Pandoc 类型名区分大小写。支持类型、ID、类名、属性存在或相等、`:root`、后代、直接子节点及逗号列表。选择器只读取原生 Pandoc 属性。元数据、YAML 参数与表格几何信息不参与选择器匹配。通过 `ctx.meta` 读取参数，在 Python 中进行更复杂的判断。
 
+- `#id` 和 `.class` 匹配 ID 和类名列表。`[custom-style]` 等属性测试只查看单独的键值对。匹配标题的原生 ID 时使用 `#methods`。
+- ID 和类名选择器接受字母、数字、下划线和连字符。`#part.one` 中的点会引入类名选择器。要匹配含点号的 ID，可先按类型选择节点，再在 Python 中比较 ID。
+- 逗号列表采用命中分支中最具体的一个。同一节点命中多个分支也只执行一次该规则。
+
 `classes: [chapter]` 将入口正文包在一个 Div 里。被组合时，文件的实例 Div 携带相同类名和可选的链接 ID。未匹配的类名也有效。章节单独构建时仍然匹配 `.chapter`。如果使用 `.book .chapter`，则需要外层的 `.book`。
 
 ## 执行顺序
 
 1. 解析器组合文稿，入口的 `post-parse` 与 `pre-render` Hook 可以修改 AST。
-2. 遍历开始前匹配 Transform 规则。对每个节点先执行 `when="enter"`，再按文档顺序访问子节点，最后执行 `when="leave"`。遍历到的每个节点上，每条规则最多执行一次。新增节点不会触发下一轮 Transform。
+2. 遍历开始前匹配 Transform 规则。对每个节点先执行 `when="enter"`，再按文档顺序访问子节点，最后执行 `when="leave"`。遍历到的每个节点上，每条规则最多执行一次。修改类名不会重新匹配 Transform。新增节点可以参与后续的 Write 和 Layout 匹配。
 3. `ctx.defer(callback)` 将无参数回调安排在遍历之后，按登记顺序执行。引擎在转换前校验最终 AST。
 4. 引擎按最终 AST 检查分节标记、归集节导出，并匹配 Write 和 Layout 选择器。Pandoc 转成 DOCX 后，引擎移除临时范围标记，调用 Write 操作对应的原生对象。子范围先于外层范围处理。
 5. 核心 DOCX Writer 根据标记实际分节。对每个完整的 Word 节，按从外向内的顺序调用覆盖它的 Layout 规则。`post-render` 收到已处理的 DOCX。
@@ -46,7 +50,7 @@ Pandoc 类型名区分大小写。支持类型、ID、类名、属性存在或�
 
 `when` 的可选值为 `"enter"`（默认）和 `"leave"`。进入章节时可以初始化状态，离开时可以读取后代节点的处理结果。即使是 `:root` 的离开回调，也早于所有 `defer` 回调。通过[插件类型检查](../reference/python-api#extension-typing)可以提前发现选项拼写错误。`ctx.closest(...)` 可能返回 `None`，访问状态前先确认匹配结果。
 
-可以原地修改 `ctx.node` 并返回 `None`，也可以返回一个节点或节点列表替换当前内容节点，返回 `[]` 即删除。块只能替换为块，行内节点只能替换为行内节点。`:root` 只能原地修改。进入节点时替换子树，被移除的后代及其离开回调会跳过。同一事件的替换操作应放在最后。同一可变对象放在两个位置会报错。
+可以原地修改 `ctx.node` 并返回 `None`，也可以返回一个节点或节点列表替换当前内容节点，返回 `[]` 即删除。块只能替换为块，行内节点只能替换为行内节点。`:root` 只能原地修改。进入节点时替换子树，被移除的后代及其离开回调会跳过。替换必须是该节点在当前事件中的最后一条 Transform。即使操作键不同，后续规则也会触发 `rule_conflict`。同一可变对象放在两个位置会报错。
 
 ```python
 from typeast import TransformContext, renderer
@@ -219,8 +223,4 @@ typeast inspect pipeline manuscript/main.md --explain "Div.keep-together" --json
 typeast inspect pipeline manuscript/main.md --final --explain "Div.note" --json
 ```
 
-默认查询预览 `post-parse` 后的匹配。加上 [`--final`](../reference/cli#inspect-final) 后，Typeast 还会执行 `pre-render`、Transform 和延迟回调，再规划 Write 与 Layout。插件可能产生副作用。上例中可对照 `explain_post_parse` 和 `explain`，同一个 `Div.note` 在最终树上多了 `counted` 类，`post_parse_index` 指向原节点。两棵树的序号各自独立。
-
-查看候选的 `specificity`、`selected` 和 `reason`。落选原因包括被工作区规则覆盖（`builtin`）、选择器优先级较低（`lower_specificity`）和插件加载较早（`earlier_plugin`）。胜出规则是该键唯一的匹配项（`only_match`），或具有最高优先级（`highest_priority`）。
-
-最高优先级并列（`equal_priority`）时，该键没有胜出者，其他键照常匹配。查看[默认预览](../reference/cli#inspection-diagnostics)的 `warnings`，按 `rule_conflict` 中的 `match.key` 定位该键，Transform 还需查看 `match.when`。实际匹配时若发生并列，`--final` 将其记入 `diagnostics`，构建也会在相同冲突处停止。Layout 写入范围重叠时，`layout_conflict` 沿用这套规则。实际的 Write 和 Layout 调用见[构建报告](../reference/build-report)。
+通过 `--explain` 查看候选的 `specificity`、`selected` 和 `reason`（`only_match`、`highest_priority`、`builtin`、`lower_specificity`、`earlier_plugin` 或 `equal_priority`）。预览冲突记在 `warnings` 中，使用 [`--final`](../reference/cli#inspection-diagnostics) 在最终 AST 上确认后记为 `rule_conflict` / `layout_conflict` 错误。实际执行记录见[构建报告](../reference/build-report)。

@@ -13,7 +13,9 @@ profiles:
       post-publish: [export-pdf]
 ```
 
-Use `post-publish: [export-pdf, open-output]` to open the DOCX after export. This replaces the previous list. Schedule any field, directory or pagination updates in `pre-publish`.
+Before publishing, run `typeast inspect pipeline layout.md --profile pdf --json`. Look for `export-pdf` in `queues.post-publish`. `requires_word: true` describes the selected steps. Inspection does not check whether Word is installed.
+
+Use `post-publish: [export-pdf, open-output]` to open the DOCX after export. This replaces the previous list. Schedule field, table of contents or pagination updates in `pre-publish`, for example with [`word-update`](word-update.md).
 
 The hook opens the published DOCX read-only in a separate Word instance, exports and closes without saving. Only `publish` runs this action. Neither `parse` nor `render` exports a PDF.
 

@@ -1,9 +1,12 @@
 # Build Report & Diagnostics
 
-Typeast versions its two JSON formats independently. Check `schema_version` before reading either one.
+Check the producer and the version field before reading JSON. Each format evolves independently.
 
 1. **Build reports (schema 1)** are written beside the DOCX as `.build.json` by `typeast publish`.
 2. **CLI queries (schema 2)** write one object to stdout on success or failure. This applies to `init --json`, `parse --json` and all `inspect --json` queries.
+3. **[Parsed documents](./python-api#restore-parse) (schema 2)** store their version in `typeast.schema_version`. Keep `pandoc` and `typeast` together to resume rendering.
+
+The file from [`parse -o`](./cli#parse-output) is standard Pandoc JSON. Its `pandoc-api-version` describes the Pandoc AST. It carries no Typeast schema version.
 
 ## Build report (`.build.json`)
 
@@ -32,7 +35,7 @@ Each snapshot starts with the build summary, followed by output information, pub
 - When the command selects an input, the report includes `input.provider` and `input.identity`. For `--input git:HEAD` the identity is the resolved full commit hash. Builds from working files omit this field.
 - `intermediate_output` gives the path to the retained draft when you use `--keep-intermediate`.
 - `output_sha256` is the SHA-256 digest of the published DOCX. `pandoc` identifies the Pandoc version used for the build.
-- `post_publish` records post-publication actions and their derived `outputs`. Failed actions include an `error` message and a structured `diagnostic`.
+- `post_publish` appears in the final snapshot if the post-publication queue ran. Each attempted action records `name` and `status`. An action returning `PostPublishResult` adds `message` and `outputs`. A failed action includes `error` and a structured `diagnostic`.
 - `warnings` appears when the core writer issues a warning. Each entry contains `code`, `message`, `path`, `field` and `hint`. An [`invalid_image` warning](./docx-options#picture-warnings) can accompany `status: completed`. Inspect `field` for the DOCX media part and `message` for the image source when available. Hook-specific warnings remain in the hook's report.
 
 #### Execution details
@@ -63,13 +66,13 @@ A `running` report shows `PUBLISH` up to the first snapshot. The final snapshot 
 
 ### Reading a publication result
 
-Post-publication hooks can read the initial report at `ctx.build_report`. Typeast replaces that snapshot when the queue finishes or fails. A failed action stops the queue and leaves the published DOCX in place. Read `post_publish` for the error and `hooks.post-publish` for the failed call's time and partial report. A failure before publication preserves any previous DOCX and report.
+Post-publication hooks can read the initial report at `ctx.build_report`. Typeast replaces that snapshot when the queue finishes or fails. A failed action stops the queue and leaves the published DOCX in place. Read `post_publish` for the error and `hooks.post-publish` for the failed call's time and partial report. An earlier failure can leave the previous DOCX and report in place. If writing the initial report fails, Typeast rolls back the DOCX. Check the command result and the actual output path before trusting a report from an earlier run. A retained intermediate file may already exist.
 
 | Field | What it establishes |
 | --- | --- |
-| `word_toc_update` | Directory field refresh. `pending` means directories still need an update. A document without directories gets `not-applicable`. |
+| `word_toc_update` | Refresh status for `TOC` fields in the document body, including tables of contents and figures. `pending` means the fields still need updating. With no `TOC` fields, the status is `not-applicable` even if Word ran. |
 | `word_export` | Word session results, including pagination and saved cache verification. `timings_seconds` groups operations and `pass_history` explains each layout pass when a refresh ran. |
-| `word_navigation` | Validation of links and bookmarks on the published file. It starts at `not-run` even when Word refreshed all directories. A [post-publication check](../extending/word-and-postprocess#navigation-checks) can report `passed`, `failed` or `not-applicable`. |
+| `word_navigation` | Validation of links and bookmarks on the published file. It starts at `not-run` even when Word refreshed all `TOC` fields. A [post-publication check](../extending/word-and-postprocess#navigation-checks) can report `passed`, `failed` or `not-applicable`. |
 
 For [SVG rasterization](../builtins/svg-rasterize), inspect `svg-rasterize.report.images` in `hooks.pre-render`. Each entry gives the source, actual PNG dimensions, the sizing method and any ignored settings.
 
@@ -79,7 +82,7 @@ For [SVG rasterization](../builtins/svg-rasterize), inspect `svg-rasterize.repor
 {
   "status": "completed",
   "schema_version": 1,
-  "typeast_version": "0.2.0a7",
+  "typeast_version": "0.2.0a8",
   "source": "intro.md",
   "output": "/project/output/intro.docx",
   "build_profile": null,
@@ -245,9 +248,13 @@ The planner can report `rule_conflict` and `layout_conflict` as warnings on the 
 | Code | What to check |
 | --- | --- |
 | `invalid_arguments` | Exit code `2`. Use `message` and `hint` to check required arguments, flag names, allowed values and conflicting options |
-| `output_exists`, `scaffold_error` | Existing `[tool.typeast]`, directory or starter path conflict, or workspace generation failure |
+| `output_exists`, `scaffold_error` | For `parse -o`, choose a new JSON path. For `init`, check the existing project table, starter files and permissions. |
+| `invalid_output` | Use a `.docx` path for `inspect pipeline -o` |
+| `pandoc_unavailable` | Check `pypandoc-binary` and `PYPANDOC_PANDOC` |
 | `workspace_not_found`, `invalid_workspace`, `invalid_toml` | `pyproject.toml` path, TOML syntax, `[tool.typeast]` structure, and field types |
-| `invalid_template` | Template error, including YAML syntax in `defaults.yml`, included files, or Markdown front matter |
+| `template_io`, `invalid_template` | Check file access, front matter, YAML syntax and `include` paths. Circular YAML includes give `invalid_template`. |
+| `invalid_source`, `invalid_source_result` | Check `typeast.context.source`, avoid overriding an already loaded source and return a `Template` from `pre-parse`. |
+| `invalid_parser` | Provide a nonempty parser name |
 | `invalid_params`, `invalid_classes` | Check the `params.<kind>.<name>` mappings, typed fence, Div attributes and `classes` list |
 | `invalid_build_option`, `invalid_docx_option` | Inspect `field` for an invalid workspace output setting, unrecognized DOCX key or malformed value |
 | `unknown_option`, `invalid_option` | `init` option or declared extension CLI flag, type, and allowed choices |
@@ -260,10 +267,13 @@ The planner can report `rule_conflict` and `layout_conflict` as warnings on the 
 | `invalid_selector`, `rule_conflict` | Check selector syntax, keys and priorities |
 | `unknown_profile`, `invalid_profile`, `unknown_build_option`, `invalid_queue`, `invalid_override` | Profile name (no nested `build.profile`), `build` keys/list types, `--set` path/YAML value, or API `overrides` |
 | `frozen_entry_config` | A callback or caller changed a reserved entry setting after LOAD. Check `field` and set the option before parsing. |
-| `template_cycle` | Circular `.compose` or YAML `include` reference |
+| `template_cycle` | Break a `.compose` cycle or recursive parser call |
+| `invalid_parsed_document`, `invalid_parsed_options`, `input_mismatch` | Restore a complete [snapshot](./python-api#restore-parse), set build options at parse time and reopen the same input identity. |
+| `duplicate_reference`, `unknown_reference`, `reference_conflict` | Check IDs and empty links in the assembled document. Reserve `provide.numbered-references` for [the indexing hook](../builtins/numbered-references). |
 | `plugin_load_error`, `plugin_init_error` | Local plugin `path` and relative imports, external package install, `module::callable` factory, and `options` |
 | `documentation_error` | Package name, `docs` resource path, and UTF-8 encoding |
-| `extension_failed`, `io_error` | Follow `stage`, `extension`, and `path` to locate the failing callback or I/O error |
+| `unknown_style_set` | Choose a registered name from `typeast inspect styles` |
+| `validation_error`, `extension_failed`, `io_error` | Follow `stage`, `extension`, and `path` to locate the failing callback or I/O error |
 | `invalid_ast`, `invalid_parser_result`, `invalid_transform_result` | Use `field` and `stage` to locate the malformed node. |
 | `ambiguous_node` | A content node occupies two positions. Check the reported source and use `copy.deepcopy` for each additional occurrence before saving or rendering. |
 | `unsupported_write_target`, `docx_mapping_invalid`, `invalid_write_result` | Check the target type, mapped Word range and Write callback return value |
@@ -273,6 +283,9 @@ The planner can report `rule_conflict` and `layout_conflict` as warnings on the 
 | `partial_section` | Move the Layout or local `docx` setting to a complete section, or mark the Div in Transform |
 | `duplicate_section_export` | Export each key once per logical section. For different chapter titles, mark each chapter |
 | `layout_conflict`, `invalid_layout_params`, `invalid_section_boundary`, `invalid_section_export` | Check overlapping write targets, options, document-level Divs and section exports |
+| `layout_failed`, `invalid_pagination` | Check the Layout callback and the pagination function returned by the Word layout hook. |
+| `word_unavailable`, `word_automation_failed` | Check Windows desktop Word, `typeast[word]` and the operation identified by `field`. |
+| `word_layout_unstable`, `word_verification_failed` | Check pagination convergence and the saved field results after reopening the document. |
 
 #### Non-blocking warning codes (`warnings[]` in `.build.json`)
 

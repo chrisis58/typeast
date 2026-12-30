@@ -1,27 +1,25 @@
 # Writing & Composition
 
-Write chapters in ordinary Pandoc Markdown—with math, footnotes, tables, and relative images—and use lightweight conventions when you need multi-file assembly, automatic numbering, citations, or custom blocks.
+Write chapters in ordinary Pandoc Markdown—with math, footnotes, tables, and relative images—and layer on `.compose` links, automatic numbering, citations, or semantic classes as needed.
 
 ## Everyday Markdown
 
-Every file works out of the box with no boilerplate:
+Start with a heading and body text (front matter is optional):
 
 ```markdown
----
-title: Architecture Overview
----
-
 # Architecture Overview
 
-A paragraph with **emphasis**, math like $E = mc^2$, and relative images `![Diagram](assets/diagram.png)`.
+A paragraph with **bold text** and inline math such as $E = mc^2$.
+
+![Diagram](assets/diagram.png)
 ```
 
-- **Relative paths just work**: Images and local attachment links resolve relative to the Markdown file that declares them. Images are embedded directly in the DOCX (including images inside footnotes); attachment links are rebased automatically for every output path.
-- **Crisp SVG diagrams**: Enable [`svg-rasterize`](/builtins/svg-rasterize) in `build.pre-render` to convert local `.svg` files into embedded PNGs at build time while keeping your vector sources untouched.
+- **Relative paths**: Images and local attachments resolve relative to the declaring Markdown file. Images (including those in footnotes) are embedded in the DOCX; attachment links are rebased for the actual output directory.
+- **SVG diagrams**: Enable [`svg-rasterize`](/builtins/svg-rasterize) in `build.pre-render` to embed local `.svg` files as crisp PNGs while keeping vector sources intact.
 
 ## Compose chapters with `.compose`
 
-Assemble a multi-chapter document by placing `[Title](path.md){.compose}` links on their own paragraphs, separated by blank lines:
+Place `[Title](path.md){.compose}` on its own paragraph, separated by blank lines:
 
 ```markdown
 [Introduction](chapters/intro.md){.compose #opening}
@@ -33,15 +31,15 @@ The following chapter describes our method.
 [Results](chapters/results.md){.compose}
 ```
 
-- **Reorder chapters** by moving one line. You can nest compositions. The parser detects cycles.
-- **Cross-file footnotes & link definitions**: Pandoc reads all composed Markdown chapters together, so footnotes and reference definitions work seamlessly across files.
-- **Safe repeated includes & standalone previews**: Reusing the same chapter automatically deduplicates conflicting anchors, and any chapter can still be published on its own for a quick preview (`typeast publish manuscript/chapters/methods.md --profile draft`).
+- **Reorder & nest**: Move one line to reorder chapters; compositions can nest and cycles are detected automatically.
+- **Cross-file definitions**: Pandoc reads composed Markdown together, so footnotes and reference link definitions work across files.
+- **Repeated chapters & standalone previews**: Re-including the same file automatically deduplicates its anchors and internal links (keep explicit IDs unique across distinct files). Preview a self-contained chapter anytime with `typeast render manuscript/chapters/methods.md -o output/methods-preview.docx`.
 
-Place each `.compose` link in its own paragraph at document level or within a document-level Div. See [Composition links](/builtins/compose).
+Keep only `.compose` and an optional `#id` on the link, at document level or inside Divs. Write the actual heading in the child file. See [Composition links](/builtins/compose).
 
 ## Auto-numbered figures, tables & equations {#numbered-references}
 
-Assign each target a clean Pandoc ID and enable [`numbered-references`](/builtins/numbered-references) in `build.post-parse`. Leave link text empty (`[](#energy)`) to auto-fill “Figure 1”, “Table 1”, or “Equation 1”, or supply custom text (`[energy relation](#energy)`):
+Assign each target a Pandoc ID and enable [`numbered-references`](/builtins/numbered-references) in `build.post-parse`. Leave link text empty (`[](#energy)`) to auto-fill “Figure 1”, “Table 1”, or “Equation 1”, or write custom text (`[energy relation](#energy)`):
 
 ```markdown
 ---
@@ -68,12 +66,12 @@ $$
 </div>
 ```
 
-- Reordering chapters updates every number automatically on rebuild—no prefix convention required.
-- For display equations in VS Code, prefer `<div id="energy">` with blank lines around `$$ ... $$` (Pandoc fenced Divs `::: {#energy}` produce the same AST). Keep one display formula per container.
+- Counts figures, tables, and equations independently in document order and fills empty links (captions, equations, and custom labels stay untouched). No ID prefix is required.
+- For display equations in VS Code, prefer `<div id="energy">` with blank lines around `$$ ... $$` (equivalent to `::: {#energy}`). Put one display equation per container.
 
 ## Citations & automatic bibliography
 
-Typeast runs Pandoc `--citeproc` automatically. Declare your BibTeX database and CSL style in `manuscript/defaults.yml` or entry front matter, and cite with `[@key]`:
+During DOCX conversion, Typeast runs Pandoc `--citeproc`. Declare your BibTeX file and optional CSL style in `manuscript/defaults.yml` or entry front matter, and cite with `[@key]`:
 
 ```yaml
 bibliography: references.bib
@@ -81,12 +79,12 @@ csl: style.csl
 link-citations: true
 ```
 
-- **LaTeX-grade sorting & numbering in Word**: Switch between author-year and numeric citation-order styles (`[1], [2]`) by swapping `csl`—or per `--profile`.
-- For custom citation policies, analyze references in a `post-parse` hook or handle individual nodes with `@renderer.transform("Cite")`.
+- Paths resolve relative to the entry directory (even when set in a shared YAML file). Omit `csl` to use Pandoc's default style.
+- For custom citation policies, inspect references in a `post-parse` hook or `@renderer.transform("Cite")`.
 
 ## Complex HTML tables (`<table>`)
 
-When Markdown pipe tables aren't enough, write raw HTML `<table>` blocks with `rowspan`, `colspan`, and percentage widths:
+Use HTML `<table>` blocks when you need `rowspan`, `colspan`, or percentage column widths:
 
 ```html
 <table>
@@ -109,11 +107,11 @@ When Markdown pipe tables aren't enough, write raw HTML `<table>` blocks with `r
 </table>
 ```
 
-Typeast converts HTML tables into native Pandoc `Table` blocks before rendering while preserving Markdown formatting, math, footnotes, citations, and relative images inside cells.
+HTML tables convert into native Pandoc `Table` blocks before rendering while preserving cell Markdown, math, footnotes, citations, and relative images.
 
 ## Pagination & CJK polish
 
-- **Keep short blocks together (`::: keep-together`)**: Wrap a short callout, list, or figure+caption block so Word keeps it on one page without altering existing fonts or styles:
+- **Keep short blocks together (`::: keep-together`)**: Ask Word to keep a short callout, list, or figure+caption on one page (groups taller than one page may still split):
 
 ```markdown
 ::: keep-together
@@ -123,11 +121,11 @@ Keep this heading and explanation together on the same page.
 :::
 ```
 
-- **Chinese/English spacing (`blank-compact`)**: Enable `post-parse: [blank-compact]` to remove stray spaces next to Han characters and Chinese punctuation while preserving English spacing, math, code, and your source files. See [`blank-compact`](/builtins/blank-compact).
+- **CJK spacing (`blank-compact`)**: Add `blank-compact` to `build.post-parse` to remove stray spaces beside Han characters and Chinese punctuation without touching English phrases, math, code, or source files. See [`blank-compact`](/builtins/blank-compact).
 
 ## Select content with classes
 
-Add a class to a fenced Div. A workspace plugin can match the block with `Div.callout` or its paragraphs with `.callout Para`.
+Attach classes to fenced Divs so plugins can match them (e.g. `Div.callout` or `.callout Para`):
 
 ````markdown
 ::: {#tip .note .callout level="warning"}
@@ -142,4 +140,4 @@ Check cross-references before publishing.
 :::
 ````
 
-Write string values as Div attributes. Put booleans, numbers, lists and mappings in a leading `{.yaml .typeast-params}` block. Markdown still renders when no rule matches a class. See [Composable Markdown](/builtins/composable-markdown) for syntax and [Renderer](../extending/renderer) for precedence and execution order.
+Use Div attributes for strings and a leading `{.yaml .typeast-params}` block for typed values (booleans, numbers, lists, mappings). Unmatched classes pass through cleanly. See [Composable Markdown](/builtins/composable-markdown) and [Renderer](../extending/renderer).

@@ -1,6 +1,6 @@
 # CLI Reference
 
-`typeast`, `python -m typeast`, and `python -m typeast.workspace` expose the exact same workspace CLI. Typeast finds the Pandoc bundled with `pypandoc-binary` without changing `PATH`. Windows Word automation requires desktop Microsoft Word and `typeast[word]`.
+`typeast`, `python -m typeast`, and `python -m typeast.workspace` expose the exact same workspace CLI. Workspace builds require Pandoc 3.7 or later. Typeast asks `pypandoc` for the executable and ships a copy via `pypandoc-binary`. Set `PYPANDOC_PANDOC` to select a specific executable. Windows Word automation requires desktop Microsoft Word and `typeast[word]`.
 
 ## Command overview
 
@@ -38,7 +38,9 @@ typeast parse manuscript/main.md -o output/main.ast.json --json
 pandoc -f json -t plain output/main.ast.json
 ```
 
-The two options work independently.
+The second command requires `pandoc` on your shell’s `PATH`. Typeast does not change `PATH`. To use the same executable as Typeast from Python, see [`pandoc()`](./python-api#pandoc).
+
+The two `parse` options work independently.
 
 | Option | Destination | Contents |
 | --- | --- | --- |
@@ -65,13 +67,13 @@ For `init`, `parse` and `inspect`, pass `--json` to read one UTF-8 JSON object f
 
 | Option | Commands | Behavior |
 | --- | --- | --- |
-| `--config file.toml` | Workspace commands | Use only the selected file’s `[tool.typeast]` table. By default, search upward for a `pyproject.toml` with that table |
+| `--config file.toml` | `inspect`, `parse`, `render`, `publish`, `clean` | Use only the selected file’s `[tool.typeast]` table. By default, search upward for a `pyproject.toml` with that table |
 | `--profile NAME` | `inspect pipeline`, `parse`, `render`, `publish` | Select a profile in place of `build.profile` |
 | `--set KEY=VALUE` | `inspect pipeline`, `parse`, `render`, `publish` | Override a dotted entry field with a YAML value. Repeat for multiple fields |
 | `--input PROVIDER:SELECTOR` | `inspect pipeline`, `parse`, `render`, `publish` | Choose an input, such as `git:HEAD`. Defaults to working files |
 | `--skip-hook NAME` | `inspect pipeline`, `parse`, `render`, `publish` | Remove a hook from this run, including appended entries. Repeat for more names |
 | `-o, --output file.json` | `parse` | [Write the post-parse AST](#parse-output) to a new Pandoc JSON file |
-| `-o, --output file.docx` | `inspect pipeline`, `render`, `publish` | Override final output path |
+| `-o, --output file.docx` | `inspect pipeline`, `render`, `publish` | Set the planned, intermediate or published DOCX path, respectively. Relative paths start at the working directory |
 | `--dry-run` | `clean` | List every file, link and subdirectory that would be removed |
 | `--explain SELECTOR` | `inspect pipeline` | Show matching nodes, candidate rules, specificity and selected rules |
 | `--final` | `inspect pipeline` | Run AST callbacks and inspect final matches. Pair with `--explain` to compare the two trees |
@@ -87,7 +89,7 @@ typeast parse manuscript/main.md --set build.read-only=false --json
 typeast inspect pipeline manuscript/main.md --set 'build.pre-publish=[]' --set build.output-filename=proof
 ```
 
-Extensions can [declare typed CLI flags](../extending/metadata-and-cli) for their own `params` namespace. All three build commands accept the same extension flags and show them in `--help` with the same `--config`. Passing an option never schedules a hook or advances the build. An explicit hook option requires its owner in the configured queue. Flags and `--set` apply in the order written. A local parameter can override the resulting default. In a combined starter, run `typeast inspect renderer transform::reading-note --json` to see `detail.cli`.
+Extensions can [declare typed CLI flags](../extending/metadata-and-cli) for their own `params` namespace. `parse`, `render`, `publish` and `inspect pipeline` accept the same extension flags and show them in `--help` with the same `--config`. Passing an option never schedules a hook or advances the build. An explicit hook option requires its owner in the effective queue after `--skip-hook`. Otherwise the build fails with `inactive_hook`. Skipping an unregistered name gives `unknown_hook`. Flags and `--set` apply in the order written. A local parameter can override the resulting default. In a combined starter, run `typeast inspect renderer transform::reading-note --json` to see `detail.cli`.
 
 ## Result formatting
 
@@ -114,7 +116,7 @@ Set `NO_COLOR` to keep the layout without colors. Redirected `inspect` output us
 
 ### Extension diagnostics {#extension-diagnostics}
 
-`parse --json` and `inspect pipeline --json` share the steps through `post-parse`. Only the inspection previews Renderer matches. A failed extension callback identifies its `stage` and `extension`. Errors outside extensions omit these fields. A hook that replaces a block with a string produces a diagnostic like this in `diagnostics`.
+`parse --json` and `inspect pipeline --json` share the steps through `post-parse`. Only the inspection previews Renderer matches. A failed extension callback identifies its `stage` and `extension`. For a stage-wide check such as final AST validation after deferred work, `extension` can be `null`. A hook that replaces a block with a string produces a diagnostic like this in `diagnostics`.
 
 ```json
 {
@@ -159,7 +161,7 @@ Progress tracks Transform calls and distinct local files processed by `svg-raste
 
 The `publish` summary uses `elapsed_seconds` from the [build report](./build-report), including post-publication actions. After 15 seconds without an update during a Word operation, plain and live progress suggest checking for a hidden dialog and writable `TEMP` and `TMP` folders. Word continues running. Use `--progress plain` to keep a log of the individual operations.
 
-## Workspace scaffolding (`init`)
+## Workspace scaffolding (`init`) {#init}
 
 ```sh
 typeast init .                                      # Initialize the current directory
@@ -200,7 +202,7 @@ typeast inspect pipeline manuscript/main.md --explain "Div.keep-together" --json
 typeast inspect pipeline manuscript/main.md --final --explain "Table" --json
 typeast inspect hooks word-update
 typeast inspect styles
-typeast inspect pipeline manuscript/main.md --profile draft --json
+typeast inspect pipeline manuscript/main.md --set build.output-filename=proof --json
 ```
 
 Use `inspect parsers composable-markdown` for [syntax and AST examples](/builtins/composable-markdown). Use `inspect renderer running-title` for [the title rule](/builtins/running-title).
@@ -217,8 +219,8 @@ Scripts can pass `detail.identifier` directly to another query. JSON always uses
 
 `--explain` takes a [selector](../extending/renderer) and lists the candidates and priorities for each matching node.
 
-- Named help defaults to English; pass `--lang zh-CN` (or `--lang zh`) for Simplified Chinese, or `--lang en` to switch back.
-- Pass `--builtins` to inspect built-ins without loading the current workspace's plugins (mutually exclusive with `--config`).
+- Named help defaults to the declared Markdown file. `--lang zh-CN` or `--lang zh` selects its `.zh-CN.md` sibling when present. Otherwise Typeast reads the original file.
+- Pass `--builtins` to inspect built-ins without loading the current workspace's plugins (incompatible with `--config` and `pipeline`).
 - `inspect` tables read only `summary` and registration metadata; bundled Markdown (`docs`) is read on demand only when querying a specific item by name.
 
 | Category | Plain text columns | Meaning |
@@ -230,10 +232,10 @@ Scripts can pass `detail.identifier` directly to another query. JSON always uses
 | `styles` | `STYLE SET`, `STYLES`, `RULES` | Style count and associated rules or `global` |
 
 In `--json` mode:
-- `inspect --json` lists `inputs`, `parsers`, `renderer`, `hooks` and `styles`.
-- Named queries return `detail` with `kind`, `docs` (resolved package reference or `null`), `cli` (declared flags, if any), and `documentation` (Markdown help, docstring, or `""`).
+- `inspect --json` returns a compact overview of `inputs`, `parsers`, `renderer`, `hooks` and `styles`. Query one group, for example `inspect hooks --json`, for full catalog records.
+- Named input, parser, Renderer and hook queries return `detail.kind`, `detail.docs` (the resolved package reference or `null`) and `detail.documentation` (Markdown, a docstring or an empty string). `detail.cli` appears only for extensions that declare options.
 - `inspect renderer --json` lists declarations from all three stages in `renderer`. For a named query, `detail.kind` is `renderer` and `detail.stage` is `transform`, `write` or `layout`. The pipeline preview lists matches in `rules`. See the [build report](./build-report) for actual calls.
-- `inspect styles NAME --json` returns the Word style type, display name, and Python default options by style key in `detail.styles`. The `detail.rules` list contains full Renderer identifiers. The same identifiers appear in pipeline `rules`, `transforms` and `candidates` records, in `layouts[].layout` and in `sections[].transform`.
+- `inspect styles NAME --json` has `detail.kind` equal to `style_set` and no documentation fields. It returns the Word style type, display name, and Python default options by style key in `detail.styles`. The `detail.rules` list contains full Renderer identifiers. The same identifiers appear in pipeline `rules`, `transforms` and `candidates` records, in `layouts[].layout` and in `sections[].transform`.
 
 ### Compare the two ASTs {#inspect-final}
 
@@ -291,6 +293,8 @@ The `coverage` object below comes from a successful default preview.
 | `coverage.executed`, `coverage.planned` | Completed steps and steps that remain in the publication plan |
 | `warnings`, `diagnostics` | Preview conflicts and blocking errors. For selector ties, read `match.key` and, for Transform, `match.when`. |
 | `config`, `source`, `profile`, `plugins`, `pandoc` | Configuration path, entry path, active profile, plugin factories, Pandoc version |
+| `input` | For a provider such as `git`, its `provider` name and resolved `identity`. Omitted for working files. |
+| `style_sets` | Active style set names for this plan |
 | `requested_parser`, `parser`, `classes` | Explicit parser if any, resolved parser and entry classes |
 | `queues` | Effective entry queues for all six hook stages |
 | `templates`, `parts`, `layouts` | Loaded sources, occurrences in order and planned layout scopes |
@@ -300,20 +304,26 @@ The `coverage` object below comes from a successful default preview.
 | `sections` | With `--final`, one row per surviving [section mark](/builtins/section), in final tree order. `transform`, `path` and `index` identify the rule and node. `section_id` identifies the logical section (0 for the document). `exclusive` and `page_break` describe the request. The Writer determines the physical sections later. |
 | `explain` | With `--explain`, matching nodes at `ast_stage`, `ancestors` from root to parent and `candidates` with `selected`, `specificity` and `reason` |
 | `explain_post_parse` | With `--final --explain`, the matching nodes and candidates after `post-parse` for comparison with `explain` |
-| `ast_schedule` | Whole-AST steps in execution order (`paths` per invocation) |
+| `ast_schedule` | `post-parse` and `pre-render` queues, with source `paths` for each whole-document invocation. Check `coverage` to see which ran. |
 | `output`, `output_read_only`, `requires_word` | Planned path, read-only flag, and declared Word requirements in publication queues |
 
 ## Publication options (`publish`)
 
 ```sh
-typeast publish manuscript/main.md --profile draft
-typeast publish manuscript/main.md --keep-intermediate --skip-hook git-review
-typeast publish manuscript/main.md --diff-base HEAD~1 --input git:HEAD --diff-deletions strike
+typeast publish manuscript/main.md --keep-intermediate
+```
+
+`render` refuses to overwrite an existing DOCX. `publish` normally replaces its target. If another publication holds the lock or an existing target cannot be replaced due to permissions, Typeast tries `main-1.docx`, `main-2.docx` and so on. Read the actual path from the result. The report uses the same stem.
+
+To compare two commits, run the following in a Git workspace with the entry and configuration present at both revisions. The override schedules the review explicitly.
+
+```sh
+typeast publish manuscript/main.md --input git:HEAD --set 'build.pre-publish=[git-review]' --diff-base HEAD~1 --diff-deletions strike
 ```
 
 | Option | Behavior |
 | --- | --- |
-| `--keep-intermediate` | Also save the post-render DOCX under `<output-dir>/intermediate/` before `pre-publish` (recorded in `intermediate_output`) |
+| `--keep-intermediate` | Also save the post-render DOCX under `<output-dir>/intermediate/` before `pre-publish` even with `-o` or `build.output-subdir`. Existing copies are preserved with numbered names. See `intermediate_output` for the saved path. |
 
 `--diff-base COMMIT` and `--diff-deletions {comments,strike}` are declared by [`git-review`](../builtins/git-review). They set `params.hook.git-review.base` and `params.hook.git-review.deletions`. Without an explicit base, the hook tries HEAD. Deletions default to comments. Both flags require the hook in the effective `build.pre-publish` queue.
 
@@ -333,7 +343,7 @@ typeast clean --config pyproject.toml --dry-run
 
 The preview uses the same traversal and checks as cleanup. It lists children before their directories and counts each entry once, without changing permissions, creating locks or deleting anything. The root directory stays in place. A missing directory stays absent.
 
-- The path comes from [`[tool.typeast]`](../guide/workspace-and-config) and defaults to `output/` beside `pyproject.toml`. An `-o` destination outside this tree survives cleanup.
+- Cleanup uses `output-dir` from the [workspace configuration](../guide/workspace-and-config), defaulting to `output/` beside the TOML file. Files written elsewhere with `-o` survive cleanup.
 - Cleanup uses the directory boundary alone. It neither loads plugins nor reads `.build.json`. Put disposable files from any build stage inside this directory.
 - Typeast removes links and junctions inside the tree without following them. It rejects an output root that redirects through a link, contains the workspace or source root, or points into the workspace’s Git or Typeast state.
-- During `render` or `publish`, cleanup skips the whole workspace with a warning. If another program locks a file, Typeast continues with other entries, reports the failure and exits nonzero. Close the file and rerun the command.
+- During `parse -o`, `render` or `publish`, cleanup skips the busy workspace with a warning and returns success with zero removals. If another program locks a file, Typeast continues with other entries, reports the failure and exits nonzero. Close the file and rerun the command.

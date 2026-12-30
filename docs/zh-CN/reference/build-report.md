@@ -1,9 +1,12 @@
 # 构建报告与诊断码
 
-Typeast 的两种 JSON 格式独立维护版本。脚本读取前请先检查 `schema_version`。
+读取 JSON 前，先确认由哪个接口生成，再检查对应的版本字段。以下格式各自独立维护版本。
 
 1. **构建报告使用格式版本 1**。`typeast publish` 在成品 DOCX 旁写出 `.build.json`。
 2. **CLI 查询使用格式版本 2**。`init --json`、`parse --json` 和全部 `inspect --json` 查询无论成功或失败，都向 stdout 写出一个对象。
+3. **[解析快照](./python-api#restore-parse)使用格式版本 2**。版本号位于 `typeast.schema_version`。恢复渲染时需要同时保留 `pandoc` 和 `typeast`。
+
+[`parse -o`](./cli#parse-output) 写出标准 Pandoc JSON。文件中的 `pandoc-api-version` 描述 Pandoc AST 格式，不含 Typeast 格式版本。
 
 ## 构建报告（`.build.json`）
 
@@ -21,7 +24,7 @@ Typeast 的两种 JSON 格式独立维护版本。脚本读取前请先检查 `s
 
 - `status` 在发布后队列执行期间为 `running`，结束时为 `completed` 或 `failed`。队列为空时，首次写出的就是最终报告。
 - `schema_version` 表示报告格式版本。`typeast_version` 记录已安装的 Typeast 版本，包含本地构建后缀。无法读取安装包元数据时为 `"unknown"`。
-- `source` 是入口相对于源码根目录的路径，`output` 是实际写出的 DOCX 路径。
+- `source` 是入口相对于原稿根目录的路径，`output` 是实际写出的 DOCX 路径。
 - `build_profile` 记录实际生效的 profile，未选择时为 `null`。
 - `elapsed_seconds` 从选择输入计时，直到最后一个实际执行的动作结束，包含 PDF 导出。CLI 发布摘要使用同一数值。`generated_utc` 记录当前报告的生成时间。
 - `bytes` 和 `output_read_only` 分别记录文件大小和只读设置。`word_toc_update` 和 `word_navigation` 分别记录目录更新和导航验收状态。
@@ -32,7 +35,7 @@ Typeast 的两种 JSON 格式独立维护版本。脚本读取前请先检查 `s
 - 显式选择输入后，报告包含 `input.provider` 和 `input.identity`。使用 `--input git:HEAD` 时，标识为解析后的完整提交哈希。直接构建当前工作树时没有这一字段。
 - 使用 `--keep-intermediate` 时，`intermediate_output` 给出保留的中间稿路径。
 - `output_sha256` 是成品 DOCX 的 SHA-256 摘要，`pandoc` 记录本次使用的 Pandoc 版本。
-- `post_publish` 记录发布后动作的状态和派生产物 `outputs`。失败的动作保留 `error` 文本和 `diagnostic` 结构化诊断。
+- 执行过发布后队列时，最终快照才包含 `post_publish`。每个尝试过的动作都有 `name` 和 `status`。动作返回 `PostPublishResult` 时还会记录 `message` 和 `outputs`。失败时记录 `error` 和结构化诊断 `diagnostic`。
 - `warnings` 在核心 Writer 发出警告时出现，每条包含 `code`、`message`、`path`、`field` 和 `hint`。状态为 `completed` 时也可能有 [`invalid_image` 警告](./docx-options#picture-warnings)。可通过 `field` 定位 DOCX 媒体部件，来源可识别时会写入 `message`。Hook 自行记录的警告仍保留在对应 Hook 的报告中。
 
 #### 执行明细
@@ -63,11 +66,11 @@ Typeast 的两种 JSON 格式独立维护版本。脚本读取前请先检查 `s
 
 ### 如何判断发布结果
 
-发布后 Hook 可通过 `ctx.build_report` 读取初始报告。队列执行完毕或失败时，Typeast 会更新这份报告。动作失败会中止后续队列，已发布的 DOCX 保留。可在 `post_publish` 查看失败原因，在 `hooks.post-publish` 查看失败动作的用时和已写入的明细。发布前失败会保留已有的 DOCX 和报告。
+发布后 Hook 可通过 `ctx.build_report` 读取初始报告。队列执行完毕或失败时，Typeast 会更新这份报告。动作失败会中止后续队列，已发布的 DOCX 保留。可在 `post_publish` 查看失败原因，在 `hooks.post-publish` 查看失败动作的用时和已写入的明细。更早失败时，磁盘上的 DOCX 和报告可能仍是上次的结果。若首次写入报告失败，Typeast 会回滚 DOCX。请结合退出码和实际输出路径判断报告是否属于本次构建。要求保留的中间稿此时可能已经写出。
 
 | 字段 | 判断依据 |
 | --- | --- |
-| `word_toc_update` | 记录目录域刷新结果。`pending` 表示目录仍待更新。没有目录时为 `not-applicable`。 |
+| `word_toc_update` | 记录正文中 `TOC` 域（包括目录和图表目录）的刷新结果。`pending` 表示仍待更新。没有 `TOC` 域时，即使运行过 Word，也会显示 `not-applicable`。 |
 | `word_export` | 记录 Word 会话的分页和保存后重开检查结果。`timings_seconds` 按操作汇总用时，执行刷新时 `pass_history` 说明各轮排版的结果。 |
 | `word_navigation` | 记录最终文件中链接和书签的验收结果。即使目录已全部刷新，初始值也为 `not-run`。[发布后检查](../extending/word-and-postprocess#navigation-checks)可以报告 `passed`、`failed` 或 `not-applicable`。 |
 
@@ -79,7 +82,7 @@ Typeast 的两种 JSON 格式独立维护版本。脚本读取前请先检查 `s
 {
   "status": "completed",
   "schema_version": 1,
-  "typeast_version": "0.2.0a7",
+  "typeast_version": "0.2.0a8",
   "source": "intro.md",
   "output": "/project/output/intro.docx",
   "build_profile": null,
@@ -245,9 +248,13 @@ Transform、Write 或 Layout 回调失败时，引擎自动在诊断中补充 `o
 | 错误码 | 排查方向 |
 | --- | --- |
 | `invalid_arguments` | 退出码 `2`。根据 `message` 和 `hint` 核对必填参数、选项拼写、候选值与互斥选项 |
-| `output_exists`、`scaffold_error` | 已有 `[tool.typeast]`、目标目录或模板路径冲突，或工作区生成失败 |
+| `output_exists`、`scaffold_error` | `parse -o` 需改用未占用的 JSON 路径。`init` 需检查已有的工作区配置、模板文件和写入权限。 |
+| `invalid_output` | `inspect pipeline -o` 的目标须使用 `.docx` 后缀 |
+| `pandoc_unavailable` | 检查 `pypandoc-binary` 安装和 `PYPANDOC_PANDOC` 设置 |
 | `workspace_not_found`、`invalid_workspace`、`invalid_toml` | `pyproject.toml` 路径、TOML 语法、`[tool.typeast]` 结构与字段类型 |
-| `invalid_template` | 模板错误，含 `defaults.yml`、引入文件或 Markdown frontmatter 中的 YAML 语法 |
+| `template_io`、`invalid_template` | 检查文件访问权限、frontmatter、YAML 语法和 `include` 路径。YAML 循环引用会报 `invalid_template`。 |
+| `invalid_source`、`invalid_source_result` | 核对 `typeast.context.source`，避免再次覆盖已加载的来源。`pre-parse` 必须返回 `Template`。 |
+| `invalid_parser` | 解析器名称须为非空字符串 |
 | `invalid_params`、`invalid_classes` | 检查 `params.<类别>.<名称>` 映射、参数代码块、Div 属性和 `classes` 列表 |
 | `invalid_build_option`、`invalid_docx_option` | 根据 `field` 核对工作区输出设置、未识别的 DOCX 字段或取值 |
 | `unknown_option`、`invalid_option` | `init` 选项或扩展声明的 CLI 选项、类型与可选值 |
@@ -260,10 +267,13 @@ Transform、Write 或 Layout 回调失败时，引擎自动在诊断中补充 `o
 | `invalid_selector`、`rule_conflict` | 检查选择器语法、操作键与优先级 |
 | `unknown_profile`、`invalid_profile`、`unknown_build_option`、`invalid_queue`、`invalid_override` | Profile 名称（禁止嵌套 `build.profile`）、`build` 键名与列表类型、`--set` 路径/YAML 值或 API `overrides` |
 | `frozen_entry_config` | 回调或调用方在 LOAD 后改写了入口保留设置。查看 `field`，在解析前设置该选项。 |
-| `template_cycle` | `.compose` 组合或 YAML `include` 出现循环引用 |
+| `template_cycle` | 排查 `.compose` 环路或解析器递归调用 |
+| `invalid_parsed_document`、`invalid_parsed_options`、`input_mismatch` | 使用完整的[解析快照](./python-api#restore-parse)，在解析时设置选项，恢复时确保输入标识一致。 |
+| `duplicate_reference`、`unknown_reference`、`reference_conflict` | 检查组合后的 ID 和空文本链接，将 `provide.numbered-references` 留给[编号引用 Hook](../builtins/numbered-references)。 |
 | `plugin_load_error`、`plugin_init_error` | 本地插件 `path` 与相对导入、外部包安装状态、`module::callable` 工厂写法与 `options` |
 | `documentation_error` | 包名、`docs` 资源路径及 UTF-8 编码 |
-| `extension_failed`、`io_error` | 按 `stage`、`extension` 与 `path` 定位失败回调或文件 I/O 错误 |
+| `unknown_style_set` | 用 `typeast inspect styles` 核对已注册的样式集名称 |
+| `validation_error`、`extension_failed`、`io_error` | 按 `stage`、`extension` 与 `path` 定位失败回调或文件 I/O 错误 |
 | `invalid_ast`、`invalid_parser_result`、`invalid_transform_result` | 根据 `field` 和 `stage` 定位格式错误的节点。 |
 | `ambiguous_node` | 同一个内容节点出现在两个位置。检查诊断中的来源，保存或渲染前用 `copy.deepcopy` 为重复插入的内容创建独立副本。 |
 | `unsupported_write_target`、`docx_mapping_invalid`、`invalid_write_result` | 核对目标类型、Word 对象范围和 Write 回调返回值 |
@@ -273,6 +283,9 @@ Transform、Write 或 Layout 回调失败时，引擎自动在诊断中补充 `o
 | `partial_section` | 将 Layout 或局部 `docx` 配置移到完整节上，或在 Transform 中标记对应 Div |
 | `duplicate_section_export` | 同一逻辑节内每个键只导出一次。各章标题不同时，分别标记每章 |
 | `layout_conflict`、`invalid_layout_params`、`invalid_section_boundary`、`invalid_section_export` | 核对写入目标冲突、选项、文档级 Div 和节导出值 |
+| `layout_failed`、`invalid_pagination` | 核对 Layout 回调及 Word 布局 Hook 返回的分页函数。 |
+| `word_unavailable`、`word_automation_failed` | 检查 Windows 桌面 Word、`typeast[word]` 和 `field` 指向的自动化操作。 |
+| `word_layout_unstable`、`word_verification_failed` | 检查分页是否稳定，以及保存后重新打开文档时域结果是否保留。 |
 
 #### 非阻断警告码（`.build.json` 中的 `warnings[]`）
 

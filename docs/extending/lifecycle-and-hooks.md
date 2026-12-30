@@ -53,7 +53,7 @@ def report(ctx: ParserContext) -> dict[str, object]:
 ```
 
 - Resolved template fields take precedence; parser metadata fills only missing keys recursively (an explicit `null` blocks fallback). Unchanged `MetaInlines` / `MetaBlocks` stay rich when emitting Pandoc JSON or DOCX, while AST hooks and `ctx.meta` read ordinary Python values.
-- Keep Typeast control keys (`build`, `profiles`, `include`, `params`, `provide`, `docx`, handler selectors) on the template—returning them in parser `meta` raises `frozen_entry_config`.
+- Reserve `build`, `classes`, `docx`, `include`, `params`, `parser`, `profiles`, `provide` and `typeast` for Typeast. Returning any of them as top-level parser metadata raises `frozen_entry_config`. Set source options on the template.
 
 ## Lifecycle hook stages
 
@@ -62,15 +62,17 @@ Decorators use underscores (`@hook.pre_parse`), while YAML `build` queues use hy
 | Decorator | YAML queue | Context & contract | Commands |
 | --- | --- | --- | --- |
 | `@hook.pre_parse(name)` | `build.pre-parse` | `PreParseContext` (`template`, `log`, `report`) → return same or new `Template` | `parse`, `inspect pipeline`, `render`, `publish` |
-| `@hook.post_parse(name)` | `build.post-parse` | `PostParseContext` (`ast`, `resource_base`, `log`, `report`, `advance`) → edit AST in place | `parse`, `inspect pipeline`, `render`, `publish` |
-| `@hook.pre_render(name)` | `build.pre-render` | `PreRenderContext` (`ast`, `resource_base`, `log`, `report`, `advance`) → prepare AST/resources in place | `inspect pipeline --final`, `render`, `publish` |
+| `@hook.post_parse(name)` | `build.post-parse` | `PostParseContext` (`ast`, `resource_base`, `sources`, `select`, `log`, `report`, `advance`) → edit AST in place | `parse`, `inspect pipeline`, `render`, `publish` |
+| `@hook.pre_render(name)` | `build.pre-render` | `PreRenderContext` (`ast`, `resource_base`, `sources`, `select`, `log`, `report`, `advance`) → prepare AST/resources in place | `inspect pipeline --final`, `render`, `publish` |
 | `@hook.post_render(name)` | `build.post-render` | `PostRenderContext` (`data`, `log`, `report`) → return DOCX `bytes` | `render`, `publish` |
 | `@hook.pre_publish(name, requires_word=False, layout=False, read_only=False)` | `build.pre-publish` | `PrePublishContext` → return DOCX `bytes`, edit `ctx.document`, or return Word layout callback | `publish` |
 | `@hook.post_publish(name, requires_word=False)` | `build.post-publish` | `PostPublishContext` (`workspace`, `profile`, `docx`, `build_report`, `log`, `report`) → return `None` or `PostPublishResult` | `publish` |
 
+The entry controls the queues. `pre-parse` runs on the entry before composition. The parser can load each child with its own metadata and parser, but the child’s queues do not run. `post-parse` and `pre-render` receive the assembled document. Repeating a hook name can invoke it more than once. See [queue merging and skips](../guide/workspace-and-config#build-profiles).
+
 ### Frozen entry configuration
 
-LOAD freezes the profile, output settings and hook queues. A `pre-parse` hook can return a new `Template` and set `Template.parser`. AST hooks can edit the title, body and other document fields. Changing `build`, `profiles` or `include` after LOAD raises `frozen_entry_config`. The same check applies when [saving or rendering a parsed document](../reference/python-api#restore-parse).
+LOAD freezes the profile, output settings and hook queues. A `pre-parse` hook can return a new `Template` and set `Template.parser`. AST hooks can edit the title, body and other document fields. Keep the remaining `build` values intact, including the contents of queue lists. Do not put `profiles`, `include`, `parser` or `renderer` back into the entry parameters. Once a parser starts, it must preserve `Template.path` and `Template.parser`. Violations raise `frozen_entry_config`. The same check applies when [saving or rendering a parsed document](../reference/python-api#restore-parse).
 
 ### Source metadata in AST hooks {#phase-example}
 
@@ -206,9 +208,9 @@ def apply_body_style(ctx: TransformContext) -> None:
 ```
 
 - Matching this rule activates `BODY_STYLES`. Register `engine.register(BODY_STYLES)` directly to make it global.
-- **Explicit YAML activation**: Overriding `docx.styles.<key>` or choosing a header style in YAML activates all registered style sets containing that key automatically.
-- **Shared instances & lookup**: Reuse the same `StyleSet`/`StyleSpec` objects across modules (duplicate names/keys fail registration). Read resolved styles via `ctx.styles[key]` and display names via `ctx.styles.display_name(key)`.
-- **Precedence**: Python `StyleSpec` defaults < workspace `defaults` < entry `include`s < entry `docx.styles`.
+- Explicit keys in `docx.styles` and dependencies requested by a selected Layout via `style_keys` activate every registered set containing those keys. The built-in page rules request header styles this way.
+- When sharing a `StyleSet` name or `StyleSpec` key, reuse the same object. A different object with that name or key fails registration. Read resolved definitions with `ctx.styles[key]` and names with `ctx.styles.display_name(key)`.
+- Typeast merges the effective entry’s `docx.styles` over the Python defaults. This includes the selected profile and run-specific overrides. Inspect the plan’s `style_sets` to see which sets are active.
 
 ## Parameter validation & resource helpers
 

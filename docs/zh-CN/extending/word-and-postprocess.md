@@ -23,20 +23,22 @@ def inspect_size(ctx: PostRenderContext) -> bytes:
 | `pre-publish` | `ctx.data`、`ctx.entry`、`ctx.meta`、`ctx.input`、`ctx.render_bytes`、`ctx.state`、`ctx.profile`、`ctx.destination`、`ctx.config_path`、`ctx.writers`、`ctx.document`（常规 Word 步骤为已打开 COM 文档，其余为 `None`）、`ctx.log`、`ctx.report` |
 | `post-publish` | `ctx.meta`、`ctx.workspace`、`ctx.profile`、`ctx.docx`（实际发布 `Path`）、`ctx.build_report`（实际 `.build.json` `Path`）、`ctx.log`、`ctx.report` |
 
-- 只读校验或外部动作（如 `close-output`）应声明 `@hook.pre_publish("name", read_only=True)`；若返回改动后的字节流会导致发布失败，且不可与 `requires_word=True` 共用。
+- 字节 Hook 必须返回 DOCX `bytes`，原文未变时也一样。用 `@hook.pre_publish("name", read_only=True)` 声明只读检查，直接返回 `ctx.data`。若字节发生变化，会触发 `read_only_violation`。`read_only=True` 不能与 `requires_word=True` 共用。
 - 在 `pre-publish` 中可通过 `ctx.render_bytes(input="git:HEAD", profile=ctx.profile)` 独立渲染另一输入到 `post-render` 而不落盘。详见[元数据与命令行参数](./metadata-and-cli)。
-- 执行顺序完全由入口 `build` 队列决定，与插件注册顺序无关。
+- 执行顺序由入口生效的队列决定。`pre-publish` 中的 `ctx.state` 只在本次构建的同名 Hook 调用之间共享。`ctx.writers` 列出所有未声明只读的发布前步骤。`ctx.destination` 是计划路径，实际成品路径请在 `post-publish` 中读取 `ctx.docx`。
 
 ## DOCX 包完整性校验 {#docx-integrity}
 
 Typeast 会校验生成的 DOCX，以及字节 Hook 或 Word 步骤返回的每次替换字节，检查 ZIP 条目与 CRC、`[Content_Types].xml`、`_rels/.rels` 及 `word/document.xml` 根节点与正文结构。
 
 - **脚注图片关系**：Pandoc 生成 DOCX 后，核心 Writer 会立即检查[脚注中的图片](../reference/docx-options#footnote-pictures)；仅当 `word/_rels/footnotes.xml.rels` 缺失该 ID 且 `word/_rels/document.xml.rels` 唯一指向 `word/media/` 中已存在的内部图片时才补齐关系。重写 DOCX 的 Hook 必须保留这些关系。
-- **诊断定位**：关系缺失且无法补齐、重复、指向外部、类型冲突或包结构损坏都会以 `invalid_docx` 中止构建，在 `path`、`field`（受损包内部件）与 `message`（图片 ID）中指明原因。发布前失败会完整保留上一次的 DOCX 与构建报告。
+- `invalid_docx` 表示包结构损坏或脚注图片关系无法解析。通过 `field` 定位受影响的部件，在 `message` 中查看详情。内嵌图片无法解码时也可能只产生 `invalid_image` 警告。发布前失败会保留上一次的成品和报告。
 
 ## Windows 桌面 Word 自动化（`requires_word=True`）
 
-桌面 Word Hook 需要 Windows、Microsoft Word 与 `typeast[word]`（`pywin32`），按环境执行 `uv add "typeast[word]"`、`poetry add "typeast[word]"` 或 `python -m pip install --pre "typeast[word]"` 安装。
+桌面 Word Hook 需要 Windows、Microsoft Word 和 `word` 可选依赖（pywin32）。请保留工作区使用的版本约束。以新建项目为例，按环境执行 `uv add "typeast[word]>=0.2.0a8.dev0,<0.3"`、`poetry add "typeast[word]>=0.2.0a8.dev0,<0.3"` 或 `python -m pip install --pre "typeast[word]>=0.2.0a8.dev0,<0.3"`。
+
+`typeast inspect pipeline manuscript/main.md --json` 根据生效队列返回 `requires_word`，不会启动 Word 或检查安装情况。
 
 ### 常规 Word 动作
 
@@ -50,7 +52,7 @@ def adjust_fields(ctx):
     return None
 ```
 
-队列中连续的常规 Word 动作复用同一 Word 会话，并在步骤间保存。
+连续的常规 Word 动作共用一个会话。直接在文档上修改时，Word 在回调之间重新分页并保存。返回有改动的字节时会重新打开工作副本。常规动作不启动下文的迭代刷新流程。若修改后需要刷新域，可在队尾安排 [`word-update`](/zh-CN/builtins/word-update)。
 
 ### 迭代式 Word 排版与域更新（`layout=True`）
 
@@ -73,11 +75,13 @@ def my_word_layout(ctx):
     return paginate
 ```
 
-排版收敛流程：
+外层 Hook 接收 `ctx.data`，此时 `ctx.document` 为 `None`。它可以返回上例中的分页回调，或返回 `None` 采用默认更新流程。没有分页回调且没有待更新的目录域（`TOC`）时，Typeast 可以跳过启动 Word。即使文档没有 `TOC` 域，显式安排的 `word-update` 也会提供回调。
 
-1. **首次完整刷新**：Word 先刷新所有文档区域中的域与目录，再调用回调。
-2. **排版迭代**：返回 `AppliedWordLayout(data)` 原地重排，或返回 `bytes` 写出并重开（中间轮次以当前实际页码为准；需接收上次镜像字节可启用 `accepts_loaded_docx`）。默认最多 30 次改动（可通过 `max_layout_changes` 调整）。
-3. **最终刷新与复核**：排版稳定后执行完整域/目录刷新，支持可选的 `page_number_verification` 回调，并在重开文档后核验总页数与保存的缓存。
+1. **首次刷新**：Word 分页、更新各文档区域的域（含目录与图表目录），保存后首次调用分页回调。
+2. **迭代排版**：稳定时返回 `None`，就地编辑 `document` 后返回 `AppliedWordLayout(mirrored_bytes)`，或返回新 DOCX `bytes` 以写出并重开（返回未改动字节报 `invalid_docx`）。
+3. **最终验证**：稳定后再次刷新域，比对各轮总页数与 `TOC` 结果，最后只读重开核对缓存。
+
+可在 `paginate` 上设置可选属性：`max_layout_changes`（默认 `30`）、`accepts_loaded_docx = True`（纯排版轮次复用已加载字节）以及 `page_number_verification = True`（非 `TOC` 域稳定时仅校验页码）。
 
 逐项操作用时（`word_export.timings_seconds`）、轮次统计（`passes`、`field_update_passes`）与每轮结果（`pass_history`）均记入[构建报告](../reference/build-report)。Word 自动化报错会在 `field` 中标出具体操作（如 `word.initial_pagination`、`word.save`）。
 
@@ -91,10 +95,23 @@ def my_word_layout(ctx):
 
 ### 记录导航验收结果 {#navigation-checks}
 
-在 `@hook.post_publish` 中核验成品的内部链接与书签，并将状态写入 `ctx.report["word_navigation"]`：
+本例核对 `word/document.xml` 中显式内部超链接指向的书签是否存在于同一部件。检查范围不含通过关系引用的链接、域指令和页眉等其他部件。把结果写入 `ctx.report["word_navigation"]`。
 
 ```python
+from xml.etree import ElementTree
+from zipfile import ZipFile
 from typeast import hook
+
+
+def check_targets(path):
+    with ZipFile(path) as package:
+        root = ElementTree.fromstring(package.read("word/document.xml"))
+    w = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+    rel_id = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
+    names = {item.get(w + "name") for item in root.iter(w + "bookmarkStart")}
+    targets = [item.get(w + "anchor") for item in root.iter(w + "hyperlink")
+               if item.get(w + "anchor") and not item.get(rel_id)]
+    return len(targets), set(targets) - names
 
 
 @hook.post_publish("check-links")
@@ -139,10 +156,10 @@ if __name__ == "__main__":
     print(check_headings(Path(sys.argv[1])))
 ```
 
-在 `Plugin.install(engine)` 中注册 `check_report` 并加入入口 `build.post-publish`（如需在写盘前阻断，改用 `read_only=True` 的 `@hook.pre_publish`）。复验已有文件时直接运行 `python src/my_plugin/checks.py output/report.docx`。
+在 `Plugin.install(engine)` 中注册 `check_report`，并将 `check-headings` 加入入口的 `build.post-publish` 队列。复查已有文件时运行 `python src/my_plugin/checks.py output/report.docx`。若要在写出 DOCX 前拦截问题，请改用 `@hook.pre_publish` 并设置 `read_only=True`。从 `io` 导入 `BytesIO`，在内存中调用 `check_headings(BytesIO(ctx.data))`，通过后原样返回 `ctx.data`。
 
 ## 输出锁与原子发布
 
 - 可丢弃产物统一放入 `output-dir`；[`typeast clean`](../reference/cli#clean) 会清空该目录而不依赖 `.build.json`。
-- `render` 与 `publish` 支持并发；清理通过 `.typeast/locks/outputs.lock` 独占工作区输出，有活跃构建时自动跳过。
+- `parse -o`、`render` 和 `publish` 写出文件时持有工作区共享锁。清理需要独占 `.typeast/locks/outputs.lock`，工作区繁忙时会跳过。普通 `parse` 不获取输出锁。
 - 每次发布单独锁定目标路径，替换 DOCX 前校验 `.build.json` 的 JSON 可序列化性；目标被 Word 或其他进程占用时自动切换编号文件名（`report-1.docx`），初始报告写入失败时在锁内尝试回滚。

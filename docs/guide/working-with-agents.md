@@ -1,15 +1,15 @@
 ---
 title: Working with AI Agents
-description: How authors collaborate with AI coding agents in Typeast, plus a detailed operational playbook for agents covering offline discovery, JSON diagnostics, build reports, and safe editing.
+description: Set workspace conventions, choose the right build step and verify edits with offline help, JSON diagnostics and build reports.
 ---
 
 # Working with AI Agents
 
-Typeast is **Agent Native** by design. Manuscripts live in Markdown and formatting lives in declarative YAML. Both `parse` and `inspect` support JSON. Authors can review agent edits in Git or directly in Word using [`git-review`](/builtins/git-review).
+Keep prose in Markdown and shared formatting in YAML so authors can review each change in Git. For a Word copy with changes marked, enable [`git-review`](/builtins/git-review). Agents can use the JSON output of `parse` and `inspect` to check edits.
 
-## For authors: setting up collaboration
+## Set up collaboration
 
-`typeast init .` generates scoped `AGENTS.md` files automatically so agents follow your workspace conventions without repeated prompting:
+`typeast init .` creates a root `AGENTS.md`. The `manuscript` and `plugin` starters add instructions for their own directory. `combined` adds both. Customize the files your starter generates.
 
 | File | What to record there |
 | --- | --- |
@@ -21,55 +21,54 @@ Agents can draft, reorganize chapters, fix syntax or layout and run the build th
 
 ---
 
-## Operational playbook for AI agents
+## How to check an edit
 
-The sections below are written specifically for AI coding agents operating in a Typeast workspace. Follow this workflow to inspect accurately, avoid guesswork, and report verifiable results.
+Start with the installed version and the workspace’s own conventions. Run commands from the workspace root. Substitute the actual entry path if it differs from `manuscript/main.md`. For a plugin-only project, run document commands in a workspace that uses the plugin.
 
 ### 1. Discover the workspace before editing
 
-Never assume file layouts, profile names, or installed extensions. Inspect the workspace in this order:
+Check which files, profiles and extensions are in use.
 
-1. **Read repository instructions**: Check root `AGENTS.md`, plus `manuscript/AGENTS.md` (for authoring tasks) and `src/AGENTS.md` (for plugin tasks).
-2. **Read configuration**: Inspect `[tool.typeast]` in `pyproject.toml` (`source-root`, `output-dir`, `defaults`, `plugins`) and the shared YAML file (usually `manuscript/defaults.yml`).
-3. **Query the live registry offline** (always prefer local CLI over memory or web docs, because it reflects the exact installed Typeast version and workspace plugins):
+1. Read the root `AGENTS.md` and any instructions in the directories you will edit.
+2. Find `source-root`, `output-dir`, `defaults` and `plugins` in `[tool.typeast]` in `pyproject.toml` or the file selected by `--config`. Read the configured defaults and the entry’s front matter.
+3. `typeast inspect --builtins --json` lists the installed built-ins without loading local plugins. In a trusted workspace, use the commands below to include its plugins. Pipeline inspection runs the parser and AST hooks through `post-parse` even without `--final`.
 
 ```sh
 typeast inspect --json
 typeast inspect renderer transform::section --json
 typeast inspect hooks git-review --json
 typeast inspect pipeline manuscript/main.md --json
-typeast inspect pipeline manuscript/main.md --profile <name> --json
 ```
 
-Use the workspace's configured runner: prefix with `uv run` for uv projects, `poetry run` for Poetry projects, or invoke `typeast` directly in an active Conda/venv environment.
+Prefix these commands with `uv run` or `poetry run` as appropriate. In an active Conda or virtual environment, run `typeast` directly. If the entry defines profiles, pass the same `--profile NAME` and overrides to inspection and publication.
 
-### 2. Command selection & non-interactive flags
+### 2. Choose a command and read its output
 
 Every document command (`inspect pipeline`, `parse`, `render`, `publish`) requires an explicit Markdown template path (omitting it exits with code `2`).
 
 | Task | Recommended command | Notes |
 | --- | --- | --- |
 | Discover extensions & CLI flags | `typeast inspect --json` | Lists `inputs`, `parsers`, `renderer`, `styles`, `hooks` |
-| Read exact extension help | `typeast inspect <kind> <name> --json` | Returns `detail.documentation`, `detail.cli`, `detail.styles` |
-| Inspect effective queues & rules | `typeast inspect pipeline <entry.md> --explain "Table" --json` | Shows `queues`, `parts`, `rules`, `explain`, `requires_word` after `post-parse` |
-| Trace final matches | `typeast inspect pipeline <entry.md> --final --explain "Table" --json` | Runs AST callbacks, which can have side effects. Compare `explain_post_parse` and `explain`. |
-| Parse an edit | `typeast parse <entry.md> --json` | Runs through `post-parse` and checks AST structure and source parameters |
-| Check composed IDs or reference text | `typeast parse <entry.md> -o output/review.json --json` | Choose an unused path. Check `ok`, then read the [Pandoc AST](../reference/cli#parse-output) at `output` |
-| Fast DOCX render (no publish hooks) | `typeast render <entry.md> -o <new.docx> --progress plain` | Runs through `post-render`; target path must not exist yet |
-| Draft publication (skip Word/diff) | `typeast publish <entry.md> --profile draft --progress plain` | Use when workspace defines a `draft` profile |
-| Full publication | `typeast publish <entry.md> --progress plain` | Writes DOCX + `.build.json`; use `--skip-hook git-review` for a clean copy |
+| Read extension help | `typeast inspect hooks git-review --json` | Read `detail.documentation` and, if present, `detail.cli`. `inspect styles NAME --json` provides `detail.styles` and `detail.rules` instead. |
+| Inspect effective queues & rules | `typeast inspect pipeline manuscript/main.md --explain "Table" --json` | Shows `queues`, `parts`, `rules`, `explain`, `requires_word` after `post-parse` |
+| Trace final matches | `typeast inspect pipeline manuscript/main.md --final --explain "Table" --json` | Runs AST callbacks, which can have side effects. Compare `explain_post_parse` and `explain`. |
+| Parse an edit | `typeast parse manuscript/main.md --json` | Runs through `post-parse` and checks AST structure and source parameters |
+| Check composed IDs or reference text | `typeast parse manuscript/main.md -o output/review.json --json` | Choose an unused path. Check `ok`, then read the [Pandoc AST](../reference/cli#parse-output) at `output` |
+| Fast DOCX render (no publish hooks) | `typeast render manuscript/main.md -o output/proof.docx --progress plain` | Runs through `post-render`. The target path must not exist yet |
+| Publish with a profile | `typeast publish manuscript/main.md --profile draft --progress plain` | Only use `draft` if defined. Check `queues` and `requires_word` first. The name does not disable Word or Git review. |
+| Full publication | `typeast publish manuscript/main.md --progress plain` | Writes DOCX + `.build.json`. Use `--skip-hook git-review` for a clean copy |
 | Preview cleanup | `typeast clean --dry-run` | Always preview before `typeast clean` |
 
 For a local edit, [parse](../reference/cli#parse) the chapter if it is a valid entry. Parse the full entry when shared defaults, composition or cross-chapter references change. Use the intended profile and overrides. Inspect rule matches with `inspect pipeline` and add `--final` for Transform or `defer` changes. If you need a DOCX, run `render` or `publish` directly. Each already includes PARSE.
 
-**Streams and exit codes:**
+#### Streams and exit codes
 
-- With `--json`, read one UTF-8 JSON object from stdout for `init`, `inspect` and `parse` on exit codes `0`, `1` and `2`. The `schema_version` is `2`. Plugin output and warnings go to stderr.
+- With `--json`, read one UTF-8 JSON object from stdout for `init`, `inspect` and `parse` on exit codes `0`, `1` and `2`. The `schema_version` is `2`. Plugin prints go to stderr. Read preview conflicts from the JSON `warnings` array even on success.
 - Exit code `0` means success. On `1`, read `diagnostics` to investigate the failure or lookup miss. On `2`, follow the `invalid_arguments` hint and correct the command before changing the manuscript or configuration.
 - Match Renderers by their full `identifier`, such as `write::table-header`. A [build report](../reference/build-report) has its own `schema_version: 1` and records the installed `typeast_version`.
-- For `render` and `publish`: progress and warnings go to stderr; when stdout is redirected or `--progress plain` / `--quiet` is used, stdout prints `DOCX: <path>` on success.
+- `render` and `publish` send progress and warnings to stderr. With redirected stdout, `--progress plain` or `--quiet`, read `DOCX: <path>` from stdout on success.
 
-### 3. Triaging diagnostics, warnings & build reports
+### 3. Investigate diagnostics and check the report
 
 #### Structured errors (`--json` and `DiagnosticError`)
 
@@ -83,54 +82,54 @@ When `parse --json` or `inspect pipeline --json` returns `"ok": false`, review e
 - For a rule failure, use [`origin.selector` and `origin.index`](../reference/build-report#rule-origin) to find the match. For `defer`, these identify the node that registered the callback. Check `path` for the file to edit. A plugin may report data from a different chapter.
 - Use `hint` to choose the next check or edit.
 
-Key error categories to distinguish:
+#### Configuration and rule conflicts
 
-- **Config & queue errors** (`invalid_workspace`, `invalid_toml`, `invalid_template`, `unknown_profile`, `wrong_hook_stage`, `inactive_hook`, `frozen_entry_config`): Check `pyproject.toml`, YAML includes, entry front matter, and ensure extensions never mutate reserved entry controls (`build`, `profiles`, `include`) after load.
+- For `invalid_workspace`, `invalid_toml`, `invalid_template`, `unknown_profile`, `wrong_hook_stage` or `inactive_hook`, check the TOML, YAML includes, entry front matter and effective queues. For `frozen_entry_config`, move changes to `build`, `profiles` or `include` into the source or the overrides passed before LOAD.
 - For `rule_conflict`, inspect `match.ast_stage`, `match.ancestors` and `match.candidates` and compare rules by key. Check `layout_conflict` against the declared write targets. Run `render` or `publish` to exercise Write, Layout and DOCX checks.
 
-#### Non-blocking warnings vs. build failures
+#### Publication status and warnings
 
-Typeast enforces the principle that **authors are responsible for their content**. After `publish`, always inspect `<output>.build.json`:
+Use the actual published path to find the report. For example, `main-1.docx` has `main-1.build.json`. If rendering fails, an existing report may belong to an earlier build.
 
 | Field in `.build.json` | What the agent should check |
 | --- | --- |
-| `status` | Must be `"completed"`. `"failed"` means a `post_publish` action failed after the DOCX was written—check `post_publish` for the error and `diagnostic`. |
-| `warnings` | Present when the core writer emits non-blocking diagnostics (e.g. `invalid_image` for an empty, unreadable, or malformed embedded image). **Do not delete or fabricate replacement images silently**—report the exact `field` (DOCX media part) and `message` (source path) so the author can inspect or fix the asset. |
-| `word_toc_update` | `"pending"` means directories/TOCs still need a desktop Word refresh (`word-update`); `"not-applicable"` means no directory exists. |
-| `word_navigation` | Starts as `"not-run"` unless a `@hook.post_publish` check reports `"passed"`, `"failed"`, or `"not-applicable"`. |
+| `status` | Wait for `completed`. A `running` report is provisional. If `failed`, the DOCX was written but a later action failed. Check `post_publish` for `error` and `diagnostic`. |
+| `warnings` | Report each affected media part (`field`) and source clue (`message`) for `invalid_image`. Preserve the original image for the author to check. |
+| `word_toc_update` | `pending` means Word still needs to refresh the table of contents or figures. `not-applicable` means there are no `TOC` fields. See `word_export` to check whether Word ran. |
+| `word_navigation` | The initial value is `not-run`. A check registered with `@hook.post_publish` can report `passed`, `failed` or `not-applicable`. |
 | `hooks` & `post_publish` | Verify expected hooks actually ran and check their `report` payloads and `outputs`. |
-| `stage_timings_seconds` | Five consecutive stage durations (`INIT`, `LOAD`, `PARSE`, `RENDER`, `PUBLISH`) matching `elapsed_seconds`. |
+| `stage_timings_seconds` | The durations of `INIT`, `LOAD`, `PARSE`, `RENDER` and `PUBLISH` add up to `elapsed_seconds` within rounding error. |
 
-### 4. Guardrails for manuscript editing
+### 4. Edit the manuscript
 
-- **Preserve authorial intent**: Never fabricate facts, numbers, citations, quotes, or conclusions. Preserve unrelated edits in the working tree.
-- **Keep Markdown idiomatic**: Prefer standard Markdown and shared `docx.styles` over raw OpenXML hacks. Put formatting adjustments in `manuscript/defaults.yml` rather than duplicating styling across chapters.
-- **Respect `.compose` syntax**: Insert `[Title](chapters/foo.md){.compose}` as its own paragraph surrounded by blank lines, at document level or inside a layout Div (never inline or inside list items). Resolve images and attachments relative to the chapter that declares them.
-- **Use the right parameter namespace**:
-  - Shared document content (`title`, `author`, `lang`) → top-level front matter.
-  - Private extension settings → `params.<kind>.<name>.<key>` (never invent top-level control keys).
-  - Subtree-inherited settings → `provide.<namespace>.<key>`.
-  - Pipeline hooks & output behavior → entry's `build` only (child chapters' `build` is ignored during composition).
-- **Treat `output-dir` as disposable**: `typeast clean` deletes *everything* inside `output-dir`. Never store irreplaceable files there, and run `typeast clean --dry-run` before cleaning. Do not commit generated `.docx`, `.pdf`, or `.build.json` files unless the user explicitly asks.
-- **Respect platform boundaries**: Core rendering works cross-platform without Word. If `inspect pipeline --json` shows `requires_word` hooks on Linux/macOS (or without Word installed), either use a non-Word `--profile` (e.g. `draft`) or pass `--skip-hook <name>` and explicitly report what was skipped in your handoff.
+- Preserve the author’s facts, numbers, citations, quotations and conclusions. Flag anything you cannot verify. Keep unrelated changes in the working tree.
+- Use standard Markdown for content and `docx.styles` in `manuscript/defaults.yml` for shared formatting.
+- Put `[Title](chapters/foo.md){.compose}` in a paragraph of its own, with blank lines around it. It belongs at document level or inside a document-level Div. Keep it outside lists. Resolve images and attachments relative to the chapter that declares them.
+- Choose where to put each setting.
+  - Put shared fields such as `title`, `author` and `lang` in the top level of the front matter.
+  - Put private extension settings in `params.<kind>.<name>.<key>`.
+  - Use `provide.<namespace>.<key>` for values that nested scopes inherit.
+  - Set queues and output options in the entry’s `build` section or its defaults. Composition ignores a child chapter’s `build` settings.
+- Keep irreplaceable files outside `output-dir`. `typeast clean` removes **everything inside it**. Preview the list with `typeast clean --dry-run`. Commit generated `.docx`, `.pdf` or `.build.json` files only when requested.
+- If `requires_word` is `true` and desktop Word is unavailable, use `render` for an intermediate DOCX. For publication, choose a profile without Word steps or repeat `--skip-hook NAME` for each unavailable step. Omit flags for skipped hooks, inspect the revised queue and tell the author which steps you skipped.
 
-### 5. Checklist for plugin & preset development
+### 5. Test plugins and presets
 
-When building or modifying plugins under `src/`:
+Check both local loading and the installed package when you edit a plugin in `src/`.
 
 - Import `renderer`, `hook` and [`toolkit`](../reference/python-api#toolkit) from `typeast`. Use the [decorator reference](../reference/python-api#decorators) to choose a selector rule or a queued hook.
-
-- **Local loading**. Declare plugins under `[[tool.typeast.plugins]]`. Use relative imports such as `from .renderer import add_label` and register callbacks in `Plugin.install(engine)`.
-- **Metadata API**: Read ordinary fields via `ctx.meta.get(...)`, private options via `ctx.meta.param(...)`, and inherited values via `ctx.meta.inject(..., default=...)`. Declare typed CLI flags via `CliOption` on decorators and validate domain constraints for YAML/Python inputs too.
+- Declare plugins under `[[tool.typeast.plugins]]`. Use relative imports such as `from .renderer import add_label` and register callbacks in `Plugin.install(engine)`.
+- Read ordinary fields with `ctx.meta.get(...)`, private options with `ctx.meta.param(...)` and inherited values with `ctx.meta.inject(..., default=...)`. Declare typed flags with `CliOption`. Validate values received from YAML and Python as well.
 - In `post-parse` and `pre-render`, use `ctx.select(...)`, edit `ctx.ast` in place and return `None`. Resolve assets with `toolkit.resource_path(__file__, ...)` or `toolkit.resource_path(ctx.path, ...)`. Encode generated `Image` targets with `toolkit.image_target(path)`. A read-only hook must preserve `ctx.data`.
-- **Packaging**: Include `presets/**/*.yml`, `docs/*.md`, and `assets/*` in `[tool.setuptools.package-data]`. Provide bilingual help (`topic.md` + `topic.zh-CN.md`) with `docs="pkg::docs/topic.md"`.
-- **Isolated testing**: Write `unittest` tests using `TemporaryDirectory()` and synthetic fixtures (never real author manuscripts). Before distributing a plugin, build a wheel (`uv build --wheel`), install it in a clean environment, and verify both `typeast inspect <kind> <name> --json` and `include: <pkg>::presets/...`.
+- Pass cross-phase data via JSON-compatible AST nodes, metadata, or scoped parameters—never plugin instance fields or globals. Verify cross-process resume with `ParsedDocument.from_json(parse(source).to_json(), config=...)` (`typeast.schema_version: 2`) and `render_bytes(...)`; use `copy.deepcopy` when repeating blocks to avoid `ambiguous_node`.
+- Include the plugin’s resources in `[tool.setuptools.package-data]`, for example `presets/*.yml`, `docs/*.md` and `assets/*`. For bilingual help, set `docs="pkg::docs/topic.md"` and package both `topic.md` and `topic.zh-CN.md`.
+- Run `unittest` with synthetic manuscripts in `TemporaryDirectory()`. Before distribution, run `uv build --wheel` and install the wheel in a clean environment. Check the registered rule with `typeast inspect renderer transform::reading-note --json` (substitute your own identifier) and load a preset with `include: <pkg>::presets/...`.
 
-### 6. Online documentation for agents outside a workspace
+### 6. Find documentation without a local installation
 
-When helping a user set up a new workspace or answering questions without a local Typeast environment, fetch:
+Use the Markdown index to find individual topics or download the full guide for offline reading.
 
-- **Concise Markdown index**: `https://chrisis58.github.io/typeast/llms.txt` (Chinese: `https://chrisis58.github.io/typeast/zh-CN/llms.txt`)
-- **Single-file full documentation**: `https://chrisis58.github.io/typeast/llms-full.txt` (Chinese: `https://chrisis58.github.io/typeast/zh-CN/llms-full.txt`)
+- Markdown index in [English](https://chrisis58.github.io/typeast/llms.txt) and [Simplified Chinese](https://chrisis58.github.io/typeast/zh-CN/llms.txt)
+- Full guide in [English](https://chrisis58.github.io/typeast/llms-full.txt) and [Simplified Chinese](https://chrisis58.github.io/typeast/zh-CN/llms-full.txt)
 
-Every page link inside `llms.txt` resolves directly to clean plain Markdown (`.md`).
+Each topic in `llms.txt` links directly to a Markdown file (`.md`).

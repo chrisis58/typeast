@@ -126,7 +126,8 @@ function resolveDocLink(target, currentPage, localePrefix, isImage) {
   if (rawPath.startsWith('/')) {
     normalized = rawPath.replace(/^\/+/, '')
   } else {
-    const baseDir = posix.dirname(routePath(currentPage, localePrefix))
+    // Resolve against the Markdown file. Stripping /index first loses its directory.
+    const baseDir = posix.dirname(`${localePrefix}${currentPage}`)
     normalized = posix.normalize(posix.join(baseDir === '.' ? '' : baseDir, rawPath)).replace(/^\/+/, '')
   }
 
@@ -254,10 +255,10 @@ function extractTitleAndSummary(cleaned, fallbackTitle) {
     ) {
       continue
     }
+    // Keep syntax examples inside code spans, including Markdown links and emphasis.
     const singleLine = trimmed
-      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-      .replace(/\[([^\]]+)\]\[[^\]]+\]/g, '$1')
-      .replace(/\*\*([^*]+)\*\*/g, '$1')
+      .replace(/(`+).*?\1|\[([^\]]+)\](?:\([^)]+\)|\[[^\]]+\])|\*\*([^*]+)\*\*/g,
+        (match, ticks, label, bold) => ticks ? match : label ?? bold)
       .replace(/\s+/g, ' ')
       .replace(/[:：]\s*$/, '')
       .trim()
@@ -294,14 +295,15 @@ function buildLocale({ localePrefix, localeDir, isZh }) {
     indexLines.push(
       '# Typeast',
       '',
-      '> 可扩展的 Markdown 文档渲染与可配置 Word（`.docx`）构建引擎，基于 Pandoc AST、YAML/`StyleSet` 样式体系与 Python 插件扩展。',
+      '> Typeast 将 Markdown 原稿转换为可编辑的 Word 文档。用 YAML 共享样式，通过 Python 插件扩展解析、渲染与发布流程。',
       '',
-      '给 AI Agent 的快速指引：',
-      `- 先阅读 [AI Agent 协作指南](${siteUrl}zh-CN/guide/working-with-agents.md) 了解完整的发现流程、非交互参数、诊断排查与安全编辑红线。`,
-      '- 处于已有 Typeast 工作区时，优先使用离线 CLI 获取与已装版本和本地插件完全一致的精确信息：`typeast inspect --json`、`typeast inspect <category> <name> --json`、`typeast inspect pipeline <entry.md> --json`、`typeast parse <entry.md> --json`（按项目环境冠以 `uv run` / `poetry run`）。',
-      '- 所有文档命令都必须显式传入 Markdown 入口路径；工作区配置在根目录 `pyproject.toml` 的 `[tool.typeast]`，共享样式在 `manuscript/defaults.yml`，章节以独立成段的 `[标题](路径.md){.compose}` 组合。',
-      '- 发布后务必核查配套 `.build.json` 中的 `status`、`warnings`（如非阻断的 `invalid_image`）、`word_toc_update`、`word_navigation` 与 `post_publish`；清理 `output-dir` 前务必先执行 `typeast clean --dry-run`。',
-      `- 下方所有链接均直接指向清洗后的纯 Markdown（\`.md\`）文件；需一次读取全部中文文档请获取 [llms-full.txt](${siteUrl}zh-CN/llms-full.txt)。`,
+      '## 给 AI Agent 的快速指引',
+      '',
+      `- 先读[协作指南](${siteUrl}zh-CN/guide/working-with-agents.md)，了解如何检查工作区、选择命令、排查诊断并核对交付结果。`,
+      '- 用 `typeast inspect --builtins --json` 查看已安装的内置扩展。在可信工作区中，`typeast inspect --json` 还会加载工作区插件。按名查询的示例为 `typeast inspect renderer transform::section --lang zh-CN --json`。',
+      '- 从 `pyproject.toml` 或 `--config` 指定文件的 `[tool.typeast]` 读取配置。用实际入口替换示例中的路径。`typeast parse manuscript/main.md --json` 检查组合后的原稿，`typeast inspect pipeline manuscript/main.md --json` 还会预览匹配。加 `--final` 会执行至 `defer`。',
+      '- CLI JSON 的 `schema_version` 为 2。按实际发布路径查找同名 `.build.json`（版本 1），核对 `status`、`warnings`、`word_toc_update`、`word_navigation` 和 `post_publish`。清理 `output-dir` 前先运行 `typeast clean --dry-run`。',
+      `- 各章节链接指向纯 Markdown 文件。可通过 [llms-full.txt](${siteUrl}zh-CN/llms-full.txt) 一次读取完整中文文档。`,
       '',
     )
     fullChunks.push(
@@ -313,14 +315,15 @@ function buildLocale({ localePrefix, localeDir, isZh }) {
     indexLines.push(
       '# Typeast',
       '',
-      '> Extensible Markdown rendering and configurable Word (`.docx`) document build engine powered by Pandoc AST, declarative YAML/`StyleSet` styling, and Python plugins.',
+      '> Typeast turns Markdown into editable Word documents. Share styles in YAML and extend parsing, rendering and publication with Python plugins.',
       '',
-      'Quick guidance for AI agents:',
-      `- Start with [Working with AI Agents](${siteUrl}guide/working-with-agents.md) for the complete discovery protocol, CLI decision matrix, diagnostic triage, and editing guardrails.`,
-      '- Inside an existing Typeast workspace, prefer the offline CLI for exact version- and plugin-aware schemas: `typeast inspect --json`, `typeast inspect <category> <name> --json`, `typeast inspect pipeline <entry.md> --json`, and `typeast parse <entry.md> --json` (prefix with `uv run` or `poetry run` as configured).',
-      '- Always pass an explicit Markdown template path to document commands; workspace settings live under `[tool.typeast]` in root `pyproject.toml`, shared styles/profiles live in `manuscript/defaults.yml`, and chapters compose via standalone `[Title](path.md){.compose}` paragraphs.',
-      '- After publishing, always inspect the matching `.build.json` (`status`, non-blocking `warnings` such as `invalid_image`, `word_toc_update`, `word_navigation`, `post_publish`); always run `typeast clean --dry-run` before cleaning `output-dir`.',
-      `- Every link below resolves directly to clean plain Markdown (\`.md\`); for the complete documentation bundle in one fetch, read [llms-full.txt](${siteUrl}llms-full.txt).`,
+      '## Quick guidance for AI agents',
+      '',
+      `- Start with [Working with AI Agents](${siteUrl}guide/working-with-agents.md) to inspect the workspace, choose commands, diagnose failures and verify the result.`,
+      '- Use `typeast inspect --builtins --json` for installed built-ins. In a trusted workspace, `typeast inspect --json` also loads workspace plugins. For named help, try `typeast inspect renderer transform::section --json`.',
+      '- Read `[tool.typeast]` in `pyproject.toml` or the file selected by `--config`. Use the actual entry path in these commands. `typeast parse manuscript/main.md --json` checks the assembled manuscript. `typeast inspect pipeline manuscript/main.md --json` also previews matches. Adding `--final` executes through `defer`.',
+      '- CLI JSON uses `schema_version: 2`. Find the matching `.build.json` (version 1) beside the published file. Check `status`, `warnings`, `word_toc_update`, `word_navigation` and `post_publish`. Preview cleanup with `typeast clean --dry-run`.',
+      `- Section links point to plain Markdown files. Read [llms-full.txt](${siteUrl}llms-full.txt) for the entire English documentation in one file.`,
       '',
     )
     fullChunks.push(

@@ -57,6 +57,8 @@ typeast parse manuscript/main.md -o output/main.ast.json --json
 pandoc -f json -t plain output/main.ast.json
 ```
 
+The shell example requires a `pandoc` command on `PATH`. Typeast itself can use the bundled executable without adding it to `PATH`.
+
 `-o` writes standard Pandoc JSON. `--json` sends diagnostics, the entry path, the effective profile and, on export, the output path to stdout. Resource paths are still relative to the entry directory. The file includes document metadata, IDs and classes. Typeast control fields and in-memory scope data stay out of the file.
 
 To find the source of each image, keep the tree in Python. The workspace call below also runs `post-parse`, so it includes edits such as filled reference labels.
@@ -85,11 +87,11 @@ restored = ParsedDocument.from_json(payload, config="pyproject.toml")
 data = render_bytes(restored)
 ```
 
-`pandoc` matches the CLI export. `typeast` preserves sources, scopes and typed options. Snapshot schema 2 stores the plan frozen at LOAD in `typeast.plan`. Plain `json.dumps(doc)` drops this information.
+`pandoc` matches the CLI export. `typeast` preserves sources, scopes and typed options. Snapshot schema 2 (`typeast.schema_version`) stores the plan frozen at LOAD in `typeast.plan`. Plain `json.dumps(doc)` drops this information.
 
 Edit the title or body freely. Set the profile, hook queues and output settings when parsing. Editing `doc["meta"]["build"]` afterwards triggers `frozen_entry_config` when saving or rendering. Use `copy.deepcopy(block)` to repeat a block. Sharing a content node between positions triggers `ambiguous_node` on both paths.
 
-Restore with a trusted host configuration and keep assets, tools and plugins available. A new render binds hooks by name, starting at `pre-render`. Pass data between phases through JSON-compatible AST fields, metadata or scoped parameters. Keep instance state local to the run.
+Restore with a trusted host configuration and keep assets, tools and plugins available. `render` and `render_bytes` bind hooks by name, starting at `pre-render`. Pass only `progress` and, for file output, `output` when resuming. `publish` always starts with a source path. Pass data between phases through JSON-compatible AST fields, metadata or scoped parameters. Keep instance state local to the run.
 
 Use `typeast inspect pipeline manuscript/main.md --explain "Div.example" --json` to preview matches after `post-parse`. The JSON lists completed steps in `coverage.executed` and the remaining plan in `coverage.planned`. A tie for one rule key (`rule_conflict`) or overlapping Layout writes (`layout_conflict`) can disappear when the tree changes. Preview reports these in `warnings`. With only warnings the command succeeds.
 
@@ -271,7 +273,7 @@ blocks
 | `main` | `#energy` | Equation 1 |
 | `appendix` | `#appendix--energy` | Equation 2 |
 
-The link labels are still empty after parsing. The parser rewrites local targets along with repeated IDs. It reserves existing IDs before generating new ones. A duplicate ID from different files is an error. The hook numbers the combined tree in document order. See [composition links](compose.md) for layouts, inherited values and custom manifests.
+The labels remain empty after `engine.parse()`. With the hook queued, `typeast.workspace.parse()` and CLI `parse -o` already include the labels. The parser rewrites local targets along with repeated IDs. It reserves existing IDs before generating new ones. A duplicate ID from different files is an error. The hook numbers the combined tree in document order. See [composition links](compose.md) for layouts, inherited values and custom manifests.
 
 ## Classes and scope
 

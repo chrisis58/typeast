@@ -2,7 +2,9 @@
 
 **English** · [简体中文](running-title.zh-CN.md)
 
-The `transform::running-title` Transform rule matches `:root` on leave. It looks for `header-title`, then `title`, then the first level-one heading. If there is no level-one heading it uses the first heading, or the entry filename without its extension. Structured metadata stays intact. The rule stores a fallback in `ctx.state["typeast.title"]` for this build.
+The `transform::running-title` Transform rule matches `:root` on leave. It looks for `header-title`, then `title`, then the first level-one heading. If there is no level-one heading it uses the first heading, or the entry filename without its extension. The rule stores the result in `ctx.state["typeast.title"]` for this build.
+
+For each metadata key, the rule checks `params.transform.running-title` first and uses the document field if that parameter is absent. It accepts nonblank strings and numbers, skips booleans and structured data, and collapses spaces, tabs and line breaks. It also normalizes the document’s `header-title` in place when it is a string.
 
 The built-in rule uses `when="leave"` to see changes made while visiting headings. A deferred edit runs later. For your own rules `when="enter"` is the default and runs before children. Type checkers read both values from the decorator's `Literal` annotation.
 
@@ -10,6 +12,9 @@ Run `typeast inspect renderer transform::running-title --json` for the registere
 
 ```markdown
 ---
+docx:
+  page-size: A4
+  margin-cm: 2.5
 classes: [page-layout]
 header-title: Field notes
 header:

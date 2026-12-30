@@ -32,12 +32,16 @@ Measure the sample twice.
 
 Use Pandoc type names with their original case. Selectors support type, ID, class, attribute presence or equality, `:root`, descendant, child and comma lists. Only native Pandoc attributes participate. Metadata, YAML parameters and table geometry are outside the selector language. Use `ctx.meta` for values and Python conditions for richer tests.
 
+- `#id` and `.class` match the ID and class list. Attribute tests such as `[custom-style]` inspect the separate key–value pairs. Use `#methods` to match a heading’s native ID.
+- ID and class selectors accept letters, digits, underscores and hyphens. In `#part.one`, the dot begins a class selector. For a literal dotted ID, select by node type and compare the ID in Python.
+- A comma list uses the most specific matching branch. A node that matches two branches still triggers the rule only once.
+
 `classes: [chapter]` wraps the entry blocks in a Div. When a file is composed, its instance Div carries the classes and optional link ID. An unmatched class is valid. A chapter keeps its own `.chapter` rules when built alone. A selector such as `.book .chapter` needs the surrounding book.
 
 ## Order of execution
 
 1. The parser combines the document. The entry’s `post-parse` and `pre-render` hooks can edit the AST.
-2. Typeast matches Transform rules before traversal. At each node it runs `when="enter"` rules, visits children in document order, then runs `when="leave"` rules. Each rule runs at most once on each visited node. Newly created nodes do not trigger another Transform pass.
+2. Typeast matches Transform rules before traversal. At each node it runs `when="enter"` rules, visits children in document order, then runs `when="leave"` rules. Each rule runs at most once on each visited node. Changing a class does not trigger another Transform match. New nodes are eligible for the later Write and Layout passes.
 3. `ctx.defer(callback)` schedules a zero-argument callback after traversal. Deferred work runs in registration order. Typeast validates the final AST before conversion.
 4. Typeast checks section marks on the final tree, groups exports and matches Write and Layout selectors. Pandoc converts the tree to DOCX. Typeast removes its temporary range markers and calls Write on native objects, descendants first.
 5. The DOCX Writer creates the requested section breaks. Layout rules run from outside to inside on each complete Word section. `post-render` receives the completed DOCX.
@@ -46,7 +50,7 @@ Use Pandoc type names with their original case. Selectors support type, ID, clas
 
 `when` accepts `"enter"` (the default) and `"leave"`. Use enter to initialize a chapter's state and leave to read the changes made by its descendants. Even `:root` leaves before any `defer` callback runs. [Type checking a plugin](../reference/python-api#extension-typing) shows how to catch a misspelled option. `ctx.closest(...)` can return `None`, so check for a match before accessing its state.
 
-Edit `ctx.node` in place and return `None`, or replace a content node by returning a node or a list of nodes. Return `[]` to remove it. Blocks must stay blocks and inlines must stay inlines. Edit `:root` in place. Replacing a subtree on entry skips the removed descendants and their leave callbacks. Put a replacement last among the rules for that event. Returning or reusing one mutable object in two positions is an error.
+Edit `ctx.node` in place and return `None`, or replace a content node by returning a node or a list of nodes. Return `[]` to remove it. Blocks must stay blocks and inlines must stay inlines. Edit `:root` in place. Replacing a subtree on entry skips the removed descendants and their leave callbacks. A replacement must be the last Transform for that event. A later rule on that node and event raises `rule_conflict` even with a different key. Returning or reusing one mutable object in two positions is an error.
 
 ```python
 from typeast import TransformContext, renderer
@@ -207,7 +211,7 @@ A [parameter namespace](./metadata-and-cli#rule-names) belongs to one Renderer. 
 A rule with no explicit `key` is independent by default. To replace a built-in operation, use its key on a more appropriate selector. Resolution is per **node, stage, enter or leave event, and key**.
 
 1. Workspace rules take precedence over built-ins for the same key.
-2. Compare the number of IDs, then classes, attributes and `:root`, then type names. Only matching branches of a comma list count. `*` adds no specificity.
+2. Compare the number of IDs, then the combined count of classes, attributes and `:root`, then type names. Only matching branches of a comma list count. `*` adds no specificity.
 3. At equal specificity the later plugin in `[[tool.typeast.plugins]]` wins. If the same plugin still has a tie, Typeast reports `rule_conflict`.
 
 Distinct keys compose in registration order. Use a common key to express alternatives. Use separate keys for independent edits. Layout write targets add another check across nested scopes.
@@ -219,8 +223,4 @@ typeast inspect pipeline manuscript/main.md --explain "Div.keep-together" --json
 typeast inspect pipeline manuscript/main.md --final --explain "Div.note" --json
 ```
 
-The default query previews matches after `post-parse`. [`--final`](../reference/cli#inspect-final) also runs `pre-render`, Transform and deferred callbacks before planning Write and Layout. Plugins can have side effects. With the example above, compare `explain_post_parse` and `explain`. The same `Div.note` gains the `counted` class and its `post_parse_index` points back to the original node. Each tree numbers its nodes independently.
-
-Read `specificity`, `selected` and `reason` on each candidate. A rule can lose to a workspace rule (`builtin`), a more specific selector (`lower_specificity`) or a later plugin (`earlier_plugin`). The winner is the sole match for the key (`only_match`) or has `highest_priority`.
-
-An `equal_priority` tie leaves that key without a winner. Independent keys still resolve. In [preview](../reference/cli#inspection-diagnostics) look for `rule_conflict` in `warnings`. Read `match.key` and, for Transform, `match.when`. If the tie exists at actual selection time, `--final` reports it in `diagnostics` and the build stops at the same conflict. An overlapping pair of Layout writes follows the same policy with `layout_conflict`. See the [build report](../reference/build-report) for actual Write and Layout calls.
+Use `--explain` to inspect candidate `specificity`, `selected`, and `reason` (`only_match`, `highest_priority`, `builtin`, `lower_specificity`, `earlier_plugin`, or `equal_priority`). Preview conflicts appear in `warnings` and fail as `rule_conflict` / `layout_conflict` in `diagnostics` when confirmed with [`--final`](../reference/cli#inspection-diagnostics). See the [build report](../reference/build-report) for executed calls.

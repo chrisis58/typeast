@@ -1,6 +1,6 @@
 # CLI 命令行参考
 
-`typeast`、`python -m typeast` 与 `python -m typeast.workspace` 提供完全相同的工作区命令行。Typeast 自动定位 `pypandoc-binary` 随包提供的 Pandoc，无需修改 `PATH`。Windows 桌面 Word 自动化还需 Microsoft Word 与 `typeast[word]`。
+`typeast`、`python -m typeast` 与 `python -m typeast.workspace` 提供完全相同的工作区命令行。工作区构建需要 Pandoc 3.7 或更高版本。Typeast 通过 `pypandoc` 定位可执行文件，依赖中已包含 `pypandoc-binary`。如需指定程序路径，可设置 `PYPANDOC_PANDOC`。Windows 桌面 Word 自动化还需 Microsoft Word 与 `typeast[word]`。
 
 ## 命令总览
 
@@ -38,7 +38,9 @@ typeast parse manuscript/main.md -o output/main.ast.json --json
 pandoc -f json -t plain output/main.ast.json
 ```
 
-两个选项可以单独使用，也可以同时使用。
+第二条命令要求终端能在 `PATH` 中找到 `pandoc`，Typeast 不会修改 `PATH`。要在 Python 中调用与 Typeast 相同的程序，参见 [`pandoc()`](./python-api#pandoc)。
+
+`parse` 的两个选项可以单独使用，也可以同时使用。
 
 | 选项 | 输出位置 | 内容 |
 | --- | --- | --- |
@@ -65,16 +67,16 @@ pandoc -f json -t plain output/main.ast.json
 
 | 选项 | 适用命令 | 行为 |
 | --- | --- | --- |
-| `--config file.toml` | 工作区命令 | 只读取指定文件中的 `[tool.typeast]`。省略时向上查找包含该表的 `pyproject.toml` |
+| `--config file.toml` | `inspect`、`parse`、`render`、`publish`、`clean` | 只读取指定文件中的 `[tool.typeast]`。省略时向上查找包含该表的 `pyproject.toml` |
 | `--profile NAME` | `inspect pipeline`、`parse`、`render`、`publish` | 显式选择 profile，优先于 `build.profile` |
 | `--set KEY=VALUE` | `inspect pipeline`、`parse`、`render`、`publish` | 用 YAML 值覆盖点号分隔的入口字段，可重复传入 |
 | `--input PROVIDER:SELECTOR` | `inspect pipeline`、`parse`、`render`、`publish` | 选择输入，例如 `git:HEAD`。默认读取当前工作树 |
 | `--skip-hook NAME` | `inspect pipeline`、`parse`、`render`、`publish` | 本次跳过指定 Hook，包括追加队列中的同名项。可多次传入 |
 | `-o, --output file.json` | `parse` | 将 [`post-parse` 后的 AST](#parse-output) 写入新的 Pandoc JSON 文件 |
-| `-o, --output file.docx` | `inspect pipeline`、`render`、`publish` | 覆盖最终输出路径 |
+| `-o, --output file.docx` | `inspect pipeline`、`render`、`publish` | 分别指定计划路径、中间稿路径或成品路径，相对路径从当前工作目录解析 |
+| `--dry-run` | `clean` | 列出拟删除的文件、链接和子目录 |
 | `--explain SELECTOR` | `inspect pipeline` | 列出匹配的节点、候选规则、选择器优先级与选中结果 |
 | `--final` | `inspect pipeline` | 执行 AST 回调，检查最终规则匹配。与 `--explain` 合用可对照两棵树 |
-| `--dry-run` | `clean` | 列出拟删除的文件、链接和子目录 |
 | `--format {auto,rich,plain}` | `inspect`、`parse`、`init`、`clean` | 选择结果与诊断信息的显示方式 |
 | `--json` | `init`、`inspect`、`parse` | 向 stdout 输出单个 UTF-8 JSON 对象（`schema_version: 2`） |
 | `--progress {auto,rich,plain}` | `publish`、`render` | 选择 stderr 上的进度显示方式 |
@@ -87,7 +89,7 @@ typeast parse manuscript/main.md --set build.read-only=false --json
 typeast inspect pipeline manuscript/main.md --set 'build.pre-publish=[]' --set build.output-filename=proof
 ```
 
-扩展可以为自己的 `params` 命名空间[声明带类型的 CLI 选项](../extending/metadata-and-cli)。三个构建命令支持同一组扩展选项，指定相同的 `--config` 时，`--help` 会列出相同的扩展选项。传参不会启用 Hook，也不会让构建多执行一个阶段。显式指定 Hook 参数时，该 Hook 必须已在有效队列中。扩展选项和 `--set` 按书写顺序生效，局部参数可以覆盖最终默认值。在组合工作区中，运行 `typeast inspect renderer transform::reading-note --json` 可查看 `detail.cli`。
+扩展可以为自己的 `params` 命名空间[声明带类型的 CLI 选项](../extending/metadata-and-cli)。`parse`、`render`、`publish` 和 `inspect pipeline` 支持同一组扩展选项，指定相同的 `--config` 时，`--help` 会列出相同的扩展选项。传参不会启用 Hook，也不会让构建多执行一个阶段。显式指定 Hook 参数时，该 Hook 必须在应用 `--skip-hook` 后仍留在队列中，否则报 `inactive_hook`。跳过未注册的 Hook 会报 `unknown_hook`。扩展选项和 `--set` 按书写顺序生效，局部参数可以覆盖最终默认值。在组合工作区中，运行 `typeast inspect renderer transform::reading-note --json` 可查看 `detail.cli`。
 
 ## 结果展示
 
@@ -114,7 +116,7 @@ typeast parse manuscript/main.md --json
 
 ### 扩展诊断 {#extension-diagnostics}
 
-`parse --json` 和 `inspect pipeline --json` 共用截至 `post-parse` 的步骤。只有后者额外预览 Renderer 匹配。扩展回调失败时，可通过 `stage` 和 `extension` 定位阶段和扩展。扩展之外的错误省略这两个字段。某个 Hook 把块替换成字符串时，`diagnostics` 中会出现如下诊断。
+`parse --json` 和 `inspect pipeline --json` 共用截至 `post-parse` 的步骤。只有后者额外预览 Renderer 匹配。扩展回调失败时，可通过 `stage` 和 `extension` 定位阶段和扩展。对整个阶段执行检查时，`extension` 可以为 `null`，例如延迟回调结束后的最终 AST 校验。某个 Hook 把块替换成字符串时，`diagnostics` 中会出现如下诊断。
 
 ```json
 {
@@ -159,7 +161,7 @@ typeast publish manuscript/main.md --quiet
 
 `publish` 摘要使用[构建报告](./build-report)中的 `elapsed_seconds`，包含发布后动作的耗时。Word 操作连续 15 秒没有进度更新时，纯文本日志和实时界面会提示检查隐藏的对话框以及 `TEMP`、`TMP` 目录的写入权限。Word 会继续运行。需要保留每个操作的日志时，可使用 `--progress plain`。
 
-## 初始化工作区（`init`）
+## 初始化工作区（`init`） {#init}
 
 ```sh
 typeast init .                                      # 初始化当前目录
@@ -200,7 +202,7 @@ typeast inspect pipeline manuscript/main.md --explain "Div.keep-together" --json
 typeast inspect pipeline manuscript/main.md --final --explain "Table" --json
 typeast inspect hooks word-update
 typeast inspect styles
-typeast inspect pipeline manuscript/main.md --profile draft --json
+typeast inspect pipeline manuscript/main.md --set build.output-filename=proof --json
 ```
 
 用 `inspect parsers composable-markdown` 查阅[语法和 AST 示例](/zh-CN/builtins/composable-markdown)，用 `inspect renderer running-title` 查阅[页眉标题规则](/zh-CN/builtins/running-title)。
@@ -217,8 +219,8 @@ typeast inspect pipeline manuscript/main.md --profile draft --json
 
 `--explain` 接受[选择器](../extending/renderer)，列出选中节点的候选规则与优先级。
 
-- 按名查询帮助默认输出英文，传 `--lang zh-CN`（或简写 `--lang zh`）查看简体中文，`--lang en` 切回英文。
-- 传 `--builtins` 可跳过当前工作区插件，仅查询内置扩展（与 `--config` 互斥）。
+- 按名查询帮助默认读取扩展声明的 Markdown 文件。指定 `--lang zh-CN` 或 `--lang zh` 时，优先读取同目录下的 `.zh-CN.md` 译文。缺少译文时回退到原文件。
+- 传 `--builtins` 可跳过当前工作区插件，仅查询内置扩展（不能与 `--config` 或 `pipeline` 合用）。
 - 列表查询仅读取 `summary` 与注册元数据；包内 Markdown（`docs`）只在按名查询具体项时按需读取。
 
 | 分类 | 纯文本列头 | 含义 |
@@ -230,10 +232,10 @@ typeast inspect pipeline manuscript/main.md --profile draft --json
 | `styles` | `STYLE SET`、`STYLES`、`RULES` | 样式数量及关联规则或 `global` |
 
 在 `--json` 模式下：
-- `inspect --json` 返回 `inputs`、`parsers`、`renderer`、`hooks` 和 `styles`。
-- 按名查询返回 `detail`，含 `kind`、`docs`（解析后的包内引用或 `null`）、`cli`（声明的选项，如有）和 `documentation`（Markdown 正文、文档字符串或空串）。
+- `inspect --json` 返回 `inputs`、`parsers`、`renderer`、`hooks` 和 `styles` 的精简概览。单独查询一类可获取完整目录记录，例如 `inspect hooks --json`。
+- 按名查询输入提供器、解析器、Renderer 或 Hook 时，结果包含 `detail.kind`、`detail.docs`（解析后的包内引用或 `null`）和 `detail.documentation`（Markdown 正文、文档字符串或空串）。只有声明了命令行选项的扩展才含 `detail.cli`。
 - `inspect renderer --json` 的 `renderer` 数组列出三个阶段的声明。按名称查询时，`detail.kind` 为 `renderer`，`detail.stage` 为 `transform`、`write` 或 `layout`。管线预览的 `rules` 记录匹配计划，实际调用见[构建报告](./build-report)。
-- `inspect styles NAME --json` 在 `detail.styles` 中按样式键给出类型、显示名与 Python 默认属性。`detail.rules` 列出引用该样式集的完整 Renderer 标识。管线中 `rules`、`transforms`、`candidates` 记录的 `identifier`，以及 `layouts[].layout` 和 `sections[].transform` 也使用同一格式。
+- `inspect styles NAME --json` 的 `detail.kind` 为 `style_set`，没有帮助文档字段。它在 `detail.styles` 中按样式键给出类型、显示名与 Python 默认属性。`detail.rules` 列出引用该样式集的完整 Renderer 标识。管线中 `rules`、`transforms`、`candidates` 记录的 `identifier`，以及 `layouts[].layout` 和 `sections[].transform` 也使用同一格式。
 
 ### 对照解析后与最终 AST {#inspect-final}
 
@@ -291,6 +293,8 @@ Transform 可能移除引起冲突的 class，也可能添加 class 引入新冲
 | `coverage.executed`、`coverage.planned` | 已完成的步骤和发布计划中尚未执行的步骤 |
 | `warnings`、`diagnostics` | 预览冲突和阻断错误。优先级并列时查看 `match.key`，Transform 冲突还可查看 `match.when`。 |
 | `config`、`source`、`profile`、`plugins`、`pandoc` | 配置文件、入口路径、选中 profile、插件工厂与 Pandoc 版本 |
+| `input` | 使用 `git` 等输入提供器时，包含提供器名称 `provider` 和解析后的标识 `identity`。读取工作树时省略。 |
+| `style_sets` | 本次计划中启用的样式集名称 |
 | `requested_parser`、`parser`、`classes` | 显式选择的解析器、实际解析器及入口类名 |
 | `queues` | 入口合并后的六个阶段有效队列 |
 | `templates`、`parts`、`layouts` | 已加载的来源、按顺序排列的实例及计划的布局作用域 |
@@ -300,20 +304,26 @@ Transform 可能移除引起冲突的 class，也可能添加 class 引入新冲
 | `sections` | 仅 `--final`。按最终树顺序列出保留的[分节标记](/zh-CN/builtins/section)。`transform`、`path`、`index` 定位规则和节点。`section_id` 是逻辑节编号，文档为 0。`exclusive` 和 `page_break` 记录互斥和换页请求。物理节由 Writer 在写出时确定。 |
 | `explain` | 指定 `--explain` 时，在 `ast_stage` 对应的树中列出命中节点、从根到父节点的 `ancestors` 及候选规则 `candidates`，含 `selected`、`specificity` 和 `reason` |
 | `explain_post_parse` | 同时指定 `--final --explain` 时，列出 `post-parse` 后的命中节点和候选，便于对照 `explain` |
-| `ast_schedule` | 按执行顺序排列的整篇 AST 步骤（每项含 `paths`） |
+| `ast_schedule` | `post-parse` 和 `pre-render` 队列，每次整篇调用列出来源 `paths`。是否执行以 `coverage` 为准 |
 | `output`、`output_read_only`、`requires_word` | 计划输出路径、只读标记及发布队列声明的 Word 依赖 |
 
 ## 发布选项（`publish`）
 
 ```sh
-typeast publish manuscript/main.md --profile draft
-typeast publish manuscript/main.md --keep-intermediate --skip-hook git-review
-typeast publish manuscript/main.md --diff-base HEAD~1 --input git:HEAD --diff-deletions strike
+typeast publish manuscript/main.md --keep-intermediate
+```
+
+`render` 拒绝覆盖已有 DOCX，`publish` 通常会替换目标文件。如果另一次发布持有目标锁，或因权限问题无法替换已有文件，Typeast 会依次尝试 `main-1.docx`、`main-2.docx` 等文件名。请以命令返回的实际路径为准，构建报告使用相同的主文件名。
+
+要对比两个提交，请在 Git 工作区中运行下例，确保两个版本都包含入口和配置。命令通过 `--set` 显式安排审阅步骤。
+
+```sh
+typeast publish manuscript/main.md --input git:HEAD --set 'build.pre-publish=[git-review]' --diff-base HEAD~1 --diff-deletions strike
 ```
 
 | 选项 | 行为 |
 | --- | --- |
-| `--keep-intermediate` | 在 `pre-publish` 之前额外保留中间稿到 `<output-dir>/intermediate/`（路径记入 `intermediate_output`） |
+| `--keep-intermediate` | 在 `pre-publish` 之前额外保留中间稿到 `<output-dir>/intermediate/`，不受 `-o` 或 `build.output-subdir` 影响。已有中间稿会保留，新副本按序号另存，实际路径记入 `intermediate_output` |
 
 `--diff-base COMMIT` 和 `--diff-deletions {comments,strike}` 由 [`git-review`](../builtins/git-review) 声明，分别设置 `params.hook.git-review.base` 与 `params.hook.git-review.deletions`。未指定基准时，Hook 自动查找 HEAD。删除内容默认以批注展示。两个选项均要求有效的 `build.pre-publish` 队列中已安排该 Hook。
 
@@ -333,7 +343,7 @@ typeast clean --config pyproject.toml --dry-run
 
 预览与实际清理共用同一套遍历和检查逻辑，先列出子项再列出目录，每个条目计数一次。预览不修改权限、不创建锁文件，也不删除任何内容。实际清理保留输出根目录，目录不存在时也不会创建。
 
-- 清理范围取自 [`[tool.typeast]`](../guide/workspace-and-config)，默认为 `pyproject.toml` 旁的 `output/`。通过 `-o` 写到该目录外的文件会保留。
+- 清理范围取自[工作区配置](../guide/workspace-and-config)中的 `output-dir`，默认为 TOML 文件旁的 `output/`。通过 `-o` 写到该目录外的文件会保留。
 - 清理只看目录范围，不加载插件，也不读取 `.build.json`。插件在任何阶段生成的可丢弃文件都可以放入该目录。
 - 清理只移除目录内的链接和目录联接本身，不跟随它们访问目标。输出根目录不能经链接跳转，不能包含工作区或原稿根目录，也不能指向工作区的 Git 或 Typeast 内部目录。
-- 工作区正在执行 `render` 或 `publish` 时，整次清理会跳过并发出提示。若其他程序占用某个文件，Typeast 会继续清理其余条目，报告失败并返回非零退出码。关闭占用文件的程序后可以重试。
+- 工作区正在执行 `parse -o`、`render` 或 `publish` 时，清理会跳过整个工作区并发出提示，命令成功返回，删除数为 0。若其他程序占用某个文件，Typeast 会继续清理其余条目，报告失败并返回非零退出码。关闭占用文件的程序后可以重试。

@@ -23,20 +23,22 @@ def inspect_size(ctx: PostRenderContext) -> bytes:
 | `pre-publish` | `ctx.data`, `ctx.entry`, `ctx.meta`, `ctx.input`, `ctx.render_bytes`, `ctx.state`, `ctx.profile`, `ctx.destination`, `ctx.config_path`, `ctx.writers`, `ctx.document` (open Word COM doc for ordinary Word hooks, else `None`), `ctx.log`, `ctx.report` |
 | `post-publish` | `ctx.meta`, `ctx.workspace`, `ctx.profile`, `ctx.docx` (actual published `Path`), `ctx.build_report` (actual `.build.json` `Path`), `ctx.log`, `ctx.report` |
 
-- Declare `@hook.pre_publish("name", read_only=True)` for read-only checks or side-effect hooks (like `close-output`); returning modified bytes fails publication, and `read_only=True` cannot be combined with `requires_word=True`.
+- A byte hook must return DOCX `bytes`, even if unchanged. For a `@hook.pre_publish("name", read_only=True)` check, return `ctx.data` directly. Changes raise `read_only_violation`. A read-only declaration cannot be combined with `requires_word=True`.
 - During `pre-publish`, `ctx.render_bytes(input="git:HEAD", profile=ctx.profile)` renders a second input through `post-render` without writing files. See [Metadata & CLI Options](./metadata-and-cli).
-- Execution order is controlled strictly by the entry's `build` queues, never by plugin registration order.
+- The entry’s effective queues determine execution order. During `pre-publish`, `ctx.state` is shared only by calls to the same named hook in this build. `ctx.writers` lists all non-read-only pre-publish steps. Use `ctx.destination` for the intended path and `ctx.docx` in `post-publish` for the final path.
 
 ## DOCX package integrity {#docx-integrity}
 
 Typeast validates the generated DOCX—and any replacement bytes returned by a byte hook or Word step—before handing it downstream. Checks verify ZIP entries and CRCs, `[Content_Types].xml`, `_rels/.rels`, and `word/document.xml` root/body structure.
 
 - **Footnote picture relationships**: Immediately after Pandoc generates the DOCX, the core writer checks [pictures in footnotes](../reference/docx-options#footnote-pictures) and repairs missing `word/_rels/footnotes.xml.rels` entries only when `word/_rels/document.xml.rels` uniquely identifies an existing internal media part under `word/media/`. Hooks that rewrite the DOCX must preserve these relationships.
-- **Diagnostics**: Missing, duplicate, external, or conflicting relationships—or broken package structure—stop the build with `invalid_docx` pointing to `path`, `field` (the affected package part), and the image ID in `message`. A failure before publication leaves any previous DOCX and `.build.json` untouched.
+- `invalid_docx` identifies structural damage or unresolved footnote image relationships. Check `field` for the affected part and `message` for details. An unreadable embedded image can instead produce a non-blocking `invalid_image` warning. Failure before publication preserves the previous final DOCX and report.
 
 ## Windows Word automation (`requires_word=True`)
 
-Desktop Word hooks require Windows, Microsoft Word, and `typeast[word]` (`pywin32`): install with `uv add "typeast[word]"`, `poetry add "typeast[word]"`, or `python -m pip install --pre "typeast[word]"`.
+Desktop Word hooks require Windows, Microsoft Word and the `word` extra (pywin32). Keep the version range used by the workspace. For a starter project, use `uv add "typeast[word]>=0.2.0a8.dev0,<0.3"`, `poetry add "typeast[word]>=0.2.0a8.dev0,<0.3"` or `python -m pip install --pre "typeast[word]>=0.2.0a8.dev0,<0.3"`.
+
+`typeast inspect pipeline manuscript/main.md --json` reports `requires_word` from the selected queues. It does not launch Word or check the installation.
 
 ### Ordinary Word actions
 
@@ -50,7 +52,7 @@ def adjust_fields(ctx):
     return None
 ```
 
-Consecutive ordinary Word hooks share one Word session and save between steps.
+Consecutive ordinary Word hooks share a session. Word repaginates and saves in-place edits between callbacks. Changed replacement bytes cause a reopen. An ordinary action does not request the iterative field refresh below. Schedule [`word-update`](/builtins/word-update) after edits if fields need refreshing.
 
 ### Iterative Word layout & field updates (`layout=True`)
 
@@ -73,11 +75,13 @@ def my_word_layout(ctx):
     return paginate
 ```
 
-How the convergence loop works:
+The outer hook receives `ctx.data` and `ctx.document` is `None`. It returns the pagination callback shown above, or `None` for the default update. Typeast can skip starting Word when there is no callback and no `TOC` field to update. A queued `word-update` supplies a callback even when the document has no `TOC` fields.
 
-1. **Initial refresh**: Word refreshes all document stories, fields, and directories before the first callback.
-2. **Layout passes**: Return `AppliedWordLayout(data)` to repaginate in place, or raw `bytes` to write and reopen (rely on live Word page positions during intermediate passes; set `accepts_loaded_docx` if you need the mirrored bytes). Default limit is 30 changes (`max_layout_changes` overrides it).
-3. **Final refresh & verification**: Once stable, Word runs a full field/directory refresh, supports optional `page_number_verification` callbacks, and verifies final page counts and saved caches after reopening.
+1. **Initial refresh**: Word paginates, updates fields across all stories (including TOCs and lists of figures), and saves before the first callback.
+2. **Layout loop**: Return `None` when stable, `AppliedWordLayout(mirrored_bytes)` after editing `document` in place, or new DOCX `bytes` to write and reopen (returning unchanged bytes raises `invalid_docx`).
+3. **Final verification**: Once stable, Word refreshes fields again, compares page counts and `TOC` results across passes, and reopens read-only to confirm cached results.
+
+Optional attributes on `paginate`: `max_layout_changes` (default `30`), `accepts_loaded_docx = True` (reuse loaded bytes between layout-only passes), and `page_number_verification = True` (verify page numbers only when non-TOC fields are stable).
 
 Detailed per-operation timings (`word_export.timings_seconds`), pass counts (`passes`, `field_update_passes`), and per-pass outcomes (`pass_history`) are written to the [build report](../reference/build-report). Word automation errors pinpoint the failing operation in `field` (e.g. `word.initial_pagination`, `word.save`).
 
@@ -91,10 +95,23 @@ Post-publication hooks run after Typeast writes the DOCX (`ctx.docx`) and initia
 
 ### Report navigation checks {#navigation-checks}
 
-To verify internal links or bookmarks on the final DOCX, write `ctx.report["word_navigation"]` in a `@hook.post_publish` hook:
+This example checks explicit internal hyperlinks in `word/document.xml` against the bookmarks in the same part. It excludes relationship-based links, field instructions and other parts such as headers. Set `ctx.report["word_navigation"]` to report the result.
 
 ```python
+from xml.etree import ElementTree
+from zipfile import ZipFile
 from typeast import hook
+
+
+def check_targets(path):
+    with ZipFile(path) as package:
+        root = ElementTree.fromstring(package.read("word/document.xml"))
+    w = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+    rel_id = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
+    names = {item.get(w + "name") for item in root.iter(w + "bookmarkStart")}
+    targets = [item.get(w + "anchor") for item in root.iter(w + "hyperlink")
+               if item.get(w + "anchor") and not item.get(rel_id)]
+    return len(targets), set(targets) - names
 
 
 @hook.post_publish("check-links")
@@ -139,10 +156,10 @@ if __name__ == "__main__":
     print(check_headings(Path(sys.argv[1])))
 ```
 
-Register `check_report` in `Plugin.install(engine)` and add `check-headings` to `build.post-publish` (use a `read_only=True` `@hook.pre_publish` hook instead if the check must block writing the DOCX). To re-check an existing file without rebuilding, run `python src/my_plugin/checks.py output/report.docx`.
+Register `check_report` in `Plugin.install(engine)` and add `check-headings` to `build.post-publish`. To check a saved file again, run `python src/my_plugin/checks.py output/report.docx`. To block publication before the DOCX is written, use `@hook.pre_publish` with `read_only=True`. Import `BytesIO` from `io`, call `check_headings(BytesIO(ctx.data))` and return the original `ctx.data` on success.
 
 ## Output locking & atomic publishing
 
 - Place disposable outputs under `output-dir`; [`typeast clean`](../reference/cli#clean) empties the entire directory regardless of `.build.json`.
-- `render` and `publish` can run concurrently; cleanup acquires an exclusive lock (`.typeast/locks/outputs.lock`) and skips if a build is active.
+- `parse -o`, `render` and `publish` hold a shared workspace lock while writing outputs. Cleanup uses an exclusive lock (`.typeast/locks/outputs.lock`) and skips a busy workspace. A plain `parse` does not acquire this output lock.
 - Each publication locks its destination path, validates JSON serializability of `.build.json` before replacing the DOCX, falls back to a numbered filename (`report-1.docx`) if locked by Word or another process, and attempts rollback if writing the initial report fails.

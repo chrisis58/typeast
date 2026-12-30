@@ -1,6 +1,6 @@
 # Workspace & Configuration
 
-Typeast keeps formatting, build queues, and chapter prose cleanly separated. You declare workspace settings once in `pyproject.toml`, share styles in YAML, and switch scenarios with `--profile`.
+Use `pyproject.toml` to locate sources, outputs, and plugins. Keep shared styles in YAML and switch build behavior with `--profile`.
 
 ## Choosing a starter {#starters}
 
@@ -12,12 +12,10 @@ Run `typeast init .` in an empty directory (defaults to `--starter manuscript`).
 | Plugin | `typeast init . --starter plugin` | `src/`, `tests/` | Building and distributing a reusable Python plugin |
 | Combined | `typeast init . --starter combined` | `manuscript/`, `src/`, `tests/` | Authoring a document alongside local extensions |
 
-All three create `pyproject.toml`, `.gitignore`, bilingual READMEs, and scoped `AGENTS.md` files (add `--lang zh-CN` for Chinese samples). `--starter` only picks the initial files—it is never saved in config, so you can [add a local plugin](#local-plugins) to a manuscript workspace anytime.
+All three create `pyproject.toml`, `.gitignore`, bilingual READMEs, and scoped `AGENTS.md` files (pass `--lang zh-CN` for Chinese samples). `--starter` only selects initial files—you can [add a local plugin](#local-plugins) to any workspace later.
 
-All three starters declare `typeast>=0.2.0a8.dev0,<0.3` in new `pyproject.toml` files. The Plugin and Combined starters use [selector rules](../reference/python-api#decorators) from `renderer` and validate note labels with [`toolkit.text`](../reference/python-api#toolkit). In an existing project, check the Typeast version first. `init .` preserves the original dependencies.
-
-- **Manuscript / Combined**: run `typeast publish manuscript/main.md`.
-- **Plugin**: no manuscript is generated; verify registration and run isolated tests with:
+- **Manuscript / Combined**: Build with `typeast publish manuscript/main.md`. Both set `build.read-only: false`.
+- **Plugin**: Verify registration and isolated tests in the project environment:
 
 ```sh
 typeast inspect renderer transform::reading-note
@@ -33,17 +31,17 @@ my-project/
 ├── manuscript/            # [optional] Shared defaults, entry files, and chapters
 │   ├── AGENTS.md          # Authoring conventions for people and AI agents
 │   ├── defaults.yml       # Shared docx styles and build profiles
-│   ├── main.md            # Recommended entry combining chapters
+│   ├── main.md            # Entry file combining chapters
 │   └── chapters/
 ├── tests/                 # [optional] Isolated plugin regression tests
 └── output/                # Disposable generated DOCX, .build.json, and PDFs
 ```
 
-Keep `manuscript/` top-level tidy (`AGENTS.md`, `defaults.yml`, `main.md`) and place chapters and figures in subdirectories. Naming is purely a convention—pass any Markdown template path to `parse`, `render`, or `publish`.
+Naming is purely a convention—pass any Markdown path under `source-root` to `parse`, `render`, or `publish`.
 
 ## Existing or cloned projects
 
-**Add Typeast to an existing Python project** (skip if `[tool.typeast]` already exists):
+**Add Typeast to an existing Python project** (preserves your existing `pyproject.toml` and appends `[tool.typeast]`; see [`init`](../reference/cli#init)):
 
 ::: code-group
 
@@ -63,8 +61,6 @@ typeast init .
 ```
 
 :::
-
-`init .` appends only `[tool.typeast]` to `pyproject.toml`, preserving comments, dependencies, build settings, and unrelated files.
 
 **Build a cloned workspace** (skip `init`):
 
@@ -93,24 +89,24 @@ strict = true
 
 | Key | Default | Purpose |
 | --- | --- | --- |
-| `source-root` | `"."` | Base directory for relative output paths |
+| `source-root` | `"."` | Root directory for `.md` entries (relative directory layout is mirrored in `output-dir`) |
 | `output-dir` | `"output"` | Dedicated directory for generated files |
 | `defaults` | Unset | Shared YAML applied before entry `include`s |
 | `plugins` | `[]` | Ordered `[[tool.typeast.plugins]]` tables |
 
-Put workspace keys before the first `[[tool.typeast.plugins]]` table. All paths resolve relative to `pyproject.toml`.
+Place workspace keys before the first `[[tool.typeast.plugins]]` table. Paths inside TOML resolve relative to the TOML file; CLI paths resolve relative to the working directory.
 
 ::: warning Keep `output-dir` disposable
-[`typeast clean`](../reference/cli#clean) empties the entire `output-dir`, including hand-edited copies. Keep long-lived files elsewhere and preview with `typeast clean --dry-run`.
+[`typeast clean`](../reference/cli#clean) deletes everything inside `output-dir`, including hand-edited copies. Preview first with `typeast clean --dry-run`.
 :::
 
 ::: warning Security note
-Loading workspace plugins imports and executes Python code. Only run `typeast` in trusted workspaces.
+Workspace plugins execute Python code. Only run `typeast` in trusted workspaces.
 :::
 
 ### Load a local plugin {#local-plugins}
 
-To load a plugin directly from `src/` without installing a wheel, add `path = "src"`:
+Load a plugin directly from `src/` without installing a wheel by adding `path = "src"`:
 
 ```toml
 [[tool.typeast.plugins]]
@@ -118,22 +114,22 @@ factory = "typeast_my_report_plugin::Plugin"
 path = "src"
 ```
 
-Keep `path` inside the workspace and use relative imports such as `from .renderer import add_label`. Omit `path` to import an installed package. Each listed plugin registers its rules through `install(engine)`. At equal specificity, the later plugin wins for a shared key. See [Renderer](../extending/renderer).
+Keep `path` inside the workspace and use relative imports (`from .renderer import add_label`). Omit `path` for installed packages. At equal selector specificity, later plugins override earlier ones for a shared key.
 
 ### Select a template {#template-path}
 
-Every Markdown file under `source-root` can serve as a build entry—publish the full book or a single chapter directly:
+Any Markdown file under `source-root` can serve as an entry—build the whole book or a single chapter:
 
 ```sh
 typeast publish manuscript/main.md
 typeast publish manuscript/chapters/next-steps.md
 ```
 
-Typeast searches upward from the template for the nearest `pyproject.toml` containing `[tool.typeast]` (or use `--config`).
+Typeast searches upward from the entry for the nearest `pyproject.toml` containing `[tool.typeast]`, unless you pass `--config file.toml`.
 
 ## Configuration precedence
 
-Settings merge deterministically from lowest to highest priority:
+Settings merge from lowest to highest priority:
 
 1. **Workspace `defaults`** (`[tool.typeast].defaults`)
 2. **Entry `include` files** (left to right, recursive)
@@ -141,17 +137,15 @@ Settings merge deterministically from lowest to highest priority:
 4. **Selected profile** (`profiles.<name>`)
 5. **Per-run overrides** (`--set`, extension CLI flags, or Python `overrides`)
 
-Mappings merge recursively by key; lists and scalars replace earlier values (including `false` and `[]`). Afterward, Pandoc document metadata from the parser fills only missing content fields (an explicit `null` suppresses fallback).
+Mappings merge recursively; lists and scalars replace earlier values (including `false` and `[]`). Parser metadata fills only missing content fields.
 
 ::: info Entry-only build control
-Only the **entry's** effective `build` settings control hook queues, output paths, and read-only status. Child chapters ignore their own `build` when composed, using it only when built directly as the entry.
+Only the **entry's** effective `build` settings control hook queues, output paths, and read-only status. Composed child chapters ignore their own `build` block until built standalone.
 :::
-
-Custom workspaces can use [`ParameterLoader`](../reference/python-api#source-parameters) to apply the same precedence. Inspect `source.declared` for fields written in the file and `source.params` for effective values. A batch checker can limit defaults to a specific entry without starting Pandoc.
 
 ## YAML `include` & package presets {#package-presets}
 
-Share styles, metadata, or hook profiles across files and projects with top-level `include` (supports `.yml` and `.yaml`):
+Share styles, metadata, or profiles across files and packages with top-level `include` (`.yml` / `.yaml`):
 
 ```yaml
 include:
@@ -160,15 +154,17 @@ include:
   - metadata.yml::document.classification
 ```
 
-Typeast uses `::` consistently to address members inside resources—YAML subtrees (`file.yml::a.b`), package presets (`pkg::presets/file.yml`), plugin factories (`pkg.mod::Plugin`), and packaged docs (`pkg::docs/topic.md`).
+Typeast uses `::` consistently to address resource members—YAML subtrees (`file.yml::a.b`), package presets (`pkg::presets/file.yml`), plugin factories (`pkg.mod::Plugin`), and packaged docs (`pkg::docs/topic.md`).
 
-- **Built-in preset**: adding `include: typeast::presets/review.yml` to `manuscript/defaults.yml` registers a ready-made `review` profile that schedules `git-review` in `build.pre-publish`. Verify with `typeast inspect pipeline manuscript/main.md --profile review`.
-- **Plugin presets**: reference `pkg::presets/name.yml` using the Python package name of `typeast` or any plugin enabled under `[[tool.typeast.plugins]]` (works identically with `path = "src"` and installed wheels). See [Ship a YAML preset](../extending/plugin-tutorial#ship-a-preset).
-- **Selective subtrees**: append `::a.b` to import just one branch while keeping its parent keys (mapping keys only). Local paths resolve relative to the declaring file; package paths start at the package root.
+- **Built-in review preset**: Add `include: typeast::presets/review.yml` to register a `review` profile that schedules `git-review`.
+- **Plugin presets**: Reference `pkg::presets/name.yml` for any enabled plugin (works identically with `path = "src"` and installed wheels). See [Ship a YAML preset](../extending/plugin-tutorial#ship-a-preset).
+- **Subtrees**: Append `::a.b` to import one branch while retaining its parent keys.
 
-## Build queues & profiles (`--profile`)
+Use UTF-8 YAML with unique string keys. Quote `"true"` / `"false"` for literal text; YAML aliases and circular includes are rejected.
 
-Configure pipeline hooks and output options under `build`, and define named scenarios under `profiles`:
+## Build queues & profiles (`--profile`) {#build-profiles}
+
+Define named profiles in `manuscript/defaults.yml` or entry front matter (`draft` works cross-platform; `interactive` and `pdf` inherit `word-update` and require [Windows desktop Word](../extending/word-and-postprocess)):
 
 ```yaml
 build:
@@ -195,14 +191,12 @@ profiles:
 
 | `build` field | Default | Meaning |
 | --- | --- | --- |
-| `profile` | Unset | Default named profile when `--profile` is omitted |
-| `pre-parse`, `post-parse`, `pre-render`, `post-render`, `pre-publish`, `post-publish` | `[]` | Ordered hook lists for each stage |
-| `pre-publish-append` | — | Appends missing hooks to the inherited `pre-publish` queue |
-| `output-subdir` | `""` (`publish`) / `intermediate` (`render`) | Subdirectory under `output-dir` |
-| `output-filename` | Entry stem + `.docx` | Output filename (`.docx` added automatically) |
-| `read-only` | `true` | Marks published DOCX files read-only on disk |
-
-Switch profiles on the fly without editing your manuscript:
+| `profile` | Unset | Default profile when `--profile` is omitted |
+| `pre-parse`, `post-parse`, `pre-render`, `post-render`, `pre-publish`, `post-publish` | `[]` | Ordered hook lists per stage |
+| `pre-publish-append` | — | Appends hooks not already present in `pre-publish` |
+| `output-subdir` | Omitted | Relative subdirectory under `output-dir` (otherwise `publish` writes to `output-dir` and `render` writes to `intermediate/`) |
+| `output-filename` | Entry stem + `.docx` | Output filename without directories (`.docx` optional) |
+| `read-only` | `true` | Marks generated DOCX files read-only (starters set `false`) |
 
 ```sh
 typeast publish manuscript/main.md                        # Uses build.profile (draft)
@@ -210,25 +204,24 @@ typeast publish manuscript/main.md --profile interactive
 typeast publish manuscript/main.md --profile pdf
 ```
 
-- Set `pre-publish: []` in a profile to clear inherited hooks, or `pre-publish-append` to keep them and add more.
-- Child sources and Divs can define `profiles.<name>` for local settings and `provide`. Keep `parser`, `include` and `build` outside these local overrides.
+Child sources and Divs can also adjust local values and `provide` under matching profile names, without scheduling hooks or changing `parser`. Profiles cannot contain `include`, nested `profiles`, or `build.profile`.
 
 ### Per-run overrides (`--set`) {#entry-overrides}
 
-Profile selection priority is: `--profile` > `--set build.profile=...` > configured `build.profile` (a profile itself cannot set `build.profile`). Any remaining `--set` or extension flags merge on top of the selected profile:
+Profile priority is `--profile` > `--set build.profile=...` > configured `build.profile`. Remaining `--set` flags and extension flags merge on top of the selected profile:
 
 ```sh
 typeast publish manuscript/main.md --profile interactive --set build.output-filename=proof --set 'build.post-publish=[]'
 typeast render manuscript/main.md --set 'title=Review copy' --set article.anonymous=true
 ```
 
-Each `--set` accepts a dotted key path and a YAML value (quote values with spaces, or quote strings like `--set 'label="false"'`). Overrides apply to the entry; override a `provide` key to propagate a value to child chapters. Use `--skip-hook NAME` to omit a hook for a single run.
+Each `--set` takes a dotted path and a YAML value (quote spaces or literal strings such as `--set 'label="false"'`). Use `--skip-hook NAME` to skip a hook for one run.
 
 ## Extension parameters & shared scope (`params` / `provide`)
 
-Keep document content fields (`title`, `author`, `date`) at the top level, and organize extension settings cleanly:
+Keep document fields (`title`, `author`, `date`) at the top level and scope extension settings explicitly:
 
-- **Private defaults** under `params.<kind>.<name>` apply to a `parser`, `transform`, `write`, `layout` or `hook`. For example, the combined starter registers a Transform rule named `reading-note`.
+- **Private defaults (`params.<kind>.<name>`)**: Apply to a `parser`, `transform`, `write`, `layout`, or `hook`:
 
 ```yaml
 params:
@@ -237,9 +230,9 @@ params:
       label: Before the meeting
 ```
 
-  Local attributes on a Div (e.g. `label="Question"`) still override the default; extensions can also expose typed CLI flags like `--note-label`. See [Metadata & CLI Options](../extending/metadata-and-cli).
+  Local Div attributes (`label="Question"`) override defaults; extensions can also expose typed CLI flags like `--note-label`. See [Metadata & CLI Options](../extending/metadata-and-cli).
 
-- **Inherited values (`provide`)**: pass shared settings down a template tree without copying them into every child:
+- **Inherited values (`provide`)**: Pass shared settings down a template tree without duplicating them in child chapters:
 
 ```yaml
 provide:
@@ -252,4 +245,4 @@ profiles:
         ink: gray
 ```
 
-  Extensions read inherited values via `ctx.meta.inject("theme.ink", default="black")`. Scopes isolate parents and siblings, mappings merge recursively, and explicit falsy/empty/`null` values are preserved.
+  Extensions read inherited values via `ctx.meta.inject("theme.ink", default="black")`. Sibling and parent scopes stay isolated, mappings merge recursively, and explicit falsy/`null` values are preserved.

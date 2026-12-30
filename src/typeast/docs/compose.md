@@ -15,8 +15,10 @@ The next chapter presents the results.
 ```
 
 - Give each link its own paragraph. Leave blank lines between links and surrounding text. Inline links, list items, quotes and table cells cannot host a composition.
-- Use a relative `.md` path from the containing file, without a URL scheme, query or fragment. An optional `#id` inside the braces names the instance. Keep IDs unique.
+- Use a relative `.md` path from the containing file, without a URL scheme, query or fragment. An optional `#id` inside the braces names the instance. Use only `.compose` and the optional ID on the link. Put other classes and attributes on a surrounding Div or set `classes` in the child.
 - An ordinary `[Introduction](chapters/intro.md)` link stays clickable. A list of ordinary links stays a list. Code examples never load templates.
+
+When inserting the same file twice, use distinct instance IDs. The parser rewrites repeated anchors and links to those anchors within each copy. Explicit IDs from different files must be unique. See [the two-instance example](composable-markdown.md#compose-files-and-reuse-ids).
 
 Children can compose more files. The entry's effective `build` queues apply to the whole document. A child uses its own queues when built independently.
 
@@ -34,7 +36,7 @@ The entry’s `pre-parse` hooks run before link discovery. Each `.compose` creat
 
 Pandoc reads all Markdown instances together. Links and notes can use definitions from other files in the same read. Other parsers produce independent subtrees. Typeast inserts each subtree at its original slot and runs the entry's `post-parse` queue once on the complete AST.
 
-Use `RenderEngine.parse()` to inspect the assembled Pandoc AST before the entry’s `post-parse` queue runs.
+Use `RenderEngine.parse()` to inspect the assembled Pandoc AST before the entry’s `post-parse` queue runs. To check the result after those hooks in a workspace, run `typeast parse entry.md -o output/assembled.json --json` with a new file path.
 
 `typeast inspect pipeline entry.md` lists loaded templates and ordered parts. The build report's `parsers` array records parser invocations. `report.sources` counts leaf instances, including repeated references.
 

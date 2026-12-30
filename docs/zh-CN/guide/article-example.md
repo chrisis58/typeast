@@ -27,17 +27,17 @@ description: 预览六页可编辑的 Word 论文，跟踪 CSV 数据如何生�
 
 <!-- @include: @/.vitepress/article.inc#equation -->
 
-解析完成后，论文插件的 `cross-references` 遍历组合后的 Pandoc AST——即使先引用 `[](#eq_bos)` 后定义公式，也能生成带编号的跳转链接；重排章节时编号自动重算，公式在 Word 中仍可直接编辑。
+组合完成后，论文插件的 `cross-references` 会遍历整份 AST，解析 `[](#eq_bos)` 等先引用后定义的链接。重排章节会重新计算编号，公式在 Word 中仍可直接编辑。
 
 ::: tip 新稿可直接使用内置编号引用
-本示例沿用了自带前缀约定的 `cross-references` Hook。新建文稿可直接启用内置 [`numbered-references`](/zh-CN/builtins/numbered-references)，它会按 AST 结构自动识别图、表和公式，ID 直接写 `#files` 或 `#energy` 即可。
+原版 `cross-references` Hook 用 ID 前缀识别目标。新文稿可在 `build.post-parse` 队列中加入 [`numbered-references`](/zh-CN/builtins/numbered-references)。它按结构识别图、表和公式，为指向 `#files` 或 `#energy` 等 ID 的空链接补入文字。题注和公式的排版仍由插件控制。
 :::
 
 入口声明 `bibliography: paper.bib`、`csl: ../apa.csl` 与 `link-citations: true`。Pandoc citeproc 处理 `[@key]` 引用和 11 条参考文献。额外规则可以通过 `post-parse` Hook 或匹配 `Cite` 的 Transform 实现。
 
 ## 从 CSV 生成 Word 表格
 
-[数学短稿][brief]通过 `[Small grid counts](counts.md){.compose}` 引入[表格模板][table]。新插件可以沿用 CSV 解析思路，用 `.data-table Table` 匹配表格。下面是面向新接口的输入示例。
+[数学短稿][brief]通过 `[Small grid counts](counts.md){.compose}` 引入[表格模板][table]。固定版本的模板使用 `renderer: data-table`。下例按当前接口改写，用 `classes: [data-table]` 搭配 `.data-table Table` 选择器。两种写法都需要示例插件提供的 `csv-table` 解析器。
 
 ```md
 ---
@@ -56,7 +56,7 @@ Shortest routes from one corner to the opposite corner.
 
 1. [`csv-table` 解析器][parser]读取模板旁的 CSV，按 Markdown 解析表题，生成一个 Pandoc `Table` 节点。
 2. [表格处理代码][content]为短稿分配等宽列。[论文的表格模板][costs]给五列分别设置权重，并将第一列作为公式处理。在新插件中，可用 Transform 规则设置 `Table` 的列宽。
-3. DOCX 写入器生成 Word 原生表格。`print-styles` 钩子统一设置这张表和普通 Markdown 表格的样式。
+3. DOCX 写入器生成 Word 原生表格。`print-styles` Hook 统一设置这张表和普通 Markdown 表格的样式。
 
 ## 两篇稿件复用同一套版式
 
@@ -82,8 +82,8 @@ Shortest routes from one corner to the opposite corner.
 | 阶段 | 在论文中完成的工作 |
 | --- | --- |
 | 解析前 Hook | `author-index` 为四位作者关联两个单位编号。 |
-| 解析器 | `composable-markdown` 组合正文，`csv-table` 读入三行五列数据。 |
-| 解析器 | 组合章节，通过 `csv-table` 读取三行五列。 |
+| 解析器 | `markdown` 读取四份原稿，`csv-table` 读入三行五列数据。 |
+| 解析后 Hook | `cross-references` 为两幅图、三个公式和一张表建立索引，解析七处链接。 |
 | 渲染前 Hook | `local-images` 检查两幅图，为未指定尺寸的一幅设置宽度。 |
 | 内容处理 | 补充节标题、设置表格列宽并导出题录信息。 |
 | 布局 | `article-page` 排列作者信息、期刊侧栏、页眉和页脚。 |
@@ -104,10 +104,10 @@ uv run --locked typeast publish manuscript/brief/index.md
 uv run --locked python tools/verify.py
 ```
 
-打开 `output/paper/MocoExtendProblem.docx` 和 `output/brief/GridPaths.docx` 查看成品，可把 `inspect pipeline` 的计划与成品旁的 `.pipeline.md` 实际执行记录对照阅读。
+打开 `output/paper/MocoExtendProblem.docx` 和 `output/brief/GridPaths.docx` 查看成品。`preview/` 中的原始预览文件保持不变。可把 `inspect pipeline` 的计划与成品旁的 `.pipeline.md` 实际执行记录对照阅读。
 
 ::: info 固定示例版本与最新开发版
-上述检出将插件代码与锁文件配套固定，以确保预览可复现。基于最新版 Typeast 创建新工作区时，请参考[元数据与命令行参数](../extending/metadata-and-cli)，临时跳过审阅使用 `--skip-hook git-review`。
+固定版本使用 `markdown` 和具名渲染器。当前项目使用 `composable-markdown`、类名与[选择器规则](../extending/renderer)。示例中的 `.pipeline.md` 摘要由 `build-notes` Hook 生成。Typeast 常规发布写出的是 [`.build.json` 报告](../reference/build-report)。
 :::
 
 ### 改一行数据

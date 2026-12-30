@@ -3,8 +3,8 @@ layout: home
 
 hero:
   name: Typeast
-  text: Write in Markdown, Deliver Editable Word
-  tagline: Turn multi-chapter Markdown manuscripts into publication-ready DOCX files with reusable styles, automated numbering, Git diff review in Word, and Python plugins.
+  text: Write in Markdown. Share an editable Word document.
+  tagline: Combine chapters, reuse styles and number references. Review Git changes in Word or add your own formatting rules in Python.
   image:
     src: /logo.svg
     alt: Typeast logo
@@ -25,11 +25,11 @@ features:
   - title: Reusable Styles & Section Layouts
     details: Centralize paper size, fonts, three-line tables, running headers, and Roman/Arabic page numbering in YAML presets—update one style to restyle every chapter.
   - title: Multi-File Composition & Profiles
-    details: Combine chapters anywhere with .compose links and switch between fast drafts, review copies, and final releases with --profile.
+    details: Arrange chapters with .compose links. Define profiles for drafts and review copies, then select one with --profile.
   - title: Built for Git & AI Agents
-    details: Plain-text manuscripts, deterministic builds, structured --json diagnostics, and Word-native Git diff comments let humans and AI agents collaborate safely.
+    details: Check edits with parse --json, preview rule matches with inspect pipeline and review changes in Word with the git-review hook.
   - title: Cross-Platform Core, Optional Word Automation
-    details: Build DOCX files anywhere with bundled Pandoc; opt into Windows desktop Word automation only when you need TOC field updates, pagination passes, or PDF export.
+    details: Generate DOCX files with bundled Pandoc. Use Windows desktop Word to refresh fields, check pagination or export a PDF.
   - title: Extensible Python Pipeline
     details: Select Pandoc nodes with CSS-style selectors. Transform the AST, edit native Word objects and lay out sections with Python.
 ---

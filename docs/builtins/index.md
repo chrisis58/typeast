@@ -1,9 +1,9 @@
 # Built-in Extensions
 
-The Typeast wheel includes a parser, selector rules, lifecycle hooks and bilingual help. Run any of these commands offline.
+The Typeast wheel includes a Git input provider, a parser, selector rules, lifecycle hooks and bilingual help. Run any of these commands offline.
 
-::: tip Single Source of Truth
-Every individual built-in page in this section is synced directly from `src/typeast/docs/` inside the Python package—the exact same Markdown served by `typeast inspect`.
+::: tip Match the installed version
+The website and `typeast inspect` use the same source files in `src/typeast/docs/`. If your installed version differs from the website, use the CLI to read the help bundled with that version.
 :::
 
 ## Offline discovery via CLI
@@ -11,6 +11,7 @@ Every individual built-in page in this section is synced directly from `src/type
 ```sh
 typeast inspect                                              # Overview of all extensions
 typeast inspect --builtins                                   # Built-ins only (ignore workspace plugins)
+typeast inspect inputs git                                   # Read how to select a commit as input
 typeast inspect parsers composable-markdown                  # Source syntax, composition and AST examples
 typeast inspect renderer transform::running-title            # Title selection and chapter exports
 typeast inspect renderer transform::section                  # Independent sections and page breaks
@@ -20,17 +21,21 @@ typeast inspect parsers composable-markdown --lang zh-CN     # Simplified Chines
 typeast inspect hooks word-update --json                     # Machine-readable detail
 ```
 
+## Input provider
+
+The workspace registers [`git`](./git-review) for `--input git:REV`. It selects the revision to read. To compare that input with a baseline, schedule `git-review` separately.
+
 ## Parser and Renderer
 
 | Extension | Category | Loaded by | Summary |
 | --- | --- | --- | --- |
 | [Composable Markdown parser](./composable-markdown) | Parser | `RenderEngine` | Reads Pandoc Markdown, resolves [composition links](./compose) and resource paths, and returns one AST |
-| [running-title](./running-title) | Transform | `RenderEngine` | Chooses a fallback running title when leaving `:root` |
-| [section](./section) | Transform | `RenderEngine` | Marks an independent section with optional page breaks |
-| [keep-together](./keep-together) | Write | `RenderEngine` | Groups the paragraphs and tables in `Div.keep-together` |
-| [table-header](./table-header) | Write | `RenderEngine` | Draws header rules on styled tables |
-| [page-defaults](./layout) | Layout | `RenderEngine` | Uses document header and page numbering defaults |
-| [`page-layout`](./layout) | Layout | `RenderEngine` | Section-scoped running headers (`text`, `heading`, `left`/`right`) and page numbering |
+| [`running-title`](./running-title) | Transform | `RenderEngine` | Chooses a fallback running title when leaving `:root` |
+| [`section`](./section) | Transform | `RenderEngine` | Marks an independent section with optional page breaks |
+| [`keep-together`](./keep-together) | Write | `RenderEngine` | Groups the paragraphs and tables in `Div.keep-together` |
+| [`table-header`](./table-header) | Write | `RenderEngine` | Draws header rules on styled tables |
+| [`page-defaults`](./layout) | Layout | `RenderEngine` | Uses document header and page numbering defaults |
+| [`page-layout`](./layout) | Layout | `RenderEngine` | Configures headers (`text`, `heading` or `left`/`right`) and page numbering by section |
 
 ## Lifecycle Hooks
 
@@ -40,8 +45,8 @@ typeast inspect hooks word-update --json                     # Machine-readable 
 | [`numbered-references`](./numbered-references) | `post-parse` | Cross-platform | Recognizes figures, tables and equations by structure and labels empty reference links |
 | [`svg-rasterize`](./svg-rasterize) | `pre-render` | Cross-platform (`resvg-py`, `Pillow`) | Converts local SVG references into embedded PNGs once per file |
 | [`git-review`](./git-review) | `pre-publish` | Git | Compares the rendered DOCX against a Git commit baseline as Word comments or strikethroughs |
-| [`word-update`](./word-update) | `pre-publish` | Windows + Word (`typeast[word]`) | Refreshes Word fields, directories, and indexes in all document stories |
-| [`close-output`](./output) | `pre-publish` | Windows + Word (`typeast[word]`) | Closes saved Word windows locking the planned output or numbered copies |
+| [`word-update`](./word-update) | `pre-publish` | Windows + Word (`typeast[word]`) | Refreshes Word fields across document stories, including tables of contents and figures |
+| [`close-output`](./output) | `pre-publish` | Optional Word integration | Tries to close saved copies in a running Word session. Skips this step if COM is unavailable. |
 | [`export-pdf`](./export-pdf) | `post-publish` | Windows + Word (`typeast[word]`) | Exports a matching PDF beside the published DOCX |
 | [`open-output`](./output) | `post-publish` | OS default app | Opens the published DOCX in the default application |
 

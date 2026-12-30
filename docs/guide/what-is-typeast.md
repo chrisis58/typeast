@@ -1,15 +1,15 @@
 # What is Typeast?
 
-**Typeast** turns plain Markdown manuscripts into publication-ready, editable Word documents (`.docx`), paired with a structured build report (`.build.json`).
+**Typeast** turns Markdown manuscripts into editable Word documents (`.docx`). Publishing also produces a [build report](../reference/build-report) (`.build.json`).
 
 ## Why Typeast?
 
-When a Word document grows past a few dozen pages—or needs repeated revisions across a team—hand-formatting breaks down. Typeast brings software engineering ergonomics to Word publishing without forcing reviewers out of Word:
+When a team revises a long document, headings, references and page layouts need to stay consistent. Authors can manage those details in plain text while reviewers work in Word.
 
 | Pain point in manual Word editing | How Typeast solves it |
 | --- | --- |
 | Formatting drifts across chapters | Write plain Markdown; centralize fonts, spacing, tables, headers, and page numbers in shared YAML presets. |
-| Reordering sections breaks numbering | Compose chapters with `.compose` links; figures, tables, equations, and BibTeX/CSL citations renumber automatically. |
+| Reordering sections changes references | Compose chapters with `.compose`. Enable [`numbered-references`](/builtins/numbered-references) for figure, table and equation links. Pandoc formats citations during DOCX conversion. |
 | Binary `.docx` files fight Git and AI tools | Track clean Markdown diffs in Git, let AI agents validate via `--json`, and review assembled changes inside Word with `git-review`. |
 | Institutional templates are hard to automate | Extend any stage in Python—parse CSVs, style AST blocks, customize Word sections, or automate TOC updates and PDF export. |
 
@@ -23,13 +23,11 @@ A Markdown heading like `## Methods` conveys the text and its level. Reusable ru
 
 ### Authors are responsible for their content
 
-Authors decide what to publish and remain responsible for accuracy, suitability, and final review. Typeast applies the chosen rules, preserves the author's material, and surfaces technical problems clearly—a successful build means the requested steps completed.
-
-For example, an embedded picture that Word can store may still render as an empty frame; Typeast keeps the original bytes and [warns the author](../reference/docx-options#picture-warnings). Only when a broken package relationship prevents identifying the intended image does Typeast stop and pinpoint the reference.
+Authors decide what to publish and remain responsible for accuracy and final review. Typeast preserves author material and surfaces technical issues clearly—for example, keeping raw bytes and [warning on unreadable pictures](../reference/docx-options#picture-warnings), while stopping on missing sources or broken package relationships.
 
 ### Reuse familiar conventions and keep the core small
 
-Domain-specific rules belong in plugins built on tools the community already knows. Plugins work directly on Pandoc's abstract syntax tree (AST) and distribute hook bundles as standard [YAML presets](./workspace-and-config#package-presets). New abstractions are introduced only when recurring needs cannot be expressed cleanly through existing interfaces.
+Domain-specific rules live in plugins built on Pandoc's AST and standard [YAML presets](./workspace-and-config#package-presets). New core concepts are added only when recurring needs cannot be expressed cleanly through existing interfaces.
 
 ### Keep the public API easy to find {#public-api}
 
@@ -52,31 +50,23 @@ A plugin defines its own parameters and content policies. For an invalid caption
 
 ### A single build lifecycle {#single-build-lifecycle}
 
-A build follows one path, `INIT → LOAD → PARSE → RENDER → PUBLISH`. The command chooses where to stop. Given the same input, profile and overrides, `parse`, `render` and `publish` run the same steps up to that point. Each invocation starts at `INIT`. A longer build continues with the result in memory, without repeating the earlier phases.
-
-Validate each result as soon as the required information is available. A failed phase stops the build. Keep optional previews such as `inspect pipeline` separate so a prediction about a later phase cannot block the current one.
+Every build follows one path—`INIT → LOAD → PARSE → RENDER → PUBLISH`—and stops at the requested command boundary (`parse`, `render`, or `publish`). Shared phases run once with identical validation and fail fast; optional previews such as `inspect pipeline` stay separate so speculative checks never block a build.
 
 ### Pass data explicitly between phases {#phase-data}
 
-A later phase must be able to start in a fresh process with the same inputs. Put the content and decisions it needs in the phase result. For example, a `post-parse` hook can write resolved labels into the AST. A Renderer can then use those labels without sharing a plugin instance with the hook.
-
-Keep cross-phase values JSON-compatible. Use Pandoc nodes and attributes for document structure, metadata for document fields and scoped parameters for local options. Rebuild indexes and bind callback names in the receiving workspace. Plugin instance fields, module globals, callback closures and Python object identities are unreliable across phases. Renderer rules can use `ctx.local` and `ctx.state` for work within a single RENDER run.
-
-Test [restoring a parsed document](../reference/python-api#restore-parse) with unchanged plugins, resources and tools. Compare content, formatting, sections and links. File creation times may differ.
+Later phases must be able to run in a fresh process from the phase result alone. Store cross-phase data in JSON-compatible AST nodes, metadata, or scoped parameters—never in plugin instance fields, globals, or closures (use `ctx.local` / `ctx.state` only within one `RENDER` run). Verify with [restoring a parsed document](../reference/python-api#restore-parse).
 
 ### Give fast feedback {#fast-feedback}
 
-Run [`typeast parse`](../reference/cli#parse) after editing a chapter to catch broken composition links, invalid parameters and parser errors. It finishes `post-parse` and parameter checks without generating a DOCX. Keep those steps inexpensive. Renderer matches, native Word objects and pagination each need a later stage. A successful parse covers only the work completed so far.
+Run [`typeast parse`](../reference/cli#parse) after editing a chapter to catch broken `.compose` links, invalid parameters, and parser errors before generating a DOCX. Keep `PARSE` hooks inexpensive.
 
 ### The engine tracks execution. Plugins track their data. {#diagnostic-sources}
 
-The engine knows which rule ran, which node it matched and where a deferred callback was registered. It adds that context to diagnostics automatically. Plugins decide how long to keep values and how to combine them. When a plugin collects citations from several chapters, it can keep each key with its source path and [report the chapter that contains the error](../extending/lifecycle-and-hooks#rule-origin). The engine cannot infer that relationship from a shared list.
+The engine automatically attaches the active rule, matched node, and deferred-callback registration to diagnostics. Plugins own how values are collected across files and can retain each item's source path to [report the exact chapter](../extending/lifecycle-and-hooks#rule-origin).
 
 ### Design for people and agents together (Agent Native)
 
-Authors and AI agents should reproduce the same build from the same manuscript and configuration, trace every change to its source, and discuss the outcome—with the author deciding what to keep.
-
-Authors record conventions in `AGENTS.md`. Agents can run `typeast parse manuscript/main.md --json` for structured diagnostics. Authors review edits in Git or [directly in Word with `git-review`](/builtins/git-review). See [Working with AI Agents](./working-with-agents).
+Authors record conventions in `AGENTS.md`, agents check edits with `typeast parse manuscript/main.md --json`, and authors review changes in Git or [directly in Word with `git-review`](/builtins/git-review). See [Working with AI Agents](./working-with-agents).
 
 ## How a workspace looks
 
@@ -111,7 +101,7 @@ build:
 [Methods](chapters/methods.md){.compose}
 ```
 
-From the workspace root, choose the command that reaches the result you need.
+From the workspace root, choose one command. The example schedules `word-update` during publication, which needs Windows desktop Word and `typeast[word]`. To publish without this step, add `--skip-hook word-update`.
 
 ```sh
 typeast parse manuscript/main.md      # Assemble the AST and validate parameters

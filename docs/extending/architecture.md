@@ -18,9 +18,9 @@ The unboxed symbols represent data. Solid borders mark the pipeline stages. The 
 | **RENDER** | Run `pre-render`, check changed parameters, execute Transform and deferred callbacks. Match Write and Layout on the final AST. Pandoc processes citations and generates the DOCX. Apply styles, run Write, establish sections, run Layout, then `post-render`. | `typeast render` writes an intermediate DOCX. |
 | **PUBLISH** | Run `pre-publish`, publish the DOCX and report under the output lock, then run `post-publish` with real paths. | `typeast publish` completes publication. |
 
-`inspect pipeline` reuses the steps through `post-parse`, then previews rule matches. [`--final`](../reference/cli#inspection-diagnostics) continues through the AST callbacks and plans Write and Layout. Both modes record completed steps in `coverage.executed` and leave DOCX work in `coverage.planned`. Only a preview can treat a potential selection conflict as a warning. Inspection collects independent findings until the next step would require invalid input. A build selects rules on the tree it actually uses and stops on its first error.
+`inspect pipeline` reuses steps through `post-parse` to preview rule matches (with potential conflicts reported as warnings), while [`--final`](../reference/cli#inspection-diagnostics) continues through AST callbacks and plans Write and Layout. Both execute user callbacks without writing a DOCX; use `typeast inspect --json` to list registered extensions without parsing.
 
-The template loader recognizes opening YAML directly. The [built-in parser](/builtins/composable-markdown) handles the Markdown dialect, HTML conversion and joint parsing of multiple files. A workspace checks Pandoc availability at INIT and uses Pandoc to write DOCX.
+The template loader reads opening YAML directly; the [built-in parser](/builtins/composable-markdown) handles Markdown, HTML blocks, and `.compose` links; Pandoc converts the final AST to DOCX.
 
 ## Choose an extension point
 
@@ -82,19 +82,19 @@ print(tree["blocks"])
 
 ### From PARSE to RENDER {#parse-to-render}
 
-The workspace hands a [`ParsedDocument`](../reference/python-api#restore-parse) to RENDER. Its editable tree contains the finished `post-parse` changes. It retains the entry, input identity, native metadata and per-occurrence declarations. LOAD freezes a separate plan with the profile, pending queues, output settings and explicit Renderer override keys. The normal build reuses the live scope index without encoding JSON.
+The workspace passes a [`ParsedDocument`](../reference/python-api#restore-parse) from PARSE to RENDER, carrying the finished `post-parse` AST, source scopes, and a frozen LOAD plan (`typeast.plan`). Resuming from a saved JSON snapshot skips LOAD, parsing, and `post-parse`, then runs the same `pre-render → Transform → Writer → post-render` path in the host workspace. See [cross-phase data](../guide/what-is-typeast#phase-data).
 
-The snapshot keeps `typeast.plan` separate from `pandoc`. Both serialization and rendering check the visible entry settings against the plan and require a distinct object for each content node. This catches shared subtrees before JSON can turn them into independent copies.
+### Choose a DOCX API
 
-When Python supplies a saved result, INIT loads the host configuration and extensions. RENDER works on a private copy. It rebuilds the index, checks source declarations, binds the pending hooks and follows the same `pre-render`, Transform, deferred callback, Writer, Write, Layout and `post-render` path. It skips LOAD, the parser and the completed hooks. See [cross-phase data](../guide/what-is-typeast#phase-data).
+- **`typeast.render_docx(path)`** — standalone validated DOCX bytes (skips workspace `post-render` hooks).
+- **`typeast.workspace.render_bytes(source)`** — workspace DOCX bytes through `post-render` (accepts a path or `ParsedDocument`; skips publication queues).
+- **`typeast.workspace.render(source)`** — writes a new intermediate DOCX through `post-render` (accepts a path or `ParsedDocument`). Only `publish` runs publication hooks and writes `.build.json`.
 
 ## Package architecture {#package-architecture}
 
-Choose the [public import path](../reference/python-api#public-imports) for your task. The package that implements a class can change without affecting your plugin.
+Choose the [public import path](../reference/python-api#public-imports) by role:
 
-- `typeast` exports the common API. The stateless [`toolkit`](../reference/python-api#toolkit) groups metadata, text and resource helpers. Standalone APIs choose defaults at the point of use. `RenderEngine()` registers the built-in parser, rules and rendering hooks.
-- `typeast.engine` implements the core pipeline, selector dispatch, section planning and DOCX conversion. It has no imports from the root API, the built-in extensions or the workspace.
-- `typeast.builtins` supplies concrete extensions through the same registration mechanism as plugins. A custom pipeline may use just `composable_markdown`.
-- `typeast.workspace` adds plugin discovery, input providers, publication hooks, reports and output locking. It loads the default extensions when you create a `WorkspaceEngine`. Parsing a plain Markdown entry with `typeast.workspace.parse()` leaves the DOCX Writer unloaded.
-
-For a fast query, pass an existing tree to `read_source(source, tree)`. A standalone `RenderPipeline` with a custom parser can also call `parse()` without loading the default extensions. Passing this pipeline to `render_docx(..., engine=pipeline)` adds DOCX conversion while preserving your registrations.
+- **`typeast`** — common plugin API (`renderer`, `hook`, `toolkit`, `pandoc`, contexts, `RenderPipeline`, `RenderEngine`, `render_docx`).
+- **`typeast.engine`** — core pipeline, selector dispatch, section planning, and DOCX writer (zero imports from root API, builtins, or workspace).
+- **`typeast.builtins`** — built-in parser, rules, and hooks registered through the public API (`composable_markdown`, `parse_markdown`, `assemble`, `compare_docx`).
+- **`typeast.workspace`** — workspace config, plugin discovery, input providers, publication hooks, locking, and build reports.

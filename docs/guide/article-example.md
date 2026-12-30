@@ -27,17 +27,17 @@ The [implementation section][image] gives its figure the anchor `#fig_files`. Th
 
 <!-- @include: @/.vitepress/article.inc#equation -->
 
-After parsing, the article's `cross-references` hook walks the combined Pandoc AST—resolving forward references like `[](#eq_bos)` and renumbering automatically whenever you reorder sections, while keeping every equation editable in Word.
+After composition, the article’s `cross-references` hook resolves forward links such as `[](#eq_bos)` across the combined AST. It recalculates labels when you reorder sections. Each equation stays editable in Word.
 
 ::: tip Built-in numbering for new projects
-This example uses its own prefix-based `cross-references` hook. For new manuscripts, enable the built-in [`numbered-references`](/builtins/numbered-references) hook instead—it detects figures, tables, and equations from AST structure and works with plain IDs like `#files` or `#energy`.
+The article’s `cross-references` hook uses ID prefixes. For a new manuscript, add [`numbered-references`](/builtins/numbered-references) to `build.post-parse`. It detects figures, tables and equations by structure and fills empty links to IDs such as `#files` or `#energy`. The plugin still controls caption and equation layout.
 :::
 
 The entry sets `bibliography: paper.bib`, `csl: ../apa.csl` and `link-citations: true`. Pandoc citeproc formats the `[@key]` citations and all 11 references. A `post-parse` hook or a Transform rule on `Cite` can implement additional policies.
 
 ## Turn CSV into a Word table
 
-The [short math note][brief] includes [a table template][table] with `[Small grid counts](counts.md){.compose}`. A current plugin could keep the CSV parser and select tables with `.data-table Table`. Its input would look like this.
+The [short math note][brief] inserts [a table template][table] with `[Small grid counts](counts.md){.compose}`. The pinned template uses `renderer: data-table`. The following adaptation uses `classes: [data-table]` with a selector such as `.data-table Table`. Both need the example plugin’s `csv-table` parser.
 
 ```md
 ---
@@ -82,8 +82,8 @@ The [published build log][pipeline] records what ran for this specific article.
 | Stage | Work done for the paper |
 | --- | --- |
 | Pre-parse hook | `author-index` assigns four authors to two affiliations. |
-| Parsers | `composable-markdown` composes the sections. `csv-table` reads three rows and five columns. |
-| Parsers | Compose the sections and read three rows and five columns through `csv-table`. |
+| Parsers | `markdown` reads four sources. `csv-table` reads three data rows and five columns. |
+| Post-parse hook | `cross-references` indexes two figures, three equations and one table, then resolves seven links. |
 | Pre-render hook | `local-images` checks two figures and scales the one with no explicit size. |
 | Content | Add headings, set table widths and export article metadata. |
 | Layout | `article-page` places the byline, sidebar and running page elements. |
@@ -104,10 +104,10 @@ uv run --locked typeast publish manuscript/brief/index.md
 uv run --locked python tools/verify.py
 ```
 
-Open `output/paper/MocoExtendProblem.docx` and `output/brief/GridPaths.docx`. Compare `inspect pipeline` against the `.pipeline.md` summary beside each published file.
+Open `output/paper/MocoExtendProblem.docx` and `output/brief/GridPaths.docx`. The files in `preview/` stay untouched. Compare `inspect pipeline` against the `.pipeline.md` summary beside each published file.
 
 ::: info Pinned snapshot vs. latest Typeast
-This checkout pairs its plugin code with its lockfile for reproducibility. For new workspaces on the latest Typeast, see [Metadata & CLI Options](../extending/metadata-and-cli) and use `--skip-hook git-review` to skip Git review for a single run.
+The tag uses `markdown` and named renderers. In current projects use `composable-markdown`, classes and [selector rules](../extending/renderer). The `.pipeline.md` summary comes from the example’s `build-notes` hook. A standard Typeast publication writes a [`.build.json` report](../reference/build-report).
 :::
 
 ### Change one row

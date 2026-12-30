@@ -4,6 +4,8 @@
 
 在入口选择 `git-review`，按发布队列的顺序将当前 DOCX 与历史基准比较。基准只渲染到 `post-render`，不会执行发布步骤。建议把审阅放在修改文档的其他发布步骤之前。
 
+比较范围是正文段落中的可见内容，包括表格单元格。新增和改动的内容会高亮，删除的内容以批注或红色删除线显示。这些标注不会生成 Word 的修订记录。格式、页面布局、页眉、脚注和域指令不参与比较。
+
 ```yaml
 build:
   pre-publish: [git-review]
@@ -14,6 +16,8 @@ params:
 ```
 
 如需按次启用，在入口 frontmatter 或共享 YAML 中加入 `include: typeast::presets/review.yml`。选择 `--profile review` 后，预设会把发布前队列设为 `[git-review]`，并用批注显示删除内容。若工作区已有同名 profile 或还要执行其他步骤，请用 `typeast inspect pipeline layout.md --profile review` 核对合并结果。
+
+以下命令假定上述队列已经生效。若使用预设，请给每条 `publish` 命令加上 `--profile review`，并确保所选目标版本定义了该 profile。
 
 ```sh
 typeast publish layout.md

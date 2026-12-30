@@ -6,7 +6,7 @@
 
 | 字段 | 类型 / 取值 | 说明 |
 | --- | --- | --- |
-| `reference-doc` | 相对路径（`.docx`） | 基准 Word 模板（相对入口 Markdown 解析）；Typeast 会在之后继续应用样式与布局 |
+| `reference-doc` | `.docx` 文件路径 | 相对路径以入口 Markdown 所在目录为准，即使路径写在 YAML 预设中也一样。Typeast 会在参考文档的基础上应用已配置的样式和布局。 |
 | `page-size` | `A4`、`A3`、`Letter` | 纸张尺寸（未配 `reference-doc` 时同步作用于临时空白参考文档） |
 | `margin-cm` | 正数 | 统一页边距（厘米） |
 | `header-distance-cm` | 非负数 | 页眉距纸张顶边距离（厘米） |
@@ -15,11 +15,17 @@
 | `initial-header-style` | 样式键字符串 | 为首个默认页眉应用已有段落样式（必要时创建空白页眉） |
 | `header-style` | 样式键字符串 | 为页眉选择段落样式（部件 > 布局 `header.style` > 文档默认） |
 | `page-numbering` | `{format, start}` | 文档或部件页码设置（`upperRoman`、`lowerRoman`、`decimal`，可选正整数 `start`） |
-| `page-number-position` | `{relative-to: bottom-margin, offset-pt: N}` | 以原生 DrawingML 无边框文本框锚定 PAGE 域相对下边距的位置（正数向下、负数向上） |
+| `page-number-position` | `{relative-to: bottom-margin, offset-pt: N}` | 以原生 Word 页脚框架（`w:framePr`）将 `PAGE` 域锚定在下边距相对位置（正数向下、负数向上），保留在页脚正文内 |
 | `defaults` | 映射 | 写入 `w:docDefaults`：`reset`、`font-east-asian`、`font-latin`、`language`、`language-east-asian` |
 | `grid` | 映射 | 东亚文档网格：`type`（`default`、`lines`、`linesAndChars`、`snapToChars`）、`line-pitch-pt` |
-| `typography` | 映射 | `punctuation-compression`（标点压缩）、`balance-fullwidth-halfwidth`（全半角间距平衡）、`compatibility-mode`（`11`/`12`/`14`/`15`） |
+| `typography` | 映射 | `punctuation-compression`（标点压缩，布尔值）、`balance-fullwidth-halfwidth`（全半角间距平衡，布尔值）、`compatibility-mode`（`11`/`12`/`14`/`15`） |
 | `styles` | 按 Word 样式键映射 | 覆盖或新建段落、字符与表格样式 |
+
+`parse` 会检查顶层键、映射结构和简单取值。页眉和页码字段由内置规则 `layout::page-defaults` 提供。`render` 和 `publish` 会核对最终匹配的 Layout、打开参考文档并解析样式。新增样式或更换模板后，请实际渲染验证。
+
+- `defaults.reset: true` 先清空参考文档的 `w:docDefaults`，再写入指定的后备字体和语言，保留 `Normal` 样式。
+- 配置了 `grid` 时，`type` 默认为 `lines`。`line-pitch-pt` 须为正数，换算后四舍五入至少为 1 缇（1/20 磅）。
+- `page-number-position` 必须指定 `relative-to: bottom-margin`。`offset-pt` 可省略，默认为 `0`，须为有限数值。纸张宽度和页边距由页面设置或参考文档提供。
 
 ## 内嵌图片的描述
 
@@ -59,13 +65,19 @@ Word 通过脚注部件自己的关系表查找内嵌图片。如果 Pandoc 只�
 
 | 字段 | 取值 | 说明 |
 | --- | --- | --- |
-| `type` | `paragraph`、`character`、`table` | 新建缺失样式时必填 |
-| `built-in` | 布尔值 | 标记 Word 内置样式（如 `Header`、`Footer`），防止重复创建 |
-| `inherit` | `false` | 清除父样式继承 |
+| `type` | `paragraph`、`character`、`table` | 新建样式时必填。为已有样式指定类型时，必须与原类型一致。 |
+| `built-in` | 布尔值 | `true` 标记为 Word 内置样式，`false` 标记为自定义样式。省略时保留原有设置。 |
+| `inherit` | 布尔值 | `false` 清除父样式继承。新建的段落样式默认继承 `Normal`。 |
 | `display-name` | 字符串 | 重命名自定义样式在 Word 中的显示名，同时保持 YAML 与 Python 中的稳定样式键 |
-| `retain-name-alias` | 布尔值 | 重命名时保留按旧名称查找的别名 |
+| `retain-name-alias` | 布尔值 | 设为 `true` 后，重命名时会把旧名称加入 Word 样式的别名列表。 |
 
-### 字体与文字属性（段落与字符样式共用）
+若只设置了 `display-name`，而文档中不存在对应样式，Typeast 会跳过该项。这样，共享预设就能为可选插件的样式指定显示名。字符样式不能设置段落属性，只有表格样式可以使用 `table` 配置。
+
+`display-name` 不能为空，首尾不能留空白，名称中不能包含逗号、双引号、反斜杠、制表符或换行符。新名称不能与其他样式名或别名重复，比较时忽略大小写。Word 会本地化内置样式名，因此 Typeast 只允许重命名自定义样式。
+
+合并 `docx.styles` 时，后层设置的 `font` 会清除前层的 `font-latin` 与 `font-east-asian`，同层显式设置的分项字体仍生效。行距、段间距和缩进切换单位时，新单位会替换旧单位。首行缩进和悬挂缩进也会相互替换。同一层只选一种写法。
+
+### 字体与文字属性
 
 | 字段 | 取值 | 说明 |
 | --- | --- | --- |
@@ -74,19 +86,21 @@ Word 通过脚注部件自己的关系表查找内嵌图片。如果 Pandoc 只�
 | `size-pt` | 正数 | 字号（磅） |
 | `bold` | 布尔值 | 是否加粗 |
 | `font-color` | 带引号的 6 位十六进制 RGB（可选 `#`） | 固定字体颜色，覆盖参考文档颜色与主题明暗（如 `'000000'`） |
-| `kerning-pt` | 数值 | 开启字距调整的最小字号（磅） |
+| `kerning-pt` | 非负数 | 开启字距调整的最小字号（磅） |
 
-### 段落属性（仅 `paragraph` 样式）
+### 段落属性
+
+字符样式不能设置段落布局。
 
 | 字段 | 取值 | 说明 |
 | --- | --- | --- |
 | `alignment` | `left`、`center`、`right`、`justify` | 段落水平对齐 |
-| `line-spacing` / `line-spacing-pt` | 数值 | 倍数行距或固定磅值行距（二选一） |
+| `line-spacing` / `line-spacing-pt` | 正数 | 倍数行距或固定磅值行距（二选一） |
 | `space-before-pt` / `space-before-lines` | 非负数 | 段前间距（磅或行，单侧二选一） |
 | `space-after-pt` / `space-after-lines` | 非负数 | 段后间距（磅或行，单侧二选一） |
 | `first-line-chars` | 非负数 | 首行缩进字符数（`0` 取消；已知字号时自动写入磅值回退） |
-| `left-indent-pt` / `left-indent-chars` | 数值 | 左缩进（磅或字符） |
-| `hanging-indent-pt` / `hanging-indent-chars` | 数值 | 悬挂缩进（与首行缩进互斥） |
+| `left-indent-pt` / `left-indent-chars` | 非负数 | 左缩进（磅或字符） |
+| `hanging-indent-pt` / `hanging-indent-chars` | 非负数 | 悬挂缩进（与首行缩进互斥） |
 | `outline-level` | `1`–`9` 或 `body` | 大纲级别，使自定义标题样式可进入 Word 自动目录 |
 | `numbering` | `false` | 清除继承的编号/项目符号，避免 Pandoc 重建编号后出现失效引用 |
 | `page-break-before` | 布尔值 | 段前分页 |
@@ -123,8 +137,10 @@ docx:
 ```
 
 - 在 Pandoc Table 上通过 `custom-style` 引用表格样式。
+- `alignment` 可选 `left`、`center` 或 `right`，`vertical-alignment` 可选 `top`、`center` 或 `bottom`。`cell-padding-pt` 为非负数，`body-row-min-height-cm` 为正数，最小行高只作用于数据行。
+- 表格边框宽度（含 `header-border-bottom-pt`）只能为 `0` 或 `0.25` 到 `12` 磅之间的值，含两端。
 - `borders` 支持 `top`、`bottom`、`left`、`right`、`insideH`、`insideV`（磅，`0` 表示无边框）。
-- `header-border-bottom-pt` 将表头底线画在最后一行重复表头下方；多行表头中子列拆分位置会自动补齐同宽分组线，并跳过纵向合并延续单元格。
+- [`write::table-header` 规则](../builtins/table-header) 按 `header-border-bottom-pt` 将表头底线画在最后一行重复表头下方；多行表头中子列拆分位置会自动补齐同宽分组线，并跳过纵向合并延续单元格。
 - `allow-row-split: false` 禁止单行跨页断行。
 
 ::: tip 原始 OpenXML 样式名解析

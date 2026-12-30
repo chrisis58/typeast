@@ -52,13 +52,13 @@ $$
 :::
 ```
 
-`.equation` 可省略。包含其他类名、行内公式、附加文字或多条公式的 Div 不参与公式编号。没有 ID 的对象不编号。Hook 保留图片替代文字、题注、表格单元格和公式原文。
+`.equation` 可省略。包含其他类名、行内公式、附加文字或多条公式的 Div 不参与公式编号。没有 ID 的对象不编号。Hook 保留图片的替代文字和公式原文，也会为题注或表格单元格中的空引用链接补字。题注和公式本身不会自动加上编号。
 
 ## 链接与检查
 
 - Hook 在[组合](compose.zh-CN.md)完成后读取全文，允许先引用后定义和跨章节引用。重复组合同一模板时，沿用解析器为各个实例分配的 ID 和局部链接。
 - 只有指向已识别对象的空文本内部链接才会自动补字。自定义链接文字保留原格式。指向标题、其他已有锚点或外部文件的链接保持原意。
-- 在 `build.post-parse` 中启用 `numbered-references` 后，`typeast parse manuscript/main.md` 可发现重复的目标 ID 和指向缺失 ID 的空文本链接。有文字的普通链接也可以指向后续 Transform 规则生成的锚点。
+- 在 `build.post-parse` 中启用 `numbered-references` 后，`typeast parse manuscript/main.md` 可发现目标 ID 冲突（`duplicate_reference`）和指向缺失 ID 的空文本链接（`unknown_reference`）。有文字的普通链接也可以指向后续 Transform 规则生成的锚点。
 - Hook 报告中的 `targets` 按类型统计目标数量，`links` 记录匹配的链接数，`filled` 记录补入文字的链接数。`RenderEngine.parse()` 在此 Hook 执行前返回。
 
 ## 在规则中使用编号
@@ -71,4 +71,4 @@ by_id = {item["id"]: item for item in records}
 energy = by_id["energy"]  # kind = "equation", number = 1
 ```
 
-索引记录只读，按目标出现顺序排列。请将 `provide.numbered-references` 留给此 Hook。ID 作为值保存，包含点号也可正常使用。生成的引用为普通 Pandoc 链接，文字在构建时确定。插件可另行设置 Word 域、对齐方式和题注样式。
+索引记录只读，按目标出现顺序排列。编号以此 Hook 在 `post-parse` 队列中执行时的顺序为准。调整目标顺序的 Hook 应排在它之前，后续 Transform 的改动不会重建索引。请将 `provide.numbered-references` 留给此 Hook，写入不同的值会触发 `reference_conflict`。ID 作为值保存，包含点号也可正常使用。生成的引用为普通 Pandoc 链接，文字在构建时确定。插件可另行设置 Word 域、对齐方式和题注样式。

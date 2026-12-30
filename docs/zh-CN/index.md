@@ -3,8 +3,8 @@ layout: home
 
 hero:
   name: Typeast
-  text: 用 Markdown 写作，交付可编辑的 Word
-  tagline: 将多章节 Markdown 文稿构建为可直接交付的 DOCX 文档——复用样式与预设、自动编号引用、在 Word 中审阅 Git 差异，并按需通过 Python 插件扩展。
+  text: 用 Markdown 写作，生成可编辑的 Word 文档
+  tagline: 合并章节、复用样式、自动编号引用。在 Word 中审阅 Git 改动，也可以用 Python 编写排版规则。
   image:
     src: /logo.svg
     alt: Typeast logo
@@ -21,15 +21,15 @@ hero:
 
 features:
   - title: 纯文本写作，交付原生 Word
-    details: 用干净的 Markdown 专注写作，输出原生 DOCX 文档，协作者和审阅者可以直接在 Word 中修改正文、公式与表格。
+    details: 用纯文本维护各章原稿，协作者可以直接在 Word 中编辑正文、公式与表格。
   - title: 可复用样式与分节版式
-    details: 将纸张、中英文字体、三线表、动态页眉与罗马/阿拉伯数字页码集中维护在 YAML 预设中——改一处样式即覆盖全篇。
-  - title: 多文件组合与一键切换场景
-    details: 用 .compose 链接自由编排章节顺序，用 --profile 在快速草稿、交互预览和正式发布之间一键切换。
+    details: 在 YAML 预设中维护纸张、中英文字体、三线表、动态页眉和页码格式，让多个章节共用一套样式。
+  - title: 章节组合与构建配置
+    details: 用 .compose 链接编排章节顺序。为草稿和审阅稿定义不同配置，再用 --profile 选择。
   - title: 面向 Git 与 AI Agent 协作
-    details: 纯文本原稿、可复现构建、机器可读的 --json 诊断，配合 Word 批注式 Git 差异审阅，让人与 Agent 各司其职。
+    details: 用 parse --json 检查改动，运行 inspect pipeline 预览规则匹配，再用 git-review 在 Word 中审阅差异。
   - title: 跨平台构建，按需接入桌面 Word
-    details: 内置 Pandoc，无 Word 环境即可跨平台生成 DOCX；仅在需要自动刷新目录域、精细分页或导出 PDF 时接入 Windows 桌面 Word。
+    details: 使用随包提供的 Pandoc 生成 DOCX。需要刷新域、检查分页或导出 PDF 时，可接入 Windows 桌面 Word。
   - title: 可扩展的 Python 插件体系
     details: 用类 CSS 选择器匹配 Pandoc 节点，通过 Python 规则转换 AST、调整原生 Word 对象和设置分节版式。
 ---

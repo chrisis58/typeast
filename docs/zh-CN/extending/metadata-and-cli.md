@@ -29,7 +29,9 @@ def label_note(ctx):
     ctx.node["c"][1].insert(0, heading)
 ```
 
-在 `Plugin.install(engine)` 中通过 `engine.register(label_note)` 注册。每个 `CliOption` 只需填写相对 `params.<类别>.<名称>` 的键路径：
+在 `Plugin.install(engine)` 中用 `engine.register(label_note)` 注册规则。`plugin` 和 `combined` 模板中的 `add_label` 已占用同一规则名和选项名。试用本例时，将注册列表中的 `add_label` 换成 `label_note`，其余回调保持不变。本例只接受非空字符串。
+
+这里的 `CliOption("label")` 将 `--note-label` 映射到 `params.transform.reading-note.label`。可在 `manuscript/main.md` 中试用下面的配置和两条笔记。
 
 ```markdown
 ---
@@ -52,7 +54,7 @@ provide:
 :::
 ```
 
-第一条笔记默认显示**回顾**，使用下面任一命令则显示**讨论**；第二条始终显示**提问**。去掉专用 `params` 后，第一条自动回退到继承的**笔记**：
+第一条笔记默认显示**回顾**。下面两条 `publish` 命令都能将它改为**讨论**。第二条保留局部设置的**提问**。去掉 `params` 并省略命令行覆盖值，第一条就会使用继承的**笔记**。
 
 ```sh
 typeast publish manuscript/main.md --note-label 讨论
@@ -78,38 +80,39 @@ publish(
 - 支持 `params.parser.NAME`、`params.transform.NAME`、`params.write.NAME`、`params.layout.NAME` 与 `params.hook.NAME`。三个规则阶段各有独立的命名空间，六个 Hook 阶段共享一个。
 - 规则名默认取函数名。不同插件在同一阶段使用相同的 `name` 会触发 `duplicate_rule`，即使它们声明了不同的 CLI 选项。用 `name="guide-note"` 等明确的名称避免冲突。
 - 在查询和 JSON 中，`transform::reading-note` 表示 Renderer 的完整标识。装饰器写 `name="reading-note"`，YAML 和 `--set` 仍使用 `params.transform.reading-note.label`。
-- **合并顺序**：入口遵循[工作区合并优先级](../guide/workspace-and-config#配置合并优先级)。命令行中的 `--set` 与扩展选项按书写顺序合并（同一叶子字段后者覆盖前者；未传选项不写入默认值）。
+- 入口遵循[工作区合并优先级](../guide/workspace-and-config#配置合并优先级)。`--set` 与扩展选项按书写顺序合并，同一叶子字段以后者为准。省略选项不会写入默认值。
 - **局部覆盖**只影响当前实例。子文稿元数据和 Div 属性优先于入口默认值，局部 `params.<类别>.<名称>` 优先于简写。非字符串类型写在开头的 [`.typeast-params` 块](../builtins/composable-markdown)中。
 
 ### 读取 `ctx.meta`
 
-- `ctx.meta` 是当前节点普通字段的只读快照（支持 `ctx.meta["author"]["name"]`），不含控制字段（`build`、`docx`、`profiles`、`params`、`provide`）。整篇文档 Hook 看到的是入口；在 `@hook.pre_parse` 修改 `ctx.template` 或在 AST Hook 修改 `ctx.ast` 可传递至后续阶段。
+- `ctx.meta` 是普通字段的只读快照，支持 `ctx.meta["author"]["name"]` 等访问方式，不含 `build`、`classes`、`docx`、`include`、`params`、`parser`、`profiles`、`provide` 和 `typeast`。整篇文档 Hook 读取入口字段。要向后续阶段传递修改，可在 `@hook.pre_parse` 中返回 `Template`，或在 AST Hook 中修改 `ctx.ast`。
 - `param(key, default=None)` 与 `inject(key, *, default)` 均支持点号路径，仅在键缺失时使用默认值，保留显式 `null`、`false`、`0` 和 `""`。注入的映射为只读，列表转为元组。
 
 ### 校验与 Hook 调度
 
-- 显式 `--set` 或 Python `overrides` 须指向已注册的扩展。例如规则不存在时，`params.transform.missing.label` 会触发 `unknown_transform`。显式覆盖已注册但未匹配的规则会产生警告。共享 YAML 预设可以包含其他工作区的默认值。
-- **传参不自动调度 Hook**：为未调度的 Hook 传参会在解析前报错；单次跳过某 Hook 使用 `--skip-hook NAME`。
+- 显式 `--set` 或 Python `overrides` 须指向已注册的扩展。例如规则不存在时，`params.transform.missing.label` 会触发 `unknown_transform`。显式覆盖已注册但未选中的 Renderer 时，RENDER 会记录未使用参数的警告。单独执行 `parse` 尚未到达此检查。共享 YAML 预设可以包含其他工作区的默认值。
+- 给 Hook 传参不会将它加入队列。请在入口配置队列，或用 `--set` 覆盖队列。显式给未调度的 Hook 传参会在解析前触发 `inactive_hook`，包括用 `--skip-hook NAME` 跳过该 Hook 的情况。
 
 ### 类型转换与选项冲突
 
 `CliOption` 支持 `str`（默认，保留 `"0123456"` 等前导零）、`int`、`float` 和 `bool`（需显式 `true`/`false`），并支持 `choices=(...)` 与嵌套键（如 `CliOption("style.weight", type=int, choices=(400, 700))`）。
 
+- 长选项名需符合 `--[a-z][a-z0-9-]*`。布尔值必须显式传入 `true` 或 `false`，不区分大小写。浮点数必须为有限值，`choices` 中每个值的类型都要与声明一致。命令行传值不合法会触发 `invalid_option`。
 - 扩展内部仍须校验业务约束，因为 YAML 和 Python 传参不经过 CLI 转换。
 - 长选项名在全局注册表中必须唯一，不能与核心选项冲突。可通过 `typeast publish --help --config pyproject.toml` 或 `typeast inspect <分类> <名称> --json` 查看。
 
 ## 文档输入提供器（`@input_provider`）
 
-内容选择（`--input PROVIDER:SELECTOR`）与发布 Hook 解耦。例如内置 `git` 提供器让你无需启用 [`git-review`](../builtins/git-review) 也能直接查询、解析、渲染或对比任意提交。
+用 `--input PROVIDER:SELECTOR` 选择输入版本。读取 Git 内容并解析、检查、渲染或发布时，可以不做比较。下面第三条命令显式将发布前队列替换为 [`git-review`](../builtins/git-review)，比较两个已有提交。最后一条命令发布当前工作树，并跳过审阅。
 
 ```sh
 typeast inspect inputs
 typeast parse manuscript/main.md --input git:HEAD
-typeast publish manuscript/main.md --input git:HEAD --diff-base HEAD~1
+typeast publish manuscript/main.md --input git:HEAD --set 'build.pre-publish=[git-review]' --diff-base HEAD~1
 typeast publish manuscript/main.md --skip-hook git-review
 ```
 
-用 `@input_provider` 注册上下文管理器即可接入自定义内容源（如归档版本目录）：
+自定义内容源需要用 `@input_provider` 注册上下文管理器。本例假设 `editions/approved/` 下包含与宿主相对路径相同的入口和配置文件。注册两个函数后，在宿主入口的 `build.pre-publish` 队列中安排 `measure-edition`。
 
 ```python
 from contextlib import contextmanager
@@ -135,10 +138,8 @@ def measure_edition(ctx):
 # engine.register(edition, measure_edition)
 ```
 
-[恢复解析结果](../reference/python-api#restore-parse)时，工作区默认用原选择值重新打开输入。名称可能指向新版本时，可以给 `original.relocate(...)` 传入固定的 `selector=`。例如 Git 把 `HEAD` 解析为具体提交，将提交哈希同时用作 `identity` 和 `selector`。工作区在渲染前核对返回的版本标识，发现变化时报告 `input_mismatch`。选择值和标识可能保存在 JSON 中，请使用不含凭证的稳定名称。
-
 核心保证：
 
-- 选定目录提供正文、配置和插件选项，但插件代码加载与发布目标路径始终以受信任的宿主工作区（`ctx.input.original`）为准。
-- 在 `pre-publish` 中，`ctx.render_bytes(...)` 执行一次仅到 `post-render` 的隔离渲染（继承本次覆盖值与跳过列表，不写文件与报告，也不重入发布）。如果对比版本的 profile 名称可能不同，可传入 [profile 选择函数](../reference/python-api#workspace-parse)。
-- `ctx.render_bytes(...)` 接受可选的非空字符串 `role`，用于说明 Hook 读取该输入的目的。失败时，工作区负责提供[输入来源、版本和路径](../reference/build-report#input-diagnostics)，并保留内层的阶段和扩展名。上例会补充 `input.role = "reference"`。内置的 `git-review` 使用 `"baseline"`。
+- 选定目录提供正文、配置与插件选项，插件代码加载与输出路径始终锚定在受信任的宿主工作区（`ctx.input.original`）。
+- 在 `pre-publish` 中，`ctx.render_bytes(...)` 执行一次仅到 `post-render` 的隔离渲染（继承覆盖值与跳过列表，不写文件与报告）；可传 `role`（如 `"baseline"`）在诊断中标明用途。
+- 对于 `HEAD` 等可能移动的引用，向 `original.relocate(...)` 传入固定的 `selector=` 以支持[恢复 `ParsedDocument`](../reference/python-api#restore-parse)；恢复时若标识变化会报 `input_mismatch`。

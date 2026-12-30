@@ -47,7 +47,7 @@ params:
 ---
 ```
 
-用 `params.transform.section.page-break` 设置这条规则的默认换页方式。Div 上的局部 `page-break` 属性优先。
+入口的 `params.transform.section.page-break` 设置默认换页方式。Div 的 `page-break` 属性可覆盖入口默认值。如果同一个 Div 还设置了 `params.transform.section.page-break`，则以此专用参数为准。
 
 如果需要内嵌章节，保留内容类 `chapter`，移除 `section` 及其参数。同一文件需要以两种方式使用时，可以只在组合位置的外层 Div 上写 `.section`。章节自身与包裹它的 Div 只标记一处。
 
@@ -72,7 +72,7 @@ from typeast import TransformContext, renderer
 @renderer.transform("Div.chapter")
 def chapter(ctx: TransformContext) -> None:
     ctx.section.mark(exclusive=True, page_break="before")
-    ctx.section.export("header-title", ctx.meta["title"])
+    ctx.section.export("header-title", ctx.meta.get("title", ctx.path.stem))
 ```
 
 自定义 Transform 可以在 `:root` 或文档级 Div 上调用一次 `ctx.section.mark()`，默认参数为 `exclusive=False` 和 `page_break="none"`。自定义标记仅在双方都允许嵌套时才可包含彼此。内置规则固定使用 `exclusive=True`。与 `ctx.local` 和节导出数据一样，标记跟随移动后的原对象。删除或替换对象会丢弃原标记，副本从未标记状态开始。请在 Transform 回调内提交标记，进入 `defer` 后不能再提交。

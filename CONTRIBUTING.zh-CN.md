@@ -42,7 +42,9 @@ uv sync --locked
 ```sh
 uv run --project ../typeast --no-sync typeast init . --lang zh-CN
 uv run --project ../typeast --no-sync typeast parse manuscript/main.md
+uv run --project ../typeast --no-sync typeast parse manuscript/main.md -o output/main.ast.json --json
 uv run --project ../typeast --no-sync typeast inspect pipeline manuscript/main.md --json
+uv run --project ../typeast --no-sync typeast inspect pipeline manuscript/main.md --final --json
 uv run --project ../typeast --no-sync typeast render manuscript/main.md
 uv run --project ../typeast --no-sync typeast publish manuscript/main.md
 ```
@@ -54,7 +56,9 @@ poetry init -n
 poetry add ../typeast
 poetry run typeast init . --lang zh-CN
 poetry run typeast parse manuscript/main.md
+poetry run typeast parse manuscript/main.md -o output/main.ast.json --json
 poetry run typeast inspect pipeline manuscript/main.md --json
+poetry run typeast inspect pipeline manuscript/main.md --final --json
 poetry run typeast render manuscript/main.md
 poetry run typeast publish manuscript/main.md
 ```
@@ -65,12 +69,20 @@ poetry run typeast publish manuscript/main.md
 python -m pip install -e ../typeast
 typeast init . --lang zh-CN
 typeast parse manuscript/main.md
+typeast parse manuscript/main.md -o output/main.ast.json --json
 typeast inspect pipeline manuscript/main.md --json
+typeast inspect pipeline manuscript/main.md --final --json
 typeast render manuscript/main.md
 typeast publish manuscript/main.md
 ```
 
-确认 `parse` 默认不写出文件。在同一环境下，选用尚不存在的路径执行 `typeast parse manuscript/main.md -o output/main.ast.json --json`。检查标准输出是否包含 `output`，用 `pandoc -f json -t plain output/main.ast.json` 验证导出的文档。确认 `render` 只生成 `output/intermediate/main.docx`。执行 `publish` 后，打开 `output/main.docx` 查看成品，并核对构建报告 `output/main.build.json`。完整应用案例见 [typeast-examples](https://github.com/chrisis58/typeast-examples)。
+执行过程中逐步核对结果。
+
+1. 普通 `parse` 不产生输出文件。第二次调用把标准 Pandoc JSON 写入新文件。检查标准输出的 `output` 路径。系统可以直接调用 Pandoc 时，用 `pandoc -f json -t plain output/main.ast.json` 回读章节。
+2. 两次管线检查的 `coverage.executed` 分别止于 `post-parse` 和 `defer`。查看 `warnings` 和全部 `diagnostics`。两次检查都不应生成 DOCX。
+3. `render` 写出 `output/intermediate/main.docx`。执行 `publish` 后打开 `output/main.docx`，确认 `output/main.build.json` 中的 `status` 为 `completed`。CLI JSON 的 `schema_version` 为 2，报告为 1。报告还记录 `typeast_version`。
+
+完整应用案例见 [typeast-examples](https://github.com/chrisis58/typeast-examples)。
 
 ### 验证工作区模板
 
@@ -82,7 +94,7 @@ typeast publish manuscript/main.md
 | `typeast init . --starter plugin` | 运行 `typeast inspect renderer transform::reading-note` 和 `python -m unittest discover -s tests -v`。 |
 | `typeast init . --starter combined` | 同时执行原稿和插件的验证步骤。 |
 
-自动化测试在各自的临时目录中创建所需输入。验证模板生成时，调用 `init_workspace(".", output_dir=...)` 或 CLI。
+自动化测试使用临时目录和虚构数据。在引擎仓库根目录运行 `uv run --no-sync python -m unittest discover -s tests -p test_workspace_template.py -v` 可覆盖六种组合。进入新建的插件工作区后，用 `uv build --wheel` 打包，在单独的使用方工作区中验证随包分发的 `presets/reading.yml`。
 
 ### 验证发行包
 
@@ -103,19 +115,22 @@ uv run --no-sync python -m unittest discover -s tests -v
 
 ## 文档与内置帮助维护
 
-- **`src/typeast/docs/` 是单一事实来源**：内置扩展双语帮助（`*.md` / `*.zh-CN.md`）与管线图（`pipeline*.svg`）均在此维护，请勿直接编辑同步生成的 `docs/builtins/`、`docs/zh-CN/builtins/` 与 `docs/public/images/pipeline*.svg`。
-- 修改 `README.md`、`src/typeast/docs/` 或 `docs/` 页面时，请同步更新对应的中英文版本。
+- 在 `src/typeast/docs/` 维护内置扩展的双语帮助和 `pipeline*.svg`。保留各帮助页的标题和语言切换链接。站点中的两份 `builtins/index.md` 由手工维护，其余内置帮助页和 `docs/public/images/pipeline*.svg` 自动生成。
+- 根目录 README、贡献指南、文档站与工作区模板均需同步更新中英文版本。各模板生成的 `AGENTS.md` 只描述对应工作区中实际存在的文件。
 - 本地预览与校验 VitePress 文档站（需要 Node.js 20+ 与 pnpm）：
 
 ```sh
-pnpm --dir docs install
-pnpm --dir docs dev    # 本地热更新预览
-pnpm --dir docs build  # 自动同步 src/typeast/docs/ 并检查死链
+pnpm --dir docs install --frozen-lockfile
+pnpm --dir docs run build
+pnpm --dir docs run dev  # 按需启动实时预览
 ```
 
-- 重建 wheel 后可抽查离线包内帮助：
+构建命令先同步内置帮助，再生成两种语言的纯 Markdown 页面、`llms.txt` 和 `llms-full.txt`，最后执行 VitePress 构建。修改随包帮助后需重新同步或重启预览服务。Pages 工作流使用 Node.js 20 和 pnpm 10。
+
+安装 wheel 后，验证文档示例并抽查包内帮助。
 
 ```sh
+uv run --no-sync python -m unittest discover -s tests -p test_documentation_examples.py -v
 uv run --no-sync typeast inspect --builtins
 uv run --no-sync typeast inspect renderer transform::running-title --builtins --lang zh-CN
 ```

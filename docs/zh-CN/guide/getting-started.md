@@ -1,6 +1,6 @@
 # 快速开始
 
-把两份 Markdown 文件合成一份可编辑的 Word 文档。需要 Python 3.10+ 和最新版 Typeast。Typeast 已包含 Pandoc。
+把两份 Markdown 文件合成一份可编辑的 Word 文档。只需准备 Python 3.10+ 环境。Typeast 已包含 Pandoc，构建示例无需安装 Microsoft Word。
 
 ## 1. 创建工作区
 
@@ -95,10 +95,12 @@ poetry run typeast publish manuscript/main.md
 
 :::
 
-打开 **`output/main.docx`**。第一章“项目概览”里有一张读书活动表，第二章是“后续计划”。
+打开 **`output/main.docx`**。第一章“项目概览”里有一张读书活动表，第二章是“后续计划”。同一目录下的 `main.build.json` 是本次的[构建报告](../reference/build-report)。
 
 ## 3. 修改第一章
 
-打开 `manuscript/chapters/overview.md`，把第一行改为 `# 社区读书会`。保存后再次运行发布命令，重新打开 `output/main.docx`，第一章标题就会更新。
+将 `manuscript/chapters/overview.md` 第一行改为 `# 社区读书会`，保存原稿，关闭 DOCX 后重新发布，即可看到更新后的标题。
 
-接下来可以[添加新章节](./writing-and-composition)、[调整页面样式](./styling-and-layout)，或看看[一篇完整的期刊论文](./article-example)是如何排版的。
+> 长期改动请写回 Markdown 或 `manuscript/defaults.yml`——再次发布会覆盖 `output/main.docx`。只想快速校验原稿而不生成 DOCX 时，把 `publish` 换成 [`parse`](../reference/cli#parse)。
+
+接下来可以[添加新章节](./writing-and-composition)、[调整页面样式](./styling-and-layout)，或浏览[期刊论文示例](./article-example)。

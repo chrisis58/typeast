@@ -54,7 +54,7 @@ When a Transform, Write or Layout callback fails, Typeast automatically reports 
 
 ## Built-in page-layout
 
-Use `header.style` with one content mode. Set `text` for a fixed label, `heading` for a Word STYLEREF field at levels 1–9, or `left` and `right` for tab-aligned content. The last mode needs page width and side margins. Either side accepts `{title: true}`. The rule reads `ctx.exports["header-title"]` first and falls back to the [document title](running-title.md).
+Set `header.style` alone to format an existing header. To write content, choose one mode and optionally add a style. Set `text` for a fixed label, `heading` for a Word STYLEREF field at levels 1–9, or `left` and `right` for tab-aligned content. The last mode needs page width and side margins from `docx.page-size` and `docx.margin-cm` or a reference DOCX. Either side accepts `{title: true}`. The rule reads `ctx.exports["header-title"]` first and falls back to the [document title](running-title.md).
 
 For `page-numbering` use `decimal`, `upperRoman` or `lowerRoman` as `format`. A positive `start` applies on first entering the scope. Subsequent physical sections continue the count. The `layout::page-defaults` rule reads document defaults from `docx` on `:root`. Local `docx.header-style` and `docx.page-numbering` in composed sources can override the corresponding settings.
 
@@ -122,6 +122,8 @@ Register both functions with `engine.register(label, chapter_header)` in a plugi
 
 ## Build report
 
-The build report lists Transform and Write calls in `renderer.transform` and `renderer.write`. The `renderer.layout` array groups Layout calls by matched scope. Each record lists the source, physical sections, total callback time and nonempty per-section reports. For a physical index `i`, read `record.get("section_ids", {}).get(str(i), i)` to find the logical scope ID. On failure the record also includes `failed_section` and `error`. Look up a scope by its full identifier, such as `scope["layout::page-layout"]`. Read `identifier` from each Transform or Write call. The report uses `schema_version: 1` and records the engine in `typeast_version`.
+The build report lists Transform and Write calls in `renderer.transform` and `renderer.write`. The `renderer.layout` array groups Layout calls by matched scope. Each record lists the source, physical sections, total callback time and nonempty per-section reports. For a physical index `i`, read `record.get("section_ids", {}).get(str(i), i)` to find the logical scope ID. Look up a scope by its full identifier, such as `scope["layout::page-layout"]`. Read `identifier` from each Transform or Write call. The report uses `schema_version: 1` and records the engine in `typeast_version`.
+
+If a Layout callback fails, the in-memory record in `engine.trace.layouts` includes `failed_section` and `error`. Rendering stops before publication writes a new build report. Check the current diagnostic before opening an existing report.
 
 If a Transform changes a container or its classes, run `typeast inspect pipeline entry.md --final --explain .page-layout --json`. It runs AST callbacks and layout parameter checks. The `sections` list describes surviving marks. The `layouts` list describes planned scopes and write targets. Physical sections are determined after DOCX conversion. Layout can read `ctx.local` values set by Transform and Write on the same object. Layout calls on the same object share that dictionary across physical sections. After a move, the new position determines ancestry and section membership.

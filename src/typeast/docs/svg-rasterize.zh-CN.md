@@ -15,7 +15,7 @@ build:
 
 在入口或工作区默认配置里启用即可覆盖全部章节。每个队列项遍历一次完整 AST，同一本地文件只转换一次。报告中的 `references`、`converted` 和 `cache_hits` 分别记录 SVG 引用数、转换文件数和重复引用数。
 
-`parse` 停在解析阶段。要验证图片读取和转换，请执行 `render` 或 `publish`。
+Hook 只扫描 `blocks` 中的 `Image` 节点，跳过远程 URL、数据 URI 和 `plot.svg#detail` 等带片段的目标。`parse` 与默认管线预览都在此 Hook 之前停止。`typeast inspect pipeline manuscript/main.md --final` 会在内存中执行转换。要核对嵌入的图片，请运行 `render` 或 `publish`。
 
 ## 指定 PNG 分辨率
 
@@ -28,7 +28,7 @@ build:
 </svg>
 ```
 
-此例生成 1600 × 800 像素的 PNG。`width` 和 `height` 使用正整数，单独指定一项会保留原始宽高比，同时指定两项会固定两个方向的像素数。Markdown 中未指定的显示尺寸可由 `docx-width` 和 `docx-height` 补足。
+此例生成 1600 × 800 像素的 PNG。`width` 和 `height` 使用正整数，单独指定一项会保留原始宽高比，同时指定两项会固定两个方向的像素数。Markdown 中未指定的显示尺寸可由 `docx-width` 和 `docx-height` 补足。显示尺寸须为正数，单位可用 `cm`、`mm`、`in`、`pt` 或 `px`。只设置显示尺寸时，栅格化分辨率仍为 `intrinsic`。
 
 命名空间不符、Typeast 的 `raster` 位置不正确或属性名无法识别时，Hook 会提示并忽略相应设置，其他有效设置仍生效。重复声明 Typeast 栅格化参数，或为已识别的尺寸属性提供非法值，会导致构建失败。
 

@@ -4,6 +4,7 @@ from importlib.resources import files
 import json
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -31,6 +32,20 @@ def run_demo(root, script):
 
 
 class HelpExampleTests(unittest.TestCase):
+    def test_table_header_example_applies_the_declared_border(self):
+        for suffix in ('', '.zh-CN'):
+            with self.subTest(suffix=suffix), TemporaryDirectory() as temp:
+                page = files('typeast').joinpath('docs', f'table-header{suffix}.md').read_text(encoding='utf8')
+                example, = snippets(page, 'markdown')
+                root = Path(temp)
+                (root / 'pyproject.toml').write_text('[tool.typeast]\n', encoding='utf8')
+                entry = root / 'table.md'
+                entry.write_text(example, encoding='utf8')
+                table, = Document(publish(entry)).tables
+                self.assertEqual(table.style.name, 'Results')
+                # Word stores border widths in eighths of a point.
+                self.assertEqual(table._tbl.xpath('./w:tr[1]//w:tcBorders/w:bottom/@w:sz'), ['6', '6'])
+
     def test_readme_groups_renderer_rules_and_detailed_pipeline_shows_decorators(self):
         for suffix in ('', '.zh-CN'):
             pipeline = files('typeast').joinpath('docs', f'pipeline{suffix}.svg')
@@ -124,6 +139,36 @@ class HelpExampleTests(unittest.TestCase):
 
 @unittest.skipUnless((DOCS / 'extending').is_dir(), 'Site source is outside the source distribution')
 class DocumentationTests(unittest.TestCase):
+    def test_quick_start_files_and_workspace_profiles(self):
+        for lang, stem in [('', 'Project Specification'), ('zh-CN', '技术规范')]:
+            with self.subTest(lang=lang), TemporaryDirectory() as temp:
+                root = init_workspace('.', output_dir=temp, lang=lang or 'en')
+                guide = DOCS / lang / 'guide'
+                start = (guide / 'getting-started.md').read_text(encoding='utf8')
+                for filename in ('main.md', 'chapters/overview.md'):
+                    sample, = snippets(start, rf'markdown \[{re.escape(Path(filename).name)}\]')
+                    actual = (root / 'manuscript' / filename).read_text(encoding='utf8')
+                    self.assertEqual(sample.rstrip(), actual.rstrip())
+
+                config = (guide / 'workspace-and-config.md').read_text(encoding='utf8')
+                profiles = snippets(config.split('{#build-profiles}')[1], 'yaml')[0]
+                (root / 'manuscript/defaults.yml').write_text(profiles, encoding='utf8')
+                entry = root / 'manuscript/chapters/next-steps.md'
+                draft = inspect_pipeline(entry)
+                self.assertEqual(draft['profile'], 'draft')
+                self.assertEqual(Path(draft['output']), root / 'output/preview/chapters' / f'{stem}.docx')
+                self.assertFalse(draft['requires_word'])
+                self.assertEqual(draft['queues']['pre-publish'], [])
+                for profile, after in [('interactive', 'open-output'), ('pdf', 'export-pdf')]:
+                    plan = inspect_pipeline(entry, profile=profile)
+                    self.assertTrue(plan['requires_word'])
+                    before = ['git-review', 'word-update']
+                    if profile == 'interactive':
+                        before.append('close-output')
+                    self.assertEqual(plan['queues']['pre-publish'], before)
+                    self.assertEqual(plan['queues']['post-publish'], [after])
+                self.assertFalse((root / 'output').exists())
+
     def test_namespaced_rules_match_each_note_and_hooks_run_only_when_queued(self):
         for lang, suffix in (('', ''), ('zh-CN', '.zh-CN')):
             with self.subTest(lang=lang), TemporaryDirectory() as temp:
@@ -310,6 +355,8 @@ assert Document(BytesIO(data)).paragraphs[0].text == 'Example'
                 config = snippets(guide, 'yaml')[0]
                 entry.write_text(f'---\n{config}---\n\n[Chapter](body.md){{.compose}}\n', encoding='utf8')
                 body = entry.with_name('body.md')
+                # The CLI example explicitly schedules review for an entry with no queue.
+                entry.with_name('main.md').write_text('[Chapter](body.md){.compose}\n', encoding='utf8')
                 git(root, 'init', '-q')
 
                 def commit(classes, count):
@@ -337,6 +384,17 @@ assert Document(BytesIO(data)).paragraphs[0].text == 'Example'
                 review = hook['git-review']['report']
                 self.assertEqual((review['base_commit'], review['target_commit']), (base, target))
                 self.assertEqual(review['changed_paragraphs'], 1)
+
+                options = (DOCS / lang / 'extending/metadata-and-cli.md').read_text(encoding='utf8')
+                command, = (line for line in options.splitlines()
+                            if line.startswith('typeast publish ') and '--diff-base' in line)
+                subprocess.run([sys.executable, '-I', '-m', *shlex.split(command)], cwd=root, check=True,
+                               capture_output=True, timeout=60)
+                result = json.loads((root / 'output/main.build.json').read_bytes())
+                compared, = result['hooks']['pre-publish']
+                data = compared['git-review']['report']
+                self.assertEqual((data['base_commit'], data['target_commit']), (base, target))
+                self.assertEqual(data['changed_paragraphs'], 1)
 
                 page = (DOCS / lang / 'reference/build-report.md').read_text(encoding='utf8')
                 expected = json.loads(snippets(page.split('{#input-diagnostics}')[1], 'json')[0])

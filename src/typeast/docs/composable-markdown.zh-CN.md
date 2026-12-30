@@ -57,6 +57,8 @@ typeast parse manuscript/main.md -o output/main.ast.json --json
 pandoc -f json -t plain output/main.ast.json
 ```
 
+第二条命令要求终端能在 `PATH` 中找到 `pandoc`。Typeast 自身可使用随包提供的可执行文件，无需将它加入 `PATH`。
+
 `-o` 写出标准 Pandoc JSON。`--json` 将诊断、入口路径、生效的 profile 和导出时的输出路径写到标准输出。资源路径仍相对于入口文件所在目录。文件保留文档元数据、ID 和 class，省去 Typeast 控制字段和内存作用域信息。
 
 要定位每张图片来自哪个源文件，可以直接查询 Python 内存中的树。下面的工作区调用执行到 `post-parse`，因此能看到 Hook 补写的引用文字等改动。
@@ -85,11 +87,11 @@ restored = ParsedDocument.from_json(payload, config="pyproject.toml")
 data = render_bytes(restored)
 ```
 
-`pandoc` 与 CLI 导出内容一致。`typeast` 保存来源、作用域和带类型的参数。第 2 版快照将 LOAD 冻结的构建计划保存在 `typeast.plan`。直接调用 `json.dumps(doc)` 会丢失这些信息。
+`pandoc` 与 CLI 导出内容一致。`typeast` 保存来源、作用域和带类型的参数。第 2 版快照（`typeast.schema_version`）将 LOAD 冻结的构建计划保存在 `typeast.plan`。直接调用 `json.dumps(doc)` 会丢失这些信息。
 
 标题和正文可以修改。请在解析时指定 profile、Hook 队列和输出设置。解析后改写 `doc["meta"]["build"]` 会在保存或渲染时触发 `frozen_entry_config`。重复插入一段内容时请用 `copy.deepcopy(block)`。两个位置共享同一个内容节点时，保存和渲染都会报告 `ambiguous_node`。
 
-恢复时指定可信宿主配置，保持资源、工具和插件可用。新一轮渲染按名称重新绑定 Hook，从 `pre-render` 开始执行。插件通过可用 JSON 表示的 AST 字段、元数据或作用域参数传递后续所需的数据，实例状态仅供本次运行使用。
+恢复时指定可信宿主配置，保持资源、工具和插件可用。`render` 和 `render_bytes` 按名称重新绑定 Hook，从 `pre-render` 开始执行。恢复时可传 `progress`，写文件时还可传 `output`。`publish` 始终从源文件路径开始。插件通过可用 JSON 表示的 AST 字段、元数据或作用域参数传递后续所需的数据，实例状态仅供本次运行使用。
 
 用 `typeast inspect pipeline manuscript/main.md --explain "Div.example" --json` 预览 `post-parse` 后的匹配。`coverage.executed` 列出已完成的步骤，`coverage.planned` 列出仅做规划的步骤。同一规则键的优先级冲突（`rule_conflict`）和 Layout 写入范围重叠（`layout_conflict`）可能随 AST 变化而消失。预览把这两类冲突列在 `warnings` 中，仅有警告时命令成功。
 
@@ -163,7 +165,7 @@ Figure #setup
     └── src "assets/setup.png"
 ```
 
-Pandoc 的 `implicit_figures` 将独立成段且带说明文字的图片解析为 `Figure`。ID 位于 Figure 上，尺寸和替代文字保留在 Image 上。若写成 `![](assets/setup.png){#setup}`，段落中的 `Image` 自身携带 ID。题注的呈现方式由Transform 规则决定。
+Pandoc 的 `implicit_figures` 将独立成段且带说明文字的图片解析为 `Figure`。ID 位于 Figure 上，尺寸和替代文字保留在 Image 上。若写成 `![](assets/setup.png){#setup}`，段落中的 `Image` 自身携带 ID。题注的呈现方式由 Transform 规则决定。
 
 ### 表格
 
@@ -272,7 +274,7 @@ blocks
 | `main` | `#energy` | 式 1 |
 | `appendix` | `#appendix--energy` | 式 2 |
 
-解析后，链接文字仍为空。解析器为重复的 ID 和对应的局部链接同步改名，生成新名字前会先保留已有 ID。不同文件使用相同的 ID 会报错。Hook 随后按组合后的正文顺序编号。布局、继承设置和自定义章节清单详见[组合链接](compose.zh-CN.md)。
+`engine.parse()` 返回时，链接文字仍为空。启用此 Hook 后，`typeast.workspace.parse()` 与 CLI `parse -o` 的结果中已经有编号文字。解析器为重复的 ID 和对应的局部链接同步改名，生成新名字前会先保留已有 ID。不同文件使用相同的 ID 会报错。Hook 随后按组合后的正文顺序编号。布局、继承设置和自定义章节清单详见[组合链接](compose.zh-CN.md)。
 
 ## 类名与作用域
 
@@ -387,7 +389,7 @@ tree["meta"]["title"] = toolkit.to_meta(title)
 print(toolkit.from_meta(tree["meta"]["title"]))
 ```
 
-自定义 `@parser` 应返回完整的 Pandoc 文档，元数据使用 Pandoc 的带类型标记的节点。`build`、`parser`、`classes` 等控制字段保留在模板上。运行 `typeast inspect renderer --builtins` 可以查看可用的内置规则。使用 `typeast inspect renderer write::table-header --lang zh-CN` 查询表头规则。名称唯一时可省略类型，跨类型重名时 `ambiguous_rule` 会列出完整标识。
+自定义 `@parser` 应返回完整的 Pandoc 文档，元数据使用带类型标记的 Pandoc 节点。`build`、`parser`、`classes` 等控制字段保留在模板上。运行 `typeast inspect renderer --builtins` 可以查看可用的内置规则。使用 `typeast inspect renderer write::table-header --lang zh-CN` 查询表头规则。名称唯一时可省略类型，跨类型重名时 `ambiguous_rule` 会列出完整标识。
 
 ## 常见问题
 

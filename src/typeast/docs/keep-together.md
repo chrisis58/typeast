@@ -14,7 +14,7 @@ The explanation that belongs with it.
 :::
 ```
 
-Pandoc creates a Div. After conversion the rule sets Word's keep-lines setting on its paragraphs and keeps each paragraph with the next, stopping at the end of the group. It also prevents table rows from splitting. Word still decides pagination if the group is longer than a page.
+Pandoc creates a Div. After conversion the rule sets Word's keep-lines setting on its paragraphs and keeps each paragraph with the next, stopping at the end of the group. If the group ends in a table, all paragraphs in its last row are terminal. The rule also requests that rows stay intact. Nested groups run first, so the outer group determines where the chain ends. Word still decides pagination if the group is longer than a page.
 
 The rule works in a chapter and in an assembled document. A plugin can replace it for a subset of groups using `@renderer.write(".appendix Div.keep-together", key="pagination.keep-together")`. Use `ctx.elements` to visit the native paragraphs and tables in the range.
 

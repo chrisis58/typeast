@@ -51,13 +51,13 @@ $$
 :::
 ```
 
-The `.equation` class is optional. Other classes, inline math, extra text or a second formula keep a Div out of the equation index. Objects without an ID stay unnumbered. The hook leaves image alt text, captions, table cells and math source intact.
+The `.equation` class is optional. Other classes, inline math, extra text or a second formula keep a Div out of the equation index. Objects without an ID stay unnumbered. The hook leaves image alt text and math source alone. It fills eligible links even inside captions and table cells. It does not prepend numbers to captions or equations.
 
 ## Links and checks
 
 - The hook sees the full document after [composition](compose.md). A reference can precede its target or live in another chapter. Repeated templates use the instance IDs and local links already resolved by the parser.
 - Only empty local links to recognized objects receive text. Explicit labels keep their formatting. Links to headings, other existing anchors and external files keep their usual meaning.
-- With `numbered-references` enabled in `build.post-parse`, `typeast parse manuscript/main.md` catches duplicate target IDs and empty local links to missing IDs. A labeled link can refer to an anchor a later Transform rule will create.
+- With `numbered-references` enabled in `build.post-parse`, `typeast parse manuscript/main.md` catches target ID collisions (`duplicate_reference`) and empty local links to missing IDs (`unknown_reference`). A labeled link can refer to an anchor a later Transform rule will create.
 - The hook report records counts by kind in `targets`, matching links in `links` and automatic labels in `filled`. `RenderEngine.parse()` stops before this hook.
 
 ## Use the index in a rule
@@ -70,4 +70,4 @@ by_id = {item["id"]: item for item in records}
 energy = by_id["energy"]  # kind = "equation", number = 1
 ```
 
-The records are read-only and ordered by appearance. Reserve `provide.numbered-references` for the hook. IDs are values, so dots work as written. The generated links contain text fixed at build time. Plugins can supply Word fields, alignment and caption styles.
+The records are read-only and ordered by appearance. The hook numbers the tree it sees at its position in `post-parse`. Run any hook that reorders targets before it. Later Transform edits do not rebuild the index. Reserve `provide.numbered-references` for the hook. A conflicting value raises `reference_conflict`. IDs are values, so dots work as written. The generated links contain text fixed at build time. Plugins can supply Word fields, alignment and caption styles.

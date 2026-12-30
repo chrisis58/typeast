@@ -9,7 +9,9 @@ build:
   post-parse: [blank-compact]
 ```
 
-Enable this hook on the entry or in workspace defaults. Each queued invocation processes the entire Pandoc AST, including all assembled parts.
+Enable this hook on the entry or in workspace defaults. It processes the assembled body, including headings, table cells and image alt text. It also compacts strings in `keywords` lists on the entry and composed sources. It leaves other metadata, code and the contents of math expressions alone.
+
+For example, `中文 API guide` becomes `中文API guide`. The hook removes ordinary spaces on either side of Han characters or Chinese punctuation, including across bold text and link labels. Line breaks and nonbreaking spaces are preserved.
 
 ## Check the result in a plugin
 

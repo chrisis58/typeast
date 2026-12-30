@@ -4,12 +4,12 @@
 
 ## 为什么选择 Typeast？
 
-当一份 Word 文档超过几十页，或需要多人反复修改时，手工排版很快就会失控。Typeast 把软件工程的可维护性带入 Word 排版，同时不强迫审阅者离开 Word：
+多人反复修改长文档时，标题样式、编号引用和分节版式都需要保持一致。作者可以用纯文本维护这些设置，审阅者仍能直接在 Word 中修改文档。
 
 | 手工维护 Word 的痛点 | Typeast 的解法 |
 | --- | --- |
 | 多人协作或跨章节格式走样 | 用纯文本 Markdown 专注写作；字体、行距、三线表、页眉与页码集中在共享 YAML 预设中统一管理。 |
-| 调整章节顺序后编号全乱 | 用 `.compose` 链接组合章节；图、表、公式编号及 BibTeX/CSL 文献引用随构建自动重算。 |
+| 调整章节顺序后需要更新引用 | 用 `.compose` 组合章节，启用 [`numbered-references`](/zh-CN/builtins/numbered-references) 更新图、表和公式的引用文字。Pandoc 在生成 DOCX 时处理文献引用。 |
 | 二进制 `.docx` 难以配合 Git 与 AI | 在 Git 中追踪清晰的 Markdown 差异，让 AI Agent 通过 `--json` 诊断校验，作者可用 `git-review` 在 Word 内审阅改动。 |
 | 机构或期刊模板难以自动化 | 在 Python 中扩展任意阶段——解析 CSV 生成表格、定制 AST 块与分节页眉，或接入桌面 Word 自动刷新目录并导出 PDF。 |
 
@@ -23,13 +23,11 @@ Typeast 尤其适合**学位论文与研究报告**、**技术规格书**、**�
 
 ### 作者对内容负责
 
-作者决定发布什么，并对内容的准确性、适用性和最终审阅负责。Typeast 按选定规则构建文档、保留作者提供的材料，并清晰报告技术问题——构建成功仅表示所请求的步骤已完成。
-
-例如，Word 能保存的图片仍可能显示为空框；Typeast 会保留原始图片字节并[提示作者检查](../reference/docx-options#picture-warnings)。只有当损坏的包关系导致无法确定目标图片时，才中止构建并指明具体引用。
+作者决定发布什么，并对准确性与最终审阅负责。Typeast 保留作者材料并清晰提示技术问题——例如对无法解码的内嵌图片保留原始字节并[发出警告](../reference/docx-options#picture-warnings)，对缺失源文件或损坏的包关系则中止构建。
 
 ### 优先复用社区惯例，减少新概念
 
-特定领域的规则留在插件中，优先基于社区熟悉的工具构建。插件可直接处理 Pandoc 抽象语法树（AST），并通过标准 [YAML 预设](./workspace-and-config#package-presets)分发 Hook 组合。只有当反复出现的需求难以用现有接口清晰表达时，才引入新抽象。
+领域规则放在基于 Pandoc AST 与标准 [YAML 预设](./workspace-and-config#package-presets)的插件中；只有现有接口难以清晰表达的高频需求，才在核心引入新抽象。
 
 ### 公开 API 与依赖方向 {#public-api}
 
@@ -52,31 +50,23 @@ Typeast 尤其适合**学位论文与研究报告**、**技术规格书**、**�
 
 ### 单一构建生命周期 {#single-build-lifecycle}
 
-构建沿 `INIT → LOAD → PARSE → RENDER → PUBLISH` 依次执行。命令决定在哪个阶段结束。在输入、profile 和覆盖参数相同时，`parse`、`render` 和 `publish` 在共同经过的阶段执行相同的步骤。每次调用都从 `INIT` 开始。同一次构建直接把内存中的结果交给下一阶段，前面的阶段只执行一次。
-
-在具备所需信息时校验当前阶段的结果。任一阶段失败，构建立即停止。`inspect pipeline` 等预览按需执行，避免对后续阶段的推测阻断当前构建。
+所有构建共用一条路径——`INIT → LOAD → PARSE → RENDER → PUBLISH`，由命令决定终止阶段（`parse`、`render` 或 `publish`）。共同阶段只执行一次、校验一致且出错即停；`inspect pipeline` 等预览保持独立，不阻断正常构建。
 
 ### 显式传递跨阶段数据 {#phase-data}
 
-在输入和依赖相同的条件下，后续阶段应当能在新的进程中启动。把它需要的内容和已经做出的决定写入阶段结果。例如，`post-parse` Hook 可以把补全的引用文字写入 AST，Renderer 直接读取这些文字，无需和 Hook 共用插件实例。
-
-跨阶段传递的值应能用 JSON 无损表示。文档结构使用 Pandoc 节点和属性，文档字段使用元数据，局部选项使用作用域参数。接收方重新建立索引，按名称绑定回调。插件实例字段、模块全局变量、闭包和 Python 对象身份都不应成为跨阶段依赖。Renderer 使用 `ctx.local` 和 `ctx.state` 在同一次 RENDER 内共享状态。
-
-在插件、资源和工具链一致的条件下，测试[恢复解析结果](../reference/python-api#restore-parse)后生成的内容、格式、分节和链接。文件创建时间可以不同。
+后续阶段须能仅凭阶段结果在新进程中启动。跨阶段数据通过 JSON 兼容的 AST 节点、元数据或作用域参数传递，不依赖插件实例字段、全局变量或闭包（`ctx.local` 与 `ctx.state` 仅限同一次 `RENDER` 使用）。可通过[恢复解析结果](../reference/python-api#restore-parse)验证。
 
 ### 快速反馈（Fast Feedback） {#fast-feedback}
 
-作者和 Agent 修改章节后，可以用 [`typeast parse`](../reference/cli#parse) 发现组合链接断裂、参数无效和解析错误。命令完成 `post-parse` 和参数校验后就结束，不生成 DOCX。保持这些步骤轻量。规则匹配、Word 原生对象和分页需要在后续阶段检查。解析成功只说明当前阶段及之前的步骤已通过。
+修改章节后运行 [`typeast parse`](../reference/cli#parse)，在生成 DOCX 前快速捕获 `.compose` 断裂、参数无效与解析错误。`PARSE` 阶段的 Hook 应保持轻量。
 
 ### 引擎维护执行上下文，插件管理数据的生命周期与来源 {#diagnostic-sources}
 
-引擎知道正在执行哪条规则、命中了哪个节点、延迟回调在哪里登记，会自动把这些信息补入诊断。插件决定数据如何收集、合并和保留。例如，插件汇总多章引用时，可以把引用键和来源路径一起保存，报错时[指出具体章节](../extending/lifecycle-and-hooks#rule-origin)。引擎无法从共享列表推断每一项的来源。
+引擎自动为诊断补充规则、命中节点及延迟回调登记位置；插件决定跨文件数据的收集方式，可保留每项数据的来源路径以[定位具体章节](../extending/lifecycle-and-hooks#rule-origin)。
 
 ### 从设计之初就考虑人和 Agent 的协作（Agent Native）
 
-作者与 AI Agent 应当能从同一份原稿和配置复现构建、追溯每处改动并讨论结果——最终由作者决定保留哪些修改。
-
-作者在 `AGENTS.md` 中约定写作规则。Agent 可以运行 `typeast parse manuscript/main.md --json` 获取结构化诊断。作者在 Git 中查看差异，或[通过 `git-review` 直接在 Word 中审阅](/zh-CN/builtins/git-review)。详见 [AI Agent 协作指南](./working-with-agents)。
+作者在 `AGENTS.md` 约定规则，Agent 用 `typeast parse manuscript/main.md --json` 检查修改，作者通过 Git 或 [`git-review` 在 Word 中审阅](/zh-CN/builtins/git-review)。详见 [AI Agent 协作指南](./working-with-agents)。
 
 ## 工作区一览
 
@@ -111,7 +101,7 @@ build:
 [研究方法](chapters/methods.md){.compose}
 ```
 
-在工作区根目录，根据需要选择一条命令即可。
+在工作区根目录，根据需要选择一条命令。上例在发布时安排了 `word-update`，需要 Windows 桌面 Word 和 `typeast[word]`。如需跳过这一步，可在发布命令后加 `--skip-hook word-update`。
 
 ```sh
 typeast parse manuscript/main.md      # 组装 AST 并校验参数

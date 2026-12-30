@@ -4,6 +4,8 @@
 
 Add `git-review` to the entry's publication queue to compare the DOCX at that point with a historical baseline. Typeast renders the baseline through `post-render` only. Place review before other publication steps that change content.
 
+The comparison covers visible body paragraphs, including table cells. It highlights additions and changes and shows deletions in comments or red strikethrough. These annotations do not create Word Track Changes revisions. Formatting, page layout, headers, footnotes and field instructions are outside the comparison.
+
 ```yaml
 build:
   pre-publish: [git-review]
@@ -14,6 +16,8 @@ params:
 ```
 
 To opt in per build, add `include: typeast::presets/review.yml` to the entry front matter or shared YAML. Select `--profile review` to schedule `git-review` with comment deletions. The preset replaces the pre-publish list only when selected. If your workspace already uses a `review` profile or needs other steps, check the merged queues with `typeast inspect pipeline layout.md --profile review`.
+
+The commands below assume the queue above is active. If you use the preset, add `--profile review` to each `publish` command and make sure the selected target revision defines that profile.
 
 ```sh
 typeast publish layout.md

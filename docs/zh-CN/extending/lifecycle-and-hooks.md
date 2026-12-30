@@ -53,7 +53,7 @@ def report(ctx: ParserContext) -> dict[str, object]:
 ```
 
 - 模板已解析的字段优先；解析器仅递归补充缺失的键（显式 `null` 阻止回填）。写出 Pandoc JSON 与 DOCX 时，未改动的 `MetaInlines` / `MetaBlocks` 保留富文本；AST Hook 与 `ctx.meta` 读取普通 Python 值。
-- `build`、`profiles`、`include`、`params`、`provide`、`docx` 与扩展选择等控制字段保留在模板上，放入解析器 `meta` 会触发 `frozen_entry_config`。
+- `build`、`classes`、`docx`、`include`、`params`、`parser`、`profiles`、`provide` 和 `typeast` 是 Typeast 的保留字段。解析器将任一字段放进返回的 `meta` 顶层，都会触发 `frozen_entry_config`。源文件选项请在模板中设置。
 
 ## 六阶段生命周期 Hook
 
@@ -62,15 +62,17 @@ Python 装饰器使用下划线（`@hook.pre_parse`），YAML `build` 队列使�
 | 装饰器 | YAML 队列 | 上下文与返回值契约 | 触发命令 |
 | --- | --- | --- | --- |
 | `@hook.pre_parse(name)` | `build.pre-parse` | `PreParseContext`（`template`、`log`、`report`）→ 返回当前或新 `Template` | `parse`、`inspect pipeline`、`render`、`publish` |
-| `@hook.post_parse(name)` | `build.post-parse` | `PostParseContext`（`ast`、`resource_base`、`log`、`report`、`advance`）→ 就地修改 AST | `parse`、`inspect pipeline`、`render`、`publish` |
-| `@hook.pre_render(name)` | `build.pre-render` | `PreRenderContext`（`ast`、`resource_base`、`log`、`report`、`advance`）→ 渲染前准备 AST 与资源 | `inspect pipeline --final`、`render`、`publish` |
+| `@hook.post_parse(name)` | `build.post-parse` | `PostParseContext`（`ast`、`resource_base`、`sources`、`select`、`log`、`report`、`advance`）→ 就地修改 AST | `parse`、`inspect pipeline`、`render`、`publish` |
+| `@hook.pre_render(name)` | `build.pre-render` | `PreRenderContext`（`ast`、`resource_base`、`sources`、`select`、`log`、`report`、`advance`）→ 渲染前准备 AST 与资源 | `inspect pipeline --final`、`render`、`publish` |
 | `@hook.post_render(name)` | `build.post-render` | `PostRenderContext`（`data`、`log`、`report`）→ 返回 DOCX `bytes` | `render`、`publish` |
 | `@hook.pre_publish(name, requires_word=False, layout=False, read_only=False)` | `build.pre-publish` | `PrePublishContext` → 返回 DOCX `bytes`、就地编辑 `ctx.document` 或返回 Word 分页回调 | `publish` |
 | `@hook.post_publish(name, requires_word=False)` | `build.post-publish` | `PostPublishContext`（`workspace`、`profile`、`docx`、`build_report`、`log`、`report`）→ 返回 `None` 或 `PostPublishResult` | `publish` |
 
+队列由入口控制。`pre-parse` 在组合前作用于入口。解析器可以按子文稿各自的元数据和解析器加载正文，但不会执行子文稿的队列。`post-parse` 和 `pre-render` 接收组合后的全文。队列中的同名 Hook 可能执行多次。详见[队列合并和跳过规则](../guide/workspace-and-config#build-profiles)。
+
 ### 冻结的入口配置
 
-LOAD 冻结 profile、输出设置和 Hook 队列。`pre-parse` 可以返回新的 `Template` 并设置 `Template.parser`。AST Hook 可以修改标题、正文和其他文档字段。加载后改写 `build`、`profiles` 或 `include` 会触发 `frozen_entry_config`。[保存或渲染解析结果](../reference/python-api#restore-parse)时也会执行这项检查。
+LOAD 冻结 profile、输出设置和 Hook 队列。`pre-parse` 可以返回新的 `Template` 并设置 `Template.parser`。AST Hook 可以修改标题、正文和其他文档字段。请保留 `build` 中余下的设置，包括队列中的每一项。不要将 `profiles`、`include`、`parser` 或 `renderer` 写回入口参数。解析器开始执行后，还须保持 `Template.path` 和 `Template.parser` 不变。违反这些约束会触发 `frozen_entry_config`。[保存或渲染解析结果](../reference/python-api#restore-parse)时也会执行这项检查。
 
 ### 在 AST Hook 中处理来源元数据 {#phase-example}
 
@@ -112,7 +114,7 @@ Typeast 校验解析结果、每次 AST Hook 执行后的文档、Transform 返�
 
 - AST Hook 须就地修改 `ctx.ast` 并返回 `None`。
 - 保持 Pandoc API 版本数组、元数据映射、带类型标记的块列表、属性三元组和链接目标结构完整。
-- [结构化诊断](../reference/cli#extension-diagnostics) 标明失败的阶段和扩展，并在可用时给出来源路径及字段。
+- [结构化诊断](../reference/cli#extension-diagnostics)标明失败的阶段和扩展，并在可用时给出来源路径及字段。
 
 ### 延迟回填与校验 {#deferred-rendering}
 
@@ -206,9 +208,9 @@ def apply_body_style(ctx: TransformContext) -> None:
 ```
 
 - 规则匹配时自动激活 `BODY_STYLES`。需要全局启用时，单独调用 `engine.register(BODY_STYLES)`。
-- **YAML 显式覆盖自动激活**：在 YAML 中覆盖 `docx.styles.<key>` 或选择页眉样式时，包含该键的已注册样式集会自动激活。
-- **共享实例与运行时读取**：跨模块复用同一个 `StyleSet`/`StyleSpec` 对象（重名或样式键冲突会拒绝整批注册）；在回调中用 `ctx.styles[key]` 和 `ctx.styles.display_name(key)` 读取。
-- **合并优先级**：Python `StyleSpec` 默认值 < 工作区 `defaults` < 入口 `include` < 入口 `docx.styles`。
+- `docx.styles` 显式声明的样式键，以及选中的 Layout 通过 `style_keys` 请求的样式键，都会激活包含它们的所有已注册样式集。内置页面规则通过这种方式请求页眉样式。
+- 共享 `StyleSet` 名称或 `StyleSpec` 键时应复用同一个对象。用不同对象重复注册同名或同键样式会失败。回调中用 `ctx.styles[key]` 读取生效的定义，用 `ctx.styles.display_name(key)` 读取显示名称。
+- 入口最终生效的 `docx.styles` 覆盖 Python 默认值，其中包括所选 profile 和本次运行的覆盖参数。可以在管线计划的 `style_sets` 中查看激活的样式集。
 
 ## 参数校验与资源路径工具
 

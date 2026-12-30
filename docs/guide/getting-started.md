@@ -1,6 +1,6 @@
 # Quick Start
 
-Turn two Markdown chapters into one editable Word document. You’ll need Python 3.10+ and the latest version of Typeast. Typeast includes Pandoc.
+Turn two Markdown chapters into one editable Word document. You’ll need Python 3.10+. Typeast includes Pandoc, and the sample builds without Microsoft Word.
 
 ## 1. Create a workspace
 
@@ -95,10 +95,12 @@ poetry run typeast publish manuscript/main.md
 
 :::
 
-Open **`output/main.docx`**. You’ll see a reading group schedule under “Project overview”, followed by “Next steps”.
+Open **`output/main.docx`**. You’ll see a reading group schedule under “Project overview”, followed by “Next steps”. Typeast also writes a [build report](../reference/build-report) to `output/main.build.json`.
 
 ## 3. Edit the first chapter
 
-Open `manuscript/chapters/overview.md` and change the first line to `# Community reading group`. Save the file, repeat the publish command and reopen `output/main.docx` to see the new heading.
+Change line 1 of `manuscript/chapters/overview.md` to `# Community reading group`, save, close the DOCX, and rerun the publish command to see the updated heading.
 
-Next, [add a chapter](./writing-and-composition), [adjust the page styles](./styling-and-layout) or explore the [journal article example](./article-example).
+> Keep lasting edits in Markdown or `manuscript/defaults.yml`—republishing overwrites `output/main.docx`. To validate without writing a DOCX, replace `publish` with [`parse`](../reference/cli#parse).
+
+Next, [add a chapter](./writing-and-composition), [adjust page styles](./styling-and-layout), or explore the [journal article example](./article-example).

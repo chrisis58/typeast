@@ -1,6 +1,6 @@
 # Styling & Page Layout
 
-Typeast separates **document-wide Word styling** (`docx` settings in YAML) from **section-scoped layout rules** (`page-layout` for headers and page numbering). Update one style definition and every chapter stays consistent.
+Typeast separates **document-wide Word styling** (`docx` in YAML) from **section-scoped layouts** (`page-layout` for headers and page numbering). Update one style definition to restyle every chapter.
 
 ## Page geometry & document defaults
 
@@ -28,10 +28,10 @@ docx:
     compatibility-mode: 15
 ```
 
-- **No reference DOCX required**: When you set `page-size` without `reference-doc`, Typeast applies your page geometry automatically so figures and tables size to the true text width.
-- **Bring an existing Word template**: Set `docx.reference-doc` (relative to the entry Markdown) to inherit a corporate or institutional `.docx`; Typeast still applies your declared `docx.styles`, margins, and layouts afterward.
+- Setting `page-size` and margins lets Pandoc size figures and tables to the text width (a blank reference DOCX is prepared automatically when `reference-doc` is omitted).
+- Set `docx.reference-doc` (relative to the entry directory) to build on an existing `.docx` template; your `docx.styles`, margins, and layouts still apply on top.
 
-See the [DOCX Configuration & Styles Reference](/reference/docx-options) for every supported field (including table styles, footnote pictures, and picture display warnings).
+See the [DOCX Configuration & Styles Reference](/reference/docx-options) for every supported option.
 
 ## Word styles (`docx.styles`)
 
@@ -62,12 +62,12 @@ docx:
       border-bottom-space-pt: 1
 ```
 
-- **Fixed colors (`font-color`)**: Use a **quoted** 6-digit hex RGB value (e.g. `'000000'`) to override reference-doc colors and theme tints; omit it to inherit.
-- **Friendly Word display names (`display-name`)**: Rename how a custom style appears in Word while keeping its stable key in YAML and plugins (add `retain-name-alias: true` if older lookups still use the old name).
+- Use a quoted 6-digit RGB hex value (e.g. `font-color: '000000'`) to override theme colors; omit it to inherit.
+- Use `display-name` to rename a custom style in Word while keeping a stable YAML/Python key (add `retain-name-alias: true` to preserve the old name as an alias).
 
 ## Section headers & page numbering (`page-layout`)
 
-Use [`.section`](/builtins/section) to mark one section. Add `.page-layout` on the same Div to format it. For a group of chapters with their own section marks, keep only `.page-layout` on the wrapper. Use `classes: [page-layout]` on the entry for the whole body. If Pandoc generates a separate title block, see [Layout scopes](/builtins/layout) for how to include or separate it.
+Mark an independent section with [`.section`](/builtins/section) and pair it with `.page-layout` (or put `.page-layout` on a wrapper around chapters that already mark their own sections, or `classes: [page-layout]` on the entry for the whole body):
 
 ````markdown
 ::: {.section .page-layout}
@@ -76,7 +76,7 @@ Use [`.section`](/builtins/section) to mark one section. Add `.page-layout` on t
 header:
   left: Technical Report
   right: {title: true}
-  style: Header EN
+  style: Header
 page-numbering:
   format: decimal
   start: 1
@@ -89,13 +89,23 @@ page-numbering:
 :::
 ````
 
-- **`header`** supports fixed `text`, Word STYLEREF `heading` at levels 1–9, or tab-aligned `left` and `right` fields. A `{title: true}` field uses the section’s `header-title` export or the document title. See [Running title](/builtins/running-title) for per-chapter titles.
-- **`page-numbering`** supports `format` (`decimal`, `upperRoman`, `lowerRoman`) and optional `start`.
-- Use sibling sections to switch headers or restart numbering. Nested layouts that write the same target fail with `layout_conflict`. A layout that covers only part of a section fails with `partial_section`.
+- **`header`**: Set `style` alone or combine it with one content mode—fixed `text`, Word STYLEREF `heading` (1–9), or tab-aligned `left` / `right` (requires page width and margins). `{title: true}` reads the section's `header-title` export or falls back to the document title (see [Running title](/builtins/running-title)).
+- **`page-numbering`**: Supports `format` (`decimal`, `upperRoman`, `lowerRoman`) and optional `start`.
+- Use sibling sections to switch headers or restart numbering. Conflicting nested writes raise `layout_conflict`; partial section coverage raises `partial_section`.
 
 ## Switching header styles per chapter (`docx.header-style`)
 
-To change the header style for a composed chapter, give it a section boundary and set its local style.
+Define a paragraph style (e.g. `Header EN`) under `docx.styles` or in `reference-doc`:
+
+```yaml
+Header EN:
+  type: paragraph
+  font-latin: Times New Roman
+  size-pt: 10
+  alignment: right
+```
+
+Then mark the composed chapter as its own section and select the style in its front matter (keeping `.page-layout` on the outer wrapper without `.section`):
 
 ```yaml
 classes: [section]
@@ -103,8 +113,8 @@ docx:
   header-style: Header EN
 ```
 
-Precedence from lowest to highest: document-level `docx.header-style` < enclosing layout's `header.style` < chapter's `docx.header-style`. Define the style's typography under `docx.styles` (or in `reference-doc`). For standalone documents, `docx.initial-header-style` styles the initial default header.
+Precedence: document `docx.header-style` < enclosing layout `header.style` < chapter `docx.header-style`. Use `docx.initial-header-style` for the initial default header of standalone documents.
 
 ## Custom section layouts & plugin styles
 
-Plugins can define `StyleSet` bundles. To start a chapter on a new page, call `ctx.section.mark(page_break="before")` in a Transform on `Div.chapter`. See [Renderer](/extending/renderer), [Style sets](/extending/lifecycle-and-hooks) and [Layout scopes](/builtins/layout).
+Plugins can bundle styles in a `StyleSet` and mark chapter breaks with `ctx.section.mark(page_break="before")` in a Transform. See [Renderer](/extending/renderer), [Style sets](/extending/lifecycle-and-hooks), and [Layout scopes](/builtins/layout).

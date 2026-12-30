@@ -1,6 +1,6 @@
 # 从零开发插件（实战）
 
-本教程带你从零编写一个完整的 Typeast 插件：将 Markdown 中的提示块渲染为带加粗蓝色标题的 Word 段落，在发布前检查正文至少包含两条提示，随后进一步扩展自定义多文件组合与动态页眉。
+本教程从空目录搭建 Typeast 插件。先把 Markdown 提示块渲染成带蓝色粗体标题的 Word 段落，在发布前检查正文中是否至少有两条提示，再组合多份原稿并设置动态页眉。
 
 全程只需 Python 3.10+ 和已安装的 Typeast，无需 Microsoft Word。
 
@@ -10,11 +10,12 @@
 
 ## 第一部分：最小可用插件
 
-在仓库外部新建空目录 `note-demo`（所有文件使用 UTF-8 编码）：
+在 Typeast 仓库外部新建空目录 `note-demo`。下图展示完成后的目录结构，跟随步骤逐个创建文件并保存为 UTF-8。
 
 ```text
 note-demo/
 ├── pyproject.toml
+├── verify_demo.py
 ├── src/
 │   └── demo_notes/
 │       ├── __init__.py
@@ -24,7 +25,8 @@ note-demo/
 └── manuscript/
     ├── main.md
     └── chapters/
-        └── checklist.md
+        ├── checklist.md
+        └── intro.md
 ```
 
 ### 1. 声明插件包
@@ -47,7 +49,7 @@ dependencies = ["typeast>=0.2.0a8.dev0,<0.3", "python-docx>=1.1,<2"]
 where = ["src"]
 
 [tool.setuptools.package-data]
-demo_notes = ["presets/**/*.yml", "presets/**/*.yaml"]
+demo_notes = ["presets/*.yml", "presets/*.yaml"]
 ```
 
 ### 2. 用两条规则处理提示段
@@ -125,7 +127,7 @@ class Plugin:
         return ctx.data
 ```
 
-声明 `read_only=True` 的 Hook 必须返回完全一致的字节流——务必直接返回 `ctx.data`，因为重新保存 DOCX 可能改变底层字节。
+本例通过 `doc.paragraphs` 统计正文顶层段落。表格、页眉或页脚中的同样式标题不计入总数。`read_only=True` 要求返回的字节与输入完全一致。请直接返回 `ctx.data`，重新保存 DOCX 可能改变底层字节。
 
 ### 4. 配置工作区与示例文档
 
@@ -329,7 +331,7 @@ short-title: 发布简报
 ---
 ```
 
-查询并发布：
+检查组合后的入口并发布。生成的 `output/main.docx` 以“发布简报”为页眉，引言显示为引用块。共享预设为全文安排一次 `guide-check`。检查清单自己的队列仅在单独构建该文件时执行。
 
 ```sh
 uv run typeast inspect parsers guide-digest
@@ -356,7 +358,7 @@ uv run typeast publish manuscript/main.md
 | --- | --- |
 | `plugin_load_error` | 核对 `path = "src"`、包内导入以及 `module::callable` 工厂写法。遇到语法错误，按 `line` 和 `column` 定位到报告中的 Python 源文件。 |
 | `plugin_init_error` | 插件已导入。检查工厂入参、选项与 `install(engine)` 实现。运行 `typeast inspect renderer --json` 即可重新检查，无需构建文档。 |
-| 配置了 Hook 但从未执行 | 用 `uv run typeast inspect pipeline ... --profile ...` 检查 `queues`，确认声明在入口而非子模板，且未被 profile 清空。 |
+| 配置了 Hook 但从未执行 | 运行 `uv run typeast inspect pipeline manuscript/main.md --json`，再加 `--profile draft` 对比结果。本例中的 `draft` 会清空 `queues.pre-publish`。 |
 | `parse` 通过但 `publish` 失败 | 先运行 `uv run typeast render manuscript/chapters/checklist.md -o preview.docx` 到新路径，区分渲染期错误与 `pre-publish` 阶段错误。 |
 | `rule_conflict` 或 `layout_conflict` | 如果出现在 `warnings` 中，先[加 `--final` 核实](../reference/cli#inspection-diagnostics)。确认为错误后，检查 `match.key` 下优先级并列的候选，或同一作用域链上互相重叠的 `writes` 声明。 |
 | 打成 wheel 安装后查不到帮助 | 检查 `[tool.setuptools.package-data]`、`docs="包名::路径.md"` 格式，并用 `python -m zipfile -l file.whl` 核对包内文件。 |

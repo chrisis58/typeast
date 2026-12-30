@@ -42,7 +42,9 @@ Create an empty directory alongside the Typeast checkout and change into it. Run
 ```sh
 uv run --project ../typeast --no-sync typeast init .
 uv run --project ../typeast --no-sync typeast parse manuscript/main.md
+uv run --project ../typeast --no-sync typeast parse manuscript/main.md -o output/main.ast.json --json
 uv run --project ../typeast --no-sync typeast inspect pipeline manuscript/main.md --json
+uv run --project ../typeast --no-sync typeast inspect pipeline manuscript/main.md --final --json
 uv run --project ../typeast --no-sync typeast render manuscript/main.md
 uv run --project ../typeast --no-sync typeast publish manuscript/main.md
 ```
@@ -54,7 +56,9 @@ poetry init -n
 poetry add ../typeast
 poetry run typeast init .
 poetry run typeast parse manuscript/main.md
+poetry run typeast parse manuscript/main.md -o output/main.ast.json --json
 poetry run typeast inspect pipeline manuscript/main.md --json
+poetry run typeast inspect pipeline manuscript/main.md --final --json
 poetry run typeast render manuscript/main.md
 poetry run typeast publish manuscript/main.md
 ```
@@ -65,12 +69,20 @@ poetry run typeast publish manuscript/main.md
 python -m pip install -e ../typeast
 typeast init .
 typeast parse manuscript/main.md
+typeast parse manuscript/main.md -o output/main.ast.json --json
 typeast inspect pipeline manuscript/main.md --json
+typeast inspect pipeline manuscript/main.md --final --json
 typeast render manuscript/main.md
 typeast publish manuscript/main.md
 ```
 
-Verify that `parse` creates no file by default. In the same environment, run `typeast parse manuscript/main.md -o output/main.ast.json --json` with an unused path. Check that stdout reports `output` and that `pandoc -f json -t plain output/main.ast.json` reads the exported document. Verify that `render` creates only `output/intermediate/main.docx`. After `publish`, open `output/main.docx` and check the build report in `output/main.build.json`. For a full application, see [typeast-examples](https://github.com/chrisis58/typeast-examples).
+Check each result before continuing.
+
+1. Plain `parse` creates no output. The second invocation writes standard Pandoc JSON to a new file. Check the `output` path in stdout. With the Pandoc CLI on your path, run `pandoc -f json -t plain output/main.ast.json` to read the chapters back.
+2. The last step in `coverage.executed` should be `post-parse` in the preview and `defer` with `--final`. Check `warnings` and all `diagnostics`. Neither query should produce a DOCX.
+3. `render` writes `output/intermediate/main.docx`. After `publish`, open `output/main.docx` and confirm `status: completed` in `output/main.build.json`. CLI JSON uses `schema_version: 2`. The report uses `schema_version: 1` and includes `typeast_version`.
+
+For a full application, see [typeast-examples](https://github.com/chrisis58/typeast-examples).
 
 ### Test the workspace starters
 
@@ -82,7 +94,7 @@ Use a fresh directory for each starter and language (`--lang en` or `--lang zh-C
 | `typeast init . --starter plugin` | Run `typeast inspect renderer transform::reading-note` and `python -m unittest discover -s tests -v`. |
 | `typeast init . --starter combined` | Run both the manuscript and plugin checks. |
 
-For automated tests, create the inputs each test needs in a temporary directory. Use `init_workspace(".", output_dir=...)` or the CLI when testing the starter itself.
+For automated tests, use temporary directories and synthetic fixtures. From the engine root, run `uv run --no-sync python -m unittest discover -s tests -p test_workspace_template.py -v` to cover all six combinations. In a fresh plugin starter, build with `uv build --wheel` and verify the packaged `presets/reading.yml` from a separate consumer workspace.
 
 ### Test the distribution
 
@@ -103,19 +115,22 @@ To try the installed wheel, repeat the [uv workspace check](#test-a-generated-wo
 
 ## Documentation and built-in help
 
-- **`src/typeast/docs/` is the single source of truth** for built-in extension help (`*.md` / `*.zh-CN.md`) and pipeline diagrams (`pipeline*.svg`). Do not edit the auto-synced copies under `docs/builtins/`, `docs/zh-CN/builtins/`, or `docs/public/images/pipeline*.svg`.
-- Keep English and Simplified Chinese versions in sync when updating `README.md`, `src/typeast/docs/`, or `docs/`.
+- Edit bilingual built-in help and `pipeline*.svg` in `src/typeast/docs/`. Keep each help page’s title and language links. The two `builtins/index.md` pages are authored in the site. All other built-in pages and `docs/public/images/pipeline*.svg` are generated.
+- Update both languages in the root README, contribution guide, site and workspace templates. Keep the instructions in generated `AGENTS.md` files specific to the selected starter.
 - Preview and validate the VitePress site locally (requires Node.js 20+ and pnpm):
 
 ```sh
-pnpm --dir docs install
-pnpm --dir docs dev    # Local preview with hot reload
-pnpm --dir docs build  # Sync src/typeast/docs/ and check for dead links
+pnpm --dir docs install --frozen-lockfile
+pnpm --dir docs run build
+pnpm --dir docs run dev  # Optional live preview
 ```
 
-- After rebuilding the wheel, you can also spot-check packaged offline help:
+The build synchronizes built-in help, generates plain Markdown, `llms.txt` and `llms-full.txt` for both languages, then runs VitePress. Changes to the packaged help require another sync or dev server restart. The Pages workflow uses Node.js 20 and pnpm 10.
+
+After installing the wheel, verify the examples and packaged help.
 
 ```sh
+uv run --no-sync python -m unittest discover -s tests -p test_documentation_examples.py -v
 uv run --no-sync typeast inspect --builtins
 uv run --no-sync typeast inspect renderer transform::running-title --builtins --lang zh-CN
 ```

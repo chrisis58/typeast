@@ -47,7 +47,7 @@ params:
 ---
 ```
 
-Use `params.transform.section.page-break` to set a default for this rule. The local `page-break` attribute overrides it.
+Set a document default with `params.transform.section.page-break` in the entry. A local `page-break` attribute overrides that default. If the same Div also sets `params.transform.section.page-break`, the namespaced value wins.
 
 For an inline excerpt, keep the content class `chapter` and omit `section` and its parameters. For a file used both ways, put `.section` on the wrapping Div at the composition site instead. Mark only one of the two ranges.
 
@@ -72,7 +72,7 @@ from typeast import TransformContext, renderer
 @renderer.transform("Div.chapter")
 def chapter(ctx: TransformContext) -> None:
     ctx.section.mark(exclusive=True, page_break="before")
-    ctx.section.export("header-title", ctx.meta["title"])
+    ctx.section.export("header-title", ctx.meta.get("title", ctx.path.stem))
 ```
 
 A custom Transform can call `ctx.section.mark()` once on `:root` or a document-level Div. The defaults are `exclusive=False` and `page_break="none"`. Custom marks may nest only when both allow nesting. The built-in rule sets `exclusive=True`. Like `ctx.local` and section exports, a mark follows the original object if it moves. Removing or replacing it drops its mark. A copy starts unmarked. Submit marks during Transform, before `defer`.

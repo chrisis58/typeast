@@ -1,6 +1,6 @@
 # 样式定义与页面布局
 
-Typeast 将**全篇共享的 Word 样式**（YAML 中的 `docx` 配置）与**按节生效的区域布局**（用 `page-layout` 控制页眉和页码）清晰分离。改一处样式定义，整篇文档保持统一。
+Typeast 将**全篇共享的 Word 样式**（YAML 中的 `docx` 配置）与**按节生效的区域布局**（`page-layout` 控制页眉与页码）清晰分离。改一处样式，全篇章节同步更新。
 
 ## 页面设置与文档默认值
 
@@ -28,10 +28,10 @@ docx:
     compatibility-mode: 15
 ```
 
-- **无需提前准备 Word 模板**：仅配置 `page-size` 和页边距即可按真实版心自动计算图宽与表宽。
-- **兼容既有 Word 模板**：通过 `docx.reference-doc`（相对入口 Markdown）引入机构 `.docx` 模板，Typeast 会在导出后继续叠加声明的 `docx.styles`、页边距与布局。
+- 配置 `page-size` 和页边距后，Pandoc 可按实际版心宽度计算图宽与表宽（未设 `reference-doc` 时自动准备空白参考文档）。
+- 设置 `docx.reference-doc`（相对于入口目录）可基于已有 `.docx` 模板构建，已声明的 `docx.styles`、页边距与布局仍会继续生效。
 
-完整属性（含三线表样式、脚注图片与图片显示警告）见 [DOCX 配置与样式速查](/zh-CN/reference/docx-options)。
+完整属性见 [DOCX 配置与样式速查](/zh-CN/reference/docx-options)。
 
 ## 配置 Word 样式（`docx.styles`）
 
@@ -62,12 +62,12 @@ docx:
       border-bottom-space-pt: 1
 ```
 
-- **固定字体颜色（`font-color`）**：使用**带引号的 6 位十六进制 RGB**（如 `'000000'`）覆盖参考文档颜色及主题明暗；省略则继承原色。
-- **自定义显示名（`display-name`）**：修改样式在 Word 中的显示名，同时保持 YAML 与插件中键名稳定（如需兼容旧名可加 `retain-name-alias: true`）。
+- 使用带引号的 6 位十六进制 RGB 值（如 `font-color: '000000'`）覆盖主题色，省略则继承原色。
+- 使用 `display-name` 修改自定义样式在 Word 中的显示名，同时保持 YAML 与 Python 键不变（加 `retain-name-alias: true` 保留旧名别名）。
 
 ## 分节页眉与页码（`page-layout`）
 
-使用 [`.section`](/zh-CN/builtins/section) 标记独立的节，在同一个 Div 上加 `.page-layout` 为它设置布局。如果内部各章已有分节标记，外层 Div 只保留 `.page-layout`。在入口文件写 `classes: [page-layout]` 可以覆盖整篇正文。如果 Pandoc 另外生成标题块，参见[布局作用域](/zh-CN/builtins/layout)中的处理方法。
+用 [`.section`](/zh-CN/builtins/section) 标记独立节并搭配 `.page-layout`（若内部各章已有分节标记，外层只保留 `.page-layout`；入口写 `classes: [page-layout]` 可覆盖整篇正文）：
 
 ````markdown
 ::: {.section .page-layout}
@@ -76,7 +76,7 @@ docx:
 header:
   left: 技术报告
   right: {title: true}
-  style: Header EN
+  style: Header
 page-numbering:
   format: decimal
   start: 1
@@ -89,13 +89,23 @@ page-numbering:
 :::
 ````
 
-- **`header`** 支持固定的 `text`、Word STYLEREF 标题级别 `heading`（1–9）或左右对齐的 `left`、`right`。`{title: true}` 优先读取当前节导出的 `header-title`，缺省时使用文档标题。按章切换标题见[页眉标题](/zh-CN/builtins/running-title)。
-- **`page-numbering`** 支持 `format`（`decimal`、`upperRoman`、`lowerRoman`）与可选起始页码 `start`。
-- 切换页眉或重启页码时使用同级的节。嵌套布局写入同一目标会触发 `layout_conflict`。布局只覆盖部分节内容时会触发 `partial_section`。
+- **`header`**：可单设 `style`，或搭配一种内容模式——固定 `text`、Word STYLEREF 标题级别 `heading`（1–9），或左右对齐的 `left` / `right`（需提供纸张宽度与页边距）。`{title: true}` 优先读取当前节导出的 `header-title`，缺省时回退文档标题（见[页眉标题](/zh-CN/builtins/running-title)）。
+- **`page-numbering`**：支持 `format`（`decimal`、`upperRoman`、`lowerRoman`）与可选起始页码 `start`。
+- 切换页眉或重启页码请使用同级分节。嵌套布局写入同一目标报 `layout_conflict`，只覆盖部分节报 `partial_section`。
 
 ## 按章切换页眉样式（`docx.header-style`）
 
-要让某个组合章节单独使用不同的页眉样式，先为该章标记分节，再设置局部样式。
+先在 `docx.styles` 或参考文档中定义段落样式（如 `Header EN`）：
+
+```yaml
+Header EN:
+  type: paragraph
+  font-latin: Times New Roman
+  size-pt: 10
+  alignment: right
+```
+
+再在子章节 frontmatter 中标记分节并指定样式（外层 Div 去掉 `.section`、保留 `.page-layout`）：
 
 ```yaml
 classes: [section]
@@ -103,8 +113,8 @@ docx:
   header-style: Header EN
 ```
 
-优先级由低到高为：文档级 `docx.header-style` < 外层布局 `header.style` < 当前章节 `docx.header-style`。样式本身在 `docx.styles` 或参考文档中定义；单文档可使用 `docx.initial-header-style` 设置首页默认页眉样式。
+优先级：文档级 `docx.header-style` < 外层布局 `header.style` < 当前章节 `docx.header-style`。单文档首页默认页眉可使用 `docx.initial-header-style`。
 
 ## 进阶：自定义分节布局与插件样式集
 
-插件可通过 `StyleSet` 定义样式集。要让每章另起一页，在匹配 `Div.chapter` 的 Transform 中调用 `ctx.section.mark(page_break="before")`。详见[渲染器](/zh-CN/extending/renderer)、[样式集](/zh-CN/extending/lifecycle-and-hooks)和[布局作用域](/zh-CN/builtins/layout)。
+插件可用 `StyleSet` 封装样式集，在 Transform 中调用 `ctx.section.mark(page_break="before")` 控制章节另起一页。详见[渲染器](/zh-CN/extending/renderer)、[样式集](/zh-CN/extending/lifecycle-and-hooks)和[布局作用域](/zh-CN/builtins/layout)。

@@ -1,15 +1,15 @@
 ---
 title: AI Agent 协作指南
-description: 介绍作者如何在 Typeast 中与 AI Coding Agent 高效协作，并为 Agent 提供完整的离线发现、JSON 诊断、构建报告解读与安全编辑操作规范。
+description: 为工作区约定协作方式，选择合适的构建阶段，用离线帮助、JSON 诊断与构建报告核实修改。
 ---
 
 # AI Agent 协作指南
 
-Typeast 从设计之初就面向人与 Agent 协同写作（**Agent Native**）。正文使用 Markdown，排版由声明式 YAML 管理。`parse` 和 `inspect` 都支持 JSON 输出。作者可以在 Git 中核对文本差异，也能通过 [`git-review`](/zh-CN/builtins/git-review) 直接在 Word 里审阅改动。
+正文用 Markdown 编写，共享样式集中放在 YAML 中，便于作者在 Git 里逐项核对。需要在 Word 中查看改动时，可以启用 [`git-review`](/zh-CN/builtins/git-review)。Agent 可通过 `parse` 和 `inspect` 的 JSON 输出检查修改结果。
 
-## 给作者：如何组织协作
+## 组织作者与 Agent 的协作
 
-`typeast init .` 会自动生成分目录的 `AGENTS.md`，让 AI Agent 无需反复叮嘱就能遵守工作区约定：
+`typeast init .` 会生成根目录的 `AGENTS.md`。`manuscript` 和 `plugin` 模板会为各自的目录生成一份补充说明，`combined` 同时生成两份。可以按项目需要修改这些文件。
 
 | 文件 | 建议记录的内容 |
 | --- | --- |
@@ -21,55 +21,54 @@ Agent 可以起草、重排章节、修复语法或布局错误，并按需构�
 
 ---
 
-## 给 AI Agent 的详细操作规范
+## 如何核对一次修改
 
-以下内容专为在 Typeast 工作区中作业的 AI Coding Agent 编写，请按此流程发现配置、执行校验、排查问题并安全交付。
+先核实已安装的版本和工作区约定。下文命令在工作区根目录运行，请将 `manuscript/main.md` 换成实际入口。纯插件项目应在使用该插件的工作区里执行文档命令。
 
-### 1. 修改前先发现工作区现状
+### 1. 修改前检查工作区
 
-不要猜测目录结构、profile 名称或已启用的扩展。按以下顺序收集事实：
+先确认目录结构、profile 名称和已启用的扩展。
 
-1. **读取协作约定**：先读根目录 `AGENTS.md`，写作任务再读 `manuscript/AGENTS.md`，插件任务再读 `src/AGENTS.md`。
-2. **读取配置**：查看根目录 `pyproject.toml` 的 `[tool.typeast]`（`source-root`、`output-dir`、`defaults`、`plugins`）以及共享 YAML（通常为 `manuscript/defaults.yml`）。
-3. **优先调用离线 CLI 查询真实注册表**（相比记忆或在线文档，离线 CLI 与当前安装的 Typeast 版本和本地插件完全一致）：
+1. 先读根目录的 `AGENTS.md`，再读待编辑目录下的补充说明。
+2. 查看 `pyproject.toml` 或 `--config` 指定文件的 `[tool.typeast]`，核对 `source-root`、`output-dir`、`defaults` 和 `plugins`。阅读配置指定的共享默认值和入口 frontmatter。
+3. `typeast inspect --builtins --json` 可在不加载本地插件的情况下查看已安装的内置扩展。在可信工作区中用以下命令一并查询本地插件。即使不加 `--final`，管线检查也会运行解析器和截至 `post-parse` 的 Hook。
 
 ```sh
 typeast inspect --json
 typeast inspect renderer transform::section --json
 typeast inspect hooks git-review --json
 typeast inspect pipeline manuscript/main.md --json
-typeast inspect pipeline manuscript/main.md --profile <name> --json
 ```
 
-按工作区环境选择执行前缀：uv 项目用 `uv run`，Poetry 项目用 `poetry run`，已激活的 Conda/venv 环境直接调用 `typeast`。
+uv 项目在命令前加 `uv run`，Poetry 项目加 `poetry run`。已激活 Conda 或虚拟环境时直接调用 `typeast`。如果入口定义了 profile，检查和发布时请使用相同的 `--profile NAME` 与覆盖参数。
 
-### 2. 命令选择与非交互参数
+### 2. 选择命令并读取输出
 
 所有文档命令（`inspect pipeline`、`parse`、`render`、`publish`）都必须显式传入 Markdown 模板路径（省略会以退出码 `2` 结束）。
 
 | 任务 | 推荐命令 | 说明 |
 | --- | --- | --- |
 | 发现扩展和 CLI 参数 | `typeast inspect --json` | 列出 `inputs`、`parsers`、`renderer`、`styles`、`hooks` |
-| 查询单个扩展详情与参数 | `typeast inspect <kind> <name> --json` | 返回 `detail.documentation`、`detail.cli`、`detail.styles` |
-| 查询队列和规则 | `typeast inspect pipeline <entry.md> --explain "Table" --json` | 查看 `post-parse` 后的 `queues`、`parts`、`rules`、`explain` 和 `requires_word` |
-| 核对最终匹配 | `typeast inspect pipeline <entry.md> --final --explain "Table" --json` | 执行 AST 回调，可能有副作用。比较 `explain_post_parse` 和 `explain` |
-| 快速解析改动 | `typeast parse <entry.md> --json` | 执行到 `post-parse`，检查 AST 结构和来源参数 |
-| 核对组合后的 ID 和引用文字 | `typeast parse <entry.md> -o output/review.json --json` | 选择尚不存在的路径，检查 `ok` 后从 `output` 指定的文件读取 [Pandoc AST](../reference/cli#parse-output) |
-| 快速生成中间 DOCX | `typeast render <entry.md> -o <new.docx> --progress plain` | 执行到 `post-render`；目标路径必须尚不存在 |
-| 草稿发布（跳过 Word/比对） | `typeast publish <entry.md> --profile draft --progress plain` | 适用于工作区已定义 `draft` profile 的情况 |
-| 完整发布 | `typeast publish <entry.md> --progress plain` | 写出 DOCX 与 `.build.json`；需要干净终稿时加 `--skip-hook git-review` |
+| 查询扩展帮助 | `typeast inspect hooks git-review --json` | 读取 `detail.documentation` 和可选的 `detail.cli`。样式集查询 `inspect styles NAME --json` 返回 `detail.styles` 和 `detail.rules`。 |
+| 查询队列和规则 | `typeast inspect pipeline manuscript/main.md --explain "Table" --json` | 查看 `post-parse` 后的 `queues`、`parts`、`rules`、`explain` 和 `requires_word` |
+| 核对最终匹配 | `typeast inspect pipeline manuscript/main.md --final --explain "Table" --json` | 执行 AST 回调，可能有副作用。比较 `explain_post_parse` 和 `explain` |
+| 快速解析改动 | `typeast parse manuscript/main.md --json` | 执行到 `post-parse`，检查 AST 结构和来源参数 |
+| 核对组合后的 ID 和引用文字 | `typeast parse manuscript/main.md -o output/review.json --json` | 选择尚不存在的路径，检查 `ok` 后从 `output` 指定的文件读取 [Pandoc AST](../reference/cli#parse-output) |
+| 快速生成中间 DOCX | `typeast render manuscript/main.md -o output/proof.docx --progress plain` | 执行到 `post-render`。目标路径必须尚不存在 |
+| 按 profile 发布 | `typeast publish manuscript/main.md --profile draft --progress plain` | 仅在已定义 `draft` 时使用。先检查 `queues` 和 `requires_word`，名为 `draft` 的配置也可能启用 Word 或 Git 审阅。 |
+| 完整发布 | `typeast publish manuscript/main.md --progress plain` | 写出 DOCX 与 `.build.json`。需要干净终稿时加 `--skip-hook git-review` |
 | 预览清理范围 | `typeast clean --dry-run` | 执行 `typeast clean` 前务必先预览 |
 
 只修改一章且该章能独立构建时，可以单独[解析](../reference/cli#parse)这一章。改动共享配置、组合关系或跨章引用时，解析全文入口。使用与目标构建相同的 profile 和覆盖参数。用 `inspect pipeline` 查看规则匹配，改动 Transform 或 `defer` 时加上 `--final`。需要 DOCX 时可直接执行 `render` 或 `publish`，两者都包含 PARSE。
 
-**输出流与退出码约定：**
+#### 输出流与退出码
 
-- `init`、`inspect`、`parse` 加 `--json` 后，退出码为 `0`、`1` 或 `2` 时都从 stdout 读取单个 UTF-8 JSON 对象，`schema_version` 为 `2`。插件打印和警告写入 stderr。
+- `init`、`inspect`、`parse` 加 `--json` 后，退出码为 `0`、`1` 或 `2` 时都从 stdout 读取单个 UTF-8 JSON 对象，`schema_version` 为 `2`。插件的打印内容转到 stderr。即使检查成功，也要读取 JSON 的 `warnings` 数组，查看预览冲突。
 - 退出码 `0` 表示成功。退出码 `1` 时根据 `diagnostics` 排查命令失败或查询未命中的原因。退出码 `2` 时先按 `invalid_arguments` 的 `hint` 核对命令用法，避免误改原稿或配置。
 - 按完整的 `identifier` 匹配 Renderer，如 `write::table-header`。[构建报告](../reference/build-report)独立维护格式版本，`schema_version` 为 `1`，另用 `typeast_version` 记录引擎版本。
-- `render` 与 `publish`：进度与警告写入 stderr；重定向 stdout 或使用 `--progress plain` / `--quiet` 时，成功后 stdout 打印一行 `DOCX: <path>`。
+- `render` 和 `publish` 将进度和警告写入 stderr。重定向 stdout 或使用 `--progress plain`、`--quiet` 时，成功后从 stdout 读取 `DOCX: <path>`。
 
-### 3. 诊断失败、警告与解读 `.build.json`
+### 3. 排查失败和警告，核对构建报告
 
 #### 结构化错误（`--json` 与 `DiagnosticError`）
 
@@ -83,54 +82,54 @@ typeast inspect pipeline manuscript/main.md --profile <name> --json
 - 规则失败时，用 [`origin.selector` 和 `origin.index`](../reference/build-report#rule-origin) 定位匹配节点。对于 `defer`，这些字段标明登记回调的节点。要修改的文件看 `path`，插件可能报告来自另一章的数据。
 - 根据 `hint` 选择下一步检查或修改。
 
-需要区分两类常见失败边界：
+#### 配置错误与规则冲突
 
-- **配置与队列错误**（`invalid_workspace`、`invalid_toml`、`invalid_template`、`unknown_profile`、`wrong_hook_stage`、`inactive_hook`、`frozen_entry_config`）：核对 `pyproject.toml`、YAML `include`、入口 frontmatter，并确认扩展未在加载后修改保留的入口控制字段（`build`、`profiles`、`include`）。
+- 遇到 `invalid_workspace`、`invalid_toml`、`invalid_template`、`unknown_profile`、`wrong_hook_stage` 或 `inactive_hook` 时，核对 TOML、YAML 引用、入口 frontmatter 和生效的队列。遇到 `frozen_entry_config` 时，将对 `build`、`profiles` 或 `include` 的修改移到源文件中，或在 LOAD 前传入覆盖参数。
 - 遇到 `rule_conflict` 时，查看 `match.ast_stage`、`match.ancestors` 和 `match.candidates`，按键核对候选规则。遇到 `layout_conflict` 时，核对布局声明的写入目标。运行 `render` 或 `publish` 验证 Write、Layout 和 DOCX 完整性。
 
-#### 非阻断式警告与构建报告核查
+#### 发布状态与警告
 
-Typeast 坚持**作者对内容负责**的设计原则。每次 `publish` 完成后，务必读取配套的 `<output>.build.json`：
+按实际发布路径查找报告。例如 `main-1.docx` 对应 `main-1.build.json`。如果渲染失败，已有报告可能来自上一次构建。
 
 | `.build.json` 字段 | Agent 应核查的内容 |
 | --- | --- |
-| `status` | 应为 `"completed"`。若为 `"failed"`，说明成品写出后某个 `post_publish` 动作失败，请查看 `post_publish` 中的 `error` 与 `diagnostic`。 |
-| `warnings` | 核心 Writer 发出的非阻断诊断（例如 `invalid_image` 表示内嵌图片为空、无法解码或 SVG 有误）。**切勿私自删除图片或伪造替代图**——将 `field`（DOCX 媒体部件）和 `message`（源文件线索）明确汇报给作者核查。 |
-| `word_toc_update` | `"pending"` 表示目录仍需桌面 Word 刷新（`word-update`）；`"not-applicable"` 表示文档不含目录。 |
-| `word_navigation` | 默认 `"not-run"`；由 `@hook.post_publish` 声明的导航检查可记录 `"passed"`、`"failed"` 或 `"not-applicable"`。 |
+| `status` | `running` 表示发布尚未结束，最终应为 `completed`。若为 `failed`，说明成品已写出，但后续动作失败。请查看 `post_publish` 中的 `error` 和 `diagnostic`。 |
+| `warnings` | 遇到 `invalid_image` 时，向作者说明受影响的 DOCX 媒体部件（`field`）和源文件线索（`message`）。保留原图供作者核查。 |
+| `word_toc_update` | `pending` 表示目录或图表目录仍需 Word 刷新。`not-applicable` 表示文档没有 `TOC` 域。要确认 Word 是否运行过，请查看 `word_export`。 |
+| `word_navigation` | 初始值为 `not-run`。通过 `@hook.post_publish` 注册的导航检查可记录 `passed`、`failed` 或 `not-applicable`。 |
 | `hooks` 与 `post_publish` | 确认预期 Hook 已按顺序执行，检查各自 `report` 统计与派生产物 `outputs`。 |
-| `stage_timings_seconds` | 五个连续阶段耗时（`INIT`、`LOAD`、`PARSE`、`RENDER`、`PUBLISH`），其和与 `elapsed_seconds` 一致。 |
+| `stage_timings_seconds` | `INIT`、`LOAD`、`PARSE`、`RENDER` 和 `PUBLISH` 五个阶段的耗时之和应与 `elapsed_seconds` 一致，允许有舍入误差。 |
 
-### 4. 原稿编辑安全红线
+### 4. 编辑原稿时的注意事项
 
-- **尊重作者内容**：严禁编造事实、数据、参考文献或结论；保留工作树中与当前任务无关的未提交修改。
-- **保持纯文本优雅**：常规排版优先使用标准 Markdown 与共享 `docx.styles`，将样式调整集中在 `manuscript/defaults.yml`，避免滥用原始 OpenXML。
-- **遵守 `.compose` 语法**：`[标题](chapters/foo.md){.compose}` 必须独立成段且前后留空行，位于文档顶层或布局 Div 内（禁止放在行内或列表项中）；图片和附件路径相对于声明它的章节文件。
-- **正确区分参数命名空间**：
-  - 共享文档内容（`title`、`author`、`lang`）→ 顶层 frontmatter。
-  - 扩展专用配置 → `params.<类别>.<名称>.<键>`（不要发明顶层控制键）。
-  - 子树继承配置 → `provide.<命名空间>.<键>`。
-  - 构建队列与输出控制 → 仅在入口的 `build` 中生效（子章节组合时忽略自身 `build`）。
-- **视 `output-dir` 为可丢弃目录**：`typeast clean` 会清空 `output-dir` 下的**全部内容**。切勿将不可再生文件放进该目录，清理前务必先跑 `typeast clean --dry-run`。除非用户要求，不提交生成的 `.docx`、`.pdf` 或 `.build.json`。
-- **尊重跨平台边界**：核心 DOCX 渲染无需桌面 Word。如果在 Linux/macOS 或未安装 Word 的环境中检测到 `inspect pipeline --json` 包含 `requires_word` 步骤，应改用无 Word 的 `--profile`（如 `draft`）或传入 `--skip-hook <name>`，并在交接说明中明确列出跳过的步骤。
+- 保留作者陈述的事实、数据、参考文献、引文和结论，标出无法核实的内容。保留工作树中与当前任务无关的修改。
+- 正文优先使用标准 Markdown，共享样式集中写在 `manuscript/defaults.yml` 的 `docx.styles` 中。
+- 将 `[标题](chapters/foo.md){.compose}` 单独写成一段，前后留空行。放在文档顶层或文档级 Div 中，避开列表项。图片和附件的相对路径以声明它们的章节文件为准。
+- 按参数的用途选择存放位置。
+  - `title`、`author`、`lang` 等共享字段写在文件头顶层。
+  - 扩展专用配置写在 `params.<类别>.<名称>.<键>`。
+  - 需要子作用域继承的值写在 `provide.<命名空间>.<键>`。
+  - 构建队列与输出选项写在入口或其默认配置的 `build` 中。组合时会忽略子章节的 `build` 设置。
+- 将不可再生的文件放在 `output-dir` 之外。`typeast clean` 会清空该目录下的**全部内容**。清理前用 `typeast clean --dry-run` 预览。只有用户要求时，才提交生成的 `.docx`、`.pdf` 或 `.build.json` 文件。
+- 若 `requires_word` 为 `true` 且当前环境无法使用桌面 Word，可用 `render` 生成中间 DOCX。需要发布时，选择不依赖 Word 的 profile，或为每个无法运行的步骤分别传入 `--skip-hook NAME`。去掉相应 Hook 的命令行选项，重新检查队列，并向作者说明跳过了哪些步骤。
 
-### 5. 插件与预设开发自查清单
+### 5. 测试插件与预设
 
-修改或新建 `src/` 下的插件时，逐项核对：
+修改 `src/` 下的插件后，分别验证本地加载与安装后的行为。
 
 - 从 `typeast` 导入 `renderer`、`hook` 和 [`toolkit`](../reference/python-api#toolkit)。对照[装饰器参考](../reference/python-api#decorators)，按需选择匹配节点的规则或进入队列的 Hook。
-
-- **加载本地插件**。在 `[[tool.typeast.plugins]]` 中声明插件，包内使用相对导入，例如 `from .renderer import add_label`，通过 `Plugin.install(engine)` 注册回调。
-- **统一元数据接口**：普通字段用 `ctx.meta.get(...)`，扩展专用参数用 `ctx.meta.param(...)`，共享继承值用 `ctx.meta.inject(..., default=...)`。命令行选项通过装饰器 `cli={"--flag": CliOption(...)}` 声明，同时对来自 YAML/Python 的参数执行同样的业务校验。
+- 在 `[[tool.typeast.plugins]]` 中声明插件。包内使用 `from .renderer import add_label` 等相对导入，通过 `Plugin.install(engine)` 注册回调。
+- 普通字段用 `ctx.meta.get(...)` 读取，扩展专用参数用 `ctx.meta.param(...)`，继承值用 `ctx.meta.inject(..., default=...)`。用 `CliOption` 声明有类型的命令行选项。来自 YAML 和 Python 的值也要校验。
 - 在 `post-parse` 与 `pre-render` 中使用 `ctx.select(...)` 查询节点，原地修改 `ctx.ast` 并返回 `None`。通过 `toolkit.resource_path(__file__, ...)` 或 `toolkit.resource_path(ctx.path, ...)` 定位资源，用 `toolkit.image_target(path)` 编码生成的 `Image` 目标。只读 Hook 应原样保留 `ctx.data`。
-- **打包与双语帮助**：在 `[tool.setuptools.package-data]` 中包含 `presets/**/*.yml`、`docs/*.md` 与 `assets/*`；使用 `docs="pkg::docs/topic.md"` 并同目录提供 `topic.zh-CN.md`。
-- **隔离测试与 wheel 验收**：在 `tests/` 中使用 `TemporaryDirectory()` 与虚构语料编写 `unittest`（禁止引用真实作者原稿）。分发前执行 `uv build --wheel`，在独立环境中安装 wheel 并验证 `typeast inspect <kind> <name> --json` 与 `include: <pkg>::presets/...`。
+- 跨阶段数据通过 JSON 兼容的 AST 节点、元数据或作用域参数传递，避免依赖插件实例字段或全局变量。可用 `ParsedDocument.from_json(parse(source).to_json(), config=...)`（`typeast.schema_version: 2`）配合 `render_bytes(...)` 验证跨进程恢复；重复插入块时使用 `copy.deepcopy` 以避免 `ambiguous_node`。
+- 在 `[tool.setuptools.package-data]` 中列出插件使用的资源，例如 `presets/*.yml`、`docs/*.md` 和 `assets/*`。提供双语帮助时，声明 `docs="pkg::docs/topic.md"` 并打包同目录的 `topic.md` 和 `topic.zh-CN.md`。
+- 在 `TemporaryDirectory()` 中用虚构原稿运行 `unittest`。分发前执行 `uv build --wheel`，在独立环境中安装 wheel。用 `typeast inspect renderer transform::reading-note --json` 检查规则（替换为实际标识），再用 `include: <包名>::presets/...` 加载预设。
 
 ### 6. 工作区之外查阅在线文档
 
-当需要帮助用户初始化新工作区、或在无本地 Typeast 环境时查阅文档，可直接获取：
+用 Markdown 索引查找单个主题，或下载完整文档离线阅读。
 
-- **精简 Markdown 索引**：`https://chrisis58.github.io/typeast/zh-CN/llms.txt`（英文：`https://chrisis58.github.io/typeast/llms.txt`）
-- **单文件完整文档**：`https://chrisis58.github.io/typeast/zh-CN/llms-full.txt`（英文：`https://chrisis58.github.io/typeast/llms-full.txt`）
+- Markdown 索引有[简体中文版](https://chrisis58.github.io/typeast/zh-CN/llms.txt)和[英文版](https://chrisis58.github.io/typeast/llms.txt)。
+- 完整文档有[简体中文版](https://chrisis58.github.io/typeast/zh-CN/llms-full.txt)和[英文版](https://chrisis58.github.io/typeast/llms-full.txt)。
 
-`llms.txt` 中的每条链接均直接指向清洗后的纯 Markdown（`.md`）文档。
+`llms.txt` 中的每个主题都直接链接到对应的 Markdown 文件（`.md`）。

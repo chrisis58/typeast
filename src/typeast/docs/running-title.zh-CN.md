@@ -2,7 +2,9 @@
 
 [English](running-title.md) · **简体中文**
 
-`transform::running-title` 是一条在离开 `:root` 时执行的 Transform 规则。它依次查找 `header-title`、`title`、首个一级标题。没有一级标题时使用首个标题，再回退到去掉扩展名的入口文件名。结构化元数据保持原样，默认标题保存在本次构建的 `ctx.state["typeast.title"]`。
+`transform::running-title` 是一条在离开 `:root` 时执行的 Transform 规则。它依次查找 `header-title`、`title`、首个一级标题。没有一级标题时使用首个标题，再回退到去掉扩展名的入口文件名。选出的标题保存在本次构建的 `ctx.state["typeast.title"]` 中。
+
+查找每个字段时，规则先读取 `params.transform.running-title` 下的同名参数，缺省时再读文档字段。它接受非空白字符串和数字，跳过布尔值和结构化数据，并将连续的空格、制表符和换行归并为一个空格。如果文档的 `header-title` 是字符串，规则还会原地整理该字段的空白。
 
 内置规则使用 `when="leave"`，可读取遍历标题时所做的修改。`defer` 登记的修改执行得更晚。自定义规则默认使用 `when="enter"`，在访问子节点前运行。类型检查器可从装饰器的 `Literal` 标注读取这两个选项。
 
@@ -10,6 +12,9 @@
 
 ```markdown
 ---
+docx:
+  page-size: A4
+  margin-cm: 2.5
 classes: [page-layout]
 header-title: 观测记录
 header:
