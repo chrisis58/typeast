@@ -16,12 +16,13 @@ def match_trail(match):
 class DiagnosticError(ValueError):
     def __init__(self, code: str, message: str, *, path: str | Path | None = None, field: str | None = None,
                  hint: str | None = None, stage: str | None = None, extension: str | None = None,
-                 line: int | None = None, column: int | None = None) -> None:
+                 line: int | None = None, column: int | None = None, pandoc_event: str | None = None) -> None:
         self.code = code
         self.message = message
         self.path = str(path) if path is not None else None
         self.line = line
         self.column = column
+        self.pandoc_event = pandoc_event
         self.field = field
         self.hint = hint
         self.stage = stage
@@ -106,6 +107,8 @@ class DiagnosticError(ValueError):
     def as_dict(self) -> dict[str, Any]:
         result: dict[str, Any] = dict(code=self.code, message=self.message, path=self.path,
                                       field=self.field, hint=self.hint)
+        if self.pandoc_event:
+            result['pandoc_event'] = self.pandoc_event
         if self.line is not None:
             result['line'] = self.line
         if self.column is not None:

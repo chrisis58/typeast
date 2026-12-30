@@ -317,7 +317,8 @@ docx: {watermark: sample}
             render_docx(source, engine=engine)
         self.assertEqual(unmatched.exception.field, 'docx.custom-option')
         self.source('docx: {reference-doc: missing.docx}')
-        parse(source)
+        with self.assertWarnsRegex(UserWarning, 'resource_missing.*missing.docx'):
+            parse(source)
         with self.assertRaisesRegex(ValueError, 'file does not exist'):
             render_docx(source)
 

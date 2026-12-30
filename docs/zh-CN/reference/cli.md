@@ -51,6 +51,8 @@ pandoc -f json -t plain output/main.ast.json
 
 文件保留 `post-parse` 补写的引用编号等改动，以及 Pandoc 的 ID、class、属性和文档元数据。资源路径仍相对于入口文件所在目录。按本例转换包含本地图片的文档时，可以给 Pandoc 加上 `--resource-path=manuscript`。
 
+历史导出时，`typeast parse manuscript/main.md --input git:HEAD -o doc.json --json` 的命令结果还包含 `input.provider`、`input.identity` 和 `resource_base`。最后一项是该版本中相对于工作区根目录的资源基准目录。将文件交给 Pandoc 时请使用对应提交的资源，同名工作树文件可能已变化。标准 JSON 中不写入指纹。需要自动核对图片、参考 DOCX 和引文文件时，使用 [Python 解析快照](./python-api#restore-parse)。
+
 导出时省去 `build`、`params`、`provide` 等控制字段和内存中的来源、作用域关联。需要查询局部参数或定位节点所在的源文件时，使用 [`typeast.workspace.parse()` 和 `read_source()`](./python-api#parsed-tree)。
 
 需要[可恢复的解析结果](./python-api#restore-parse)时，在 Python 中调用 `ParsedDocument.to_json()`。其中的 `pandoc` 与 `-o` 导出的文档相同，恢复渲染需要的扩展信息单独保存在 `typeast` 中。

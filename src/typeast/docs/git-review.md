@@ -66,6 +66,10 @@ typeast inspect pipeline layout.md --input git:HEAD~1 --final --json
 
 Read `diagnostics[].input` on failure. For Git, `input.provider` is `git` and `input.identity` is the full commit ID. If Typeast could not open the input, `input.selector` records the requested revision instead. Use the resolved ID to reproduce a failure after HEAD moves. A path such as `chapters/body.md` is relative to the workspace at that revision. These commands inspect that revision as the target and do not run the review hook.
 
+A successful `parse --json` also returns the resolved `input.identity` and `resource_base` for that revision. Standard Pandoc JSON contains resource references only. A full snapshot fingerprints local resources before the Git directory closes and checks them against the original commit on resume.
+
+Structured baseline warnings appear in the published report's `warnings` and progress events with `input.role` set to `baseline`. Read the warning's own `input.identity` and `path` even when the target is another commit. Writer conversion errors include `pandoc_event` when Pandoc supplied an event.
+
 ## Profile selection
 
 The target resolves its profile as in any other build. The `git-review` hook uses that selection to choose the baseline profile. Each revision reads its own front matter, YAML includes and workspace defaults. Both receive the same `--set` or Python `overrides` values.

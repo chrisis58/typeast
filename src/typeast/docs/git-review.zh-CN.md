@@ -66,6 +66,10 @@ typeast inspect pipeline layout.md --input git:HEAD~1 --final --json
 
 失败时查看 `diagnostics[].input`。Git 输入的 `input.provider` 为 `git`，`input.identity` 是完整提交哈希。若未能打开该输入，`input.selector` 会记录请求的版本。HEAD 移动后，可用已解析的完整哈希复现问题。`chapters/body.md` 等路径相对于该版本的工作区根目录。上面两条命令将这个版本作为目标单独检查，不执行审阅 Hook。
 
+`parse --json` 成功时也返回已解析的 `input.identity` 和该版本的 `resource_base`。标准 Pandoc JSON 只含资源引用。完整快照在 Git 临时目录关闭前计算本地资源指纹，恢复后在原提交中核对。
+
+审阅基线的结构化警告会出现在发布报告的 `warnings` 和进度事件中，`input.role` 为 `baseline`。查看警告自身的 `input.identity` 和 `path`，即使目标来自另一个提交也能定位到基线。Writer 转换失败时，`pandoc_event` 会在有对应 Pandoc 事件时提供事件名。
+
 ## 比较时如何选择 profile
 
 目标先按常规构建规则选择 profile。`git-review` 根据目标的实际选择决定基准使用的配置。两边各自读取对应版本的 frontmatter、引入的 YAML 和工作区默认值，并应用相同的 `--set` 或 Python `overrides`。

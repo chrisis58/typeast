@@ -87,7 +87,11 @@ restored = ParsedDocument.from_json(payload, config="pyproject.toml")
 data = render_bytes(restored)
 ```
 
-`pandoc` 与 CLI 导出内容一致。`typeast` 保存来源、作用域和带类型的参数。第 2 版快照（`typeast.schema_version`）将 LOAD 冻结的构建计划保存在 `typeast.plan`。直接调用 `json.dumps(doc)` 会丢失这些信息。
+`pandoc` 与 CLI 导出内容一致。`typeast` 保存来源、作用域和带类型的参数。第 3 版快照（`typeast.schema_version`）将 LOAD 冻结的构建计划保存在 `typeast.plan`。直接调用 `json.dumps(doc)` 会丢失这些信息。
+
+完整快照的 `typeast.resources` 按工作区相对路径记录本地图片、`docx.reference-doc`、`bibliography`、`csl` 和 `citation-abbreviations` 的 SHA-256 与字节数，不复制外部文件。`parse()` 在所选输入关闭前采集。恢复渲染时，`pre-render` 前的检查会对变化、缺失或不可读的文件分别发出 `resource_changed`、`resource_missing` 或 `resource_unreadable` 警告。检查不会阻止渲染。后续 Writer 仍需能读取所用资源。CLI `parse -o` 只写标准 AST。
+
+公式保留 Pandoc `Math` 节点、行内或独立类型及 TeX。需要纯文本保留公式源码时，使用 `pandoc -f json -t plain+tex_math_dollars`。DOCX 转换失败时查看 `pandoc_conversion_failed` 的 `pandoc_event` 和来源文件。
 
 标题和正文可以修改。请在解析时指定 profile、Hook 队列和输出设置。解析后改写 `doc["meta"]["build"]` 会在保存或渲染时触发 `frozen_entry_config`。重复插入一段内容时请用 `copy.deepcopy(block)`。两个位置共享同一个内容节点时，保存和渲染都会报告 `ambiguous_node`。
 

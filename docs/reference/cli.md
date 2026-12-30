@@ -51,6 +51,8 @@ Relative output paths start at the current working directory. Typeast creates mi
 
 The file includes post-parse edits such as numbered reference labels. It preserves Pandoc IDs, classes, attributes and document metadata. Resource paths still use the entry directory as their base. For conversions that read local images, run Pandoc with `--resource-path=manuscript` in this example.
 
+For a historical export, `typeast parse manuscript/main.md --input git:HEAD -o doc.json --json` also returns `input.provider`, `input.identity` and `resource_base` in the command result. The base directory is relative to the workspace root at that revision. Give Pandoc the files from that commit, since paths in the working tree may now hold different images. Standard JSON contains no fingerprints. Use a [Python snapshot](./python-api#restore-parse) to check local images, the reference DOCX and citation files automatically.
+
 Typeast omits control fields such as `build`, `params` and `provide` and the in-memory links to source scopes. To query local parameters or find which file a node came from, use [`typeast.workspace.parse()` and `read_source()`](./python-api#parsed-tree).
 
 For a [reusable parse result](./python-api#restore-parse), call `ParsedDocument.to_json()` in Python. Its `pandoc` field contains the same document as `-o`. Only the separate `typeast` field carries the additional render data.

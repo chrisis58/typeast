@@ -78,8 +78,8 @@ class ExecutionTrace:
         self.rules = []
         self._layout_records = {}
 
-    def warn(self, code, message, *, path, field, hint):
-        detail = dict(code=code, message=message, path=str(path), field=field, hint=hint)
+    def warn(self, code, message, *, path, field, hint, **details):
+        detail = dict(code=code, message=message, path=str(path), field=field, hint=hint, **details)
         self.warnings.append(detail)
         text = f'Warning [{code}] {message}'
         if self.progress is None:

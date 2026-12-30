@@ -122,9 +122,12 @@ def _query(args):
         )
     if args.command == 'parse':
         from .pipeline import _parse_entry
-        path, profile = _parse_entry(args.source, config=args.config, profile=args.profile,
-                                     output=args.output, **_runtime_options(args))
-        result = dict(source=str(path), profile=profile)
+        tree = _parse_entry(args.source, config=args.config, profile=args.profile,
+                            output=args.output, **_runtime_options(args))
+        result = dict(source=str(tree.entry), profile=tree.profile)
+        if tree.provider:
+            result['input'] = {'provider': tree.provider, 'identity': tree.identity}
+            result['resource_base'] = tree.entry.parent.relative_to(tree.config.parent).as_posix()
         if args.output is not None:
             result['output'] = str(args.output.resolve())
         return result

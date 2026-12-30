@@ -4,7 +4,7 @@
 
 1. **构建报告使用格式版本 1**。`typeast publish` 在成品 DOCX 旁写出 `.build.json`。
 2. **CLI 查询使用格式版本 2**。`init --json`、`parse --json` 和全部 `inspect --json` 查询无论成功或失败，都向 stdout 写出一个对象。
-3. **[解析快照](./python-api#restore-parse)使用格式版本 2**。版本号位于 `typeast.schema_version`。恢复渲染时需要同时保留 `pandoc` 和 `typeast`。
+3. **[解析快照](./python-api#restore-parse)使用格式版本 3**。版本号位于 `typeast.schema_version`。恢复渲染时需要同时保留 `pandoc` 和 `typeast`。
 
 [`parse -o`](./cli#parse-output) 写出标准 Pandoc JSON。文件中的 `pandoc-api-version` 描述 Pandoc AST 格式，不含 Typeast 格式版本。
 
@@ -209,6 +209,12 @@ Transform、Write 或 Layout 回调失败时，引擎自动在诊断中补充 `o
 
 若多次匹配都登记了回调，直到队列执行完才发现最终 AST 有误，引擎仅报告 `stage="defer"`，不指定 `extension` 或 `origin`。若只有一次匹配登记了回调，则可以定位到该次匹配。规划阶段的错误使用上文的 `match`。
 
+### DOCX Writer 诊断 {#writer-events}
+
+Pandoc 转换失败时，`DiagnosticError` 提供 `code: pandoc_conversion_failed` 和 `stage: writer`。有结构化事件时，`pandoc_event` 保留 Pandoc 的事件名，例如 `CouldNotConvertTeXMath`、`CouldNotFetchResource` 或 `CiteprocWarning`。能根据最终 AST 确定唯一来源时，`path` 指向对应章节，`field` 标识 `Math`、`Image` 或 `Cite`。同一公式出现在多个文件时回退到入口。若进程在写日志前退出，诊断保留标准错误。Writer 在写出成品前失败时不会生成新的构建报告。
+
+嵌套渲染的结构化警告也会进入外层报告的 `warnings` 和进度事件。`input.identity` 是产生警告的输入版本，`input.role` 由调用方指定。例如，审阅基线的警告标为 `baseline`，即使目标也来自另一个 Git 提交。
+
 ### 定位出错的输入版本 {#input-diagnostics}
 
 使用 `--input` 时，结合诊断里的 `input` 和 `path` 定位文件。所选工作区内的路径相对于该版本的工作区根目录，使用 `/` 分隔。已发布 DOCX 等位于该目录之外的文件保留原路径。直接读取当前工作树时，普通诊断省略 `input`。
@@ -251,6 +257,9 @@ Transform、Write 或 Layout 回调失败时，引擎自动在诊断中补充 `o
 | `output_exists`、`scaffold_error` | `parse -o` 需改用未占用的 JSON 路径。`init` 需检查已有的工作区配置、模板文件和写入权限。 |
 | `invalid_output` | `inspect pipeline -o` 的目标须使用 `.docx` 后缀 |
 | `pandoc_unavailable` | 检查 `pypandoc-binary` 安装和 `PYPANDOC_PANDOC` 设置 |
+| `pandoc_conversion_failed` | 查看 [Writer 事件](#writer-events)、来源和错误信息。|
+| `resource_changed` | 资源内容与快照不同。需要复现原稿时恢复旧文件。|
+| `resource_missing`、`resource_unreadable` | 无法计算资源指纹。检查文件是否存在及其读取权限。|
 | `workspace_not_found`、`invalid_workspace`、`invalid_toml` | `pyproject.toml` 路径、TOML 语法、`[tool.typeast]` 结构与字段类型 |
 | `template_io`、`invalid_template` | 检查文件访问权限、frontmatter、YAML 语法和 `include` 路径。YAML 循环引用会报 `invalid_template`。 |
 | `invalid_source`、`invalid_source_result` | 核对 `typeast.context.source`，避免再次覆盖已加载的来源。`pre-parse` 必须返回 `Template`。 |

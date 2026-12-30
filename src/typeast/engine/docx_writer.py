@@ -5,9 +5,10 @@ import os
 from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
+from urllib.parse import unquote
 from zipfile import ZIP_STORED, BadZipFile, ZipFile
 
-from .pandoc_io import nodes, pandoc
+from .pandoc_io import nodes, pandoc, run_pandoc
 from .pipeline import rebase_resources, relative_target
 from .diagnostics import DiagnosticError
 from .layouts import dispatch_layouts
@@ -671,28 +672,88 @@ def finish_document(doc, config, display_style_ids):
     return output.getvalue()
 
 
-def _pandoc_output(options, directory, data, conversion_warnings):
-    try:
-        return pandoc(options, directory, data)
-    except ValueError as error:
-        # Pandoc can embed the original SVG even if its optional PNG fallback
-        # fails. Keep the normal strict policy for every other Pandoc warning.
-        if conversion_warnings is None or 'conversion from SVG failed' not in str(error):
-            raise
-        with TemporaryDirectory(prefix='typeast-image-') as folder:
-            log = Path(folder) / 'pandoc.json'
-            result = pandoc([*options, f'--log={log}'], directory, data, fail_on_warnings=False)
-            records = json.loads(log.read_text(encoding='utf-8'))
-            for record in records:
-                if record['verbosity'] != 'WARNING':
-                    continue
-                if record['type'] != 'CouldNotConvertImage' or 'conversion from SVG failed' not in record['message']:
-                    raise
-                conversion_warnings.append(record['path'])
-            return result
+def _writer_error(message, *, path=None, field=None, event=None):
+    return DiagnosticError('pandoc_conversion_failed', message, stage='writer', path=path,
+                           field=field, pandoc_event=event,
+                           hint='Check the indicated content and resources in the selected input.')
 
 
-def pandoc_docx(tree, directory, *, reference_doc=None, conversion_warnings=None):
+def _writer_locations(scopes):
+    """Index only on a failed conversion. Repeated content can have multiple sources."""
+    locations = {}
+    if scopes is not None:
+        for frame in scopes.frames.values():
+            if frame.kind == 'Math':
+                keys = [frame.contents[1]]
+            elif frame.kind == 'Image':
+                target = frame.contents[2][0]
+                keys = [target, unquote(target)]
+            elif frame.kind == 'Cite':
+                keys = [c.get('citationId') for c in frame.contents[0]]
+            else:
+                continue
+            for key in keys:
+                locations.setdefault((frame.kind, key), set()).add(frame.path)
+    return locations
+
+
+def _writer_diagnostic(record, locations):
+    event = record['type']
+    message = record.get('message', '')
+    field = key = None
+    if event == 'CouldNotConvertTeXMath':
+        field, key = 'Math', record.get('contents')
+    elif event in ('CouldNotFetchResource', 'CouldNotConvertImage'):
+        field, key = 'Image', record.get('path')
+    elif event == 'CiteprocWarning':
+        field = 'Cite'
+        # Pandoc currently includes the unresolved key only in the message.
+        if match := re.fullmatch(r'citation (.+) not found', message):
+            key = match[1]
+    paths = locations.get((field, key), set())
+    path = next(iter(paths)) if len(paths) == 1 else None
+    detail = ': '.join(str(s) for s in (event, key, message) if s)
+    return _writer_error(detail, path=path, field=field, event=event)
+
+
+def _pandoc_output(options, directory, data, conversion_warnings, scopes):
+    # Evaluate the machine-readable log just once. Only a failed optional PNG
+    # fallback for an embedded SVG may pass through to picture validation.
+    with TemporaryDirectory(prefix='typeast-writer-') as folder:
+        log = Path(folder) / 'pandoc.json'
+        result = run_pandoc([*options, f'--log={log}'], directory, data, fail_on_warnings=False, check=False)
+        if result.returncode:
+            message = result.stderr.decode('utf-8', errors='replace').strip()
+            raise _writer_error(message or f'Pandoc exited with status {result.returncode}')
+        try:
+            records = json.loads(log.read_bytes())
+        except (OSError, ValueError) as error:
+            raise _writer_error('Cannot read the Pandoc conversion log.') from error
+        if not isinstance(records, list) or any(
+            not isinstance(item, dict) or not {'type', 'verbosity'} <= item.keys() for item in records
+        ):
+            raise _writer_error('Invalid Pandoc conversion log.')
+    failures = []
+    fallbacks = []
+    for record in records:
+        if record['verbosity'] != 'WARNING':
+            continue
+        if (conversion_warnings is not None and record['type'] == 'CouldNotConvertImage'
+                and 'conversion from SVG failed' in record.get('message', '')):
+            fallbacks.append(record['path'])
+        else:
+            failures.append(record)
+    if failures:
+        locations = _writer_locations(scopes)
+        first, *others = [_writer_diagnostic(item, locations) for item in failures]
+        first.related = tuple(others)
+        raise first
+    if conversion_warnings is not None:
+        conversion_warnings.extend(fallbacks)
+    return result.stdout
+
+
+def pandoc_docx(tree, directory, *, reference_doc=None, conversion_warnings=None, scopes=None):
     options = ["-f", "json", "-t", "docx", "--citeproc", "-o", "-"]
     if reference_doc is not None:
         # A relative path also avoids treating a '#' in a shared parent folder
@@ -704,11 +765,12 @@ def pandoc_docx(tree, directory, *, reference_doc=None, conversion_warnings=None
         options.append(f"--reference-doc={reference_path}")
     data = json.dumps(tree).encode()
     try:
-        return _pandoc_output(options, directory, data, conversion_warnings)
-    except ValueError as exc:
+        return _pandoc_output(options, directory, data, conversion_warnings, scopes)
+    except DiagnosticError as exc:
         # Some Pandoc distributions ship zh-Hans/Hant but only try the
         # geographical tag and zh.yaml for regional Chinese documents.
-        if "translations/zh.yaml not found" not in str(exc):
+        if not any(item.pandoc_event == 'CouldNotLoadTranslations' and 'translations/zh.yaml not found' in item.message
+                   for item in (exc, *exc.related)):
             raise
         tag = plain(tree["meta"].get("lang")).lower().split("-")
         if tag[0] != "zh":
@@ -720,7 +782,7 @@ def pandoc_docx(tree, directory, *, reference_doc=None, conversion_warnings=None
         translations.mkdir()
         alias = pandoc([f"--print-default-data-file=translations/{script}.yaml"], directory)
         (translations / "zh.yaml").write_bytes(alias)
-        return _pandoc_output([*options, f"--data-dir={folder}"], directory, data, conversion_warnings)
+        return _pandoc_output([*options, f"--data-dir={folder}"], directory, data, conversion_warnings, scopes)
 
 
 def rebase_docx_links(data, directory, base):
@@ -808,7 +870,13 @@ def _render_docx_from_ast(parsed, *, engine, output_dir, link_base=None):
     conversion_warnings = []
 
     def generate(reference):
-        return pandoc_docx(tree, source.parent, reference_doc=reference, conversion_warnings=conversion_warnings)
+        try:
+            return pandoc_docx(tree, source.parent, reference_doc=reference,
+                               conversion_warnings=conversion_warnings, scopes=engine.scopes)
+        except DiagnosticError as error:
+            for item in (error, *error.related):
+                item.at(source)
+            raise
 
     engine.notify("Pandoc: generate DOCX and embed resources")
     if reference_doc is None and 'page-size' in config:

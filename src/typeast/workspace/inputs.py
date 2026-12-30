@@ -54,7 +54,7 @@ def _relative_text(root, text):
 
 def input_diagnostic(selected, detail, *, request=None):
     """Map only paths in this content tree. Nested renders own their diagnostics."""
-    if not (selected.provider or request):
+    if 'identity' in (detail.get('input') or {}) or not (selected.provider or request):
         return detail
     root = selected.root
     result = dict(detail)
@@ -76,6 +76,8 @@ def describe_input_error(error, selected, *, request=None):
     request = error.input or request
     if not (selected.provider or request):
         return
+    for item in error.related:
+        describe_input_error(item, selected, request=request)
     error.at(selected.source)
     if error.cycle:
         paths = [_relative_path(selected.root, path) for path in error.cycle]
@@ -86,6 +88,34 @@ def describe_input_error(error, selected, *, request=None):
     error.input = detail['input']
     error.path, error.message, error.hint = detail['path'], detail['message'], detail['hint']
     error.args = (error.message,)
+
+
+class NestedProgress:
+    """Forward a child warning without starting a second lifecycle on the parent display."""
+
+    def __init__(self, trace, role):
+        self.trace, self.role = trace, role
+
+    def __call__(self, message):
+        self.trace.notify(f'[{self.role}] {message}' if self.role else message)
+
+    def on_progress_event(self, event):
+        if event.kind != 'warning':
+            return
+        if event.diagnostic:
+            detail = dict(event.diagnostic)
+            if self.role and detail.get('input'):
+                detail['input'] = dict(detail['input'], role=self.role)
+            self.trace.warnings.append(detail)
+            event = replace(event, diagnostic=detail)
+        if self.role:
+            event = replace(event, name=f'[{self.role}] {event.name}')
+        if self.trace.progress is None:
+            warnings.warn(event.name, stacklevel=3)
+            return
+        observe = getattr(self.trace.progress, 'on_progress_event', None)
+        if callable(observe):
+            observe(event)
 
 
 class InputProgress:

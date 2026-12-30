@@ -1,6 +1,7 @@
 """A workspace PARSE result and its data-only JSON representation."""
 from copy import deepcopy
 import json
+import re
 from math import isfinite
 from pathlib import Path, PureWindowsPath
 from typing import Any, NoReturn
@@ -119,6 +120,20 @@ def _restore_scopes(tree, scopes, root):
         owner[key] = restored
 
 
+def _restore_resources(data):
+    field = 'typeast.resources'
+    for name, record in _mapping(data, field).items():
+        _relative(name, field)
+        if Path(name).as_posix() != name or name == '.':
+            _invalid(field, 'Expected a normalized relative resource path')
+        _mapping(record, field, ['sha256', 'bytes'])
+        if not re.fullmatch('[a-f0-9]{64}', _text(record['sha256'], field + '.sha256')):
+            _invalid(field + '.sha256', 'Expected a lowercase SHA-256 digest')
+        if type(record['bytes']) is not int or record['bytes'] < 0:
+            _invalid(field + '.bytes', 'Expected a nonnegative file size')
+    return data
+
+
 def _restore_plan(data, path):
     field = 'typeast.plan'
     data = _mapping(data, field, ['profile', 'build', 'rule_overrides'])
@@ -153,7 +168,8 @@ class ParsedDocument(ParsedTree):
     identity: str | None = None
     selector: str | None = None
 
-    def _capture(self, selected, scopes):
+    def _capture(self, selected, scopes, resources):
+        self._resources = resources
         self.entry, self.config = selected.original.source, selected.original.config
         self.provider, self.identity, self.selector = selected.provider, selected.identity, selected.selector
         if selected.provider:
@@ -212,6 +228,7 @@ class ParsedDocument(ParsedTree):
                 'build': {'pre-render': list(self.plan.pre_render), **self.plan.settings()},
                 'rule_overrides': [list(pair) for pair in sorted(self.plan.rule_overrides)],
             },
+            'resources': self._resources,
             'parameters': params, 'meta_order': list(self['meta']), 'native_meta': retained,
             'scopes': [_scope(node, root, i) for i, node in enumerate(divs)],
             'extra': {key: value for key, value in self.items() if key not in pandoc},
@@ -249,7 +266,7 @@ class ParsedDocument(ParsedTree):
         if type(version) is not int or version != PARSED_DOCUMENT_SCHEMA_VERSION:
             _invalid('typeast.schema_version', 'Unsupported parsed document schema')
         _mapping(state, 'typeast', ['schema_version', 'typeast_version', 'entry', 'path', 'source', 'plan',
-                                    'parser', 'input', 'parameters', 'meta_order', 'native_meta', 'scopes', 'extra'])
+                                    'parser', 'input', 'resources', 'parameters', 'meta_order', 'native_meta', 'scopes', 'extra'])
         _text(state['typeast_version'], 'typeast.typeast_version')
         ast = _mapping(result['pandoc'], 'pandoc', ['pandoc-api-version', 'meta', 'blocks'])
         validate_document(ast, native=True)
@@ -284,6 +301,7 @@ class ParsedDocument(ParsedTree):
             _invalid('typeast.parameters', 'Typed values conflict with Pandoc metadata')
         doc.entry = _path(root, state['entry'], 'typeast.entry')
         doc.config = config
+        doc._resources = _restore_resources(state['resources'])
         if state['input'] is not None:
             origin = _mapping(state['input'], 'typeast.input', ['provider', 'identity', 'selector'])
             doc.provider = _text(origin['provider'], 'typeast.input.provider')

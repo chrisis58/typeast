@@ -109,6 +109,9 @@ class InspectionTests(unittest.TestCase):
                                                      'from typeast.workspace import ParsedDocument, parse, render_bytes',
                                                      'doc.to_json()', '["pandoc"]', 'ParsedDocument.from_json(',
                                                      'render_bytes(restored)', 'typeast.plan', 'frozen_entry_config',
+                                                     'typeast.resources', 'resource_changed', 'resource_missing',
+                                                     'bibliography', 'citation-abbreviations', 'plain+tex_math_dollars',
+                                                     'resource_unreadable', 'pandoc_conversion_failed', 'pandoc_event',
                                                      'copy.deepcopy(block)', 'ambiguous_node',
                                                      'coverage.executed', 'coverage.planned', 'rule_conflict',
                                                      'layout_conflict', '`warnings`', '`diagnostics`', '`--final`',
@@ -120,7 +123,8 @@ class InspectionTests(unittest.TestCase):
                 ('renderer', 'page-layout', ('@renderer.layout(', 'layout_conflict', 'coverage.planned',
                                              '`warnings`', '`diagnostics`')),
                 ('hooks', 'blank-compact', ('@hook.post_parse(',)),
-                ('hooks', 'git-review', ('from typeast.builtins import compare_docx',)),
+                ('hooks', 'git-review', ('from typeast.builtins import compare_docx', 'input.role',
+                                         'input.identity', '`warnings`', 'pandoc_event')),
                 ('hooks', 'word-update', ('from typeast.workspace import AppliedWordLayout',)),
             ):
                 with self.subTest(lang=lang, name=name):

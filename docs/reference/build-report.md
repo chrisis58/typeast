@@ -4,7 +4,7 @@ Check the producer and the version field before reading JSON. Each format evolve
 
 1. **Build reports (schema 1)** are written beside the DOCX as `.build.json` by `typeast publish`.
 2. **CLI queries (schema 2)** write one object to stdout on success or failure. This applies to `init --json`, `parse --json` and all `inspect --json` queries.
-3. **[Parsed documents](./python-api#restore-parse) (schema 2)** store their version in `typeast.schema_version`. Keep `pandoc` and `typeast` together to resume rendering.
+3. **[Parsed documents](./python-api#restore-parse) (schema 3)** store their version in `typeast.schema_version`. Keep `pandoc` and `typeast` together to resume rendering.
 
 The file from [`parse -o`](./cli#parse-output) is standard Pandoc JSON. Its `pandoc-api-version` describes the Pandoc AST. It carries no Typeast schema version.
 
@@ -209,6 +209,12 @@ When a Transform, Write or Layout callback fails, the engine adds `origin` to th
 
 If final validation fails after several matches scheduled work, the engine reports `stage="defer"` without choosing an `extension` or an `origin`. A single registering match can be identified. Planning failures use `match` as described above.
 
+### DOCX Writer diagnostics {#writer-events}
+
+On conversion failure the Writer raises `DiagnosticError` with `code: pandoc_conversion_failed` and `stage: writer`. When available, `pandoc_event` records the Pandoc event name, such as `CouldNotConvertTeXMath`, `CouldNotFetchResource` or `CiteprocWarning`. The final AST can identify the source chapter by formula, image or citation. Check `path` and `field` (`Math`, `Image` or `Cite`). Ambiguous matches across files fall back to the entry. A process failure before logging retains stderr. A Writer failure before publication produces no new build report.
+
+Structured warnings from a nested render appear in the parent report's `warnings` and progress events. `input.identity` identifies the input that issued the warning. The calling hook supplies `input.role`. A review baseline keeps `baseline` and its own commit even if the target is another Git revision.
+
 ### Locate a failure in a selected input {#input-diagnostics}
 
 When you use `--input`, look at the diagnostic's `input` alongside `path`. A path inside the selected workspace uses `/` and starts at that workspace's root. Paths to files outside it, such as the published DOCX, retain their original location. Diagnostics for ordinary working files omit `input`.
@@ -251,6 +257,9 @@ The planner can report `rule_conflict` and `layout_conflict` as warnings on the 
 | `output_exists`, `scaffold_error` | For `parse -o`, choose a new JSON path. For `init`, check the existing project table, starter files and permissions. |
 | `invalid_output` | Use a `.docx` path for `inspect pipeline -o` |
 | `pandoc_unavailable` | Check `pypandoc-binary` and `PYPANDOC_PANDOC` |
+| `pandoc_conversion_failed` | Check the [Writer event](#writer-events), source and message. |
+| `resource_changed` | File contents changed since PARSE. Restore the original file for reproducibility. |
+| `resource_missing`, `resource_unreadable` | Fingerprinting failed. Check the file and read permissions. |
 | `workspace_not_found`, `invalid_workspace`, `invalid_toml` | `pyproject.toml` path, TOML syntax, `[tool.typeast]` structure, and field types |
 | `template_io`, `invalid_template` | Check file access, front matter, YAML syntax and `include` paths. Circular YAML includes give `invalid_template`. |
 | `invalid_source`, `invalid_source_result` | Check `typeast.context.source`, avoid overriding an already loaded source and return a `Template` from `pre-parse`. |

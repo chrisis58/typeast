@@ -87,7 +87,11 @@ restored = ParsedDocument.from_json(payload, config="pyproject.toml")
 data = render_bytes(restored)
 ```
 
-`pandoc` matches the CLI export. `typeast` preserves sources, scopes and typed options. Snapshot schema 2 (`typeast.schema_version`) stores the plan frozen at LOAD in `typeast.plan`. Plain `json.dumps(doc)` drops this information.
+`pandoc` matches the CLI export. `typeast` preserves sources, scopes and typed options. Snapshot schema 3 (`typeast.schema_version`) stores the plan frozen at LOAD in `typeast.plan`. Plain `json.dumps(doc)` drops this information.
+
+The full snapshot records a SHA-256 digest and byte count in `typeast.resources` for local images, `docx.reference-doc`, `bibliography`, `csl` and `citation-abbreviations`, keyed by workspace-relative path. `parse()` captures them before the input closes without copying external files. On resume, the check before `pre-render` warns with `resource_changed`, `resource_missing` or `resource_unreadable`. Rendering continues, though the Writer may still require the file. CLI `parse -o` writes only the standard AST.
+
+Formulas retain their Pandoc `Math` nodes, inline or display type and TeX. Use `pandoc -f json -t plain+tex_math_dollars` to keep TeX in text output. For DOCX failures, check `pandoc_event` and the source path on `pandoc_conversion_failed`.
 
 Edit the title or body freely. Set the profile, hook queues and output settings when parsing. Editing `doc["meta"]["build"]` afterwards triggers `frozen_entry_config` when saving or rendering. Use `copy.deepcopy(block)` to repeat a block. Sharing a content node between positions triggers `ambiguous_node` on both paths.
 

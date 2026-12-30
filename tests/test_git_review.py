@@ -7,6 +7,7 @@ import sys
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
+import warnings
 from zipfile import ZipFile
 
 from docx import Document
@@ -412,6 +413,74 @@ class GitReviewTests(unittest.TestCase):
         for value in (report, events, progress.call_args_list):
             self.assertNotIn('typeast-git-', str(value))
 
+    def test_history_export_reports_the_resource_base_without_changing_pandoc(self):
+        from contextlib import redirect_stdout
+        from hashlib import sha256
+        from io import StringIO
+        from typeast.workspace import parse
+        from typeast.workspace.cli import main
+
+        self.write('manuscripts/body.md', '![test](image.png)')
+        image = self.write('manuscripts/image.png', 'old')
+        old = self.commit()
+        image.write_bytes(b'new')
+        path = self.root / 'doc.json'
+        with redirect_stdout(StringIO()) as out:
+            main(['parse', str(self.source), '--input', 'git:HEAD', '-o', str(path), '--json'])
+        info = json.loads(out.getvalue())
+        self.assertEqual(info['input'], {'provider': 'git', 'identity': old})
+        self.assertEqual(info['resource_base'], 'manuscripts')
+        snapshot = json.loads(parse(self.source, input='git:HEAD').to_json())
+        self.assertEqual(snapshot['pandoc'], json.loads(path.read_bytes()))
+        self.assertEqual(snapshot['typeast']['resources'], {
+            'manuscripts/image.png': {'sha256': sha256(b'old').hexdigest(), 'bytes': 3}})
+        self.assertNotIn('typeast-git-', out.getvalue())
+
+    def test_baseline_warning_survives_a_second_historical_input_without_relabelling(self):
+        from unittest.mock import Mock
+
+        self.write('manuscripts/body.md', 'Old ![test](bad.png).')
+        self.write('manuscripts/bad.png', 'plain text')
+        old = self.commit()
+        self.write('manuscripts/body.md', 'New content.')
+        current = self.commit()
+        for selected in (None, 'git:HEAD'):
+            progress = Mock()
+            output = publish(self.source, input=selected, progress=progress, overrides=review_params(base=old))
+            report = json.loads(output.with_suffix('.build.json').read_bytes())
+            if selected:
+                self.assertEqual(report['input']['identity'], current)
+            warning, = report['warnings']
+            self.assertEqual(warning['input'], {'provider': 'git', 'identity': old, 'role': 'baseline'})
+            self.assertEqual(warning['code'], 'invalid_image')
+            self.assertEqual(warning['path'], 'manuscripts/layout.md')
+            events = [item.args[0] for item in progress.on_progress_event.call_args_list]
+            notice, = [event for event in events if event.kind == 'warning']
+            self.assertEqual(notice.diagnostic, warning)
+            messages = [call.args[0] for call in progress.call_args_list if 'invalid_image' in call.args[0]]
+            self.assertEqual(messages, [notice.name])
+            self.assertEqual(notice.path.as_posix(), warning['path'])
+            self.assertEqual([e.name for e in events if e.kind == 'stage'],
+                             ['INIT', 'LOAD', 'PARSE', 'RENDER', 'PUBLISH'])
+            self.assertNotIn('typeast-git-', str((report, events)))
+            with self.assertWarnsRegex(UserWarning, 'baseline.*invalid_image') as caught:
+                publish(self.source, input=selected, overrides=review_params(base=old))
+            self.assertEqual(len(caught.warnings), 1)
+
+    def test_baseline_writer_diagnostics_keep_their_own_source_and_revision(self):
+        self.write('manuscripts/body.md', r'$\badBaseline{x}$ and $\moreBadMath{y}$')
+        old = self.commit()
+        self.write('manuscripts/body.md', 'New content.')
+        self.commit()
+        with self.assertRaises(DiagnosticError) as caught:
+            publish(self.source, input='git:HEAD', overrides=review_params(base=old))
+        self.assertEqual(len(caught.exception.related), 1)
+        for error in (caught.exception, *caught.exception.related):
+            self.assertEqual(error.input, {'provider': 'git', 'identity': old, 'role': 'baseline'})
+            self.assertEqual(error.path, 'manuscripts/body.md')
+            self.assertEqual((error.stage, error.pandoc_event), ('writer', 'CouldNotConvertTeXMath'))
+            self.assertNotIn('typeast-git-', str(error))
+
     def test_git_input_without_review_is_available_to_all_document_commands(self):
         from typeast.workspace import parse, inspect_pipeline, render, render_bytes
 
@@ -551,7 +620,9 @@ class GitReviewTests(unittest.TestCase):
         self.assertNotEqual(self.commit(), first)
         restored = ParsedDocument.from_json(saved, config=self.root / 'pyproject.toml')
         for tree in (doc, restored):
-            with patch('typeast.ParameterLoader.load', side_effect=AssertionError('unexpected LOAD')):
+            with (patch('typeast.ParameterLoader.load', side_effect=AssertionError('unexpected LOAD')),
+                  warnings.catch_warnings()):
+                warnings.simplefilter('error', UserWarning)
                 actual = render_bytes(tree)
             with ZipFile(BytesIO(expected)) as a, ZipFile(BytesIO(actual)) as b:
                 self.assertEqual(a.read('word/document.xml'), b.read('word/document.xml'))

@@ -25,9 +25,12 @@ from typeast.engine.execution import emit_progress
 from typeast.engine.options import OptionValues
 from typeast.engine.pandoc_io import pandoc_executable
 
+from ._resources import resource_fingerprints
 from ._versions import BUILD_REPORT_SCHEMA_VERSION, typeast_version
 from .document import ParsedDocument
-from .inputs import InputProgress, describe_input_error, input_diagnostic, input_origin, open_input
+from .inputs import (
+    InputProgress, NestedProgress, describe_input_error, input_diagnostic, input_origin, open_input,
+)
 from .locking import publish_lock, writing_outputs
 from .config import (
     PROJECT_FILE, WorkspaceConfig, build_options, default_output_path, load_callable,
@@ -522,16 +525,16 @@ def parse(source: str | Path, *, config=None, progress=None, profile=None, overr
     """Return the live AST after post-parse and parameter validation, before pre-render.
 
     Use the result directly with read_source, render or render_bytes. Its to_json()
-    method preserves lexical scopes and typed values alongside the CLI's Pandoc JSON.
+    method preserves lexical scopes, typed values and local resource fingerprints
+    alongside the CLI's Pandoc JSON.
     """
-    return _build(source, until=_Phase.PARSE, config=config, progress=progress, profile=profile,
+    return _build(source, until=_Phase.PARSE, config=config, progress=progress, profile=profile, capture_resources=True,
                   overrides=overrides, input=input, skip_hooks=skip_hooks)
 
 
 def _parse_entry(source, **options):
     """Report the effective input of the same parse that optionally wrote the file."""
-    tree = _build(source, until=_Phase.PARSE, **options)
-    return tree.entry, tree.profile
+    return _build(source, until=_Phase.PARSE, **options)
 
 
 def render(source: str | Path | ParsedDocument, *, output=None, config=None, profile=None, overrides=None,
@@ -655,7 +658,7 @@ class _BuildStages:
 
 
 def _build(source, *, until: _Phase, output=None, config=None, progress=None, profile=None, overrides=None,
-           input=None, skip_hooks=(), keep_intermediate=False, in_memory=False, _providers=None):
+           input=None, skip_hooks=(), keep_intermediate=False, in_memory=False, capture_resources=False, _providers=None):
     if until not in (_Phase.PARSE, _Phase.RENDER, _Phase.PUBLISH):
         raise ValueError('A build must end at PARSE, RENDER or PUBLISH')
     document = source if isinstance(source, ParsedDocument) else None
@@ -680,7 +683,8 @@ def _build(source, *, until: _Phase, output=None, config=None, progress=None, pr
                                       path=selected.source, field='input', hint='Parse the selected input again.')
             result = _build_document(selected, project, stages=stages, output=output, profile=profile, document=document,
                                      overrides=overrides, skip_hooks=skip_hooks, until=until,
-                                     keep_intermediate=keep_intermediate, in_memory=in_memory, nested=_providers is not None)
+                                     keep_intermediate=keep_intermediate, in_memory=in_memory,
+                                     capture_resources=capture_resources, nested=_providers is not None)
         status = 'completed'
         return result
     finally:
@@ -688,7 +692,7 @@ def _build(source, *, until: _Phase, output=None, config=None, progress=None, pr
 
 
 def _build_document(selected, project, *, stages, output, profile, overrides, skip_hooks, document,
-                    until, keep_intermediate, in_memory, nested):
+                    until, keep_intermediate, in_memory, capture_resources, nested):
     progress = stages.progress
     if selected.provider:
         progress = InputProgress(selected, progress)
@@ -733,7 +737,9 @@ def _build_document(selected, project, *, stages, output, profile, overrides, sk
             if destination is not None:
                 _write_ast(destination, tree)
                 emit_progress(progress, 'output', 'AST', path=destination)
-            tree._capture(selected, scopes)
+            # Fingerprint the selected input before releasing a temporary provider.
+            resources = resource_fingerprints(tree, root, engine.trace) if capture_resources else {}
+            tree._capture(selected, scopes, resources)
             return tree
     else:
         tree, scopes = document._working_copy(selected), None
@@ -742,6 +748,8 @@ def _build_document(selected, project, *, stages, output, profile, overrides, sk
             emit_progress(progress, 'profile', tree.profile)
 
     stages.enter(_Phase.RENDER)
+    if document is not None and document._resources:
+        resource_fingerprints(tree, root, engine.trace, expected=document._resources)
     from typeast.engine.docx_writer import _render_docx_from_ast, rebase_docx_links
 
     relative = source_path.relative_to(source_root)
@@ -784,10 +792,12 @@ def _build_document(selected, project, *, stages, output, profile, overrides, sk
         try:
             return _build(selected.original.source, config=selected.original.config, input=input,
                           profile=profile, overrides=overrides, skip_hooks=engine.skip_hooks,
-                          until=_Phase.RENDER, in_memory=True, progress=notify, _providers=engine.input_providers)
+                          until=_Phase.RENDER, in_memory=True, progress=NestedProgress(engine.trace, role),
+                          _providers=engine.input_providers)
         except DiagnosticError as error:
-            if role and error.input:
-                error.input.setdefault('role', role)
+            for item in (error, *error.related):
+                if role and item.input:
+                    item.input.setdefault('role', role)
             raise
 
     engine.render_bytes = render_input

@@ -166,7 +166,7 @@ data = render_bytes(restored)
 | JSON 字段 | 保存的内容 |
 | --- | --- |
 | `pandoc` | 完整的标准 Pandoc 文档。与同一次解析[导出的 Pandoc JSON](./cli#parse-output) 一致。ID、class、属性、行内格式和正文块都保留在这里。 |
-| `typeast` | 来源路径、选定的输入版本、作用域声明、带类型的参数和构建计划。快照格式版本 `typeast.schema_version` 为 `2`。 |
+| `typeast` | 来源路径、选定的输入版本、作用域声明、带类型的参数、构建计划和资源指纹。快照格式版本 `typeast.schema_version` 为 `3`。 |
 
 交给 Pandoc 时只取 `pandoc`。用 Typeast 恢复时请保留两部分。每个 Div 按文档顺序对应一个作用域位置，没有声明参数的普通 Div 对应空值。重复插入同一文件也会分别记录。单独调整导出后节点的顺序可能破坏对应关系。直接执行 `json.dumps(doc)` 会丢失作用域信息。
 
@@ -175,6 +175,14 @@ data = render_bytes(restored)
 保存或渲染前，可以修改 `doc["meta"]["title"]` 等普通字段和 `doc["blocks"]` 中的正文。重复插入一段内容时，请用 `copy.deepcopy(block)` 创建副本。浅复制仍可能共享行内节点。两个位置复用同一个内容节点时，`to_json()` 和渲染都会在第二次出现的来源处报告 `ambiguous_node`。独立节点的文字可以相同。
 
 LOAD 冻结已选 profile、待执行的 Hook 队列、输出设置和显式覆盖的 Renderer 参数命名空间标识。快照把这些信息统一保存在 `typeast.plan`。如果 `doc["meta"]` 中有 `build`，它是剩余设置的独立副本。增删或改写其中的设置，包括原地修改队列，都会在保存或渲染时触发 `frozen_entry_config`。要更改计划，请重新解析源文件。仅本次更换输出路径时，可调用 `render(doc, output="proof.docx")`。
+
+**核对本地资源**
+
+`typeast.workspace.parse()` 在 `post-parse` 结束后、关闭输入目录前，为 Writer 会读取的本地文件计算指纹。范围包括正文和富文本元数据里的 `Image`、`docx.reference-doc`，以及 citeproc 使用的 `bibliography`、`csl` 和 `citation-abbreviations`。Typeast 不扫描任意插件字段，也不跟踪普通超链接。
+
+`doc.to_json()` 将指纹写入 `typeast.resources`。键是相对于所选工作区根目录的文件路径，每项含小写十六进制 `sha256` 和文件长度 `bytes`。同一路径只读一次。远程 URL、已内嵌的 data URI 和无法表示为相对路径的跨盘文件不参与计算。快照不会复制外部文件。CLI 的 `parse` 和直接从源文件执行的 `render`、`publish` 都跳过指纹计算。
+
+`ParsedDocument.from_json()` 校验记录格式，不打开资源。`render(doc)` 和 `render_bytes(doc)` 重新打开原输入后，在 `pre-render` 之前核对仍被引用的文件。内容变化时，`resource_changed` 警告包含 `expected_sha256` 和 `actual_sha256`，继续使用当前文件。缺失或读取失败时分别发出 `resource_missing`、`resource_unreadable`。警告本身不阻止渲染，后续步骤仍可能因缺少必需文件而失败。保存已恢复的快照会保留原指纹。如需采纳新资源，或手头只有旧版格式的快照，请重新解析。
 
 **恢复构建时的约定**
 
@@ -274,6 +282,8 @@ reference_meta = toolkit.to_meta(references)
 处理标准 Pandoc JSON 时，将 `reference_meta` 写入 `meta["references"]`，再用 `["-f", "json", "-t", "json", "--citeproc"]` 处理编码为 UTF-8 的 JSON。在 Typeast 的 `post-parse` Hook 中，直接把 Python 列表 `references` 赋给 `ctx.ast["meta"]["references"]`。解析 Markdown 片段请用 `typeast.builtins.parse_markdown`。
 
 默认情况下，Pandoc 警告会导致命令失败。传入 `fail_on_warnings=False` 可以接受警告。Pandoc 退出码非零时抛出带标准错误信息的 `ValueError`。找不到 Pandoc 时会收到诊断码 `pandoc_unavailable`。
+
+DOCX Writer 将转换失败包装为 `DiagnosticError`。检查 `code == "pandoc_conversion_failed"`、`stage == "writer"`，以及可用时的 `pandoc_event`。`path` 指向可确定的章节，否则指向入口。其他转换错误保存在 `error.related`。参见[诊断码](./build-report#writer-events)。
 
 ### 不解析正文，单独加载参数 {#source-parameters}
 
