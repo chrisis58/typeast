@@ -170,6 +170,10 @@ data = render_bytes(restored)
 
 交给 Pandoc 时只取 `pandoc`。用 Typeast 恢复时请保留两部分。每个 Div 按文档顺序对应一个作用域位置，没有声明参数的普通 Div 对应空值。重复插入同一文件也会分别记录。单独调整导出后节点的顺序可能破坏对应关系。直接执行 `json.dumps(doc)` 会丢失作用域信息。
 
+**升级后重新生成快照**
+
+如果 `ParsedDocument.from_json()` 针对 `typeast.schema_version` 报告 `invalid_parsed_document`，请[从源文件重新生成快照](../guide/what-is-typeast#snapshot-lifecycle)。用原来的源文件版本和构建参数调用 `parse()`。若曾在内存中修改 AST，请重新应用这些改动，再将 `doc.to_json()` 返回的字符串以 UTF-8 编码保存。仅修改版本号无法补齐缺失的字段或资源指纹。
+
 **编辑解析结果**
 
 保存或渲染前，可以修改 `doc["meta"]["title"]` 等普通字段和 `doc["blocks"]` 中的正文。重复插入一段内容时，请用 `copy.deepcopy(block)` 创建副本。浅复制仍可能共享行内节点。两个位置复用同一个内容节点时，`to_json()` 和渲染都会在第二次出现的来源处报告 `ambiguous_node`。独立节点的文字可以相同。

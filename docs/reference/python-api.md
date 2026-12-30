@@ -170,6 +170,10 @@ data = render_bytes(restored)
 
 Only the `pandoc` member goes to Pandoc. Keep both members together for Typeast. Each Div has a scope slot in document order, including a null slot for a transparent Div. Repeated insertions have distinct slots. Editing or reordering the exported blocks independently can invalidate this correspondence. `json.dumps(doc)` omits the scope data.
 
+**Regenerating a snapshot after an upgrade**
+
+If `ParsedDocument.from_json()` reports `invalid_parsed_document` for `typeast.schema_version`, [rebuild the snapshot from source](../guide/what-is-typeast#snapshot-lifecycle). Run `parse()` with the original source revision and build options. Reapply any in-memory AST edits, then save the string returned by `doc.to_json()` as UTF-8. Editing the version number alone cannot recreate missing fields or resource fingerprints.
+
 **Editing a parsed document**
 
 Change ordinary fields such as `doc["meta"]["title"]` and edit `doc["blocks"]` before saving or rendering. To repeat a block, append `copy.deepcopy(block)`. A shallow copy can still share inline nodes. Both `to_json()` and rendering report `ambiguous_node` at the source of the second occurrence if two positions share a content node. Equal text in independent nodes is fine.

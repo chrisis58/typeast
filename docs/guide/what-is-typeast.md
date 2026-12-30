@@ -54,7 +54,26 @@ Every build follows one path—`INIT → LOAD → PARSE → RENDER → PUBLISH`�
 
 ### Pass data explicitly between phases {#phase-data}
 
-Later phases must be able to run in a fresh process from the phase result alone. Store cross-phase data in JSON-compatible AST nodes, metadata, or scoped parameters—never in plugin instance fields, globals, or closures (use `ctx.local` / `ctx.state` only within one `RENDER` run). Verify with [restoring a parsed document](../reference/python-api#restore-parse).
+A fresh process must be able to continue from the phase result with the same plugins and referenced resources available. Store cross-phase data in JSON-compatible AST nodes, metadata, or scoped parameters—never in plugin instance fields, globals, or closures (use `ctx.local` / `ctx.state` only within one `RENDER` run). Verify with [restoring a parsed document](../reference/python-api#restore-parse).
+
+### Version each JSON format independently {#schema-versioning}
+
+[CLI JSON responses, build reports and full PARSE snapshots](../reference/build-report) each have their own `schema_version`. Advance only the affected format. Never reuse or reset a number, even at the first stable release.
+
+- **Increment the version by one** when adding a required field, removing or renaming a field, changing its type, or changing its meaning in a way that affects interpretation or rendering.
+- **Keep the version** when reordering JSON object keys or fixing a serializer without changing the contract. Adding an optional field also leaves the version unchanged if existing data retains its meaning and supported readers accept the new field.
+
+For example, a snapshot with no plugin dependencies still requires `typeast.dependencies`. An empty list is valid. Omitting the field prevents restoration.
+
+| Release stage | Compatibility policy |
+| --- | --- |
+| Alpha | Allow breaking changes without keeping legacy readers. Report unsupported versions clearly and explain how to regenerate affected data. |
+| Beta | Gradually freeze the formats. Prefer backward-compatible changes and test against data from previous releases. |
+| Stable | Publish and honor the compatibility guarantees for each format. Document the impact and migration steps for breaking changes. |
+
+### Rebuild full snapshots from source {#snapshot-lifecycle}
+
+A [full PARSE snapshot](../reference/python-api#restore-parse) is an intermediate build artifact that lets another process resume at RENDER. Typeast may retire support for older snapshot formats. To regenerate a snapshot later, keep the Markdown, configuration, plugins and original resources under version control. Record the input revision, build options, tool versions and any edits made to the AST.
 
 ### Plugins manage temporary resources {#temporary-resources}
 

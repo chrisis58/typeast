@@ -1,6 +1,6 @@
 # 构建报告与诊断码
 
-读取 JSON 前，先确认由哪个接口生成，再检查对应的版本字段。以下格式各自独立维护版本。
+读取 JSON 前，先确认数据格式，再检查对应的 `schema_version`。各格式按[格式版本与兼容策略](../guide/what-is-typeast#schema-versioning)独立计数。若有 `typeast_version` 字段，它记录生成数据的 Typeast 版本。
 
 1. **构建报告使用格式版本 1**。`typeast publish` 在成品 DOCX 旁写出 `.build.json`。
 2. **CLI 查询使用格式版本 2**。`init --json`、`parse --json` 和全部 `inspect --json` 查询无论成功或失败，都向 stdout 写出一个对象。
