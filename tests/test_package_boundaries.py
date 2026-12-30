@@ -38,7 +38,7 @@ class PackageBoundaryTests(unittest.TestCase):
         self.assertNotIn("typeast/engine/cli.py", files)
         self.assertNotIn("typeast/engine/__main__.py", files)
         for module in ("engine/parameters", "engine/options", "engine/arguments", "engine/inputs",
-                       "workspace/inputs", "builtins/git_input"):
+                       "workspace/inputs", "builtins/filesystem", "builtins/git_input"):
             self.assertIn(f"typeast/{module}.py", files)
         self.assertNotIn("typeast/builtins/parsers/markdown.py", files)
         scripts = {ep.name: ep.value for ep in distribution.entry_points if ep.group == 'console_scripts'}
@@ -47,7 +47,8 @@ class PackageBoundaryTests(unittest.TestCase):
         self.assertTrue(all(file.startswith('typeast/') for file in modules))
         self.assertEqual({file.split('/')[1] for file in modules},
                          {'__init__.py', '__main__.py', '_api.py', 'engine', 'workspace', 'builtins'})
-        for topic in ('composable-markdown', 'running-title', 'keep-together', 'table-header', 'layout'):
+        for topic in ('filesystem', 'git-review', 'composable-markdown', 'running-title', 'keep-together',
+                      'table-header', 'layout'):
             for suffix in ('.md', '.zh-CN.md'):
                 self.assertIn(f'typeast/docs/{topic}{suffix}', files)
         for obsolete in ('engine/bindings.py', 'engine/keep_together.py', 'docs/markdown.md',

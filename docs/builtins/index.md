@@ -1,16 +1,19 @@
 # Built-in Extensions
 
-The Typeast wheel includes a Git input provider, a parser, selector rules, lifecycle hooks and bilingual help. Run any of these commands offline.
+The Typeast wheel includes two input providers, a parser, selector rules, lifecycle hooks and bilingual help. Run any of these commands offline.
 
 ::: tip Match the installed version
 The website and `typeast inspect` use the same source files in `src/typeast/docs/`. If your installed version differs from the website, use the CLI to read the help bundled with that version.
 :::
+
+To decide whether a built-in meets your needs, start with [Choosing a plugin extension point](./extension-points). The [figure example](../extending/lifecycle-and-hooks#choosing-an-extension) combines three of the extensions below.
 
 ## Offline discovery via CLI
 
 ```sh
 typeast inspect                                              # Overview of all extensions
 typeast inspect --builtins                                   # Built-ins only (ignore workspace plugins)
+typeast inspect inputs filesystem                            # Read about the default input
 typeast inspect inputs git                                   # Read how to select a commit as input
 typeast inspect parsers composable-markdown                  # Source syntax, composition and AST examples
 typeast inspect renderer transform::running-title            # Title selection and chapter exports
@@ -21,9 +24,15 @@ typeast inspect parsers composable-markdown --lang zh-CN     # Simplified Chines
 typeast inspect hooks word-update --json                     # Machine-readable detail
 ```
 
-## Input provider
+To read the complete plugin guide offline, open `typeast/docs/extension-points.md` in the installed package or print it with Python.
 
-The workspace registers [`git`](./git-review) for `--input git:REV`. It selects the revision to read. To compare that input with a baseline, schedule `git-review` separately.
+```sh
+python -c "from importlib.resources import files; print(files('typeast').joinpath('docs', 'extension-points.md').read_text(encoding='utf-8'))"
+```
+
+## Input providers
+
+The default [`filesystem`](./filesystem) provider reads working files. Use [`git`](./git-review) for historical revisions. A plugin can also register [a provider for an archived edition](../extending/metadata-and-cli#input-providers).
 
 ## Parser and Renderer
 
@@ -54,7 +63,7 @@ The workspace registers [`git`](./git-review) for `--input git:REV`. It selects 
 
 - Import `RenderPipeline` from `typeast` to run only the extensions you register.
 - Import `RenderEngine` from `typeast` to use the parser, selector rules and rendering hooks listed above.
-- Import `WorkspaceEngine` from `typeast.workspace` to add `git`, `git-review`, `word-update`, `close-output`, `export-pdf`, `open-output` and the plugins declared in `[tool.typeast]`.
+- Import `WorkspaceEngine` from `typeast.workspace` to add `filesystem`, `git`, `git-review`, `word-update`, `close-output`, `export-pdf`, `open-output` and the plugins declared in `[tool.typeast]`.
 
 For individual helpers, [import from `typeast.builtins`](../reference/python-api#public-imports). Importing a helper leaves your pipeline unchanged.
 

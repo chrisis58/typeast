@@ -1,6 +1,19 @@
-# Git 差异审阅
+# Git 输入与差异审阅
 
 [English](git-review.md) · **简体中文**
+
+## 用 `git` 读取指定版本
+
+工作区通过 `@input_provider("git")` 注册 `git`。在 `--input git::HEAD` 中，`git` 选择提供器，`HEAD` 指定版本。命令行和 Python 的 `input` 参数都使用 `提供器::选择值` 语法。`--diff-base` 直接接收版本。提供器将版本解析为具体提交，在临时目录中打开该提交的文件，无需切换分支。`original.relocate(root).pin(commit, selector=commit)` 分别重定位路径、固定恢复时的提交。引擎、插件代码和输出位置仍由当前工作区提供。
+
+```sh
+typeast inspect inputs
+typeast render layout.md --input git::HEAD
+```
+
+这会用提交中的入口、配置和资源渲染一份草稿。省略 `--input` 时直接读取工作树。何时需要自定义输入提供器，见[插件接入点指南](extension-points.zh-CN.md)。
+
+## 用 `git-review` 比较文档
 
 在入口选择 `git-review`，按发布队列的顺序将当前 DOCX 与历史基准比较。基准只渲染到 `post-render`，不会执行发布步骤。建议把审阅放在修改文档的其他发布步骤之前。
 
@@ -21,7 +34,7 @@ params:
 
 ```sh
 typeast publish layout.md
-typeast publish layout.md --diff-base HEAD~1 --input git:HEAD
+typeast publish layout.md --diff-base HEAD~1 --input git::HEAD
 typeast publish layout.md --diff-deletions strike
 typeast publish layout.md --skip-hook git-review
 typeast inspect hooks git-review --json
@@ -29,12 +42,14 @@ typeast inspect hooks git-review --json
 
 `--diff-base` 和 `--diff-deletions` 由 Hook 自行声明，分别设置本次构建的 `params.hook.git-review.base` 与 `params.hook.git-review.deletions`。省略 `base` 时自动查找 HEAD。显式指定的版本必须能解析到提交。在 YAML 中给形似数字的提交哈希加引号。传入审阅参数不会把 Hook 加入队列。
 
-独立的 `git` 输入提供器打开目标版本。`parse`、`render` 和 `inspect pipeline` 也支持 `--input git:HEAD`。如果只需发布该版本的内容，可同时传入 `--skip-hook git-review`。输出保存在当前工作区。上面比较两次提交的命令也可以用 Python 表达。
+比较两次提交时，`--input git::HEAD` 选择目标，`--diff-base HEAD~1` 选择基线。Hook 通过 `ctx.render_bytes(input=..., role="baseline")` 调用同一个 `git` 提供器读取基线。省略 `--input` 或显式指定 [`--input filesystem`](filesystem.zh-CN.md) 时，目标来自当前工作树，Hook 仍可从 Git 读取基线。
+
+`parse`、`render` 和 `inspect pipeline` 都可以独立使用 `--input`。只需发布指定版本时，可加 `--skip-hook git-review` 跳过已安排的比较。用 Python 比较两次提交的写法如下。
 
 ```python
 from typeast.workspace import publish
 
-publish("layout.md", input="git:HEAD", overrides={
+publish("layout.md", input="git::HEAD", overrides={
     "params": {"hook": {"git-review": {"base": "HEAD~1"}}},
 })
 ```
@@ -51,7 +66,7 @@ annotated, counts = compare_docx(baseline, target)
 print(counts["changed_paragraphs"])
 ```
 
-在 Python 中，`doc = parse("layout.md", input="git:HEAD")` 记录具体提交。即使 `HEAD` 移动，`render_bytes(doc)` 和 `render_bytes(ParsedDocument.from_json(doc.to_json()))` 也会从原提交读取图片等资源。这三个名称都从 `typeast.workspace` 导入。原提交和宿主插件需要保持可用。只有发布时才会执行 `git-review`。
+在 Python 中，`doc = parse("layout.md", input="git::HEAD")` 记录具体提交。即使 `HEAD` 移动，`render_bytes(doc)` 和 `render_bytes(ParsedDocument.from_json(doc.to_json()))` 也会从原提交读取图片等资源。这三个名称都从 `typeast.workspace` 导入。原提交和宿主插件需要保持可用。只有发布时才会执行 `git-review`。
 
 ## 定位出错的版本
 
@@ -60,8 +75,8 @@ print(counts["changed_paragraphs"])
 可以在当前工作区单独检查出错的版本。
 
 ```sh
-typeast parse layout.md --input git:HEAD~1 --json
-typeast inspect pipeline layout.md --input git:HEAD~1 --final --json
+typeast parse layout.md --input git::HEAD~1 --json
+typeast inspect pipeline layout.md --input git::HEAD~1 --final --json
 ```
 
 失败时查看 `diagnostics[].input`。Git 输入的 `input.provider` 为 `git`，`input.identity` 是完整提交哈希。若未能打开该输入，`input.selector` 会记录请求的版本。HEAD 移动后，可用已解析的完整哈希复现问题。`chapters/body.md` 等路径相对于该版本的工作区根目录。上面两条命令将这个版本作为目标单独检查，不执行审阅 Hook。

@@ -24,7 +24,7 @@ def inspect_size(ctx: PostRenderContext) -> bytes:
 | `post-publish` | `ctx.meta`, `ctx.workspace`, `ctx.profile`, `ctx.docx` (actual published `Path`), `ctx.build_report` (actual `.build.json` `Path`), `ctx.log`, `ctx.report` |
 
 - A byte hook must return DOCX `bytes`, even if unchanged. For a `@hook.pre_publish("name", read_only=True)` check, return `ctx.data` directly. Changes raise `read_only_violation`. A read-only declaration cannot be combined with `requires_word=True`.
-- During `pre-publish`, `ctx.render_bytes(input="git:HEAD", profile=ctx.profile)` renders a second input through `post-render` without writing files. See [Metadata & CLI Options](./metadata-and-cli).
+- During `pre-publish`, `ctx.render_bytes(input="git::HEAD", profile=ctx.profile)` renders a second input through `post-render` without writing files. See [Metadata & CLI Options](./metadata-and-cli).
 - The entry’s effective queues determine execution order. During `pre-publish`, `ctx.state` is shared only by calls to the same named hook in this build. `ctx.writers` lists all non-read-only pre-publish steps. Use `ctx.destination` for the intended path and `ctx.docx` in `post-publish` for the final path.
 
 ## DOCX package integrity {#docx-integrity}
@@ -36,7 +36,7 @@ Typeast validates the generated DOCX—and any replacement bytes returned by a b
 
 ## Windows Word automation (`requires_word=True`)
 
-Desktop Word hooks require Windows, Microsoft Word and the `word` extra (pywin32). Keep the version range used by the workspace. For a starter project, use `uv add "typeast[word]>=0.2.0a8.dev0,<0.3"`, `poetry add "typeast[word]>=0.2.0a8.dev0,<0.3"` or `python -m pip install --pre "typeast[word]>=0.2.0a8.dev0,<0.3"`.
+Desktop Word hooks require Windows, Microsoft Word and the `word` extra (pywin32). Keep the version range used by the workspace. For a starter project, use `uv add "typeast[word]>=0.2.0a10.dev0,<0.3"`, `poetry add "typeast[word]>=0.2.0a10.dev0,<0.3"` or `python -m pip install --pre "typeast[word]>=0.2.0a10.dev0,<0.3"`.
 
 `typeast inspect pipeline manuscript/main.md --json` reports `requires_word` from the selected queues. It does not launch Word or check the installation.
 

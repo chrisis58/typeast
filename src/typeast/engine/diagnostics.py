@@ -80,7 +80,7 @@ class DiagnosticError(ValueError):
         if not self.input:
             return None
         reference = self.input.get('identity') or self.input.get('selector')
-        return f"{self.input['provider']}:{reference}"
+        return f"{self.input['provider']}::{reference}" if reference else self.input['provider']
 
     def __str__(self):
         message = self.message
@@ -88,7 +88,7 @@ class DiagnosticError(ValueError):
             message = f'{message} ({self.origin_location})'
         if self.match:
             message = f'{message} at {self.match_location}'
-        if self.input:
+        if self.input and any(self.input.get(key) for key in ('identity', 'selector', 'role')):
             message = f'{self.input_label}: {message}'
         if self.path and not message.startswith(self.path):
             message = f'{self.path}: {message}'

@@ -51,7 +51,7 @@ Relative output paths start at the current working directory. Typeast creates mi
 
 The file includes post-parse edits such as numbered reference labels. It preserves Pandoc IDs, classes, attributes and document metadata. Resource paths still use the entry directory as their base. For conversions that read local images, run Pandoc with `--resource-path=manuscript` in this example.
 
-For a historical export, `typeast parse manuscript/main.md --input git:HEAD -o doc.json --json` also returns `input.provider`, `input.identity` and `resource_base` in the command result. The base directory is relative to the workspace root at that revision. Give Pandoc the files from that commit, since paths in the working tree may now hold different images. Standard JSON contains no fingerprints. Use a [Python snapshot](./python-api#restore-parse) to check local images, the reference DOCX and citation files automatically.
+A successful `parse --json` returns `input.provider`, `input.identity` and `resource_base` relative to the workspace root. The default [`filesystem`](../builtins/filesystem) input has a `null` identity. After `typeast parse manuscript/main.md --input git::HEAD -o doc.json --json`, give Pandoc the resources from that commit. Standard Pandoc JSON contains resource references only. Use a [Python snapshot](./python-api#restore-parse) to check file fingerprints.
 
 Typeast omits control fields such as `build`, `params` and `provide` and the in-memory links to source scopes. To query local parameters or find which file a node came from, use [`typeast.workspace.parse()` and `read_source()`](./python-api#parsed-tree).
 
@@ -72,7 +72,7 @@ For `init`, `parse` and `inspect`, pass `--json` to read one UTF-8 JSON object f
 | `--config file.toml` | `inspect`, `parse`, `render`, `publish`, `clean` | Use only the selected file’s `[tool.typeast]` table. By default, search upward for a `pyproject.toml` with that table |
 | `--profile NAME` | `inspect pipeline`, `parse`, `render`, `publish` | Select a profile in place of `build.profile` |
 | `--set KEY=VALUE` | `inspect pipeline`, `parse`, `render`, `publish` | Override a dotted entry field with a YAML value. Repeat for multiple fields |
-| `--input PROVIDER:SELECTOR` | `inspect pipeline`, `parse`, `render`, `publish` | Choose an input, such as `git:HEAD`. Defaults to working files |
+| `--input PROVIDER[::SELECTOR]` | `inspect pipeline`, `parse`, `render`, `publish` | The default `filesystem` reads working files and takes no selector. Use `git::HEAD` for a revision |
 | `--skip-hook NAME` | `inspect pipeline`, `parse`, `render`, `publish` | Remove a hook from this run, including appended entries. Repeat for more names |
 | `-o, --output file.json` | `parse` | [Write the post-parse AST](#parse-output) to a new Pandoc JSON file |
 | `-o, --output file.docx` | `inspect pipeline`, `render`, `publish` | Set the planned, intermediate or published DOCX path, respectively. Relative paths start at the working directory |
@@ -80,7 +80,7 @@ For `init`, `parse` and `inspect`, pass `--json` to read one UTF-8 JSON object f
 | `--explain SELECTOR` | `inspect pipeline` | Show matching nodes, candidate rules, specificity and selected rules |
 | `--final` | `inspect pipeline` | Run AST callbacks and inspect final matches. Pair with `--explain` to compare the two trees |
 | `--format {auto,rich,plain}` | `inspect`, `parse`, `init`, `clean` | Choose how to display results and diagnostics |
-| `--json` | `init`, `inspect`, `parse` | Emit a single UTF-8 JSON object (`schema_version: 2`) to stdout |
+| `--json` | `init`, `inspect`, `parse` | Emit a single UTF-8 JSON object (`schema_version: 3`) to stdout |
 | `--progress {auto,rich,plain}` | `publish`, `render` | Choose how to display progress on stderr |
 | `--quiet` | `publish`, `render` | Hide progress even with `--progress rich`. Results and errors remain visible. |
 
@@ -110,7 +110,7 @@ Use `--format` for command results and `--progress` for live builds. For `inspec
 | `rich` | Format tables, Markdown help and error panels even when redirected. Redirected Rich output is static UTF-8 text without terminal styling codes. |
 | `plain` | Keep the original line-oriented output and raw Markdown help. |
 
-Set `NO_COLOR` to keep the layout without colors. Redirected `inspect` output uses UTF-8 in all formats. `--json` takes precedence over `--format` and uses [CLI JSON schema 2](./build-report). `--help` still displays text help.
+Set `NO_COLOR` to keep the layout without colors. Redirected `inspect` output uses UTF-8 in all formats. `--json` takes precedence over `--format` and uses [CLI JSON schema 3](./build-report). `--help` still displays text help.
 
 - `init` lists the files written. Rich adds a directory tree and next steps for the selected starter. `--format` alone keeps interactive prompts.
 - `parse` prints the source path on success and the AST path when exported. Rich and JSON also show the effective profile. Failures include a diagnostic code, source, field and hint when available. Rich displays circular references as a path tree.
@@ -138,7 +138,7 @@ For a rule or deferred callback failure, [`origin`](./build-report#rule-origin) 
 
 `inspect pipeline` can report errors in Layout declarations while planning matches. During `render` or `publish`, the `defer` stage identifies deferred work or final AST validation. `invalid_docx` indicates a failed [DOCX package check](../extending/word-and-postprocess#docx-integrity). In Python, catch `typeast.DiagnosticError`, use `as_dict()` for the diagnostic and inspect `__cause__` for the original exception.
 
-For `--input git:HEAD~1`, pair the [input identity](./build-report#input-diagnostics) with the workspace-relative path. Plain and Rich diagnostics display the revision. In JSON, read `diagnostics[].input` and, for a pipeline preview, `warnings[].input`. During `publish`, `baseline` identifies errors in the revision opened by `git-review`.
+For `--input git::HEAD~1`, pair the [input identity](./build-report#input-diagnostics) with the workspace-relative path. Plain and Rich diagnostics display the revision. In JSON, read `diagnostics[].input` and, for a pipeline preview, `warnings[].input`. During `publish`, `baseline` identifies errors in the revision opened by `git-review`.
 
 ## Build progress
 
@@ -229,7 +229,7 @@ Scripts can pass `detail.identifier` directly to another query. JSON always uses
 
 | Category | Plain text columns | Meaning |
 | --- | --- | --- |
-| `inputs` | `INPUT`, `SUMMARY` | Built-in `git` input provider and custom `@input_provider` extensions |
+| `inputs` | `INPUT`, `SUMMARY` | Built-in `filesystem` and `git` providers and custom `@input_provider` extensions |
 | `parsers` | `PARSER`, `SUMMARY` | Built-in `composable-markdown` (including `.compose` links) and plugin parsers |
 | `renderer` | `STAGE`, `RENDERER`, `SELECTOR`, `SUMMARY` | Transform, Write and Layout declarations |
 | `hooks` | `STAGE`, `HOOK`, `SUMMARY` | Registered callbacks by stage (`requires_word`, `layout`, `read_only` in details) |
@@ -322,7 +322,7 @@ typeast publish manuscript/main.md --keep-intermediate
 To compare two commits, run the following in a Git workspace with the entry and configuration present at both revisions. The override schedules the review explicitly.
 
 ```sh
-typeast publish manuscript/main.md --input git:HEAD --set 'build.pre-publish=[git-review]' --diff-base HEAD~1 --diff-deletions strike
+typeast publish manuscript/main.md --input git::HEAD --set 'build.pre-publish=[git-review]' --diff-base HEAD~1 --diff-deletions strike
 ```
 
 | Option | Behavior |
@@ -331,7 +331,7 @@ typeast publish manuscript/main.md --input git:HEAD --set 'build.pre-publish=[gi
 
 `--diff-base COMMIT` and `--diff-deletions {comments,strike}` are declared by [`git-review`](../builtins/git-review). They set `params.hook.git-review.base` and `params.hook.git-review.deletions`. Without an explicit base, the hook tries HEAD. Deletions default to comments. Both flags require the hook in the effective `build.pre-publish` queue.
 
-`--input git:REV` selects the content independently of review. `--skip-hook git-review` removes the comparison for that run and can be combined with `--input`. Use `typeast inspect inputs git` to read the input provider’s documentation.
+`--input git::REV` selects the content independently of review. `--skip-hook git-review` removes the comparison for that run and can be combined with `--input`. Use `typeast inspect inputs git` to read the input provider’s documentation.
 
 ## Cleanup (`clean`) {#clean}
 

@@ -5,7 +5,7 @@ import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 
-from typeast import input_provider
+from typeast import BuildInput, DiagnosticError, input_provider
 
 
 def git(directory, *args, input=None):
@@ -109,9 +109,12 @@ def repository_root(root):
 @input_provider('git', docs='typeast::docs/git-review.md',
                 summary='Read the content of a Git revision without checking it out.')
 @contextmanager
-def git_input(original, revision):
+def git_input(original: BuildInput, revision: str | None):
+    if revision is None:
+        raise DiagnosticError('invalid_input', 'A Git input needs a revision', field='input',
+                              hint='Use git::HEAD or git::<commit>.')
     repository = repository_root(original.root)
     identity = commit(repository, revision)
     with snapshot(repository, identity) as folder:
         root = folder / original.root.relative_to(repository)
-        yield original.relocate(root, provider='git', identity=identity, selector=identity)
+        yield original.relocate(root).pin(identity, selector=identity)

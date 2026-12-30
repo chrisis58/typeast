@@ -29,6 +29,7 @@ const SECTIONS = [
     zh: '内置扩展',
     pages: [
       'builtins/index',
+      'builtins/extension-points',
       'builtins/composable-markdown',
       'builtins/compose',
       'builtins/running-title',
@@ -39,6 +40,7 @@ const SECTIONS = [
       'builtins/blank-compact',
       'builtins/numbered-references',
       'builtins/svg-rasterize',
+      'builtins/filesystem',
       'builtins/git-review',
       'builtins/word-update',
       'builtins/export-pdf',

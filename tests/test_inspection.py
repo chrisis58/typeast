@@ -48,7 +48,7 @@ class InspectionTests(unittest.TestCase):
                 self.assertEqual(exit_error.exception.code, 1)
         self.assertNotIn('Traceback', stderr.getvalue())
         result = json.loads(stdout.getvalue())
-        self.assertEqual(result['schema_version'], 2)
+        self.assertEqual(result['schema_version'], 3)
         self.assertEqual(result['ok'], ok)
         if ok:
             self.assertEqual(result['diagnostics'], [])
@@ -158,7 +158,7 @@ class InspectionTests(unittest.TestCase):
                         self.assertIn(f'toolkit.{name}(', page['detail']['documentation'])
 
     def test_all_builtin_help_topics_have_chinese_translations(self):
-        for kind in ('parsers', 'renderer', 'hooks'):
+        for kind in ('inputs', 'parsers', 'renderer', 'hooks'):
             for item in inspect_extensions(kind, builtins=True)[kind]:
                 with self.subTest(kind=kind, name=item['name']):
                     lookup = item['identifier'] if kind == 'renderer' else item['name']
@@ -170,15 +170,42 @@ class InspectionTests(unittest.TestCase):
                     self.assertEqual(detail['docs'], item['docs'][:-3] + '.zh-CN.md')
                     self.assertIn('[English](', detail['documentation'])
 
+    def test_filesystem_help_describes_live_resources_in_both_languages(self):
+        catalog = inspect_extensions('inputs', builtins=True)['inputs']
+        self.assertEqual([item['name'] for item in catalog], ['filesystem', 'git'])
+        for lang in ('en', 'zh-CN'):
+            with self.subTest(lang=lang):
+                detail = inspect_extensions('inputs', name='filesystem', builtins=True, lang=lang)['detail']
+                for text in ('--input filesystem --json', '"provider":"filesystem","identity":null',
+                             'ctx.input.is_relocated', 'selector: null', 'relocate(root)', 'pin(identity,',
+                             'git::HEAD', 'git-review'):
+                    self.assertIn(text, detail['documentation'])
+
     def test_git_help_distinguishes_targets_from_baselines_in_both_languages(self):
         for lang in ('en', 'zh-CN'):
             for kind, name in (('inputs', 'git'), ('hooks', 'git-review')):
                 with self.subTest(lang=lang, kind=kind):
                     detail = inspect_extensions(kind, name=name, builtins=True, lang=lang)['detail']
-                    for field in ('input.provider', 'input.identity', 'input.selector', 'input.role',
-                                  'baseline', '--input git:HEAD~1 --json', 'ctx.resource_base / "figures/plot.png"',
+                    for field in ('@input_provider("git")', 'typeast render layout.md --input git::HEAD',
+                                  'ctx.render_bytes(', 'input.provider', 'input.identity', 'input.selector', 'input.role',
+                                  'baseline', '--input git::HEAD~1 --json', 'ctx.resource_base / "figures/plot.png"',
                                   '`post-parse`', '`pre-render`'):
                         self.assertIn(field, detail['documentation'])
+
+    def test_offline_help_distinguishes_ast_hooks_and_renderer_in_both_languages(self):
+        topics = [
+            ('parsers', 'composable-markdown', ('post-parse', 'pre-render', 'numbered-references',
+                                                 'svg-rasterize', 'write::keep-together', 'extension-points')),
+            ('hooks', 'numbered-references', ('post-parse', 'provide.numbered-references', 'Transform')),
+            ('hooks', 'svg-rasterize', ('post-parse', 'pre-render', 'write::keep-together')),
+            ('renderer', 'write::keep-together', ('pre-render', 'svg-rasterize', 'Div.keep-together')),
+        ]
+        for lang in ('en', 'zh-CN'):
+            for kind, name, terms in topics:
+                with self.subTest(lang=lang, name=name):
+                    detail = inspect_extensions(kind, name=name, builtins=True, lang=lang)['detail']
+                    for term in terms:
+                        self.assertIn(term, detail['documentation'])
 
     def test_bundled_help_explains_final_matches_and_state_in_both_languages(self):
         for lang in ('en', 'zh-CN'):
@@ -760,9 +787,11 @@ class InspectionTests(unittest.TestCase):
                     self.assertNotIn('line', detail)
                     self.assertNotIn('column', detail)
                     self.assertIn(str(error.__cause__), error.message)
-                for query in [('parse', self.source), ('inspect', 'renderer', '--config', self.config),
-                              ('inspect', 'pipeline', self.source)]:
-                    self.assertEqual(self.query(*query, ok=False), detail)
+                self.assertEqual(self.query('inspect', 'renderer', '--config', self.config, ok=False), detail)
+                # A catalog lookup has no input. Document commands also identify their source.
+                for query in [('parse', self.source), ('inspect', 'pipeline', self.source)]:
+                    self.assertEqual(self.query(*query, ok=False),
+                                     dict(detail, input={'provider': 'filesystem', 'identity': None}))
                 for cmd in (['publish'], ['render'], ['parse'], ['inspect', 'pipeline']):
                     args = [*cmd, '--config', str(self.config), '--help']
                     runs = [(args, 2)]

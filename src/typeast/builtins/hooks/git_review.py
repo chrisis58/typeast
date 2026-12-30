@@ -1,6 +1,7 @@
 """Compare the current DOCX with the rendered baseline of a Git snapshot."""
 from typeast import CliOption, DiagnosticError, hook
 
+from ..filesystem import FILESYSTEM
 from ..git_input import clean_worktree_commit, commit, default_base, repository_root
 
 
@@ -39,9 +40,12 @@ def git_review(ctx):
         raise error from cause
     is_snapshot = ctx.input.provider == 'git'
     target_commit = ctx.input.identity if is_snapshot else None
-    if ctx.input.provider is None:
+    is_worktree = ctx.input.provider == FILESYSTEM
+    if is_worktree:
         target_commit = clean_worktree_commit(repository)
-    target = target_commit[:12] if is_snapshot else (ctx.input.provider or 'working tree')
+    target = 'working tree' if is_worktree else ctx.input.provider
+    if is_snapshot:
+        target = target_commit[:12]
     notify('Git review: ' + base_commit[:12] + ' -> ' + target)
     data = ctx.data
     ctx.report.update(target_profile=ctx.profile, base_profile=ctx.profile)
@@ -60,14 +64,14 @@ def git_review(ctx):
                   'skipped': 'identical-commits'}
     else:
         from typeast.builtins import compare_docx
-        baseline = ctx.render_bytes(input=f'git:{base_commit}', profile=select_profile, role='baseline')
+        baseline = ctx.render_bytes(input=f'git::{base_commit}', profile=select_profile, role='baseline')
         notify('Highlight Git changes')
         data, counts = compare_docx(
             baseline, data, base_label=base_commit[:12], deletions=deletions)
     ctx.report.update({
         'base_commit': base_commit,
         'target_commit': target_commit,
-        'target': target_commit if is_snapshot else (ctx.input.provider or 'working-tree'),
+        'target': 'working-tree' if is_worktree else (target_commit or ctx.input.provider),
         'scope': 'rendered-body-content',
         'deletions': deletions,
         'rendering': 'currently installed engine and plugins for both versions',

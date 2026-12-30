@@ -117,6 +117,11 @@ docx: {watermark: sample}
         self.assertNotIn('blank-compact', plan['queues']['post-parse'])
         self.assertNotIn('git-review', plan['queues']['pre-publish'])
 
+    def filesystem_diagnostic(self, error):
+        """Static reads have no provider. The build adds exactly its input to the same diagnostic."""
+        self.assertIsNone(error.input)
+        return dict(error.as_dict(), input={'provider': 'filesystem', 'identity': None})
+
     def test_static_and_workspace_diagnostics_share_source_field_and_error_code(self):
         engine = WorkspaceEngine(self.root, self.entry)
         cases = [
@@ -139,7 +144,7 @@ docx: {watermark: sample}
                     parse(self.entry)
                 error = static.exception
                 self.assertEqual((error.path, error.code, error.field), (str(self.entry), code, field))
-                self.assertEqual(workspace.exception.as_dict(), error.as_dict())
+                self.assertEqual(workspace.exception.as_dict(), self.filesystem_diagnostic(error))
         self.assertFalse((self.root / 'output').exists())
 
     def test_loader_and_cli_locate_bad_yaml_and_nested_include_declarations(self):
@@ -168,7 +173,8 @@ docx: {watermark: sample}
                 self.assertNotIn(str(location) + ': ', diagnostic['message'])
                 with redirect_stdout(StringIO()) as stream, self.assertRaises(SystemExit):
                     main(['parse', str(self.entry), '--json'])
-                self.assertEqual(json.loads(stream.getvalue())['diagnostics'], [diagnostic])
+                self.assertEqual(json.loads(stream.getvalue())['diagnostics'],
+                                 [self.filesystem_diagnostic(loaded.exception)])
 
     def test_profile_fields_do_not_become_part_of_the_file_path(self):
         loader = ParameterLoader()
@@ -216,7 +222,7 @@ docx: {watermark: sample}
                     for run in (parse, render_bytes):
                         with self.assertRaises(DiagnosticError) as runtime:
                             run(self.entry)
-                        self.assertEqual(runtime.exception.as_dict(), error.as_dict())
+                        self.assertEqual(runtime.exception.as_dict(), self.filesystem_diagnostic(error))
 
     def test_composed_child_uses_entry_profile_and_reports_the_child_in_cli_json(self):
         self.source('profiles: {proof: {}}', '[Chapter](chapter.md){.compose}')
@@ -233,11 +239,11 @@ docx: {watermark: sample}
         for run in (parse, inspect_pipeline, render_bytes):
             with self.assertRaises(DiagnosticError) as runtime:
                 run(self.entry, profile='proof')
-            self.assertEqual(runtime.exception.as_dict(), error.as_dict())
+            self.assertEqual(runtime.exception.as_dict(), self.filesystem_diagnostic(error))
         with redirect_stdout(StringIO()) as out, self.assertRaises(SystemExit) as exit_code:
             main(['parse', str(self.entry), '--profile', 'proof', '--json'])
         self.assertEqual(exit_code.exception.code, 1)
-        self.assertEqual(json.loads(out.getvalue())['diagnostics'], [error.as_dict()])
+        self.assertEqual(json.loads(out.getvalue())['diagnostics'], [self.filesystem_diagnostic(error)])
 
     def test_parse_and_render_validate_each_occurrence_then_recheck_only_edits(self):
         self.source('build: {post-parse: [label], pre-render: [prepare]}',

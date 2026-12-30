@@ -92,7 +92,12 @@ export default defineConfig({
           '/builtins/': [
             {
               text: 'Built-in Extensions',
-              items: [{ text: 'Overview & Discovery', link: '/builtins/' }],
+              items: [
+                { text: 'Overview & Discovery', link: '/builtins/' },
+                { text: 'Choosing a plugin extension point', link: '/builtins/extension-points' },
+                { text: 'Workspace files', link: '/builtins/filesystem' },
+                { text: 'Git input and change review', link: '/builtins/git-review' },
+              ],
             },
             {
               text: 'Parsers',
@@ -117,7 +122,6 @@ export default defineConfig({
                 { text: 'blank-compact', link: '/builtins/blank-compact' },
                 { text: 'numbered-references', link: '/builtins/numbered-references' },
                 { text: 'svg-rasterize', link: '/builtins/svg-rasterize' },
-                { text: 'git-review', link: '/builtins/git-review' },
                 { text: 'word-update', link: '/builtins/word-update' },
                 { text: 'export-pdf', link: '/builtins/export-pdf' },
                 { text: 'close-output & open-output', link: '/builtins/output' },
@@ -196,7 +200,12 @@ export default defineConfig({
           '/zh-CN/builtins/': [
             {
               text: '内置扩展',
-              items: [{ text: '总览与离线查询', link: '/zh-CN/builtins/' }],
+              items: [
+                { text: '总览与离线查询', link: '/zh-CN/builtins/' },
+                { text: '如何选择插件接入点', link: '/zh-CN/builtins/extension-points' },
+                { text: '工作区文件输入', link: '/zh-CN/builtins/filesystem' },
+                { text: 'Git 输入与差异审阅', link: '/zh-CN/builtins/git-review' },
+              ],
             },
             {
               text: '解析器',
@@ -221,7 +230,6 @@ export default defineConfig({
                 { text: 'blank-compact（中文空格整理）', link: '/zh-CN/builtins/blank-compact' },
                 { text: 'numbered-references（图、表和公式引用）', link: '/zh-CN/builtins/numbered-references' },
                 { text: 'svg-rasterize（SVG 栅格化）', link: '/zh-CN/builtins/svg-rasterize' },
-                { text: 'git-review（Git 差异审阅）', link: '/zh-CN/builtins/git-review' },
                 { text: 'word-update（Word 域更新）', link: '/zh-CN/builtins/word-update' },
                 { text: 'export-pdf（导出 PDF）', link: '/zh-CN/builtins/export-pdf' },
                 { text: 'close-output & open-output', link: '/zh-CN/builtins/output' },

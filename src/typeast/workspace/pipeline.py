@@ -33,8 +33,8 @@ from .inputs import (
 )
 from .locking import publish_lock, writing_outputs
 from .config import (
-    PROJECT_FILE, WorkspaceConfig, build_options, default_output_path, load_callable,
-    load_config, local_namespace, plugin_packages, queue_names, resolve_source, resolve_workspace,
+    PROJECT_FILE, build_options, default_output_path, load_callable,
+    load_config, local_namespace, plugin_packages, queue_names, resolve_source,
 )
 
 
@@ -475,18 +475,18 @@ def publish_document(path, data, *, workspace=None, read_only=False, write_repor
         number += 1
 
 
-def initialize_workspace(source, config_path=None, *, profile=None, progress=None, measure=None, engine_type=None,
-                         restored=False):
+def initialize_workspace(selected, project, *, profile=None, progress=None, measure=None, engine_type=None):
     """Register extensions using the selected content and host plugin directory."""
     if progress is not None:
         progress('Read workspace configuration')
-    project = config_path if isinstance(config_path, WorkspaceConfig) else resolve_workspace(source, config_path)
     root, settings = project.path.parent, project.settings
-    source_path, source_root = resolve_source(root, source, settings, require_file=not restored)
+    # open_input checks the file for a fresh parse. A saved AST needs only its logical location.
+    source_path, source_root = resolve_source(root, selected.source, settings, require_file=False)
     version = configure_pandoc() if measure is None else measure('Check Pandoc', configure_pandoc)
     engine = (engine_type or WorkspaceEngine)(root, source_path, settings, progress=progress,
                                                config_path=project.path, plugin_root=project.plugin_root)
     engine.build_profile = profile
+    engine.input = selected
     return engine, source_root, version
 
 
@@ -670,15 +670,12 @@ def _build(source, *, until: _Phase, output=None, config=None, progress=None, pr
             raise DiagnosticError('invalid_parsed_options', 'The parsed document already has its build options',
                                   field='source', hint='Apply options at parse time and bind config in from_json().')
         source, config = document.entry, document.config
-        input = document._input_selector
     writes_files = not in_memory and (until is not _Phase.PARSE or output is not None)
     stages = _BuildStages(progress)
     status = 'failed'
     try:
-        with (open_input(source, config, input, providers=_providers) as (selected, project),
+        with (open_input(source, config, input, providers=_providers, resume=document) as (selected, project),
               writing_outputs(selected.original.root) if writes_files else nullcontext()):
-            if document is not None:
-                document._check_input(selected)
             result = _build_document(selected, project, stages=stages, output=output, profile=profile, document=document,
                                      overrides=overrides, skip_hooks=skip_hooks, until=until,
                                      keep_intermediate=keep_intermediate, in_memory=in_memory,
@@ -692,7 +689,7 @@ def _build(source, *, until: _Phase, output=None, config=None, progress=None, pr
 def _build_document(selected, project, *, stages, output, profile, overrides, skip_hooks, document,
                     until, keep_intermediate, in_memory, capture_resources, nested):
     progress = stages.progress
-    if selected.provider:
+    if selected.is_relocated or progress is not None:
         progress = InputProgress(selected, progress)
     timings = {}
 
@@ -717,9 +714,8 @@ def _build_document(selected, project, *, stages, output, profile, overrides, sk
         if until is _Phase.RENDER and destination.exists():
             raise ValueError(f'render output already exists: {destination}')
     engine, source_root, pandoc_version = initialize_workspace(
-        selected.source, project, profile=profile, progress=progress, measure=measure, restored=document is not None)
+        selected, project, profile=profile, progress=progress, measure=measure)
     root, source_path = engine.root, engine.entry
-    engine.input = selected
     engine.skip_hooks = skip_hooks
     engine._nested = nested
     engine._in_memory = in_memory
@@ -786,7 +782,7 @@ def _build_document(selected, project, *, stages, output, profile, overrides, sk
         emit_progress(progress, 'output', 'Intermediate', path=saved)
         notify(f'Intermediate DOCX: {saved}')
 
-    def render_input(*, input, profile=None, role=None):
+    def render_input(*, input=None, profile=None, role=None):
         # Nested renders share the host, but own their input identity and build stages.
         if role is not None and (not isinstance(role, str) or not role.strip()):
             raise ValueError('Input role must be a nonempty string')
@@ -834,15 +830,13 @@ def _build_document(selected, project, *, stages, output, profile, overrides, sk
     def write_report(destination):
         timings['Write DOCX'] = round(perf_counter() - before, 6)
         report.update({
-            'source': str(source_path.relative_to(source_root)),
+            'source': str(source_path.relative_to(source_root)), 'input': input_origin(selected),
             'output': str(destination), 'output_read_only': engine.output_read_only,
             'output_sha256': sha256(data).hexdigest(), 'pandoc': pandoc_version, 'bytes': len(data),
             'build_profile': engine.effective_profile, 'timings_seconds': timings,
             'word_toc_update': word_report['status'] if has_indices else 'not-applicable',
             'word_export': word_report, 'word_navigation': 'not-run',
         })
-        if selected.provider:
-            report['input'] = input_origin(selected)
         save_report(destination.with_suffix('.build.json'), 'running' if engine.post_publish else 'completed')
 
     notify('Write DOCX')

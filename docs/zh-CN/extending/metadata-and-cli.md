@@ -101,18 +101,29 @@ publish(
 - 扩展内部仍须校验业务约束，因为 YAML 和 Python 传参不经过 CLI 转换。
 - 长选项名在全局注册表中必须唯一，不能与核心选项冲突。可通过 `typeast publish --help --config pyproject.toml` 或 `typeast inspect <分类> <名称> --json` 查看。
 
-## 文档输入提供器（`@input_provider`）
+## 文档输入提供器（`@input_provider`） {#input-providers}
 
-用 `--input PROVIDER:SELECTOR` 选择输入版本。读取 Git 内容并解析、检查、渲染或发布时，可以不做比较。下面第三条命令显式将发布前队列替换为 [`git-review`](../builtins/git-review)，比较两个已有提交。最后一条命令发布当前工作树，并跳过审阅。
+`--input PROVIDER[::SELECTOR]` 选择本次构建的内容来源。省略时使用 [`filesystem`](../builtins/filesystem)。[`git`](../builtins/git-review) 需要提交选择值，读取指定提交时不要求启用审阅。下面的第一条发布命令安排 `git-review` 比较两次提交。最后一条发布当前工作树，跳过审阅。
 
 ```sh
 typeast inspect inputs
-typeast parse manuscript/main.md --input git:HEAD
-typeast publish manuscript/main.md --input git:HEAD --set 'build.pre-publish=[git-review]' --diff-base HEAD~1
+typeast parse manuscript/main.md --input filesystem
+typeast parse manuscript/main.md --input git::HEAD
+typeast publish manuscript/main.md --input git::HEAD --set 'build.pre-publish=[git-review]' --diff-base HEAD~1
 typeast publish manuscript/main.md --skip-hook git-review
 ```
 
-自定义内容源需要用 `@input_provider` 注册上下文管理器。本例假设 `editions/approved/` 下包含与宿主相对路径相同的入口和配置文件。注册两个函数后，在宿主入口的 `build.pre-publish` 队列中安排 `measure-edition`。
+### 读取一份已归档的定稿
+
+Git 历史版本可直接使用内置的 [`git` 提供器](../builtins/git-review)。假设另一份定稿存放在 Git 之外的 `editions/approved/`，归档后保持不变。它与宿主使用相同的相对路径 `pyproject.toml` 和 `manuscript/main.md`。插件代码放在宿主的 `src/edition_plugin/__init__.py`。归档前将下面的声明加入 `pyproject.toml`。
+
+```toml
+[[tool.typeast.plugins]]
+factory = "edition_plugin::Plugin"
+path = "src"
+```
+
+工作区按第一个 `::` 将 `edition::approved` 拆成提供器名和选择值。选择值内的 `:` 和后续 `::` 都会保留。调用时，`original.provider` 已经是 `"edition"`，`selector` 为 `"approved"`。单独传提供器名时，`selector` 为 `None`。提供器负责验证选择值，并用上下文管理器保证选定文件在构建期间可读。下面的 Hook 还可以单独渲染定稿并统计大小。
 
 ```python
 from contextlib import contextmanager
@@ -121,25 +132,43 @@ from typeast import BuildInput, hook, input_provider
 
 @input_provider("edition")
 @contextmanager
-def edition(original: BuildInput, selector: str):
+def edition(original: BuildInput, selector: str | None):
     if selector != "approved":
         raise ValueError("Unknown edition")
     root = original.root / "editions" / selector
-    yield original.relocate(root, provider="edition", identity=selector)
+    yield original.relocate(root).pin(selector)
 
 
 @hook.pre_publish("measure-edition", read_only=True)
 def measure_edition(ctx):
-    previous = ctx.render_bytes(input="edition:approved", profile=ctx.profile, role="reference")
+    previous = ctx.render_bytes(input="edition::approved", profile=ctx.profile, role="reference")
     ctx.report["previous_bytes"] = len(previous)
     return ctx.data
 
-# 在 Plugin.install(engine) 中：
-# engine.register(edition, measure_edition)
+
+class Plugin:
+    def __init__(self, root, options):
+        pass
+
+    def install(self, engine):
+        engine.register(edition, measure_edition)
 ```
 
-核心保证：
+运行 `typeast render manuscript/main.md --input edition::approved` 可渲染定稿。要发布当前原稿并统计定稿大小，在当前入口的 `build.pre-publish` 队列中安排 `measure-edition`，运行 `typeast publish manuscript/main.md`。报告中会记录 `previous_bytes`。
+
+### 输入的生命周期和版本标识
 
 - 选定目录提供正文、配置与插件选项，插件代码加载与输出路径始终锚定在受信任的宿主工作区（`ctx.input.original`）。
-- 在 `pre-publish` 中，`ctx.render_bytes(...)` 执行一次仅到 `post-render` 的隔离渲染（继承覆盖值与跳过列表，不写文件与报告）；可传 `role`（如 `"baseline"`）在诊断中标明用途。
-- 对于 `HEAD` 等可能移动的引用，向 `original.relocate(...)` 传入固定的 `selector=` 以支持[恢复 `ParsedDocument`](../reference/python-api#restore-parse)；恢复时若标识变化会报 `input_mismatch`。
+- 在 `pre-publish` 中，`ctx.render_bytes(...)` 执行一次仅到 `post-render` 的隔离渲染，继承覆盖值与跳过列表，不写文件与报告。省略 `input` 时读取宿主文件，即使外层构建已切换目录。可传 `role`（如 `"baseline"`）在诊断中标明用途。
+- 完整快照保留提供器和重新打开输入所需的选择值。只有调用 `pin` 的提供器才声明版本标识。恢复时重新打开该来源，若与声明的版本不同，报告 `input_mismatch`。详见[解析快照](../reference/python-api#restore-parse)。
+
+### 选择路径和版本
+
+| 提供器返回值 | 内容位置 | 恢复时的行为 |
+| --- | --- | --- |
+| `yield original` | 原目录 | 读取当前资源，例如 `filesystem` |
+| `yield original.relocate(root)` | 指定目录 | 重新选择目录并读取当前资源，适用于持续编辑的副本 |
+| `yield original.pin(version)` | 原目录 | 使用原选择值重新打开，核对版本，例如由外部工具管理的只读目录 |
+| `yield original.relocate(root).pin(commit, selector=commit)` | 指定目录 | 用固定提交代替可能移动的 `HEAD`，再核对版本 |
+
+`relocate` 和 `pin` 都返回新的 `BuildInput`，可交换调用顺序。`is_relocated` 只反映目录是否改变。`pin` 要求非空版本标识和可用于重开的选择值，默认沿用请求值。没有版本保证时直接保留 `identity=None`。只有提供器能保证定稿不可变时，才可像上例一样把定稿名用作版本标识。

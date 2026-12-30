@@ -101,18 +101,29 @@ publish(
 - Always validate domain constraints inside the extension as well, since YAML and Python callers bypass CLI conversion.
 - Flag names must be globally unique across all extensions and core options. Discover active flags via `typeast publish --help --config pyproject.toml` or `typeast inspect <category> <name> --json`.
 
-## Document input providers (`@input_provider`)
+## Document input providers (`@input_provider`) {#input-providers}
 
-Choose a revision with `--input PROVIDER:SELECTOR`. You can parse, inspect, render or publish Git content without comparing it. The third command below explicitly replaces the pre-publish queue with [`git-review`](../builtins/git-review) to compare two existing commits. The last command publishes the working tree with that hook skipped.
+Use `--input PROVIDER[::SELECTOR]` to choose the content for a build. The default is [`filesystem`](../builtins/filesystem). [`git`](../builtins/git-review) takes a revision and works independently of review. The first publication command below schedules `git-review` to compare two commits. The last publishes working files and skips review.
 
 ```sh
 typeast inspect inputs
-typeast parse manuscript/main.md --input git:HEAD
-typeast publish manuscript/main.md --input git:HEAD --set 'build.pre-publish=[git-review]' --diff-base HEAD~1
+typeast parse manuscript/main.md --input filesystem
+typeast parse manuscript/main.md --input git::HEAD
+typeast publish manuscript/main.md --input git::HEAD --set 'build.pre-publish=[git-review]' --diff-base HEAD~1
 typeast publish manuscript/main.md --skip-hook git-review
 ```
 
-For a custom source, register a context manager with `@input_provider`. The example expects `editions/approved/` to contain the same relative entry and configuration paths as the host. Register both functions and schedule `measure-edition` in the host entry’s `build.pre-publish` queue.
+### Read an approved edition
+
+The built-in [`git` provider](../builtins/git-review) already handles Git revisions. For an approved copy stored outside Git, suppose `editions/approved/` holds an immutable edition with the same `pyproject.toml` and `manuscript/main.md` paths as the host. Keep the plugin code under `src/edition_plugin/__init__.py` in the host. Add the following declaration to `pyproject.toml` before saving that edition.
+
+```toml
+[[tool.typeast.plugins]]
+factory = "edition_plugin::Plugin"
+path = "src"
+```
+
+The workspace splits `edition::approved` at the first `::`. Any further `:` or `::` stays in the selector. The provider receives a `BuildInput` with `original.provider` set to `"edition"` and a selector of `"approved"`. A bare provider name passes `None` as the selector. Validate that value and keep the files readable until the context manager exits. The hook below uses the same provider to measure the approved edition without publishing it.
 
 ```python
 from contextlib import contextmanager
@@ -121,25 +132,43 @@ from typeast import BuildInput, hook, input_provider
 
 @input_provider("edition")
 @contextmanager
-def edition(original: BuildInput, selector: str):
+def edition(original: BuildInput, selector: str | None):
     if selector != "approved":
         raise ValueError("Unknown edition")
     root = original.root / "editions" / selector
-    yield original.relocate(root, provider="edition", identity=selector)
+    yield original.relocate(root).pin(selector)
 
 
 @hook.pre_publish("measure-edition", read_only=True)
 def measure_edition(ctx):
-    previous = ctx.render_bytes(input="edition:approved", profile=ctx.profile, role="reference")
+    previous = ctx.render_bytes(input="edition::approved", profile=ctx.profile, role="reference")
     ctx.report["previous_bytes"] = len(previous)
     return ctx.data
 
-# In Plugin.install(engine):
-# engine.register(edition, measure_edition)
+
+class Plugin:
+    def __init__(self, root, options):
+        pass
+
+    def install(self, engine):
+        engine.register(edition, measure_edition)
 ```
 
-Key guarantees:
+Run `typeast render manuscript/main.md --input edition::approved` to render the archived edition. To publish the working entry and measure the archive as a separate input, schedule `measure-edition` under `build.pre-publish` in the working entry and run `typeast publish manuscript/main.md`. The report records `previous_bytes`.
+
+### Input lifetime and identity
 
 - Relocated trees supply content, config, and plugin options, while plugin code and output paths always stay anchored to the trusted host workspace (`ctx.input.original`).
-- During `pre-publish`, `ctx.render_bytes(...)` runs an isolated render through `post-render` (inheriting overrides and skipped hooks, writing no files or reports). Pass an optional `role` (e.g. `"baseline"`) so diagnostics tag the nested input.
-- To support [resuming a `ParsedDocument`](../reference/python-api#restore-parse) for moving refs like `HEAD`, pass a pinned `selector=` to `original.relocate(...)`; a changed identity on resume raises `input_mismatch`.
+- During `pre-publish`, `ctx.render_bytes(...)` runs an isolated render through `post-render` (inheriting overrides and skipped hooks, writing no files or reports). Omitting `input` reads the host files even when the outer build uses a relocated directory. Pass a `role` such as `"baseline"` to identify the nested input in diagnostics.
+- A full snapshot saves the provider and its reopen selector. Only `pin` declares a version to verify. On [resume](../reference/python-api#restore-parse), the workspace reopens the input and reports `input_mismatch` if the pinned version differs.
+
+### Choose paths and version guarantees
+
+| Provider result | Content location | What happens on resume |
+| --- | --- | --- |
+| `yield original` | Host | Read live resources, as `filesystem` does |
+| `yield original.relocate(root)` | Selected directory | Select the directory again and read live resources from an editable copy |
+| `yield original.pin(version)` | Host | Reopen with the requested selector and verify the version, for example in an externally managed read-only directory |
+| `yield original.relocate(root).pin(commit, selector=commit)` | Selected directory | Reopen a fixed commit instead of a moving `HEAD` and verify the version |
+
+Both `relocate` and `pin` return a new `BuildInput` and work in either order. `is_relocated` describes only the change in directory. `pin` needs a nonempty identity and a reopen selector, which defaults to the requested selector. Leave `identity=None` for live files. Use an edition name as the identity only when the provider guarantees that the edition is immutable.

@@ -63,9 +63,9 @@ For a local edit, [parse](../reference/cli#parse) the chapter if it is a valid e
 
 #### Streams and exit codes
 
-- With `--json`, read one UTF-8 JSON object from stdout for `init`, `inspect` and `parse` on exit codes `0`, `1` and `2`. The `schema_version` is `2`. Plugin prints go to stderr. Read preview conflicts from the JSON `warnings` array even on success.
+- With `--json`, read one UTF-8 JSON object from stdout for `init`, `inspect` and `parse` on exit codes `0`, `1` and `2`. The `schema_version` is `3`. Plugin prints go to stderr. Read preview conflicts from the JSON `warnings` array even on success.
 - Exit code `0` means success. On `1`, read `diagnostics` to investigate the failure or lookup miss. On `2`, follow the `invalid_arguments` hint and correct the command before changing the manuscript or configuration.
-- Match Renderers by their full `identifier`, such as `write::table-header`. A [build report](../reference/build-report) has its own `schema_version: 1` and records the installed `typeast_version`.
+- Match Renderers by their full `identifier`, such as `write::table-header`. A [build report](../reference/build-report) has its own `schema_version: 2` and records the installed `typeast_version`.
 - `render` and `publish` send progress and warnings to stderr. With redirected stdout, `--progress plain` or `--quiet`, read `DOCX: <path>` from stdout on success.
 
 ### 3. Investigate diagnostics and check the report
@@ -123,7 +123,7 @@ Check both local loading and the installed package when you edit a plugin in `sr
 - In `post-parse` and `pre-render`, use `ctx.select(...)`, edit `ctx.ast` in place and return `None`. Read entry-relative files with `ctx.resource_base / "plot.png"`. Keep references relative during parsing. Plugins recreate [temporary resources](./what-is-typeast#temporary-resources) at render time as needed and clean up after use.
 - Use `ctx.template.path` for the template in a Parser and `ctx.path` for the matched node’s source in a Renderer rule. Locate plugin assets with `toolkit.resource_path(__file__, ...)`. Encode an absolute local image path with `toolkit.image_target(path)`. A read-only DOCX hook must preserve `ctx.data`.
 - Pass JSON-compatible data between phases through AST nodes, metadata or scoped parameters. Avoid plugin instance fields and globals. Use `copy.deepcopy` when repeating blocks to avoid `ambiguous_node`.
-- Declare local plugin inputs with [`ctx.resources.add(...)`](../extending/lifecycle-and-hooks#snapshot-dependencies) during PARSE. Verify cross-process resume with `ParsedDocument.from_json(parse(source).to_json(), config=...)` (`typeast.schema_version: 4`) and `render_bytes(...)`.
+- Declare local plugin inputs with [`ctx.resources.add(...)`](../extending/lifecycle-and-hooks#snapshot-dependencies) during PARSE. Verify cross-process resume with `ParsedDocument.from_json(parse(source).to_json(), config=...)` (`typeast.schema_version: 5`) and `render_bytes(...)`.
 - Include the plugin’s resources in `[tool.setuptools.package-data]`, for example `presets/*.yml`, `docs/*.md` and `assets/*`. For bilingual help, set `docs="pkg::docs/topic.md"` and package both `topic.md` and `topic.zh-CN.md`.
 - Run `unittest` with synthetic manuscripts in `TemporaryDirectory()`. Before distribution, run `uv build --wheel` and install the wheel in a clean environment. Check the registered rule with `typeast inspect renderer transform::reading-note --json` (substitute your own identifier) and load a preset with `include: <pkg>::presets/...`.
 

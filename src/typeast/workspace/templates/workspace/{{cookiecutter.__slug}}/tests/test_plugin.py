@@ -44,7 +44,8 @@ class LocalPluginTests(unittest.TestCase):
             labels = [p.text for p in doc.paragraphs if p.style.name == "Reading Note Label"]
             self.assertEqual(labels, ["42", "Check"])
             report = json.loads(output.with_suffix(".build.json").read_bytes())
-            self.assertEqual(report["schema_version"], 1)
+            self.assertEqual(report["schema_version"], 2)
+            self.assertEqual(report["input"], {"provider": "filesystem", "identity": None})
             self.assertTrue(report["typeast_version"])
             self.assertIn("reading.notes", report["style_sets"])
             calls = report["renderer"]

@@ -8,6 +8,7 @@ from pathlib import Path, PureWindowsPath
 from typing import Any, NoReturn
 
 from typeast import DiagnosticError
+from typeast.engine.extensions import extension_name
 from typeast.engine.metadata import from_meta, same_value, to_meta
 from typeast.engine.parameters import CONTROL_FIELDS
 from typeast.engine.plan import BuildPlan, check_entry_config
@@ -195,11 +196,25 @@ def _restore_plan(data, path):
     return BuildPlan.capture(profile, build, pre, rules)
 
 
+def _input_state(value):
+    field = 'typeast.input'
+    origin = _mapping(value, field, ['provider', 'identity', 'selector'])
+    try:
+        extension_name(origin['provider'], 'input provider')
+    except ValueError as error:
+        _invalid(field + '.provider', str(error))
+    if origin['identity'] is not None:
+        _text(origin['identity'], field + '.identity')
+    if origin['selector'] is not None or origin['identity'] is not None:
+        _text(origin['selector'], field + '.selector')
+    return origin
+
+
 class ParsedDocument(ParsedTree):
     """A scoped AST returned by workspace.parse(). Only to_json() includes the render input."""
 
     config: Path
-    provider: str | None = None
+    provider: str
     identity: str | None = None
     selector: str | None = None
     _dependencies: tuple[Path, ...] = ()
@@ -208,7 +223,7 @@ class ParsedDocument(ParsedTree):
         self._resources = resources
         self.entry, self.config = selected.original.source, selected.original.config
         self.provider, self.identity, self.selector = selected.provider, selected.identity, selected.selector
-        if selected.provider:
+        if selected.is_relocated:
             self.path = original_path(selected, self.path)
             self.source_path = original_path(selected, self.source_path)
             for part in scopes.sources:
@@ -218,31 +233,19 @@ class ParsedDocument(ParsedTree):
         validate_document(self)
         check_entry_config(self['meta'], self.path, 'PARSE', 'document', self.plan.settings())
 
-    @property
-    def _input_selector(self):
-        return f'{self.provider}:{self.selector}' if self.provider else None
-
-    def _check_input(self, selected):
-        if (selected.provider, selected.identity) != (self.provider, self.identity):
-            raise DiagnosticError('input_mismatch', 'The provider did not restore the parsed input identity',
-                                  path=selected.source, field='input', hint='Parse the selected input again.')
-
     def _saved_resources(self, paths):
         # Reopening a historical tree may be expensive. Saving unchanged or
         # reduced inputs does not execute plugins, reload sources or touch files.
         if all(p in self._resources for p in paths):
             return {p: self._resources[p] for p in paths}
-        if self.provider:
-            with open_input(self.entry, self.config, self._input_selector) as (selected, _):
-                self._check_input(selected)
-                return resource_fingerprints(paths, selected.root, previous=self._resources)
-        return resource_fingerprints(paths, self.config.parent, previous=self._resources)
+        with open_input(self.entry, self.config, resume=self) as (selected, _):
+            return resource_fingerprints(paths, selected.root, previous=self._resources)
 
     def _working_copy(self, selected):
         """Rendering mutates blocks, links and metadata. Never consume a caller's tree."""
         self._validate()
         tree = deepcopy(self)
-        if selected.provider:
+        if selected.is_relocated:
             def relocate(path):
                 if path.is_relative_to(selected.original.root):
                     return selected.root / path.relative_to(selected.original.root)
@@ -279,8 +282,7 @@ class ParsedDocument(ParsedTree):
             'schema_version': PARSED_DOCUMENT_SCHEMA_VERSION, 'typeast_version': typeast_version(),
             'entry': _location(self.entry, root, 'entry'), 'path': _location(self.path, root, 'path'),
             'source': _location(self.source_path, root, 'source'), 'parser': self.parser,
-            'input': {'provider': self.provider, 'identity': self.identity, 'selector': self.selector}
-            if self.provider else None,
+            'input': _input_state({'provider': self.provider, 'identity': self.identity, 'selector': self.selector}),
             'plan': {
                 'profile': self.profile,
                 'build': {'pre-render': list(self.plan.pre_render), **self.plan.settings()},
@@ -367,9 +369,6 @@ class ParsedDocument(ParsedTree):
         doc.config = config
         doc._dependencies = _restore_dependencies(state['dependencies'])
         doc._resources = _restore_resources(state, resource_paths(doc, root, pandoc=pandoc))
-        if state['input'] is not None:
-            origin = _mapping(state['input'], 'typeast.input', ['provider', 'identity', 'selector'])
-            doc.provider = _text(origin['provider'], 'typeast.input.provider')
-            doc.identity = _text(origin['identity'], 'typeast.input.identity')
-            doc.selector = _text(origin['selector'], 'typeast.input.selector')
+        origin = _input_state(state['input'])
+        doc.provider, doc.identity, doc.selector = origin['provider'], origin['identity'], origin['selector']
         return doc

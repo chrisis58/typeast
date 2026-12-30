@@ -8,7 +8,7 @@
 
 内置规则使用 `when="leave"`，可读取遍历标题时所做的修改。`defer` 登记的修改执行得更晚。自定义规则默认使用 `when="enter"`，在访问子节点前运行。类型检查器可从装饰器的 `Literal` 标注读取这两个选项。
 
-执行 `typeast inspect renderer transform::running-title --json` 查看已注册的选择器与插件来源。名称唯一时可省略类型前缀。CLI JSON 的 `schema_version` 为 `2`，`detail.identifier` 始终包含类型前缀。
+执行 `typeast inspect renderer transform::running-title --json` 查看已注册的选择器与插件来源。名称唯一时可省略类型前缀。CLI JSON 的 `schema_version` 为 `3`，`detail.identifier` 始终包含类型前缀。
 
 ```markdown
 ---

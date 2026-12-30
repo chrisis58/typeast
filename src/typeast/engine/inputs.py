@@ -1,18 +1,20 @@
-"""Public contract for temporary document inputs supplied by extensions."""
-from dataclasses import dataclass, field
+"""Document input selected for a workspace build."""
+from dataclasses import dataclass, field, replace
 from pathlib import Path
+
+from .diagnostics import DiagnosticError
 
 
 @dataclass(frozen=True)
 class BuildInput:
-    """A content location with a stable host for plugin code and publication."""
+    """The requested provider, content location and optional version of a build."""
 
     source: Path
     config: Path
-    provider: str | None = None
+    provider: str
+    selector: str | None = None
     identity: str | None = None
     _original: 'BuildInput | None' = field(default=None, repr=False)
-    selector: str | None = None
 
     @property
     def root(self) -> Path:
@@ -20,10 +22,25 @@ class BuildInput:
 
     @property
     def original(self) -> 'BuildInput':
+        """The host paths and request before the provider ran."""
         return self._original or self
 
-    def relocate(self, root: str | Path, *, provider: str, identity: str, selector: str | None = None) -> 'BuildInput':
-        """Optionally pin a selector for reopening this exact input in a later render."""
+    @property
+    def is_relocated(self) -> bool:
+        return self.root != self.original.root
+
+    def relocate(self, root: str | Path) -> 'BuildInput':
+        """Read the same workspace-relative files under another root."""
         root = Path(root).resolve()
-        return BuildInput(root / self.source.relative_to(self.root), root / self.config.name,
-                          provider, identity, self.original, selector)
+        host = self.original
+        return replace(self, source=root / host.source.relative_to(host.root),
+                       config=root / host.config.name, _original=host)
+
+    def pin(self, identity: str, *, selector: str | None = None) -> 'BuildInput':
+        """Verify this version on reopen. Override the request to pin a moving selector."""
+        if not isinstance(identity, str) or not identity.strip() or '\0' in identity:
+            raise DiagnosticError('invalid_input', 'Expected a nonempty input identity', field='input.identity')
+        selector = self.selector if selector is None else selector
+        if not isinstance(selector, str) or not selector.strip() or '\0' in selector:
+            raise DiagnosticError('invalid_input', 'A pinned input needs a selector', field='input.selector')
+        return replace(self, identity=identity, selector=selector, _original=self.original)

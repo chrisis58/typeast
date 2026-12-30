@@ -2,7 +2,9 @@
 
 The Renderer organizes rendering into Transform, Write and Layout stages. A plugin can register several rules in each stage. Each rule pairs a selector with a Python callback. Pandoc can still write an ordinary paragraph when no rule matches it.
 
-Use `from typeast import renderer` to declare rules. `@renderer.transform` operates on the AST, `@renderer.write` edits matching Word objects, and `@renderer.layout` configures complete sections. For a whole-document step, choose a [lifecycle hook](../reference/python-api#decorators).
+Use `from typeast import renderer` to declare rules. `@renderer.transform` operates on the AST, `@renderer.write` edits matching Word objects, and `@renderer.layout` configures complete sections.
+
+For example, [`transform::running-title`](/builtins/running-title) matches `:root` and chooses a running title when leaving the root. See [Choosing a plugin extension point](/builtins/extension-points) for when to use a hook.
 
 ## Select the content
 

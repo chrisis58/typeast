@@ -15,6 +15,8 @@ build:
 
 在入口或工作区默认配置里启用即可覆盖全部章节。每个队列项遍历一次完整 AST，同一本地文件只转换一次。报告中的 `references`、`converted` 和 `cache_hits` 分别记录 SVG 引用数、转换文件数和重复引用数。
 
+`post-parse` 结束时，解析结果保留 SVG 引用。恢复完整快照时，`pre-render` 根据当前文件重新生成 PNG。若还要让图片与说明尽量同页，可用 [`write::keep-together`](keep-together.zh-CN.md) 调整 Word 段落。
+
 Hook 和快照使用相同的本地图片路径。相对地址以 `ctx.resource_base` 为基准，不受命令运行目录影响。在入口文件中，`file:assets/plot%20A.svg?rev=2` 指向 `assets/plot A.svg`。如果文件名包含字面上的 `%20`，请写成 `file:assets/plot%2520A.svg`。
 
 Hook 只扫描 `blocks` 中的 `Image` 节点，跳过远程 URL、数据 URI 和 `plot.svg#detail` 等带片段的目标。`parse` 与默认管线预览都在此 Hook 之前停止。`typeast inspect pipeline manuscript/main.md --final` 会在内存中执行转换。要核对嵌入的图片，请运行 `render` 或 `publish`。

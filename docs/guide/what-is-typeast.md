@@ -52,6 +52,8 @@ A plugin defines its own parameters and content policies. For an invalid caption
 
 Every build follows one path—`INIT → LOAD → PARSE → RENDER → PUBLISH`—and stops at the requested command boundary (`parse`, `render`, or `publish`). Shared phases run once with identical validation and fail fast; optional previews such as `inspect pipeline` stay separate so speculative checks never block a build.
 
+For plugin development, see [Choosing a plugin extension point](/builtins/extension-points).
+
 ### Pass data explicitly between phases {#phase-data}
 
 A fresh process must be able to continue from the phase result with the same plugins and referenced resources available. Store cross-phase data in JSON-compatible AST nodes, metadata, or scoped parameters—never in plugin instance fields, globals, or closures (use `ctx.local` / `ctx.state` only within one `RENDER` run). Verify with [restoring a parsed document](../reference/python-api#restore-parse).

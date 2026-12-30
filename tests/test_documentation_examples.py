@@ -17,7 +17,7 @@ from docx.enum.section import WD_SECTION
 from lxml import etree as ET
 from PIL import Image
 
-from typeast import DiagnosticError, nodes, read_source
+from typeast import DiagnosticError, nodes, read_source, toolkit
 from typeast.builtins.git_input import git
 from typeast.workspace import ParsedDocument, init_workspace, inspect_pipeline, parse, publish, render_bytes
 
@@ -111,6 +111,8 @@ class HelpExampleTests(unittest.TestCase):
                 sample = json.loads(snippets(page, 'json')[0])
                 self.assertEqual(list(sample)[:5], ['status', 'schema_version', 'typeast_version', 'source', 'output'])
                 self.assertEqual(list(sample), [key for key in actual if key in sample])
+                self.assertEqual(sample['schema_version'], actual['schema_version'])
+                self.assertEqual(sample['input'], actual['input'])
                 reader = snippets(page, 'python')[0]
                 for data in (sample, actual):
                     with self.subTest(lang=lang, published=data is actual):
@@ -205,6 +207,62 @@ class DocumentationTests(unittest.TestCase):
                 self.assertEqual(spaces['count-spaces']['report']['spaces'], 2)
                 measure, = report['hooks']['post-render']
                 self.assertEqual(measure['measure-docx']['report']['bytes'], output.stat().st_size)
+
+    def test_extension_guide_is_bundled_and_linked_in_each_language(self):
+        import typeast
+
+        points = {typeast.input_provider.__name__, typeast.parser.__name__}
+        for group in ('hook', 'renderer'):
+            namespace = getattr(typeast, group)
+            points.update(f'{group}.{name}' for name in dir(namespace)
+                          if not name.startswith('_') and callable(getattr(namespace, name)))
+        for lang, suffix in (('', ''), ('zh-CN', '.zh-CN')):
+            with self.subTest(lang=lang):
+                docs = files('typeast').joinpath('docs')
+                topic = f'extension-points{suffix}.md'
+                guide = docs.joinpath(topic).read_text(encoding='utf8')
+                self.assertCountEqual(re.findall(r'^\| `@([a-z_.]+)` \|', guide, re.M), points)
+                for api in ('engine.register_parameter_check(', 'engine.register_styles(', 'CliOption',
+                            'ctx.resources.add(', 'ctx.defer(', 'ctx.section.mark(', 'ctx.section.export(',
+                            'ctx.render_bytes(', '--input filesystem', '--input git::HEAD', '--diff-base'):
+                    self.assertIn(api, guide)
+                for link in re.findall(r'\]\(([^)#]+\.md)\)', guide):
+                    self.assertTrue(docs.joinpath(link).is_file(), link)
+                parser = docs.joinpath(f'composable-markdown{suffix}.md').read_text(encoding='utf8')
+                self.assertIn(f']({topic})', parser)
+                url = f'/{lang}/builtins/extension-points' if lang else '/builtins/extension-points'
+                for page in ('guide/what-is-typeast.md', 'extending/architecture.md'):
+                    self.assertIn(f']({url})', (DOCS / lang / page).read_text(encoding='utf8'))
+
+    def test_figure_example_separates_snapshot_content_resources_and_word_formatting(self):
+        for lang, label in (('en', 'Figure 1'), ('zh-CN', '图 1')):
+            with self.subTest(lang=lang), TemporaryDirectory() as temp:
+                root = init_workspace('.', output_dir=temp, lang=lang)
+                guide = DOCS / ('' if lang == 'en' else lang) / 'extending/lifecycle-and-hooks.md'
+                section = guide.read_text(encoding='utf8').split('{#choosing-an-extension}')[1].split('\n## ')[0]
+                example, = snippets(section, 'markdown')
+                entry = root / 'manuscript/main.md'
+                entry.write_text(example, encoding='utf8')
+                svg = entry.parent / 'assets/flow.svg'
+                svg.parent.mkdir(exist_ok=True)
+                svg.write_text('<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12">'
+                               '<rect width="12" height="12" fill="red"/></svg>', encoding='utf8')
+
+                snapshot = parse(entry).to_json()
+                doc = ParsedDocument.from_json(snapshot, config=root / 'pyproject.toml')
+                link, = nodes(doc['blocks'], 'Link')
+                image, = nodes(doc['blocks'], 'Image')
+                self.assertEqual(toolkit.plain(link[1]), label)
+                self.assertEqual(image[2][0], 'assets/flow.svg')
+
+                data = render_bytes(doc)
+                with ZipFile(BytesIO(data)) as package:
+                    media, = [n for n in package.namelist() if n.startswith('word/media/')]
+                    self.assertTrue(package.read(media).startswith(b'\x89PNG\r\n\x1a\n'))
+                first = Document(BytesIO(data)).paragraphs[0]
+                self.assertIn(label, first.text)
+                self.assertTrue(first.paragraph_format.keep_with_next)
+                self.assertEqual(doc.to_json(), snapshot)
 
     def test_parsed_document_and_cross_phase_hooks_from_site_and_offline_help(self):
         for lang, suffix in (('', ''), ('zh-CN', '.zh-CN')):
@@ -410,13 +468,46 @@ assert Document(BytesIO(data)).paragraphs[0].text == 'Example'
                 (figures / 'print.png').unlink()
 
                 self.assertEqual(next(nodes(parse(entry), 'Image'))[2][0], 'figures/preview.png')
-                saved = parse(entry, input='git:HEAD').to_json()
+                saved = parse(entry, input='git::HEAD').to_json()
                 self.assertEqual(json.loads(saved)['typeast']['absolute_resources'], {})
                 restored = ParsedDocument.from_json(saved, config=config)
                 self.assertEqual(next(nodes(restored, 'Image'))[2][0], 'figures/print.png')
                 with ZipFile(BytesIO(render_bytes(restored))) as docx:
                     media = [docx.read(name) for name in docx.namelist() if name.startswith('word/media/')]
                     self.assertIn(original, media)
+
+    def test_documented_input_provider_can_open_a_target_and_a_reference(self):
+        for lang in ('', 'zh-CN'):
+            with self.subTest(lang=lang), TemporaryDirectory() as temp:
+                root = init_workspace('.', output_dir=temp, lang=lang or 'en')
+                page = (DOCS / lang / 'extending/metadata-and-cli.md').read_text(encoding='utf8')
+                section = page.split('{#input-providers}')[1].split('\n## ')[0]
+                declaration, = snippets(section, 'toml')
+                plugin, = snippets(section, 'python')
+                module = root / 'src/edition_plugin/__init__.py'
+                module.parent.mkdir(parents=True)
+                module.write_text(plugin, encoding='utf8')
+                approved = root / 'editions/approved'
+                (approved / 'manuscript').mkdir(parents=True)
+                config = '[tool.typeast]\nsource-root = "manuscript"\noutput-dir = "output"\n' + declaration
+                for folder in (root, approved):
+                    (folder / 'pyproject.toml').write_text(config, encoding='utf8')
+                entry = root / 'manuscript/main.md'
+                entry.write_text('---\nbuild: {pre-publish: [measure-edition]}\n---\nWorking copy\n',
+                                 encoding='utf8')
+                (approved / 'manuscript/main.md').write_text('Approved edition\n', encoding='utf8')
+
+                parsed = parse(entry, input='edition::approved')
+                self.assertEqual((parsed.provider, parsed.identity, parsed.selector),
+                                 ('edition', 'approved', 'approved'))
+                saved = ParsedDocument.from_json(parsed.to_json(), config=root / 'pyproject.toml')
+                self.assertEqual(Document(BytesIO(render_bytes(saved))).paragraphs[-1].text, 'Approved edition')
+                result = publish(entry)
+                self.assertEqual(Document(result).paragraphs[-1].text, 'Working copy')
+                report = json.loads(result.with_suffix('.build.json').read_bytes())
+                step, = report['hooks']['pre-publish']
+                self.assertGreater(step['measure-edition']['report']['previous_bytes'], 0)
+                self.assertFalse((approved / 'output').exists())
 
     def test_git_review_examples_and_baseline_diagnostic(self):
         for lang, help_file in [('', 'git-review.md'), ('zh-CN', 'git-review.zh-CN.md')]:
@@ -442,6 +533,13 @@ assert Document(BytesIO(data)).paragraphs[0].text == 'Example'
                 base = commit('[chapter]', 3)
                 target = commit('[chapter]', 5)
                 body.write_text('Uncommitted edit', encoding='utf8')
+                command, = (line for line in guide.splitlines() if line.startswith('typeast render '))
+                subprocess.run([sys.executable, '-I', '-m', *shlex.split(command)], cwd=entry.parent,
+                               check=True, capture_output=True, timeout=60)
+                draft = root / 'output/intermediate/layout.docx'
+                self.assertIn('Samples: 5', [p.text for p in Document(draft).paragraphs])
+                self.assertFalse((root / 'output/layout.build.json').exists())
+                self.assertEqual(body.read_text(encoding='utf8'), 'Uncommitted edit')
                 demo = root / 'review.py'
                 demo.write_text(snippets(guide, 'python')[0], encoding='utf8')
                 run_demo(entry.parent, demo)
@@ -472,7 +570,7 @@ assert Document(BytesIO(data)).paragraphs[0].text == 'Example'
                 expected = json.loads(snippets(page.split('{#input-diagnostics}')[1], 'json')[0])
                 expected['input']['identity'] = invalid
                 with self.assertRaises(DiagnosticError) as caught:
-                    publish(entry, input='git:HEAD', overrides={'params': {'hook': {'git-review': {'base': 'HEAD~2'}}}})
+                    publish(entry, input='git::HEAD', overrides={'params': {'hook': {'git-review': {'base': 'HEAD~2'}}}})
                 actual = caught.exception.as_dict()
                 self.assertEqual({key: actual[key] for key in expected}, expected)
 

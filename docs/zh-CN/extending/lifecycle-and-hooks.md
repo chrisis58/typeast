@@ -4,6 +4,33 @@
 
 各阶段的回调上下文均提供 `ctx.meta`（`get`、`param`、`inject`）。命令行选项、值的提供与嵌套作用域见[元数据与命令行参数](./metadata-and-cli)。
 
+## 以插图为例选择扩展点 {#choosing-an-extension}
+
+把 `flow.svg` 放在入口旁的 `assets/` 目录中。下面的例子让一段说明与插图尽量保持在同一页，并在说明中引用图号。
+
+```markdown
+---
+lang: zh-CN
+build:
+  post-parse: [numbered-references]
+  pre-render: [svg-rasterize]
+---
+
+::: keep-together
+
+数据流向见[](#flow)。
+
+![数据流向](assets/flow.svg){#flow}
+
+:::
+```
+
+1. **解析时确定内容。** [`numbered-references`](/zh-CN/builtins/numbered-references) 在 `post-parse` 填入“图 1”。`typeast.workspace.parse()` 返回的文档包含引用文字和原始 SVG 路径。
+2. **渲染前准备资源。** [`svg-rasterize`](/zh-CN/builtins/svg-rasterize) 在 `pre-render` 读取当前 SVG，将工作副本中的图片目标换成 PNG 数据。恢复同一份[完整快照](../reference/python-api#restore-parse)时，已有的引用文字会保留，PNG 会重新生成。
+3. **由 Renderer 控制呈现。** [`write::keep-together`](/zh-CN/builtins/keep-together) 匹配 `Div.keep-together`，在 Pandoc 写出 DOCX 后调整对应段落的分页属性。规则由选择器触发，无需加入 Hook 队列。
+
+其他任务可查阅[插件接入点职责表](/zh-CN/builtins/extension-points)。
+
 ## 统一注册原则
 
 通过 `[[tool.typeast.plugins]]` 加载插件。用 `from typeast import hook, renderer` 导入生命周期 Hook 和选择器规则的装饰器，在 `Plugin.install(engine)` 中统一注册装饰后的函数。各阶段的入口见[装饰器参考](../reference/python-api#decorators)。

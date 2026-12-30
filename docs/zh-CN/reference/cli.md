@@ -51,7 +51,7 @@ pandoc -f json -t plain output/main.ast.json
 
 文件保留 `post-parse` 补写的引用编号等改动，以及 Pandoc 的 ID、class、属性和文档元数据。资源路径仍相对于入口文件所在目录。按本例转换包含本地图片的文档时，可以给 Pandoc 加上 `--resource-path=manuscript`。
 
-历史导出时，`typeast parse manuscript/main.md --input git:HEAD -o doc.json --json` 的命令结果还包含 `input.provider`、`input.identity` 和 `resource_base`。最后一项是该版本中相对于工作区根目录的资源基准目录。将文件交给 Pandoc 时请使用对应提交的资源，同名工作树文件可能已变化。标准 JSON 中不写入指纹。需要自动核对图片、参考 DOCX 和引文文件时，使用 [Python 解析快照](./python-api#restore-parse)。
+`parse --json` 成功时返回 `input.provider`、`input.identity` 和相对于工作区根目录的 `resource_base`。默认输入是 [`filesystem`](../builtins/filesystem)，`identity` 为 `null`。例如，运行 `typeast parse manuscript/main.md --input git::HEAD -o doc.json --json` 后，应将对应提交的资源交给 Pandoc。标准 Pandoc JSON 只保存资源引用。需要核对文件指纹时，使用 [Python 解析快照](./python-api#restore-parse)。
 
 导出时省去 `build`、`params`、`provide` 等控制字段和内存中的来源、作用域关联。需要查询局部参数或定位节点所在的源文件时，使用 [`typeast.workspace.parse()` 和 `read_source()`](./python-api#parsed-tree)。
 
@@ -72,7 +72,7 @@ pandoc -f json -t plain output/main.ast.json
 | `--config file.toml` | `inspect`、`parse`、`render`、`publish`、`clean` | 只读取指定文件中的 `[tool.typeast]`。省略时向上查找包含该表的 `pyproject.toml` |
 | `--profile NAME` | `inspect pipeline`、`parse`、`render`、`publish` | 显式选择 profile，优先于 `build.profile` |
 | `--set KEY=VALUE` | `inspect pipeline`、`parse`、`render`、`publish` | 用 YAML 值覆盖点号分隔的入口字段，可重复传入 |
-| `--input PROVIDER:SELECTOR` | `inspect pipeline`、`parse`、`render`、`publish` | 选择输入，例如 `git:HEAD`。默认读取当前工作树 |
+| `--input PROVIDER[::SELECTOR]` | `inspect pipeline`、`parse`、`render`、`publish` | 默认 `filesystem` 直接读取当前文件，不接受选择值。`git::HEAD` 读取指定提交 |
 | `--skip-hook NAME` | `inspect pipeline`、`parse`、`render`、`publish` | 本次跳过指定 Hook，包括追加队列中的同名项。可多次传入 |
 | `-o, --output file.json` | `parse` | 将 [`post-parse` 后的 AST](#parse-output) 写入新的 Pandoc JSON 文件 |
 | `-o, --output file.docx` | `inspect pipeline`、`render`、`publish` | 分别指定计划路径、中间稿路径或成品路径，相对路径从当前工作目录解析 |
@@ -80,7 +80,7 @@ pandoc -f json -t plain output/main.ast.json
 | `--explain SELECTOR` | `inspect pipeline` | 列出匹配的节点、候选规则、选择器优先级与选中结果 |
 | `--final` | `inspect pipeline` | 执行 AST 回调，检查最终规则匹配。与 `--explain` 合用可对照两棵树 |
 | `--format {auto,rich,plain}` | `inspect`、`parse`、`init`、`clean` | 选择结果与诊断信息的显示方式 |
-| `--json` | `init`、`inspect`、`parse` | 向 stdout 输出单个 UTF-8 JSON 对象（`schema_version: 2`） |
+| `--json` | `init`、`inspect`、`parse` | 向 stdout 输出单个 UTF-8 JSON 对象（`schema_version: 3`） |
 | `--progress {auto,rich,plain}` | `publish`、`render` | 选择 stderr 上的进度显示方式 |
 | `--quiet` | `publish`、`render` | 隐藏进度，优先于 `--progress rich`，保留结果和错误信息 |
 
@@ -110,7 +110,7 @@ typeast parse manuscript/main.md --json
 | `rich` | 强制使用表格、Markdown 帮助和错误面板。重定向后写出静态 UTF-8 文本，不含终端样式控制码。 |
 | `plain` | 保留原有的逐行输出与 Markdown 帮助源码。 |
 
-设置 `NO_COLOR` 可关闭颜色并保留布局。重定向时，`inspect` 的所有输出格式均使用 UTF-8。`--json` 优先于 `--format`，使用 [CLI JSON 格式版本 2](./build-report)。`--help` 仍显示文本帮助。
+设置 `NO_COLOR` 可关闭颜色并保留布局。重定向时，`inspect` 的所有输出格式均使用 UTF-8。`--json` 优先于 `--format`，使用 [CLI JSON 格式版本 3](./build-report)。`--help` 仍显示文本帮助。
 
 - `init` 列出本次写入的文件。Rich 视图还会按生成内容显示目录树和适用的后续命令。单独指定 `--format` 时保留交互提问。
 - `parse` 成功时显示入口路径，导出时也显示 AST 路径。Rich 和 JSON 还会给出生效的 profile。失败时尽量给出诊断码、来源、字段和处理建议。Rich 用路径树显示循环引用。
@@ -138,7 +138,7 @@ typeast parse manuscript/main.md --json
 
 `inspect pipeline` 在匹配规则时还可能报告 Layout 声明回调的错误。运行 `render` 或 `publish` 时，`defer` 表示延迟回调或最终 AST 校验失败，`invalid_docx` 表示 [DOCX 包校验](../extending/word-and-postprocess#docx-integrity)失败。Python 调用方可捕获 `typeast.DiagnosticError`，通过 `as_dict()` 读取诊断字段，通过 `__cause__` 查看原始异常。
 
-使用 `--input git:HEAD~1` 时，结合[输入标识](./build-report#input-diagnostics)和工作区相对路径定位。Plain 与 Rich 诊断会显示版本。在 JSON 中查看 `diagnostics[].input`，管线预览还可查看 `warnings[].input`。发布时，`baseline` 标明错误来自 `git-review` 打开的审阅基线。
+使用 `--input git::HEAD~1` 时，结合[输入标识](./build-report#input-diagnostics)和工作区相对路径定位。Plain 与 Rich 诊断会显示版本。在 JSON 中查看 `diagnostics[].input`，管线预览还可查看 `warnings[].input`。发布时，`baseline` 标明错误来自 `git-review` 打开的审阅基线。
 
 ## 构建进度
 
@@ -229,7 +229,7 @@ typeast inspect pipeline manuscript/main.md --set build.output-filename=proof --
 
 | 分类 | 纯文本列头 | 含义 |
 | --- | --- | --- |
-| `inputs` | `INPUT`、`SUMMARY` | 内置 `git` 输入提供器及自定义 `@input_provider` 扩展 |
+| `inputs` | `INPUT`、`SUMMARY` | 内置 `filesystem`、`git` 和自定义 `@input_provider` 扩展 |
 | `parsers` | `PARSER`、`SUMMARY` | 内置 `composable-markdown`（支持 `.compose` 链接）及插件解析器 |
 | `renderer` | `STAGE`、`RENDERER`、`SELECTOR`、`SUMMARY` | Transform、Write 和 Layout 声明 |
 | `hooks` | `STAGE`、`HOOK`、`SUMMARY` | 按阶段列出已注册回调（详情含 `requires_word`、`layout`、`read_only`） |
@@ -322,7 +322,7 @@ typeast publish manuscript/main.md --keep-intermediate
 要对比两个提交，请在 Git 工作区中运行下例，确保两个版本都包含入口和配置。命令通过 `--set` 显式安排审阅步骤。
 
 ```sh
-typeast publish manuscript/main.md --input git:HEAD --set 'build.pre-publish=[git-review]' --diff-base HEAD~1 --diff-deletions strike
+typeast publish manuscript/main.md --input git::HEAD --set 'build.pre-publish=[git-review]' --diff-base HEAD~1 --diff-deletions strike
 ```
 
 | 选项 | 行为 |
@@ -331,7 +331,7 @@ typeast publish manuscript/main.md --input git:HEAD --set 'build.pre-publish=[gi
 
 `--diff-base COMMIT` 和 `--diff-deletions {comments,strike}` 由 [`git-review`](../builtins/git-review) 声明，分别设置 `params.hook.git-review.base` 与 `params.hook.git-review.deletions`。未指定基准时，Hook 自动查找 HEAD。删除内容默认以批注展示。两个选项均要求有效的 `build.pre-publish` 队列中已安排该 Hook。
 
-`--input git:REV` 单独选择正文版本。`--skip-hook git-review` 从本次构建中移除审阅步骤，可与 `--input` 同时使用。通过 `typeast inspect inputs git` 查看输入提供器的说明。
+`--input git::REV` 单独选择正文版本。`--skip-hook git-review` 从本次构建中移除审阅步骤，可与 `--input` 同时使用。通过 `typeast inspect inputs git` 查看输入提供器的说明。
 
 ## 产物清理（`clean`） {#clean}
 

@@ -42,7 +42,7 @@ class WorkspaceTemplateTests(unittest.TestCase):
                     root = init_workspace(".", output_dir=self.temp_dir() / "sample", starter=starter, lang=lang)
                     project = root / "pyproject.toml"
                     data = parse_project_toml(project.read_bytes(), project)
-                    self.assertIn("typeast>=0.2.0a8.dev0,<0.3", data["project"]["dependencies"])
+                    self.assertIn("typeast>=0.2.0a10.dev0,<0.3", data["project"]["dependencies"])
                     self.assertFalse((root / "workspace.yml").exists())
                     settings = load_config(root)
                     self.assertNotIn("entry", settings)
@@ -89,7 +89,7 @@ class WorkspaceTemplateTests(unittest.TestCase):
                             entry = "manuscript/main.md" if writing else "entry.md"
                             self.assertIn(f"typeast inspect pipeline {entry} --json", guide)
                         if name != "AGENTS.md":
-                            self.assertIn("typeast>=0.2.0a8.dev0,<0.3", guide)
+                            self.assertIn("typeast>=0.2.0a10.dev0,<0.3", guide)
                         self.assertEqual("manuscript/" in guide, writing)
                         self.assertNotIn("typeast check", guide)
                         for command in ("parse", "render", "publish"):
@@ -181,7 +181,7 @@ class WorkspaceTemplateTests(unittest.TestCase):
         parent = self.temp_dir()
         result = json.loads(self.run_cli(parent, "init", "My Plugin", "--starter", "plugin", "--json").stdout)
         root = parent / "my-plugin"
-        self.assertEqual(result["schema_version"], 2)
+        self.assertEqual(result["schema_version"], 3)
         self.assertEqual(result["starter"], "plugin")
         self.assertIsNone(result["entry"])
         self.assertIn("src/my_plugin/renderer.py", result["files"])
@@ -282,7 +282,7 @@ class WorkspaceTemplateTests(unittest.TestCase):
         item = json.loads(
             self.run_cli(root, "inspect", "renderer", "transform::reading-note", "--json").stdout
         )
-        self.assertEqual(item["schema_version"], 2)
+        self.assertEqual(item["schema_version"], 3)
         self.assertEqual(item["detail"]["identifier"], "transform::reading-note")
         self.assertEqual(item["detail"]["styles"], ["reading.notes"])
         self.assertEqual(item["detail"]["cli"]["--note-label"]["path"], "params.transform.reading-note.label")
@@ -448,7 +448,7 @@ class WorkspaceTemplateTests(unittest.TestCase):
 
         error = json.loads(self.run_cli(parent, "init", "demo", "--json", ok=False).stdout)
         self.assertFalse(error["ok"])
-        self.assertEqual(error["schema_version"], 2)
+        self.assertEqual(error["schema_version"], 3)
         self.assertEqual(error["diagnostics"][0]["code"], "output_exists")
 
         rerun = json.loads(self.run_cli(parent, "init", "demo", "--overwrite", "--json").stdout)

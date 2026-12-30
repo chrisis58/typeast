@@ -384,6 +384,140 @@ profiles: {proof: {provide: {theme: {ink: purple}}}}
         self.cli('render', self.entry, '--extension', '.txt', '-o', target, '--quiet')
         self.assertEqual(Document(target).paragraphs[0].text, '.txt')
 
+    def test_filesystem_is_the_same_default_for_each_command_and_loads_plugins_once(self):
+        origin = {'provider': 'filesystem', 'identity': None}
+        seen = []
+
+        @hook.pre_publish('record')
+        def record(ctx):
+            seen.append(ctx.input)
+            self.assertIs(ctx.input.original, ctx.input)
+            self.assertFalse(ctx.input.is_relocated)
+            self.assertEqual((ctx.input.root, ctx.input.source), (self.root, self.entry))
+            return ctx.data
+
+        self.handlers.append(record)
+        self.entry.write_text('---\nbuild: {pre-publish: [record]}\n---\nLocal edits', encoding='utf8')
+        for args in ((), ('--input', 'filesystem')):
+            with self.subTest(args=args):
+                self.installs.clear()
+                parsed, _ = self.cli('parse', self.entry, '--json', *args)
+                plan, _ = self.cli('inspect', 'pipeline', self.entry, '--final', '--json', *args)
+                self.assertEqual(json.loads(parsed)['input'], origin)
+                self.assertEqual(json.loads(plan)['input'], origin)
+                target = self.root / ('explicit.docx' if args else 'default.docx')
+                self.cli('render', self.entry, '--quiet', '-o', target, *args)
+                self.assertEqual(Document(target).paragraphs[-1].text, 'Local edits')
+                self.cli('publish', self.entry, '--quiet', *args)
+                self.assertEqual(self.installs, [self.root] * 4)
+                report = json.loads((self.root / 'output/entry.build.json').read_bytes())
+                self.assertEqual(report['input'], origin)
+                self.assertEqual(Document(self.root / 'output/entry.docx').paragraphs[-1].text, 'Local edits')
+        self.assertEqual(len(seen), 2)
+        self.assertEqual(seen[0], seen[1])
+        self.assertEqual((seen[0].provider, seen[0].identity, seen[0].selector), ('filesystem', None, None))
+
+    def test_default_is_a_provider_declaration_and_supports_an_unqualified_name(self):
+        events = []
+
+        @input_provider('in-place')
+        @contextmanager
+        def in_place(original, selector):
+            events.append((original.provider, selector))
+            yield original
+            events.append('closed')
+
+        with patch('typeast.builtins._defaults.DEFAULT_INPUT', in_place):
+            doc = parse(self.entry)
+            self.assertEqual(doc.provider, 'in-place')
+            self.assertEqual(Document(BytesIO(render_bytes(doc))).paragraphs[0].text, 'Text.')
+            self.assertEqual(events, [('in-place', None), 'closed'] * 2)
+            self.assertEqual(self.installs, [self.root] * 2)
+
+    def test_nested_render_defaults_to_the_host_even_when_the_target_is_relocated(self):
+        @input_provider('draft')
+        @contextmanager
+        def draft(host, selector):
+            self.assertIsNone(selector)
+            with TemporaryDirectory() as folder:
+                selected = host.relocate(folder)
+                selected.source.write_text('---\nbuild: {pre-publish: [compare]}\n---\nDraft', encoding='utf8')
+                selected.config.write_bytes(self.config.read_bytes())
+                (selected.root / 'defaults.yml').write_text('{}', encoding='utf8')
+                yield selected
+
+        checked = []
+
+        @hook.pre_publish('compare')
+        def compare(ctx):
+            checked.append(ctx.input.provider)
+            self.assertTrue(ctx.input.is_relocated)
+            self.assertIsNone(ctx.input.identity)
+            self.assertEqual(Document(BytesIO(ctx.render_bytes())).paragraphs[0].text, 'Text.')
+            return ctx.data
+
+        self.handlers.extend([draft, compare])
+        output = publish(self.entry, input='draft')
+        self.assertEqual(checked, ['draft'])
+        self.assertEqual(output, self.root / 'output/entry.docx')
+        self.assertEqual(Document(output).paragraphs[-1].text, 'Draft')
+        self.assertEqual(json.loads(output.with_suffix('.build.json').read_bytes())['input'],
+                         {'provider': 'draft', 'identity': None})
+
+    def test_input_selector_validation_distinguishes_bad_requests_and_provider_errors(self):
+        for value, code, stage in (
+            ('filesystem::other', 'invalid_input', 'input'), ('git', 'invalid_input', 'input'),
+            ('filesystem::', 'invalid_input', None), ('git:: ', 'invalid_input', None),
+            ('::version', 'invalid_input', None), ('', 'invalid_input', None),
+            ('unknown', 'unknown_input', None), ('unknown::v1', 'unknown_input', None),
+        ):
+            with self.subTest(value=value), self.assertRaises(DiagnosticError) as failure:
+                parse(self.entry, input=value)
+            error = failure.exception
+            self.assertEqual((error.code, error.stage, error.field), (code, stage, 'input'))
+            self.assertNotIn(':None', str(error))
+            if stage:
+                self.assertEqual(error.extension, value.partition('::')[0])
+                self.assertEqual(error.path, str(self.entry))
+        self.assertFalse((self.root / 'output').exists())
+
+    def test_single_colon_inputs_are_rejected_before_provider_discovery(self):
+        for value in ('git:HEAD', 'draft:latest'):
+            with self.subTest(value=value):
+                with self.assertRaises(DiagnosticError) as caught:
+                    parse(self.entry, input=value)
+                detail = caught.exception.as_dict()
+                self.assertEqual((detail['code'], detail['field']), ('invalid_input', 'input'))
+                self.assertIn('PROVIDER::SELECTOR', detail['message'])
+                _, message = self.cli('parse', self.entry, '--input', value, '--format', 'plain', status=1)
+                self.assertIn('PROVIDER::SELECTOR', message)
+                data, _ = self.cli('parse', self.entry, '--input', value, '--json', status=1)
+                self.assertEqual(json.loads(data)['diagnostics'], [detail])
+        self.assertEqual(self.installs, [])
+
+    def test_input_provider_cannot_impersonate_another_provider_or_discard_the_host(self):
+        @input_provider('bad')
+        @contextmanager
+        def bad(original, selector):
+            if selector == 'foreign':
+                yield BuildInput(original.source, original.config, 'filesystem')
+            elif selector == 'path':
+                yield BuildInput(original.source, self.root / 'other.toml', 'bad', selector)
+            elif selector == 'identity':
+                yield original.pin(' ')
+            elif selector == 'empty':
+                yield original.pin('v1', selector='')
+            else:
+                yield None
+
+        self.handlers.append(bad)
+        for value in ('foreign', 'path', 'identity', 'empty', 'missing'):
+            with self.subTest(value=value), self.assertRaises(DiagnosticError) as failure:
+                parse(self.entry, input='bad::' + value)
+            error = failure.exception
+            self.assertEqual((error.code, error.stage, error.extension), ('invalid_input', 'input', 'bad'))
+            self.assertEqual(error.input, {'provider': 'bad', 'selector': value})
+
     def test_third_party_input_and_nested_render_need_only_public_interfaces(self):
         opened, published, closed = [], [], []
 
@@ -400,7 +534,7 @@ profiles: {proof: {provide: {theme: {ink: purple}}}}
                 (folder / original.source.name).write_text('---\nclasses: [label]\nbuild: {pre-publish: [compare]}\n'
                                                 '---\n' + selector + '\n', encoding='utf-8')
                 try:
-                    yield original.relocate(folder, provider='draft', identity=selector)
+                    yield original.relocate(folder).pin(selector)
                 finally:
                     closed.append(folder)
 
@@ -414,27 +548,27 @@ profiles: {proof: {provide: {theme: {ink: purple}}}}
             published.append(ctx.input.identity)
             self.assertEqual(ctx.input.original.config, self.config)
             self.assertEqual(ctx.destination, self.root / 'output/external.docx')
-            old = ctx.render_bytes(input='draft:old', profile=lambda names: None)
+            old = ctx.render_bytes(input='draft::old', profile=lambda names: None)
             self.assertEqual(Document(BytesIO(old)).paragraphs[0].text, 'A-old')
             return ctx.data
 
         self.handlers.extend([draft, label, compare])
         self.entry = self.root / 'external.md'  # This entry exists only in the selected input.
-        self.cli('publish', self.entry, '--quiet', '--input', 'draft:new', '--prefix=A-')
+        self.cli('publish', self.entry, '--quiet', '--input', 'draft::new', '--prefix=A-')
         self.assertEqual(opened, ['new', 'old'])
         self.assertEqual(published, ['new'])
         output = self.root / 'output/external.docx'
         self.assertEqual(Document(output).paragraphs[0].text, 'A-new')
         report = json.loads(output.with_suffix('.build.json').read_bytes())
         self.assertEqual(report['input'], {'provider': 'draft', 'identity': 'new'})
-        self.assertEqual(toolkit.plain(parse(self.entry, input='draft:test')['blocks']), 'test')
-        plan = inspect_pipeline(self.entry, input='draft:test')
+        self.assertEqual(toolkit.plain(parse(self.entry, input='draft::test')['blocks']), 'test')
+        plan = inspect_pipeline(self.entry, input='draft::test')
         self.assertEqual((plan['source'], plan['config']), (str(self.entry), str(self.config)))
         self.assertEqual(plan['output'], str(output))
         self.assertEqual(plan['input']['identity'], 'test')
         self.assertEqual(inspect_extensions('inputs', name='draft', config=self.config)['detail']['name'], 'draft')
-        self.assertTrue(render(self.entry, input='draft:copy').is_file())
-        self.assertEqual(Document(BytesIO(render_bytes(self.entry, input='draft:memory'))).paragraphs[0].text, 'memory')
+        self.assertTrue(render(self.entry, input='draft::copy').is_file())
+        self.assertEqual(Document(BytesIO(render_bytes(self.entry, input='draft::memory'))).paragraphs[0].text, 'memory')
         self.assertEqual(published, ['new'])
         self.assertEqual(len(opened), len(closed))
         for path in closed:
@@ -456,7 +590,7 @@ profiles: {proof: {provide: {theme: {ink: purple}}}}
                         if name == 'latest' else '[Part](part.md){.compose}')
                 (root / host.source.name).write_text(body, encoding='utf8')
                 (root / 'part.md').write_text('::: bad\nText\n:::', encoding='utf8')
-                yield host.relocate(root, provider='edition', identity='resolved-' + name)
+                yield host.relocate(root).pin('resolved-' + name)
 
         @renderer.transform('Div.bad')
         def broken(ctx):
@@ -465,11 +599,11 @@ profiles: {proof: {provide: {theme: {ink: purple}}}}
 
         @hook.pre_publish('compare')
         def compare(ctx):
-            return ctx.render_bytes(input='edition:v1', role='reference')
+            return ctx.render_bytes(input='edition::v1', role='reference')
 
         self.handlers.extend([edition, compare, broken])
         with self.assertRaises(DiagnosticError) as caught:
-            publish(self.entry, input='edition:latest')
+            publish(self.entry, input='edition::latest')
         error = caught.exception
         self.assertEqual((error.code, error.path, error.stage, error.extension, error.field),
                          ('bad_section', 'part.md', 'transform', 'transform::broken', 'mode'))
@@ -486,7 +620,7 @@ profiles: {proof: {provide: {theme: {ink: purple}}}}
         with self.assertRaises(DiagnosticError) as current:
             render_bytes(self.entry, overrides={'classes': ['bad']})
         self.assertEqual(current.exception.path, str(self.entry))
-        self.assertNotIn('input', current.exception.as_dict())
+        self.assertEqual(current.exception.input, {'provider': 'filesystem', 'identity': None})
 
     def test_input_post_publish_error_is_mapped_before_saving_the_failure_report(self):
         roots = []
@@ -500,7 +634,7 @@ profiles: {proof: {provide: {theme: {ink: purple}}}}
                 (root / host.config.name).write_bytes(host.config.read_bytes())
                 (root / 'defaults.yml').write_text('{}', encoding='utf8')
                 (root / host.source.name).write_text('---\nbuild: {post-publish: [reject]}\n---\nText')
-                yield host.relocate(root, provider='edition', identity=name)
+                yield host.relocate(root).pin(name)
 
         @hook.post_publish('reject')
         def reject(ctx):
@@ -508,7 +642,7 @@ profiles: {proof: {provide: {theme: {ink: purple}}}}
 
         self.handlers.extend([edition, reject])
         with self.assertRaises(DiagnosticError) as caught:
-            publish(self.entry, input='edition:proof')
+            publish(self.entry, input='edition::proof')
         report = json.loads((self.root / 'output/entry.build.json').read_bytes())
         action, = report['post_publish']
         self.assertEqual(report['status'], 'failed')
@@ -526,14 +660,14 @@ profiles: {proof: {provide: {theme: {ink: purple}}}}
                 path = Path(directory)
                 (path / 'entry.md').write_text('Only content')
                 (path / 'pyproject.toml').write_text('[tool.typeast]\nplugins = [{factory = "other::Plugin"}]\n')
-                yield original.relocate(path, provider='archive', identity=name)
+                yield original.relocate(path).pin(name)
 
         self.handlers.append(archive)
-        for selector in ('missing', 'unknown:1', 'archive:', True):
+        for selector in ('missing', 'unknown::1', 'archive::', True):
             with self.assertRaises(DiagnosticError):
                 parse(self.entry, input=selector)
         with self.assertRaisesRegex(DiagnosticError, 'not enabled'):
-            publish(self.entry, input='archive:older')
+            publish(self.entry, input='archive::older')
         self.assertFalse(any(args.args[0] == 'other::Plugin' for args in self.loader.call_args_list))
         self.assertFalse((self.root / 'output').exists())
 
@@ -575,7 +709,7 @@ profiles: {proof: {provide: {theme: {ink: purple}}}}
         def source(host, selector):
             if selector == 'open':
                 raise KeyError('open')
-            yield host.relocate(host.root, provider='temp', identity=selector)
+            yield host.pin(selector)
             if selector == 'close':
                 raise KeyError('close')
 
@@ -587,14 +721,14 @@ profiles: {proof: {provide: {theme: {ink: purple}}}}
         for selector in ('open', 'close'):
             with self.subTest(selector=selector):
                 with self.assertRaises(DiagnosticError) as caught:
-                    parse(self.entry, input='temp:' + selector)
+                    parse(self.entry, input='temp::' + selector)
                 error = caught.exception
-                self.assertEqual((error.stage, error.extension, error.path), ('input', 'temp', 'entry.md'))
+                self.assertEqual((error.stage, error.extension, error.path), ('input', 'temp', str(self.entry)))
                 key = 'selector' if selector == 'open' else 'identity'
                 self.assertEqual(error.input, {'provider': 'temp', key: selector})
                 self.assertIsInstance(error.__cause__, KeyError)
         with self.assertRaises(DiagnosticError) as caught:
-            render_bytes(self.entry, input='temp:valid', overrides={'classes': ['bad']})
+            render_bytes(self.entry, input='temp::valid', overrides={'classes': ['bad']})
         self.assertEqual((caught.exception.stage, caught.exception.extension), ('transform', 'transform::bad'))
 
     def test_plugin_initialization_and_parameter_checks_identify_the_callback(self):

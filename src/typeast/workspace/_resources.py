@@ -40,7 +40,7 @@ def declared_resources(declarations: Iterable[tuple[Path, Path]], selected: Buil
     for directory, target in declarations:
         base = Path(source_name(directory, selected.root))
         path = _key(directory, base, target)
-        if selected.provider and path.is_relative_to(selected.root):
+        if selected.is_relocated and path.is_relative_to(selected.root):
             path = path.relative_to(selected.root)
         paths[path] = None
     return tuple(paths)

@@ -4,6 +4,33 @@ This guide covers registration, parsers, lifecycle hooks, styles and help resour
 
 Every callback context exposes `ctx.meta` (`get`, `param`, `inject`). See [Metadata & CLI Options](./metadata-and-cli) for CLI flags, providers and nested scopes.
 
+## Three steps for one figure {#choosing-an-extension}
+
+Place `flow.svg` in an `assets/` directory beside the entry. This example refers to the figure by number and asks Word to keep the explanation and figure on the same page when possible.
+
+```markdown
+---
+lang: en
+build:
+  post-parse: [numbered-references]
+  pre-render: [svg-rasterize]
+---
+
+::: keep-together
+
+See [](#flow) for the data flow.
+
+![Data flow](assets/flow.svg){#flow}
+
+:::
+```
+
+1. **Determine the content during parsing.** [`numbered-references`](/builtins/numbered-references) fills in “Figure 1” during `post-parse`. The document returned by `typeast.workspace.parse()` contains the label and the original SVG path.
+2. **Prepare resources for this render.** [`svg-rasterize`](/builtins/svg-rasterize) reads the current SVG during `pre-render` and replaces the image target in the working copy with PNG data. Resuming the same [full snapshot](../reference/python-api#restore-parse) preserves the label and regenerates the PNG.
+3. **Let Renderer rules handle presentation.** [`write::keep-together`](/builtins/keep-together) matches `Div.keep-together` and sets pagination properties on the corresponding paragraphs after Pandoc writes the DOCX. The selector activates the rule without a hook queue entry.
+
+For other tasks, see [Choosing a plugin extension point](/builtins/extension-points).
+
 ## Registration basics
 
 Load the plugin through `[[tool.typeast.plugins]]`. Use `from typeast import hook, renderer` for lifecycle callbacks and selector rules. Register the decorated functions together in `Plugin.install(engine)`. The [decorator reference](../reference/python-api#decorators) lists each entry point.

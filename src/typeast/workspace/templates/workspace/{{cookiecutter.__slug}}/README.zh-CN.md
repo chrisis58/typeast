@@ -77,7 +77,7 @@ poetry run typeast publish manuscript/main.md
 
 ## 成品与章节
 
-- **构建报告**：打开 `output/main.docx`，在 `output/main.build.json` 查看 `schema_version`（版本 1）、`status`、`warnings` 以及 `renderer.transform`、`renderer.write`、`renderer.layout`。需长期保留的副本请移至 `output/` 外；加 `--keep-intermediate` 可同时保留发布前中间稿。
+- **构建报告**：打开 `output/main.docx`，在 `output/main.build.json` 查看 `schema_version`（版本 2）、`status`、`warnings` 以及 `renderer.transform`、`renderer.write`、`renderer.layout`。需长期保留的副本请移至 `output/` 外；加 `--keep-intermediate` 可同时保留发布前中间稿。
 - **添加章节**：新建 `manuscript/chapters/results.md`，在 [main.md](manuscript/main.md) 中独立成段添加 `[结果](chapters/results.md){.compose}`，或运行 `uv run typeast publish manuscript/chapters/results.md` 单独发布。
 - **Git 审阅（可选）**：{% if cookiecutter.starter == 'combined' %}在 `manuscript/defaults.yml` 的 `include` 列表中同时保留 `{{ cookiecutter.__module }}::presets/reading.yml` 与 `typeast::presets/review.yml`{% else %}在 `manuscript/defaults.yml` 中加入 `include: typeast::presets/review.yml`{% endif %}，运行 `uv run typeast publish manuscript/main.md --profile review -o output/review.docx` 生成批注审阅稿。
 {% endif -%}

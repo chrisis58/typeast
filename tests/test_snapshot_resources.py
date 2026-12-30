@@ -1,5 +1,5 @@
 """Fingerprints belong to the resumable input, never to ordinary Pandoc JSON."""
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from hashlib import sha256
 from io import BytesIO, StringIO
 import json
@@ -18,7 +18,7 @@ from zipfile import ZipFile
 from docx import Document
 from PIL import Image
 
-from typeast import DiagnosticError, hook, nodes, pandoc, parser, toolkit
+from typeast import DiagnosticError, hook, input_provider, nodes, pandoc, parser, toolkit
 from typeast.builtins import parse_markdown
 from typeast.workspace import ParsedDocument, init_workspace, inspect_pipeline, parse, publish, render, render_bytes
 from typeast.workspace import _resources
@@ -61,6 +61,110 @@ class SnapshotResourceTests(unittest.TestCase):
         self.config.write_text('[tool.typeast]\nplugins = [{factory="demo::Plugin"}]\n', encoding='utf8')
         plugin = SimpleNamespace(install=lambda engine: engine.register(*hooks))
         return patch('typeast.workspace.pipeline.load_callable', return_value=lambda *_: plugin)
+
+    def test_relocated_live_input_reopens_its_own_resources_without_a_version(self):
+        roots, requests, render_paths = [], [], []
+        color = 'blue'
+
+        @input_provider('mirror')
+        @contextmanager
+        def mirror(original, selector):
+            requests.append(selector)
+            with TemporaryDirectory() as folder:
+                root = Path(folder).resolve()
+                roots.append(root)
+                (root / 'pyproject.toml').write_bytes(self.config.read_bytes())
+                target = original.relocate(root)
+                self.assertTrue(target.is_relocated)
+                self.assertIsNone(target.identity)
+                self.assertEqual(target.original.root, self.root)
+                chapters = target.source.parent / 'chapters'
+                chapters.mkdir(parents=True)
+                # Subsequent opens supply resources and config only. The saved AST owns both sources.
+                if len(roots) == 1:
+                    target.source.write_text('---\nbuild: {post-parse: [declare], pre-render: [observe]}\n---\n'
+                                             '[Part](chapters/test.md){.compose}', encoding='utf8')
+                    body = '---\nclasses: [chart]\n---\n![Sample](old.png)'
+                    (chapters / 'test.md').write_text(body, encoding='utf8')
+                (chapters / 'old.png').write_bytes(picture('red'))
+                (chapters / 'new.png').write_bytes(picture(color))
+                (chapters / 'data.csv').write_bytes(b'rows')
+                yield target
+
+        @hook.post_parse('declare')
+        def declare(ctx):
+            hit, = ctx.view.select('Div.chart')
+            ctx.resources.add(hit.path.parent / 'data.csv')
+
+        @hook.pre_render('observe')
+        def observe(ctx):
+            hit, = ctx.view.select('Div.chart')
+            render_paths.append(hit.path)
+
+        origin = {'provider': 'mirror', 'identity': None, 'selector': 'draft::one:zh'}
+        with self.plugin(mirror, declare, observe):
+            doc = parse(self.entry, input='mirror::draft::one:zh')
+            self.assertEqual(doc.entry, self.entry)
+            raw = doc.to_json()
+            state = json.loads(raw)['typeast']
+            self.assertEqual(state['input'], origin)
+            self.assertEqual(state['dependencies'], ['manuscript/chapters/data.csv'])
+            self.assertEqual(state['resources']['manuscript/chapters/data.csv'], digest(b'rows'))
+            self.assertNotIn(roots[0].name, raw)
+            restored = self.restore(raw)
+            self.assertEqual(requests, ['draft::one:zh'])
+            next(nodes(restored, 'Image'))[2][0] = 'chapters/new.png'
+            edited = restored.to_json()
+            self.assertEqual(json.loads(edited)['typeast']['resources']['manuscript/chapters/new.png'],
+                             digest(picture(color)))
+            self.assertEqual(requests, ['draft::one:zh'] * 2)
+            color = 'green'
+            progress = Mock()
+            data = render_bytes(self.restore(edited), progress=progress)
+            self.assertEqual(requests, ['draft::one:zh'] * 3)
+            self.assertEqual(render_paths, [roots[-1] / 'manuscript/chapters/test.md'])
+            warning, = [call.args[0].diagnostic for call in progress.on_progress_event.call_args_list
+                        if call.args[0].diagnostic]
+            self.assertEqual((warning['code'], warning['path'], warning['input']),
+                             ('resource_changed', 'manuscript/chapters/new.png', origin))
+            with ZipFile(BytesIO(data)) as package:
+                self.assertIn(picture(color), [package.read(p) for p in package.namelist()
+                                               if p.startswith('word/media/')])
+        self.assertTrue(all(not root.exists() for root in roots))
+
+    def test_pinning_in_place_keeps_explicit_absolute_paths_and_hosts(self):
+        selected = []
+        dependency = self.entry.with_name('data.csv')
+        dependency.write_bytes(b'pinned rows')
+        self.entry.write_text('---\nbuild: {post-parse: [declare]}\n---\nLocal', encoding='utf8')
+
+        @input_provider('edition')
+        @contextmanager
+        def edition(original, selector):
+            selected.append(selector)
+            pinned = original.pin('5', selector='fixed:5')
+            self.assertFalse(pinned.is_relocated)
+            self.assertEqual(pinned, pinned.relocate(self.root))
+            self.assertEqual(pinned.relocate(self.root / 'book'),
+                             original.relocate(self.root / 'book').pin('5', selector='fixed:5'))
+            yield pinned
+
+        @hook.post_parse('declare')
+        def declare(ctx):
+            ctx.resources.add(dependency)
+
+        with self.plugin(edition, declare):
+            for request in (None, 'filesystem', 'edition::current'):
+                with self.subTest(request=request):
+                    doc = parse(self.entry, input=request)
+                    raw = doc.to_json()
+                    state = json.loads(raw)['typeast']
+                    self.assertEqual(state['dependencies'], [dependency.as_posix()])
+                    self.assertEqual(state['absolute_resources'], {path_id(dependency): digest(b'pinned rows')})
+                    self.assertEqual(state['resources'], {})
+                    output = render_bytes(self.restore(raw))
+                    self.assertEqual(Document(BytesIO(output)).paragraphs[0].text, 'Local')
+            self.assertEqual(selected, ['current', 'fixed:5'])
 
     def test_parse_callbacks_share_one_file_set_with_source_relative_bases(self):
         self.entry.write_text('---\nparser: delegate\nbuild: {pre-parse: [first], post-parse: [last]}\n---\n',

@@ -71,6 +71,8 @@ output_path = publish(
 - **`inspect_extensions(kind=None, *, name=None, config=None, builtins=False, compact=True, lang="en")`** — 查询扩展目录和包内帮助。用 `inspect_extensions("renderer")["renderer"]` 列出三个阶段的声明。总览查询传 `compact=False` 可获取完整注册信息。按名称查询 Renderer 时，用 `detail = result["detail"]` 取出详情，再读 `detail["stage"]` 获取所属阶段。可以传入 `name="write::keep-together"` 等完整标识，也可使用无歧义的短名。查询 Renderer 时，`detail["identifier"]` 始终返回完整标识。详见[查询规则](./cli#renderer-identifiers)。
 - `typeast.workspace` 导出的 `configure_pandoc()` 检查选中的 Pandoc 版本（要求 3.7 或更高版本），返回版本信息的第一行。
 
+传入源路径时，`input=None` 和 `input="filesystem"` 都用 [`filesystem`](../builtins/filesystem) 直接读取宿主文件。其他提供器可接受选择值，例如 `input="git::HEAD"`。`parse()` 返回的 `doc.provider` 标明来源，`doc.identity` 仅在提供器固定版本时有值。`pre-publish` 可以通过 `ctx.input.original` 定位宿主，通过 `ctx.input.is_relocated` 判断是否切换了目录。详见[输入提供器](../extending/metadata-and-cli#input-providers)。
+
 ### 读取管线检查结果 {#inspection-diagnostics}
 
 `inspect_pipeline()` 成功时直接返回计划。`ok`、`command`、`schema_version` 和 `diagnostics` 由 CLI 输出 JSON 时添加。`warnings` 列表以字典形式给出可能的冲突。要核实实际匹配，传入 `final=True`。[阶段记录](./cli#inspection-diagnostics)区分已完成与仅规划的步骤，已完成的队列可以为空。
@@ -97,7 +99,7 @@ else:
 
 ### 扩展参数与文档输入
 
-在 `build.pre-publish` 已安排 `git-review` 的前提下，用 `overrides={"params": {"hook": {"git-review": {"base": "HEAD~1"}}}}` 设置 Hook 参数，用 `input="git:HEAD"` 选择目标版本。若要跳过该 Hook，使用 `skip_hooks={"git-review"}` 并省略相应的参数覆盖。选择输入与发布队列彼此独立。`inspect_extensions("inputs", name="git")` 可查询输入提供器。
+在 `build.pre-publish` 已安排 `git-review` 的前提下，用 `overrides={"params": {"hook": {"git-review": {"base": "HEAD~1"}}}}` 设置 Hook 参数，用 `input="git::HEAD"` 选择目标版本。若要跳过该 Hook，使用 `skip_hooks={"git-review"}` 并省略相应的参数覆盖。选择输入与发布队列彼此独立。`inspect_extensions("inputs", name="git")` 可查询输入提供器。
 
 从 `typeast` 导入 `Metadata`、`CliOption`、`BuildInput` 和 `input_provider`。解析器、Renderer 和生命周期 Hook 的上下文都用 `ctx.meta` 读取普通字段，用 `ctx.meta.param("key")` 读取专用参数，用 `ctx.meta.inject("key", default=None)` 读取继承值。完整示例见[扩展指南](../extending/metadata-and-cli)。
 
@@ -110,7 +112,7 @@ from typeast import DiagnosticError
 from typeast.workspace import parse
 
 try:
-    parse("manuscript/main.md", input="git:HEAD~1")
+    parse("manuscript/main.md", input="git::HEAD~1")
 except DiagnosticError as error:
     source = error.input or {}
     revision = source.get("identity", source.get("selector"))
@@ -138,7 +140,7 @@ for heading in view.select("Header"):
 ```
 
 - `tree["blocks"]` 包含组合后的 Pandoc 节点和 `post-parse` Hook 所做的改动。`tree["pandoc-api-version"]` 表示 AST 版本。`tree["meta"]` 保存 Python 值，例如普通标题是字符串。
-- 对同一入口调用 `read_source(source, tree)` 时，直接复用已解析的根作用域，包括工作区默认配置、生效的 profile、运行时覆盖和 Hook 所做的修改，无需重新读取入口或 YAML。每次组合插入都保留自己的来源和局部参数。使用 `input="git:HEAD"` 时，临时快照关闭后，来源路径指向原工作区中的对应位置。
+- 对同一入口调用 `read_source(source, tree)` 时，直接复用已解析的根作用域，包括工作区默认配置、生效的 profile、运行时覆盖和 Hook 所做的修改，无需重新读取入口或 YAML。每次组合插入都保留自己的来源和局部参数。使用 `input="git::HEAD"` 时，临时快照关闭后，来源路径指向原工作区中的对应位置。
 - 在 `post-parse` 或 `pre-render` 中，直接用 [`ctx.view`](../extending/lifecycle-and-hooks#phase-example) 查询本次回调的 `SourceView`。`ctx.view.select("Div.chapter")` 会同时返回匹配节点及其作用域信息，无需调用 `read_source()`。
 - 传入 `LoadedSource` 或显式指定 `engine=`、`profile=`、`overrides=` 时，静态查询使用单独指定的根配置。局部参数的查询方式见[来源参数](#source-parameters)。
 
@@ -167,9 +169,11 @@ data = render_bytes(restored)
 | JSON 字段 | 保存的内容 |
 | --- | --- |
 | `pandoc` | 完整的标准 Pandoc 文档。与同一次解析[导出的 Pandoc JSON](./cli#parse-output) 一致。ID、class、属性、行内格式和正文块都保留在这里。 |
-| `typeast` | 来源路径、选定的输入版本、作用域声明、带类型的参数、构建计划、插件声明的文件和资源指纹。快照格式版本 `typeast.schema_version` 为 `4`。 |
+| `typeast` | 来源路径、选定的输入版本、作用域声明、带类型的参数、构建计划、插件声明的文件和资源指纹。快照格式版本 `typeast.schema_version` 为 `5`。 |
 
 交给 Pandoc 时只取 `pandoc`。用 Typeast 恢复时请保留两部分。每个 Div 按文档顺序对应一个作用域位置，没有声明参数的普通 Div 对应空值。重复插入同一文件也会分别记录。单独调整导出后节点的顺序可能破坏对应关系。直接执行 `json.dumps(doc)` 会丢失作用域信息。
+
+`typeast.input` 始终是对象。本地输入为 `{"provider":"filesystem","identity":null,"selector":null}`。`from_json()` 只恢复数据。渲染快照或补记新增资源指纹时，工作区用 `provider` 和 `selector` 重新打开输入。仅在保存了 `identity` 时核对版本。提供器重新提供配置和资源。即使目录已改变，也可用已有 AST 渲染，无须再次读取 Markdown 原稿。快照不保存临时根目录。
 
 **升级后重新生成快照**
 
@@ -354,6 +358,8 @@ engine.validate_parameters(child)
 ### 校验已解析的参数 {#validate-parameters}
 
 `engine.validate_parameters(source)` 接受 `LoadedSource`，成功返回 `None`，失败抛出 `DiagnosticError`。它不重读源文件，不启动 Pandoc，也不改变引擎当前的 profile、队列或构建状态。
+
+静态校验没有选择输入提供器。工作区构建遇到同一错误时还会附上 `input`。默认的 `filesystem` 保留原文件路径、字段和错误码。
 
 - `RenderPipeline` 检查显式指定的 Parser、解析阶段及 `pre-render` 队列、[DOCX 字段名和简单取值](./docx-options)，并执行[已注册的参数检查](../extending/lifecycle-and-hooks#parameter-checks)。已注册的 Layout 可通过 `docx_keys` 扩展字段。Writer 会根据最终实际命中的规则再次核对。
 - `RenderEngine` 还会注册内置页码、页眉选项的检查。要使用工作区插件并检查输出设置和其余队列，请使用 `WorkspaceEngine` 及其 `engine.parameter_loader`。

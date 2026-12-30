@@ -386,9 +386,8 @@ def _pipeline_plan(source, *, explain=None, final=False, config, profile, output
     """Collect per-hook Word requirements in the same pass, outside the public plan."""
     query = compile_selector(explain) if explain is not None else None
     with open_input(source, config, input) as (selected, project):
-        engine, source_root, version = initialize_workspace(selected.source, project, profile=profile,
+        engine, source_root, version = initialize_workspace(selected, project, profile=profile,
                                                             engine_type=_PlanEngine)
-        engine.input = selected
         try:
             engine.skip_hooks = skip_hooks
             engine.query = query
@@ -413,8 +412,8 @@ def _inspect_plan(engine, version, selected, overrides, final):
               'pre-publish': [step.name for step in engine.pre_publish],
               'post-publish': [step.name for step in engine.post_publish]}
     word_steps = {step.name for step in (*engine.pre_publish, *engine.post_publish) if step.requires_word}
-    plan = dict(coverage=engine.coverage(), source=str(engine.entry), config=str(engine.config_path),
-                profile=engine.effective_profile,
+    plan = dict(coverage=engine.coverage(), source=str(selected.original.source), config=str(selected.original.config),
+                input=input_origin(selected), profile=engine.effective_profile,
                 parser=entry['parser'], requested_parser=entry['requested_parser'],
                 classes=entry['classes'],
                 queues=queues, style_sets=engine.active_style_sets,
@@ -429,9 +428,7 @@ def _inspect_plan(engine, version, selected, overrides, final):
         plan['transforms'] = _transform_counts(engine.trace.rules)
         plan['sections'] = engine.layout_plan.sections
     engine.describe_rules(plan)
-    if selected.provider:
-        plan['input'] = input_origin(selected)
-        plan['source'], plan['config'] = str(selected.original.source), str(selected.original.config)
+    if selected.is_relocated:
         for group in ('templates', 'layouts', 'sections', 'parts', 'explain', 'explain_post_parse'):
             for item in plan.get(group, ()):
                 if 'path' in item:

@@ -2,9 +2,9 @@
 
 Identify the format before checking `schema_version`. Each format follows the [versioning and compatibility policy](../guide/what-is-typeast#schema-versioning) independently. Where present, `typeast_version` identifies the Typeast release that wrote the data.
 
-1. **Build reports (schema 1)** are written beside the DOCX as `.build.json` by `typeast publish`.
-2. **CLI queries (schema 2)** write one object to stdout on success or failure. This applies to `init --json`, `parse --json` and all `inspect --json` queries.
-3. **[Parsed documents](./python-api#restore-parse) (schema 4)** store their version in `typeast.schema_version`. Keep `pandoc` and `typeast` together to resume rendering.
+1. **Build reports (schema 2)** are written beside the DOCX as `.build.json` by `typeast publish`.
+2. **CLI queries (schema 3)** write one object to stdout on success or failure. This applies to `init --json`, `parse --json` and all `inspect --json` queries.
+3. **[Parsed documents](./python-api#restore-parse) (schema 5)** store their version in `typeast.schema_version`. Keep `pandoc` and `typeast` together to resume rendering.
 
 The file from [`parse -o`](./cli#parse-output) is standard Pandoc JSON. Its `pandoc-api-version` describes the Pandoc AST. It carries no Typeast schema version.
 
@@ -32,7 +32,7 @@ Each snapshot starts with the build summary, followed by output information, pub
 
 #### Output and publication results
 
-- When the command selects an input, the report includes `input.provider` and `input.identity`. For `--input git:HEAD` the identity is the resolved full commit hash. Builds from working files omit this field.
+- Every report includes `input.provider` and `input.identity`. The default [`filesystem`](../builtins/filesystem) reads the host files in place and reports `null` for the identity. With `--input git::HEAD` the identity is the full commit hash.
 - `intermediate_output` gives the path to the retained draft when you use `--keep-intermediate`.
 - `output_sha256` is the SHA-256 digest of the published DOCX. `pandoc` identifies the Pandoc version used for the build.
 - `post_publish` appears in the final snapshot if the post-publication queue ran. Each attempted action records `name` and `status`. An action returning `PostPublishResult` adds `message` and `outputs`. A failed action includes `error` and a structured `diagnostic`.
@@ -81,8 +81,8 @@ For [SVG rasterization](../builtins/svg-rasterize), inspect `svg-rasterize.repor
 ```json
 {
   "status": "completed",
-  "schema_version": 1,
-  "typeast_version": "0.2.0a8",
+  "schema_version": 2,
+  "typeast_version": "0.2.0a10.dev0",
   "source": "intro.md",
   "output": "/project/output/intro.docx",
   "build_profile": null,
@@ -99,6 +99,7 @@ For [SVG rasterization](../builtins/svg-rasterize), inspect `svg-rasterize.repor
     "RENDER": 1.5,
     "PUBLISH": 0.25
   },
+  "input": {"provider": "filesystem", "identity": null},
   "timings_seconds": {
     "Parse document": 0.5,
     "Render document": 1.3,
@@ -178,7 +179,7 @@ A successful `parse --json` response includes `source` and `profile`. Only a suc
 
 ```json
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "command": "parse",
   "ok": false,
   "diagnostics": [
@@ -186,6 +187,7 @@ A successful `parse --json` response includes `source` and `profile`. Only a suc
       "code": "wrong_hook_stage",
       "message": "...",
       "path": "manuscript/main.md",
+      "input": {"provider": "filesystem", "identity": null},
       "field": "build.post-parse",
       "hint": "..."
     }
@@ -219,13 +221,13 @@ Structured warnings from a nested render appear in the parent report's `warnings
 
 ### Locate a failure in a selected input {#input-diagnostics}
 
-When you use `--input`, look at the diagnostic's `input` alongside `path`. A path inside the selected workspace uses `/` and starts at that workspace's root. Paths to files outside it, such as the published DOCX, retain their original location. Diagnostics for ordinary working files omit `input`.
+Once the workspace has selected an input, read `input` alongside `path` in structured diagnostics. In-place inputs keep their host paths. Only files inside a relocated tree use `/` paths relative to that tree. Files outside it retain their original paths. Errors before input selection, such as argument errors, can omit `input`.
 
 | Field | Meaning |
 | --- | --- |
-| `input.provider` | Registered input provider, such as `git` |
-| `input.identity` | Identity returned by the provider, such as a full Git commit ID |
-| `input.selector` | Requested value, such as `HEAD~1`, when the input could not be opened and no identity is available |
+| `input.provider` | Registered provider name, such as `filesystem` or `git` |
+| `input.identity` | Version identified by the provider, such as a full commit hash. Live inputs use `null` |
+| `input.selector` | Requested selector when opening failed, or the selector of a live input when supplied |
 | `input.role` | Optional purpose of a nested input, supplied by the calling hook |
 
 Suppose a chapter in the [review baseline](../builtins/git-review) declares `classes: chapter`. The parser expects a list such as `classes: [chapter]`. In this `publish` diagnostic, `input.identity` identifies the commit containing the invalid value.

@@ -183,8 +183,9 @@ value: private
         with redirect_stdout(StringIO()) as stdout:
             main(['parse', str(source), '-o', str(destination), '--json', '--set', 'title=文档'])
         self.assertEqual(json.loads(stdout.getvalue()),
-                         dict(schema_version=2, command='parse', ok=True, diagnostics=[],
-                              source=str(source), profile=None, output=str(destination)))
+                         dict(schema_version=3, command='parse', ok=True, diagnostics=[],
+                              source=str(source), profile=None, output=str(destination), resource_base='.',
+                              input={'provider': 'filesystem', 'identity': None}))
         data = destination.read_bytes()
         self.assertIn('文档', data.decode('utf-8'))
         self.assertNotIn(b'private', data)

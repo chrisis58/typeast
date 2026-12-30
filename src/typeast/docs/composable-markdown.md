@@ -17,6 +17,12 @@ The built-in `composable-markdown` parser reads the entry and its linked templat
 
 The reader format is `markdown+fenced_divs`. The bundled reader enables `header_attributes`, `link_attributes`, `bracketed_spans`, `native_divs`, `native_spans`, `implicit_figures`, `pipe_tables`, `table_captions`, `table_attributes`, `tex_math_dollars`, `footnotes` and `citations`, among others. See [Pandoc’s Markdown](https://pandoc.org/MANUAL.html#pandocs-markdown) for the base syntax.
 
+## Follow a figure from Markdown to Word
+
+For a paragraph and an SVG inside `Div.keep-together`, the parser keeps `[](#flow)` as a link and preserves the SVG path. With [`numbered-references`](numbered-references.md) in `post-parse`, the snapshot contains the link label. [`svg-rasterize`](svg-rasterize.md) prepares PNG data in `pre-render`. [`write::keep-together`](keep-together.md) sets pagination on the Word paragraphs.
+
+See [Choosing a plugin extension point](extension-points.md) for the full list of responsibilities.
+
 ## Inspect the tree
 
 Save any single-file example below as `main.md`. Run this in the same directory to see exactly what a standalone parser returns.
@@ -87,7 +93,7 @@ restored = ParsedDocument.from_json(payload, config="pyproject.toml")
 data = render_bytes(restored)
 ```
 
-`pandoc` matches the CLI export. `typeast` preserves sources, scopes and typed options. Snapshot schema 4 (`typeast.schema_version`) stores the plan frozen at LOAD in `typeast.plan`. Plain `json.dumps(doc)` drops this information.
+`pandoc` matches the CLI export. `typeast` preserves sources, scopes and typed options. Snapshot schema 5 (`typeast.schema_version`) stores the plan frozen at LOAD in `typeast.plan`. Plain `json.dumps(doc)` drops this information.
 
 Before the input closes, `parse()` records SHA-256 digests and byte counts for local images, `docx.reference-doc`, `bibliography`, `csl` and `citation-abbreviations` without copying files. After edits to the in-memory AST, `doc.to_json()` retains existing fingerprints, drops unused ones and captures new targets. A later save retries unavailable files. Parse again to accept changed content at the same path.
 

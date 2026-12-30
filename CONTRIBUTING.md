@@ -22,6 +22,7 @@ Use the [project’s vision and design principles](docs/guide/what-is-typeast.md
 12. Does a fresh process have [all the data the next phase needs](docs/guide/what-is-typeast.md#phase-data)? Compare a regular render with one from `ParsedDocument.from_json(document.to_json())`, including scoped options, assets and layout.
 13. Does the plugin keep its [temporary resources](docs/guide/what-is-typeast.md#temporary-resources) available through the last read and clean them up afterward? Can it recreate required files when rendering resumes?
 14. Which [JSON schema](docs/guide/what-is-typeast.md#schema-versioning) does the change affect? Check a sample from the previous release. Can readers still interpret it correctly? If the format breaks compatibility, increment its version and explain how to migrate the data or [regenerate the snapshot](docs/guide/what-is-typeast.md#snapshot-lifecycle).
+15. Does the change follow the [plugin extension point guide](src/typeast/docs/extension-points.md)?
 
 ## Local development with uv
 

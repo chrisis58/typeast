@@ -17,6 +17,12 @@
 
 读取格式为 `markdown+fenced_divs`。随包提供的 Pandoc 默认启用 `header_attributes`、`link_attributes`、`bracketed_spans`、`native_divs`、`native_spans`、`implicit_figures`、`pipe_tables`、`table_captions`、`table_attributes`、`tex_math_dollars`、`footnotes`、`citations` 等扩展。基础语法见 [Pandoc Markdown 手册](https://pandoc.org/MANUAL.html#pandocs-markdown)。
 
+## 一张插图如何从 Markdown 进入 Word
+
+假设说明和 SVG 插图都在 `Div.keep-together` 中。解析器将 `[](#flow)` 读成链接，保留 SVG 路径。在 `post-parse` 启用 [`numbered-references`](numbered-references.zh-CN.md) 后，快照会保留填入的引用文字。[`svg-rasterize`](svg-rasterize.zh-CN.md) 在 `pre-render` 准备 PNG 数据。[`write::keep-together`](keep-together.zh-CN.md) 设置 Word 段落的分页属性。
+
+各接入点的职责见[如何选择插件接入点](extension-points.zh-CN.md)。
+
 ## 查看实际的语法树
 
 将下文任一单文件示例保存为 `main.md`，在同一目录运行下面的代码，查看独立引擎的解析结果。
@@ -87,7 +93,7 @@ restored = ParsedDocument.from_json(payload, config="pyproject.toml")
 data = render_bytes(restored)
 ```
 
-`pandoc` 与 CLI 导出内容一致。`typeast` 保存来源、作用域和带类型的参数。第 4 版快照（`typeast.schema_version`）将 LOAD 冻结的构建计划保存在 `typeast.plan`。直接调用 `json.dumps(doc)` 会丢失这些信息。
+`pandoc` 与 CLI 导出内容一致。`typeast` 保存来源、作用域和带类型的参数。第 5 版快照（`typeast.schema_version`）将 LOAD 冻结的构建计划保存在 `typeast.plan`。直接调用 `json.dumps(doc)` 会丢失这些信息。
 
 `parse()` 在输入关闭前记录本地图片、`docx.reference-doc`、`bibliography`、`csl` 和 `citation-abbreviations` 的 SHA-256 与字节数。快照不复制文件。编辑内存中的 AST 后，`doc.to_json()` 保留仍在引用的指纹，移除已删除的引用，并为新目标补算指纹。暂时无法读取的文件会在下次保存时重试。要采纳同一路径下的新内容，请重新解析。
 

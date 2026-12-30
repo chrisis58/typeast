@@ -1,16 +1,19 @@
 # 内置扩展
 
-Typeast 的 wheel 内含 Git 输入提供器、解析器、选择器规则、生命周期 Hook 和中英双语帮助。下列命令均可离线运行。
+Typeast 的 wheel 内含两种输入提供器、解析器、选择器规则、生命周期 Hook 和中英双语帮助。下列命令均可离线运行。
 
 ::: tip 查阅与安装版本一致的帮助
 本站和 `typeast inspect` 的扩展帮助均来自 `src/typeast/docs/`。若安装版本与网站版本不同，请用 CLI 查看随当前版本分发的帮助。
 :::
+
+先按任务查阅[插件接入点职责表](./extension-points)，判断有哪些内置扩展可以复用。[插图示例](../extending/lifecycle-and-hooks#choosing-an-extension)展示了三个内置扩展如何配合。
 
 ## 命令行离线查询
 
 ```sh
 typeast inspect                                              # 浏览全部已注册扩展
 typeast inspect --builtins                                   # 仅查看内置扩展（忽略当前工作区插件）
+typeast inspect inputs filesystem --lang zh-CN               # 查看默认输入的行为
 typeast inspect inputs git --lang zh-CN                      # 查看如何选择指定提交作为输入
 typeast inspect parsers composable-markdown --lang zh-CN     # 原稿语法、组合与 AST
 typeast inspect renderer transform::running-title --lang zh-CN # 页眉标题与章节导出
@@ -20,9 +23,15 @@ typeast inspect renderer layout::page-layout --lang zh-CN    # 页眉与页码
 typeast inspect hooks word-update --json                     # 获取 JSON 结构化详情
 ```
 
+可离线打开已安装包中的 `typeast/docs/extension-points.zh-CN.md`，也可以用 Python 输出整份指南。
+
+```sh
+python -c "from importlib.resources import files; print(files('typeast').joinpath('docs', 'extension-points.zh-CN.md').read_text(encoding='utf-8'))"
+```
+
 ## 输入提供器
 
-工作区注册的 [`git`](./git-review) 通过 `--input git:REV` 选择要读取的版本。如需与基准版本比较，请另行安排 `git-review`。
+默认的 [`filesystem`](./filesystem) 直接读取工作区文件。读取历史提交时用 [`git`](./git-review)。若定稿另存于归档目录，可参考[自定义输入提供器示例](../extending/metadata-and-cli#input-providers)。
 
 ## 解析器与渲染器
 
@@ -53,7 +62,7 @@ typeast inspect hooks word-update --json                     # 获取 JSON 结�
 
 - 从 `typeast` 导入 `RenderPipeline`，只使用自己注册的扩展。
 - 从 `typeast` 导入 `RenderEngine`，使用上表中的解析器、选择器规则和渲染阶段的 Hook。
-- 从 `typeast.workspace` 导入 `WorkspaceEngine`，额外加载 `git`、`git-review`、`word-update`、`close-output`、`export-pdf`、`open-output` 以及 `[tool.typeast]` 中声明的插件。
+- 从 `typeast.workspace` 导入 `WorkspaceEngine`，额外加载 `filesystem`、`git`、`git-review`、`word-update`、`close-output`、`export-pdf`、`open-output` 以及 `[tool.typeast]` 中声明的插件。
 
 单独使用辅助函数时，[从 `typeast.builtins` 导入](../reference/python-api#public-imports)。仅导入辅助函数不会改变管线的注册内容。
 

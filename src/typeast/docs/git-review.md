@@ -1,6 +1,19 @@
-# Review Git changes
+# Git input and change review
 
 **English** · [简体中文](git-review.zh-CN.md)
+
+## Read a revision with `git`
+
+The workspace registers `git` with `@input_provider("git")`. In `--input git::HEAD`, `git` selects the provider and `HEAD` selects a revision. Use the same `provider::selector` syntax for the CLI and the Python `input` argument. Pass the revision alone to `--diff-base`. The provider resolves the commit and opens its files in a temporary directory without switching branches. `original.relocate(root).pin(commit, selector=commit)` maps paths to that directory and pins the commit for future renders. The current workspace supplies the engine, plugin code and output directory.
+
+```sh
+typeast inspect inputs
+typeast render layout.md --input git::HEAD
+```
+
+This renders the committed entry, configuration and resources as a draft. Omit `--input` to read working files. The [extension point guide](extension-points.md) explains when to supply a different input provider.
+
+## Compare documents with `git-review`
 
 Add `git-review` to the entry's publication queue to compare the DOCX at that point with a historical baseline. Typeast renders the baseline through `post-render` only. Place review before other publication steps that change content.
 
@@ -21,7 +34,7 @@ The commands below assume the queue above is active. If you use the preset, add 
 
 ```sh
 typeast publish layout.md
-typeast publish layout.md --diff-base HEAD~1 --input git:HEAD
+typeast publish layout.md --diff-base HEAD~1 --input git::HEAD
 typeast publish layout.md --diff-deletions strike
 typeast publish layout.md --skip-hook git-review
 typeast inspect hooks git-review --json
@@ -29,12 +42,14 @@ typeast inspect hooks git-review --json
 
 The hook declares `--diff-base` and `--diff-deletions`. They set `params.hook.git-review.base` and `params.hook.git-review.deletions` for this run. Omit `base` to discover HEAD automatically. An explicit revision must resolve to a commit. Quote numeric-looking hashes in YAML. Supplying review parameters does not add the hook to a queue.
 
-The separate `git` input provider opens the target revision. Use `--input git:HEAD` even with `parse`, `render` or `inspect pipeline`. To publish that input without comparison, add `--skip-hook git-review`. Publication stays in the current workspace. In Python, the two-commit comparison above is equivalent to this call.
+In the two-commit example, `--input git::HEAD` selects the target and `--diff-base HEAD~1` selects the baseline. The hook requests the baseline through `ctx.render_bytes(input=..., role="baseline")` using the same `git` provider. Omit `--input` or specify [`--input filesystem`](filesystem.md) to compare the working tree against a Git baseline.
+
+Use `--input` independently with `parse`, `render` or `inspect pipeline`. For `publish`, add `--skip-hook git-review` to skip a scheduled comparison. The two-commit example in Python is equivalent to this call.
 
 ```python
 from typeast.workspace import publish
 
-publish("layout.md", input="git:HEAD", overrides={
+publish("layout.md", input="git::HEAD", overrides={
     "params": {"hook": {"git-review": {"base": "HEAD~1"}}},
 })
 ```
@@ -51,7 +66,7 @@ annotated, counts = compare_docx(baseline, target)
 print(counts["changed_paragraphs"])
 ```
 
-In Python, `doc = parse("layout.md", input="git:HEAD")` records the resolved commit. `render_bytes(doc)` and `render_bytes(ParsedDocument.from_json(doc.to_json()))` reopen that commit for images and other files even if `HEAD` moves. Import all three names from `typeast.workspace`. The commit and current host plugins must remain available. Only publication runs `git-review`.
+In Python, `doc = parse("layout.md", input="git::HEAD")` records the resolved commit. `render_bytes(doc)` and `render_bytes(ParsedDocument.from_json(doc.to_json()))` reopen that commit for images and other files even if `HEAD` moves. Import all three names from `typeast.workspace`. The commit and current host plugins must remain available. Only publication runs `git-review`.
 
 ## Identify the failing revision
 
@@ -60,8 +75,8 @@ When a comparison fails, look for `baseline` in the terminal. The hook sets `inp
 To investigate a revision on its own, run these commands from the current workspace.
 
 ```sh
-typeast parse layout.md --input git:HEAD~1 --json
-typeast inspect pipeline layout.md --input git:HEAD~1 --final --json
+typeast parse layout.md --input git::HEAD~1 --json
+typeast inspect pipeline layout.md --input git::HEAD~1 --final --json
 ```
 
 Read `diagnostics[].input` on failure. For Git, `input.provider` is `git` and `input.identity` is the full commit ID. If Typeast could not open the input, `input.selector` records the requested revision instead. Use the resolved ID to reproduce a failure after HEAD moves. A path such as `chapters/body.md` is relative to the workspace at that revision. These commands inspect that revision as the target and do not run the review hook.

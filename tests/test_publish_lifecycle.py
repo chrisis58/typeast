@@ -49,7 +49,8 @@ class PublishLifecycleTests(unittest.TestCase):
 
     def assert_report_order(self, report):
         keys = list(report)
-        self.assertEqual(report['schema_version'], 1)
+        self.assertEqual(report['schema_version'], 2)
+        self.assertEqual(report['input'], {'provider': 'filesystem', 'identity': None})
         self.assertEqual(report['typeast_version'], version('typeast'))
         summary = ['status', 'schema_version', 'typeast_version', 'source', 'output', 'build_profile',
                    'elapsed_seconds', 'generated_utc',

@@ -63,9 +63,9 @@ uv 项目在命令前加 `uv run`，Poetry 项目加 `poetry run`。已激活 Co
 
 #### 输出流与退出码
 
-- `init`、`inspect`、`parse` 加 `--json` 后，退出码为 `0`、`1` 或 `2` 时都从 stdout 读取单个 UTF-8 JSON 对象，`schema_version` 为 `2`。插件的打印内容转到 stderr。即使检查成功，也要读取 JSON 的 `warnings` 数组，查看预览冲突。
+- `init`、`inspect`、`parse` 加 `--json` 后，退出码为 `0`、`1` 或 `2` 时都从 stdout 读取单个 UTF-8 JSON 对象，`schema_version` 为 `3`。插件的打印内容转到 stderr。即使检查成功，也要读取 JSON 的 `warnings` 数组，查看预览冲突。
 - 退出码 `0` 表示成功。退出码 `1` 时根据 `diagnostics` 排查命令失败或查询未命中的原因。退出码 `2` 时先按 `invalid_arguments` 的 `hint` 核对命令用法，避免误改原稿或配置。
-- 按完整的 `identifier` 匹配 Renderer，如 `write::table-header`。[构建报告](../reference/build-report)独立维护格式版本，`schema_version` 为 `1`，另用 `typeast_version` 记录引擎版本。
+- 按完整的 `identifier` 匹配 Renderer，如 `write::table-header`。[构建报告](../reference/build-report)独立维护格式版本，`schema_version` 为 `2`，另用 `typeast_version` 记录引擎版本。
 - `render` 和 `publish` 将进度和警告写入 stderr。重定向 stdout 或使用 `--progress plain`、`--quiet` 时，成功后从 stdout 读取 `DOCX: <path>`。
 
 ### 3. 排查失败和警告，核对构建报告
@@ -123,7 +123,7 @@ uv 项目在命令前加 `uv run`，Poetry 项目加 `poetry run`。已激活 Co
 - 在 `post-parse` 和 `pre-render` 中使用 `ctx.select(...)`，原地修改 `ctx.ast` 并返回 `None`。用 `ctx.resource_base / "plot.png"` 访问入口目录中的文件。解析时保留相对引用，插件按需在渲染时重新生成[临时资源](./what-is-typeast#temporary-resources)，并在使用结束后清理。
 - 在 Parser 中用 `ctx.template.path` 定位模板，在 Renderer 规则中用 `ctx.path` 定位当前节点的源文件。插件自带资源用 `toolkit.resource_path(__file__, ...)` 定位，用 `toolkit.image_target(path)` 编码本地绝对图片路径。只读 DOCX Hook 应原样保留 `ctx.data`。
 - 用 AST、元数据或作用域参数传递 JSON 兼容的跨阶段数据，避免依赖插件实例字段或全局变量。重复插入块时使用 `copy.deepcopy` 以避免 `ambiguous_node`。
-- 在 PARSE 阶段用 [`ctx.resources.add(...)`](../extending/lifecycle-and-hooks#snapshot-dependencies) 声明插件依赖的本地文件。用 `ParsedDocument.from_json(parse(source).to_json(), config=...)`（`typeast.schema_version: 4`）和 `render_bytes(...)` 验证跨进程恢复。
+- 在 PARSE 阶段用 [`ctx.resources.add(...)`](../extending/lifecycle-and-hooks#snapshot-dependencies) 声明插件依赖的本地文件。用 `ParsedDocument.from_json(parse(source).to_json(), config=...)`（`typeast.schema_version: 5`）和 `render_bytes(...)` 验证跨进程恢复。
 - 在 `[tool.setuptools.package-data]` 中列出插件使用的资源，例如 `presets/*.yml`、`docs/*.md` 和 `assets/*`。提供双语帮助时，声明 `docs="pkg::docs/topic.md"` 并打包同目录的 `topic.md` 和 `topic.zh-CN.md`。
 - 在 `TemporaryDirectory()` 中用虚构原稿运行 `unittest`。分发前执行 `uv build --wheel`，在独立环境中安装 wheel。用 `typeast inspect renderer transform::reading-note --json` 检查规则（替换为实际标识），再用 `include: <包名>::presets/...` 加载预设。
 

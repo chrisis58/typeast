@@ -2,7 +2,9 @@
 
 Renderer 按 Transform、Write、Layout 三个阶段组织渲染。插件可以在每个阶段注册多条规则。每条规则把选择器与一个 Python 回调关联起来。即使没有规则匹配某个段落，Pandoc 也能照常将它写入 Word。
 
-用 `from typeast import renderer` 导入规则装饰器。`@renderer.transform` 操作 AST，`@renderer.write` 修改匹配的 Word 对象，`@renderer.layout` 设置完整节的版式。处理整份文档时可使用[生命周期 Hook](../reference/python-api#decorators)。
+用 `from typeast import renderer` 导入规则装饰器。`@renderer.transform` 操作 AST，`@renderer.write` 修改匹配的 Word 对象，`@renderer.layout` 设置完整节的版式。
+
+例如 [`transform::running-title`](/zh-CN/builtins/running-title) 匹配 `:root`，在离开根节点时为本次排版选取页眉标题。选择规则或 Hook 时可查阅[插件接入点职责表](/zh-CN/builtins/extension-points)。
 
 ## 选择内容
 

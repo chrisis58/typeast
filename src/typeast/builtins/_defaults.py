@@ -2,6 +2,7 @@
 from typeast import RenderPipeline
 
 from . import composable_markdown
+from .filesystem import filesystem as DEFAULT_INPUT
 from .hooks.blank_compact import blank_compact
 from .hooks.numbered_references import numbered_references
 from .hooks.svg_rasterize import svg_rasterize
@@ -23,4 +24,5 @@ def workspace_extensions():
     from .hooks.post_publish import export_pdf, open_published_output
     from .hooks.pre_publish import close_published_output, word_update
 
-    return git_input, git_review, word_update, close_published_output, export_pdf, open_published_output
+    return (DEFAULT_INPUT, git_input, git_review, word_update, close_published_output,
+            export_pdf, open_published_output)

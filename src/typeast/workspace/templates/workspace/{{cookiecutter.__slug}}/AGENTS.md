@@ -7,7 +7,7 @@ For `init`, `parse` and `inspect` with `--json`, read one JSON object from stdou
 
 {% if cookiecutter.starter == 'plugin' %}Run document commands in a consuming workspace. Replace `entry.md` with its actual entry path. {% endif %}To inspect the assembled AST, run `typeast parse {% if cookiecutter.starter == 'plugin' %}entry.md{% else %}manuscript/main.md{% endif %} -o output/main.ast.json --json`. The new file contains standard Pandoc JSON. Choose an unused path and read diagnostics from stdout.
 
-Check `schema_version` before reading results. CLI queries use version 2. Build reports use version 1. Use the full Renderer `identifier` when matching records.
+Check `schema_version` before reading results. CLI queries use version 3. Build reports use version 2. Use the full Renderer `identifier` when matching records.
 
 Run `typeast inspect pipeline {% if cookiecutter.starter == 'plugin' %}entry.md{% else %}manuscript/main.md{% endif %} --json` to check the plan. The preview runs through `post-parse`. Adding `--final` also executes `pre-render`, Transform and deferred callbacks. Read all `diagnostics` and confirm preview conflicts in `warnings` with `--final`. Check `coverage.executed` for completed steps. Steps under `coverage.planned` have not run.
 {% if cookiecutter.starter != 'plugin' %}
@@ -40,7 +40,7 @@ With uv, use `uv sync --locked` for a checked-in lockfile. With Poetry, run `poe
 
 {% if cookiecutter.starter == 'plugin' %}文档命令在使用插件的工作区运行，请将 `entry.md` 替换为实际入口。{% endif %}如需查看组装后的 AST，运行 `typeast parse {% if cookiecutter.starter == 'plugin' %}entry.md{% else %}manuscript/main.md{% endif %} -o output/main.ast.json --json`。标准 Pandoc JSON 写入新文件，路径必须尚不存在。诊断写到标准输出。
 
-读取结果前先核对 `schema_version`。CLI 查询使用版本 2，构建报告使用版本 1。匹配 Renderer 记录时使用完整的 `identifier`。
+读取结果前先核对 `schema_version`。CLI 查询使用版本 3，构建报告使用版本 2。匹配 Renderer 记录时使用完整的 `identifier`。
 
 用 `typeast inspect pipeline {% if cookiecutter.starter == 'plugin' %}entry.md{% else %}manuscript/main.md{% endif %} --json` 检查计划。预览执行至 `post-parse`，加 `--final` 还会执行 `pre-render`、Transform 和延迟回调。逐项处理 `diagnostics`，用 `--final` 核实 `warnings` 中的预览冲突。`coverage.executed` 列出已完成的步骤，`coverage.planned` 中的步骤尚未执行。
 {% if cookiecutter.starter != 'plugin' %}

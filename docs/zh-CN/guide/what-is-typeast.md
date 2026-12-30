@@ -52,6 +52,8 @@ Typeast 尤其适合**学位论文与研究报告**、**技术规格书**、**�
 
 所有构建共用一条路径——`INIT → LOAD → PARSE → RENDER → PUBLISH`，由命令决定终止阶段（`parse`、`render` 或 `publish`）。共同阶段只执行一次、校验一致且出错即停；`inspect pipeline` 等预览保持独立，不阻断正常构建。
 
+插件开发参见[如何选择插件接入点](/zh-CN/builtins/extension-points)。
+
 ### 显式传递跨阶段数据 {#phase-data}
 
 在相同插件和引用资源可用的前提下，新进程应能从已保存的阶段结果继续构建。跨阶段数据通过 JSON 兼容的 AST 节点、元数据或作用域参数传递，不依赖插件实例字段、全局变量或闭包（`ctx.local` 与 `ctx.state` 仅限同一次 `RENDER` 使用）。可通过[恢复解析结果](../reference/python-api#restore-parse)验证。

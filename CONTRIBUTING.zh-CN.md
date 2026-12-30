@@ -22,6 +22,7 @@
 12. 新进程能否从阶段结果中取得[下一阶段所需的全部数据](docs/zh-CN/guide/what-is-typeast.md#phase-data)？对照正常构建与 `ParsedDocument.from_json(document.to_json())` 恢复后的渲染结果，检查局部参数、资源和版式。
 13. 插件创建的[临时资源](docs/zh-CN/guide/what-is-typeast.md#temporary-resources)能否保留到最后一次读取并在之后清理？从快照恢复时，插件能否重新生成所需文件？
 14. 改动涉及哪种 [JSON 格式](docs/zh-CN/guide/what-is-typeast.md#schema-versioning)？用上个发布版本生成一份样本，检查读取端能否正确解读。若不再兼容，请递增对应的格式版本，并说明如何迁移数据或[重新生成快照](docs/zh-CN/guide/what-is-typeast.md#snapshot-lifecycle)。
+15. 改动是否符合[插件接入点的职责划分](src/typeast/docs/extension-points.zh-CN.md)？
 
 ## 使用 uv 本地开发
 

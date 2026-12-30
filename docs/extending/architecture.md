@@ -12,7 +12,7 @@ The unboxed symbols represent data. Solid borders mark the pipeline stages. The 
 
 | Stage | Work | Stopping point |
 | --- | --- | --- |
-| **INIT** | Read `[tool.typeast]`, locate the entry, check Pandoc and load built-ins followed by the declared plugins in order. | All three commands continue. |
+| **INIT** | Read `[tool.typeast]` and open the [input provider](./metadata-and-cli#input-providers), which defaults to `filesystem`. Locate the entry, check Pandoc and register extensions using host code. | All three commands continue. |
 | **LOAD** | Merge workspace defaults, YAML includes, front matter, profile and overrides. Resolve output settings and check queue names and phases. | All three commands continue. |
 | **PARSE** | Run `pre-parse`, parse the entry and its children, then run `post-parse` on the combined tree. Check AST structure and source parameters. | `typeast parse` stops before rule matching. It writes a [Pandoc JSON file](../reference/cli#parse-output) only with `-o`. |
 | **RENDER** | Run `pre-render`, check changed parameters, execute Transform and deferred callbacks. Match Write and Layout on the final AST. Pandoc processes citations and generates the DOCX. Apply styles, run Write, establish sections, run Layout, then `post-render`. | `typeast render` writes an intermediate DOCX. |
@@ -24,14 +24,9 @@ The template loader reads opening YAML directly; the [built-in parser](/builtins
 
 ## Choose an extension point
 
-| Task | API |
-| --- | --- |
-| Read another source format | `@parser` returns a Pandoc document. |
-| Count headings, insert blocks or attach a style | `@renderer.transform` works on a matched AST node. |
-| Format a native Word table or paragraph range | `@renderer.write` receives selected DOCX objects after conversion. |
-| Give a chapter its own section | Use [`.section`](/builtins/section) or call `ctx.section.mark()` in Transform. The Writer creates the breaks after Write. |
-| Set running headers, page numbers or margins | `@renderer.layout` receives a physical Word section. |
-| Run a document-wide pass, review changes or export a PDF | Choose a [hook](./lifecycle-and-hooks) at the appropriate boundary. |
+Use the [plugin extension point guide](/builtins/extension-points) to choose an interface by task. Follow [one figure through the pipeline](./lifecycle-and-hooks#choosing-an-extension) to see how reference labels, image conversion and pagination work together.
+
+See the [decorator reference](../reference/python-api#decorators) for signatures and [the plugin tutorial](./plugin-tutorial) for a complete implementation.
 
 ## Make a reading card {#reading-card}
 

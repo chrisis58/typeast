@@ -63,7 +63,7 @@ $$
 
 ## 在规则中使用编号
 
-Hook 填充空引用链接的文字。Transform 规则可读取全文索引，在目标旁排印相同编号。Write 规则可以调整对应的 Word 原生对象。
+`post-parse` 填好的引用文字和 `provide.numbered-references` 索引会随完整快照保留。恢复渲染时直接使用这些结果。Renderer 可以在 Transform 中读取索引，为匹配的图表加上同一编号，再用 Write 调整 Word 中的题注样式。
 
 ```python
 records = ctx.meta.inject("numbered-references", default=())

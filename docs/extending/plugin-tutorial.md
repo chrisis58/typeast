@@ -2,6 +2,8 @@
 
 Build a complete Typeast plugin from scratch that turns Markdown notes into Word paragraphs with bold blue titles, checks that at least two notes exist before publishing, and then adds custom multi-file assembly with a running header.
 
+Use the [extension point guide](/builtins/extension-points) to follow the example. Transform adds the title, Write indents the paragraph, Layout sets the header and `pre-publish` checks the note count.
+
 You only need Python 3.10+ and Typeast installed—every step below runs without Microsoft Word.
 
 ::: tip Prefer a pre-generated starter?
@@ -43,7 +45,7 @@ name = "typeast-demo-notes"
 version = "0.1.0"
 readme = {text = "A Typeast plugin for rendering reading notes and checking publication requirements.", content-type = "text/markdown"}
 requires-python = ">=3.10"
-dependencies = ["typeast>=0.2.0a8.dev0,<0.3", "python-docx>=1.1,<2"]
+dependencies = ["typeast>=0.2.0a10.dev0,<0.3", "python-docx>=1.1,<2"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -62,7 +62,7 @@ The `.equation` class is optional. Other classes, inline math, extra text or a s
 
 ## Use the index in a rule
 
-The hook supplies the text for empty reference links. A Transform rule can read the document-wide index to add numbers next to the targets. A Write rule can adjust the associated Word objects.
+The full snapshot preserves the link labels and `provide.numbered-references` index from `post-parse`. Rendering can reuse both on resume. A Renderer can read the index in Transform to number matching figures and tables, then use Write to style their captions in Word.
 
 ```python
 records = ctx.meta.inject("numbered-references", default=())

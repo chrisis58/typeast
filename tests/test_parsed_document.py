@@ -305,7 +305,8 @@ Body
             raw = original.to_json()
             envelope = json.loads(raw)
             state = envelope['typeast']
-            self.assertEqual(state['schema_version'], 4)
+            self.assertEqual(state['schema_version'], 5)
+            self.assertEqual(state['input'], {'provider': 'filesystem', 'identity': None, 'selector': None})
             self.assertEqual(state['dependencies'], [])
             self.assertNotIn('build', state['parameters'])
             self.assertNotIn('build', envelope['pandoc']['meta'])
@@ -496,6 +497,13 @@ sys.stdout.buffer.write(render_bytes(tree))
             lambda x: x['typeast'].update(schema_version=1),
             lambda x: x['typeast'].update(schema_version=2),
             lambda x: x['typeast'].update(schema_version=3),
+            lambda x: x['typeast'].update(schema_version=4),
+            lambda x: x['typeast'].update(input=None),
+            lambda x: x['typeast']['input'].update(provider=None),
+            lambda x: x['typeast']['input'].update(provider='archive::other'),
+            lambda x: x['typeast']['input'].update(selector=' '),
+            lambda x: x['typeast']['input'].update(identity='without-selector'),
+            lambda x: x['typeast']['input'].update(selector='pin', identity=False),
             lambda x: x['typeast'].pop('dependencies'),
             lambda x: x['typeast'].pop('plan'),
             lambda x: x['typeast']['plan'].update(profile=[]),
@@ -566,7 +574,7 @@ sys.stdout.buffer.write(render_bytes(tree))
 
     def test_restore_cannot_change_parse_options_or_silently_publish(self):
         doc = self.restore(parse(self.write('main.md', 'Text')).to_json())
-        for kwargs in [dict(profile='draft'), dict(input='git:HEAD'), dict(skip_hooks=['other']),
+        for kwargs in [dict(profile='draft'), dict(input='git::HEAD'), dict(skip_hooks=['other']),
                        dict(overrides={'title': 'changed'}), dict(config=self.config)]:
             with self.subTest(kwargs=kwargs), self.assertRaises(DiagnosticError) as error:
                 render_bytes(doc, **kwargs)
@@ -602,11 +610,14 @@ sys.stdout.buffer.write(render_bytes(tree))
         @contextmanager
         def archive(host, name):
             calls.append(name)
-            version = 'first' if len(calls) == 1 else 'different'
-            yield host.relocate(host.root, provider='archive', identity=version)
+            if len(calls) == 1:
+                yield host.pin('first')
+            else:
+                # Reject the wrong version before opening its config or reading files.
+                yield host.relocate(self.root / 'missing').pin('different')
 
         with self.plugin(archive):
-            doc = parse(entry, input='archive:latest')
+            doc = parse(entry, input='archive::latest')
             raw = doc.to_json()
             doc['meta']['bibliography'] = 'new.bib'
             with patch('typeast.workspace._resources._fingerprint', side_effect=AssertionError('wrong input')):
@@ -627,10 +638,10 @@ sys.stdout.buffer.write(render_bytes(tree))
         @contextmanager
         def archive(host, name):
             selectors.append(name)
-            yield host.relocate(host.root, provider='archive', identity=identities.pop(0))
+            yield host.pin(identities.pop(0))
 
         with self.plugin(archive):
-            saved = parse(entry, input='archive:current').to_json()
+            saved = parse(entry, input='archive::current').to_json()
             restored = self.restore(saved)
             self.assertEqual(Document(BytesIO(render_bytes(restored))).paragraphs[0].text, 'Text')
             with self.assertRaises(DiagnosticError) as raised:

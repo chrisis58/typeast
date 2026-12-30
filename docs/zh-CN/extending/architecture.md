@@ -12,7 +12,7 @@ Typeast 将 **Markdown** 解析成 **Pandoc 抽象语法树（AST）**，再生�
 
 | 阶段 | 处理过程 | 命令边界 |
 | --- | --- | --- |
-| **INIT** | 读取 `[tool.typeast]`、定位入口、检查 Pandoc，加载内置扩展，再按声明顺序加载插件。 | 三个命令均继续。 |
+| **INIT** | 读取 `[tool.typeast]`，通过[输入提供器](./metadata-and-cli#input-providers)打开内容，默认使用 `filesystem`。定位入口、检查 Pandoc，并从宿主加载扩展代码。 | 三个命令均继续。 |
 | **LOAD** | 合并工作区默认配置、YAML 引用、前置元数据、profile 和覆盖值。确定输出设置，核对队列中 Hook 的名称和所属阶段。 | 三个命令均继续。 |
 | **PARSE** | 执行 `pre-parse`，解析入口及其子文稿，对完整 AST 执行 `post-parse`，检查 AST 结构并校验来源参数。 | `typeast parse` 在匹配规则前结束。仅在指定 `-o` 时写出 [Pandoc JSON 文件](../reference/cli#parse-output)。 |
 | **RENDER** | 执行 `pre-render`、校验变更的参数，执行 Transform 和延迟回调。根据最终 AST 匹配 Write 与 Layout。Pandoc 处理引文并生成 DOCX。应用样式、执行 Write、建立物理节、执行 Layout，最后调用 `post-render`。 | `typeast render` 写出中间 DOCX。 |
@@ -24,14 +24,9 @@ Typeast 将 **Markdown** 解析成 **Pandoc 抽象语法树（AST）**，再生�
 
 ## 选择合适的扩展点
 
-| 任务 | 接口 |
-| --- | --- |
-| 读取其他格式的输入 | `@parser` 返回 Pandoc 文档。 |
-| 统计标题、插入正文、添加样式属性 | `@renderer.transform` 处理匹配的 AST 节点。 |
-| 设置原生 Word 表格或一组段落 | `@renderer.write` 在格式转换后接收对应的 DOCX 对象。 |
-| 单独为一章分节 | 用 [`.section`](/zh-CN/builtins/section) 或在 Transform 中调用 `ctx.section.mark()`。Writer 在 Write 之后完成分节。 |
-| 设置页眉、页码或页边距 | `@renderer.layout` 接收物理节。 |
-| 全文扫描、差异审阅、导出 PDF | 在合适的边界接入[生命周期 Hook](./lifecycle-and-hooks)。 |
+先按任务查阅[插件接入点职责表](/zh-CN/builtins/extension-points)，再看[同一张插图的处理过程](./lifecycle-and-hooks#choosing-an-extension)，了解图号引用、图片转换和分页设置如何配合。
+
+[装饰器参考](../reference/python-api#decorators)列出接口签名，[插件开发教程](./plugin-tutorial)提供完整实现。
 
 ## 制作读书卡片 {#reading-card}
 

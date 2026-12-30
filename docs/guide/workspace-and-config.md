@@ -46,17 +46,17 @@ Naming is purely a convention—pass any Markdown path under `source-root` to `p
 ::: code-group
 
 ```sh [uv]
-uv add "typeast>=0.2.0a8.dev0,<0.3"
+uv add "typeast>=0.2.0a10.dev0,<0.3"
 uv run typeast init .
 ```
 
 ```sh [Poetry 2]
-poetry add "typeast>=0.2.0a8.dev0,<0.3" --allow-prereleases
+poetry add "typeast>=0.2.0a10.dev0,<0.3" --allow-prereleases
 poetry run typeast init .
 ```
 
 ```sh [Conda / venv]
-python -m pip install --pre "typeast>=0.2.0a8.dev0,<0.3"
+python -m pip install --pre "typeast>=0.2.0a10.dev0,<0.3"
 typeast init .
 ```
 
@@ -67,7 +67,7 @@ typeast init .
 | Environment | Install dependencies | Publish |
 | --- | --- | --- |
 | uv | `uv sync --locked` (or `uv sync` without `uv.lock`) | `uv run typeast publish manuscript/main.md` |
-| Conda / venv | `python -m pip install --pre "typeast>=0.2.0a8.dev0,<0.3"` (or `pip install -e .` for plugins) | `typeast publish manuscript/main.md` |
+| Conda / venv | `python -m pip install --pre "typeast>=0.2.0a10.dev0,<0.3"` (or `pip install -e .` for plugins) | `typeast publish manuscript/main.md` |
 | Poetry 2 | `poetry install --no-root` | `poetry run typeast publish manuscript/main.md` |
 
 ## `[tool.typeast]` in `pyproject.toml`

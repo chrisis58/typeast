@@ -1,0 +1,68 @@
+# 如何选择插件接入点
+
+[English](extension-points.md) · **简体中文**
+
+先找到要处理的对象。读取历史版本、解析新语法、修改文档内容和设置 Word 版式各有对应的接入点。一个插件可以同时注册多种扩展。
+
+## 按构建顺序选择
+
+| 接入点 | 何时使用 | 交给下一步的结果 |
+| --- | --- | --- |
+| `@input_provider` | 选择整套输入，如 [`filesystem`](filesystem.zh-CN.md) 的本地文件或 [`git`](git-review.zh-CN.md) 的指定提交 | 上下文管理器提供 `BuildInput`，定位入口、配置和资源 |
+| `@hook.pre_parse` | 在组合前调整入口，例如为单章追加文献链接 | 返回原来的或新的 `Template` |
+| `@parser` | 识别一种原稿语法，例如 [`composable-markdown`](composable-markdown.zh-CN.md) 展开[组合链接](compose.zh-CN.md) | 返回 Pandoc AST |
+| `@hook.post_parse` | 整理组合后的全文，例如[填入图表引用文字](numbered-references.zh-CN.md) | 就地修改 AST，结果随完整解析快照保存 |
+| `@hook.pre_render` | 用当前资源准备本次渲染，例如[将 SVG 转成 PNG](svg-rasterize.zh-CN.md) | 在匹配 Transform 前更新 AST 工作副本 |
+| `@renderer.transform` | 按选择器添加题注、应用样式或[标记逻辑节](section.zh-CN.md) | 按 `when="enter"` 或 `when="leave"` 编辑、替换或移除节点 |
+| `@renderer.write` | Pandoc 写出 DOCX 后，调整匹配的原生段落或表格，例如[同页排版](keep-together.zh-CN.md) | 通过 `ctx.native` 或 `ctx.elements` 修改 Word 对象 |
+| `@renderer.layout` | Writer 分节后，设置完整节的[页眉、页码或页边距](layout.zh-CN.md) | 修改 `ctx.section` 对应的 Word 节 |
+| `@hook.post_render` | 对草稿和发布稿共同处理，例如统一检查脚注 | 读取 `ctx.data`，返回完整 DOCX 字节 |
+| `@hook.pre_publish` | 仅在发布前验收、[审阅差异](git-review.zh-CN.md)或[刷新 Word 域](word-update.zh-CN.md) | 返回 DOCX 字节，或按声明执行 Word 操作 |
+| `@hook.post_publish` | 取得实际发布路径后[导出 PDF](export-pdf.zh-CN.md) 或[打开成品](output.zh-CN.md) | 使用 `ctx.docx`，返回 `None` 或 `PostPublishResult` |
+
+在 `[[tool.typeast.plugins]]` 中声明插件工厂，然后在 `Plugin.install(engine)` 中调用 `engine.register(...)` 注册扩展。每种扩展有自己的触发方式。
+
+- 输入提供器由 `--input` 或 Python 的 `input=` 选择。
+- Parser 由模板的 `parser` 或默认值选择。
+- Hook 由入口的 `build` 队列调度，例如 `@hook.post_parse` 对应 `build.post-parse`。
+- Renderer 由引擎按选择器匹配。
+
+## 何时需要输入提供器
+
+`@input_provider` 是工作区的高级接口。读取工作树或 Git 提交时直接使用现有功能即可。若同一入口需要从其他来源读取整套原稿、配置和资源，可以实现自己的提供器。工作区先从宿主配置找到提供器，再加载选定版本的配置。到 `pre-parse` 时，profile、输出设置和 Hook 队列已经确定。
+
+假设要把当前提交里的 CSV 转成 Word 表格。`git` 提供器选择该提交的文件，Parser 把 CSV 解析成 Pandoc `Table`，Write 规则再调整表头边框。只新增 CSV 语法时，写一个 Parser 即可。
+
+```sh
+typeast inspect inputs
+typeast inspect inputs filesystem --lang zh-CN
+typeast inspect inputs git --lang zh-CN
+typeast render manuscript/main.md --input git::HEAD
+```
+
+省略 `--input` 等效于 `--input filesystem`。工作区内置的 `git` 提供器在临时目录中打开指定提交，保留当前工作树。`--input git::HEAD` 选择要构建的目标，`--diff-base HEAD~1` 为已启用的 `git-review` 指定比较基线。两者可独立使用，详见 [Git 输入与差异审阅](git-review.zh-CN.md)。
+
+## 何时修改 AST
+
+将同一份完整解析快照渲染两次，可以区分三类工作。
+
+- **`post-parse` 决定文档包含什么。** 将要复用的结果写入 AST、元数据或作用域参数。恢复快照时直接使用这些结果。
+- **`pre-render` 决定本次渲染需要准备什么。** 根据当前资源准备工作副本。恢复快照后会重新执行这一步。
+- **Renderer 决定文档如何呈现。** 引擎按选择器将规则应用到 AST 节点、Word 对象或完整节。
+
+两种 AST Hook 都能通过 `ctx.view` 查询单个章节，Renderer 也能用 `:root` 匹配全文。以交叉引用为例，解析结果可以保留目标 ID。若编号取决于本次变换后的节点顺序，在 Transform 中收集目标，再用 `ctx.defer(...)` 补齐前向引用。延迟回调在全部 Transform 之后、匹配 Write 和 Layout 之前执行。
+
+## 配套接口
+
+下面的能力附着于插件注册或已有阶段，无需另加 Hook 队列。
+
+| 需求 | 接口与使用时机 |
+| --- | --- |
+| 校验来源参数 | `engine.register_parameter_check(...)` 注册轻量检查，`engine.validate_parameters(...)` 可单独调用。只对胜出的根布局生效时传入 `root_layout=`。 |
+| 提供共享样式 | 用 `StyleSpec` 和 `StyleSet` 定义样式，通过 `engine.register(...)` 注册样式集，或用 `engine.register_styles(...)` 注册单项或整组。规则的 `styles=` 可声明依赖。 |
+| 暴露参数和帮助 | Parser、Renderer 和 Hook 用 `cli=` 与 `CliOption` 声明参数，通过 `ctx.meta.param(...)` 读取。各类装饰器都支持 `summary=` 和 `docs=`。 |
+| 组合子稿 | Parser 用 `ctx.load_template(...)` 加载子稿，用 `ctx.parse(...)` 按子稿的解析器生成 AST。 |
+| 声明额外的快照资源 | 在 `pre-parse`、Parser 或 `post-parse` 中调用 `ctx.resources.add(...)`，例如登记渲染时使用的文献库。 |
+| 协调多条渲染规则 | 对同一操作使用相同的 `key=`。在本次渲染中用 `ctx.local` 保留节点状态，用 `ctx.state` 跨规则共享数据。 |
+| 让 Layout 使用章节信息 | Transform 用 `ctx.section.mark()` 标记节，用 `ctx.section.export(...)` 传递标题。Layout 通过 `ctx.exports` 读取，按需用 `validate=`、`writes=`、`style_keys=` 和 `docx_keys=` 声明校验、写入目标、样式和选项。 |
+| 选择发布前的处理方式 | 字节检查可声明 `read_only=True`。操作桌面 Word 用 `requires_word=True`，需要分页回调时再加 `layout=True`。在 `pre-publish` 中可用 `ctx.render_bytes(...)` 将另一份输入独立渲染到 `post-render`。 |

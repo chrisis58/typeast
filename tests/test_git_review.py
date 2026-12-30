@@ -259,15 +259,15 @@ class GitReviewTests(unittest.TestCase):
                                  (render_bytes, {}), (render, {}), (publish, {})):
             with self.subTest(command=command.__name__, options=options):
                 with self.assertRaises(DiagnosticError) as caught:
-                    command(self.source, input='git:HEAD~1', **options)
+                    command(self.source, input='git::HEAD~1', **options)
                 diagnostic = caught.exception.as_dict()
                 self.assertEqual(diagnostic['input'], {'provider': 'git', 'identity': old})
                 self.assertEqual(diagnostic['path'], 'manuscripts/body.md')
                 self.assertEqual((diagnostic['code'], diagnostic['field']), ('invalid_template', 'renderer'))
                 self.assertEqual((diagnostic['stage'], diagnostic['extension']), ('parser', 'composable-markdown'))
                 self.assertNotIn('typeast-git-', str(caught.exception))
-                self.assertIn('git:' + old, str(caught.exception))
-        for target in (None, 'git:' + current):
+                self.assertIn('git::' + old, str(caught.exception))
+        for target in (None, 'git::' + current):
             with self.subTest(target=target), self.assertRaises(DiagnosticError) as caught:
                 publish(self.source, input=target, overrides=review_params(base=old))
             err = caught.exception
@@ -292,20 +292,20 @@ class GitReviewTests(unittest.TestCase):
             return stdout.getvalue(), stderr.getvalue()
 
         for command in (('parse',), ('inspect', 'pipeline', '--final')):
-            output, _ = failure(*command, '--input', 'git:HEAD~1', '--json')
+            output, _ = failure(*command, '--input', 'git::HEAD~1', '--json')
             item, = json.loads(output)['diagnostics']
             self.assertEqual(item['input'], {'provider': 'git', 'identity': old})
             self.assertEqual(item['path'], 'manuscripts/body.md')
             self.assertNotIn('typeast-git-', output)
         for args in (('parse', '--format', 'plain'), ('parse', '--format', 'rich'),
                      ('render', '--quiet'), ('publish', '--quiet')):
-            _, text = failure(*args, '--input', 'git:HEAD~1')
-            self.assertIn('git:' + old, text)
+            _, text = failure(*args, '--input', 'git::HEAD~1')
+            self.assertIn('git::' + old, text)
             self.assertIn('manuscripts/body.md', text)
             self.assertNotIn('typeast-git-', text)
         _, text = failure('publish', '--quiet', '--diff-base', 'HEAD~1')
         self.assertIn('baseline', text)
-        self.assertIn('git:' + old, text)
+        self.assertIn('git::' + old, text)
         self.assertNotIn('typeast-git-', text)
 
     def test_bad_yaml_in_snapshot_and_review_names_the_same_relative_file(self):
@@ -315,9 +315,9 @@ class GitReviewTests(unittest.TestCase):
         self.write('settings/body.yml', 'invalid: [\n')
         revision = self.commit()
         with self.assertRaises(DiagnosticError) as selected:
-            parse(self.source, input='git:' + revision)
+            parse(self.source, input='git::' + revision)
         with self.assertRaises(DiagnosticError) as baseline:
-            publish(self.source, input='git:' + self.base, overrides=review_params(base=revision))
+            publish(self.source, input='git::' + self.base, overrides=review_params(base=revision))
         for caught in (selected, baseline):
             error = caught.exception
             self.assertEqual((error.code, error.path), ('invalid_template', 'settings/body.yml'))
@@ -346,12 +346,12 @@ class GitReviewTests(unittest.TestCase):
                                      (invalid, 'invalid_workspace', 'pyproject.toml')]:
             with self.subTest(revision=revision):
                 with self.assertRaises(DiagnosticError) as caught:
-                    parse(self.source, input='git:' + revision)
+                    parse(self.source, input='git::' + revision)
                 error = caught.exception
                 self.assertEqual((error.code, error.path), (code, path))
                 self.assertEqual(error.as_dict()['input'], {'provider': 'git', 'identity': revision})
                 with self.assertRaises(DiagnosticError) as reviewed:
-                    publish(self.source, input='git:' + self.base, overrides=review_params(base=revision))
+                    publish(self.source, input='git::' + self.base, overrides=review_params(base=revision))
                 baseline = reviewed.exception.as_dict()
                 self.assertEqual(baseline['input'].pop('role'), 'baseline')
                 self.assertEqual(baseline, error.as_dict())
@@ -368,17 +368,17 @@ class GitReviewTests(unittest.TestCase):
                     self.assertEqual([p.as_posix() for p in error.cycle],
                                      ['manuscripts/layout.md', 'manuscripts/body.md', 'manuscripts/layout.md'])
         with self.assertRaises(DiagnosticError) as missing:
-            parse(self.source, input='git:absent-revision')
+            parse(self.source, input='git::absent-revision')
         self.assertEqual(missing.exception.as_dict()['input'], {'provider': 'git', 'selector': 'absent-revision'})
 
     def test_unresolved_review_baseline_never_inherits_the_target_identity(self):
-        for target in (None, 'git:HEAD'):
+        for target in (None, 'git::HEAD'):
             with self.subTest(target=target), self.assertRaises(DiagnosticError) as caught:
                 publish(self.source, input=target, overrides=review_params(base='absent-name'))
             error = caught.exception
             self.assertEqual(error.input, {'provider': 'git', 'selector': 'absent-name', 'role': 'baseline'})
             self.assertEqual(error.field, 'params.hook.git-review.base')
-            self.assertEqual(error.path, 'manuscripts/layout.md')
+            self.assertEqual(error.path, 'manuscripts/layout.md' if target else str(self.source))
             self.assertEqual((error.stage, error.extension), ('pre-publish', 'git-review'))
             self.assertNotIn('typeast-git-', str(error))
             self.assertNotIn(self.base, str(error))
@@ -390,11 +390,11 @@ class GitReviewTests(unittest.TestCase):
         self.write('manuscripts/bad.png', 'plain text')
         revision = self.commit()
         with self.assertWarnsRegex(UserWarning, 'invalid_image') as captured:
-            render_bytes(self.source, input='git:HEAD')
+            render_bytes(self.source, input='git::HEAD')
         self.assertIn('manuscripts/bad.png', str(captured.warning))
         self.assertNotIn('typeast-git-', str(captured.warning))
         progress = Mock()
-        output = publish(self.source, input='git:HEAD', progress=progress, skip_hooks={'git-review'})
+        output = publish(self.source, input='git::HEAD', progress=progress, skip_hooks={'git-review'})
         report = json.loads(output.with_suffix('.build.json').read_bytes())
         fields = list(report)
         self.assertLess(fields.index('stage_timings_seconds'), fields.index('input'))
@@ -426,11 +426,11 @@ class GitReviewTests(unittest.TestCase):
         image.write_bytes(b'new')
         path = self.root / 'doc.json'
         with redirect_stdout(StringIO()) as out:
-            main(['parse', str(self.source), '--input', 'git:HEAD', '-o', str(path), '--json'])
+            main(['parse', str(self.source), '--input', 'git::HEAD', '-o', str(path), '--json'])
         info = json.loads(out.getvalue())
         self.assertEqual(info['input'], {'provider': 'git', 'identity': old})
         self.assertEqual(info['resource_base'], 'manuscripts')
-        snapshot = json.loads(parse(self.source, input='git:HEAD').to_json())
+        snapshot = json.loads(parse(self.source, input='git::HEAD').to_json())
         self.assertEqual(snapshot['pandoc'], json.loads(path.read_bytes()))
         self.assertEqual(snapshot['typeast']['resources'], {
             'manuscripts/image.png': {'sha256': sha256(b'old').hexdigest(), 'bytes': 3}})
@@ -459,7 +459,7 @@ class Plugin:
         revision = self.commit()
         self.write('manuscripts/items/part.md', 'Different working copy')
         with self.assertRaises(DiagnosticError) as caught:
-            parse(self.source, input='git:' + revision)
+            parse(self.source, input='git::' + revision)
         error = caught.exception
         self.assertEqual((error.code, error.stage, error.extension), ('invalid_resource', 'post-parse', 'catalog'))
         self.assertEqual((error.path, error.field), ('manuscripts/items/part.md', 'file'))
@@ -492,7 +492,7 @@ class Plugin:
         colors.unlink()
         with warnings.catch_warnings():
             warnings.simplefilter('error', UserWarning)
-            raw = parse(self.source, input='git:' + revision).to_json()
+            raw = parse(self.source, input='git::' + revision).to_json()
             self.assertNotIn('typeast-git-', raw)
             state = json.loads(raw)['typeast']
             self.assertEqual(state['dependencies'], ['manuscripts/values.csv', 'manuscripts/colors.json'])
@@ -510,7 +510,7 @@ class Plugin:
         old = self.commit()
         self.write('manuscripts/body.md', 'New content.')
         current = self.commit()
-        for selected in (None, 'git:HEAD'):
+        for selected in (None, 'git::HEAD'):
             progress = Mock()
             output = publish(self.source, input=selected, progress=progress, overrides=review_params(base=old))
             report = json.loads(output.with_suffix('.build.json').read_bytes())
@@ -543,7 +543,7 @@ class Plugin:
         self.write('manuscripts/body.md', 'New content.')
         self.commit()
         with self.assertRaises(DiagnosticError) as caught:
-            publish(self.source, input='git:HEAD', overrides=review_params(base=old))
+            publish(self.source, input='git::HEAD', overrides=review_params(base=old))
         self.assertEqual(len(caught.exception.related), 1)
         for error in (caught.exception, *caught.exception.related):
             self.assertEqual(error.input, {'provider': 'git', 'identity': old, 'role': 'baseline'})
@@ -552,11 +552,11 @@ class Plugin:
             self.assertNotIn('typeast-git-', str(error))
         out, err = StringIO(), StringIO()
         with redirect_stdout(out), redirect_stderr(err), self.assertRaises(SystemExit) as stopped:
-            main(['publish', str(self.source), '--input', 'git:HEAD', '--diff-base', old, '--quiet'])
+            main(['publish', str(self.source), '--input', 'git::HEAD', '--diff-base', old, '--quiet'])
         self.assertEqual(stopped.exception.code, 1)
         self.assertEqual(out.getvalue(), '')
         self.assertEqual(err.getvalue().count('CouldNotConvertTeXMath'), 2)
-        self.assertEqual(err.getvalue().count('git:' + old), 2)
+        self.assertEqual(err.getvalue().count('git::' + old), 2)
         self.assertEqual(err.getvalue().count('manuscripts/body.md'), 2)
         self.assertNotIn('typeast-git-', err.getvalue())
 
@@ -564,7 +564,7 @@ class Plugin:
         from typeast.workspace import parse, inspect_pipeline, render, render_bytes
 
         self.write('manuscripts/body.md', 'Later edits.')
-        opts = dict(input='git:HEAD', skip_hooks=('git-review',))
+        opts = dict(input='git::HEAD', skip_hooks=('git-review',))
         with patch('typeast.builtins.hooks.git_review.default_base', side_effect=AssertionError('No comparison')):
             tree = parse(self.source, **opts)
             self.assertIn('旧模型', toolkit.plain(tree['blocks']))
@@ -601,12 +601,12 @@ class Plugin:
         self.write(package, 'from pathlib import Path\n'
                             'def Plugin(root, options):\n'
                             '    Path(__file__).with_name(options["label"]).touch()\n')
-        self.assertTrue(publish(self.source, overrides=review_params(base=base), input='git:' + target).is_file())
+        self.assertTrue(publish(self.source, overrides=review_params(base=base), input='git::' + target).is_file())
         for label in ('base', 'target'):
             self.assertTrue((self.root / 'src/fixture' / label).is_file())
         self.write('pyproject.toml', original)
         with self.assertRaisesRegex(ValueError, 'Plugin is not enabled'):
-            publish(self.source, overrides=review_params(base=base), input='git:' + target)
+            publish(self.source, overrides=review_params(base=base), input='git::' + target)
 
     def test_git_input_uses_preset_from_the_host_plugin_and_yaml_from_the_snapshot(self):
         from typeast.workspace import inspect_pipeline
@@ -620,7 +620,7 @@ class Plugin:
         self.write('src/kit/__init__.py', 'def Plugin(root, options): pass\n')
         self.write('src/kit/presets/report.yml', 'build: {post-parse: [blank-compact]}\n')
         self.write('defaults.yml', 'build: {output-filename: current}\n')
-        plan = inspect_pipeline(self.source, input='git:' + revision)
+        plan = inspect_pipeline(self.source, input='git::' + revision)
         self.assertEqual(plan['queues']['post-parse'], ['blank-compact'])
         self.assertEqual(Path(plan['output']).name, 'historical.docx')
 
@@ -637,13 +637,13 @@ class Plugin:
         project.write_text(current, encoding='utf-8')
         (self.root / 'workspace.yml').unlink()
         output = self.write('output/keep.docx', 'existing output')
-        with self.assertRaisesRegex(ValueError, r'git:[0-9a-f]+: Missing \[tool\.typeast\]'):
+        with self.assertRaisesRegex(ValueError, r'git::[0-9a-f]+: Missing \[tool\.typeast\]'):
             publish(self.source, output=output)
         for revision, reason in [(yaml_only, 'file not found'), (no_table, r'Missing \[tool\.typeast\]')]:
             for side, base, target in [('base', revision, self.base), ('target', self.base, revision)]:
                 with self.subTest(side=side, revision=revision):
-                    with self.assertRaisesRegex(ValueError, rf'pyproject\.toml: git:{revision}: .*{reason}'):
-                        publish(self.source, output=output, overrides=review_params(base=base), input='git:' + target)
+                    with self.assertRaisesRegex(ValueError, rf'pyproject\.toml: git::{revision}: .*{reason}'):
+                        publish(self.source, output=output, overrides=review_params(base=base), input='git::' + target)
                     self.assertEqual(output.read_text(encoding='utf-8'), 'existing output')
         self.assertTrue(publish(self.source, skip_hooks={'git-review'}).is_file())
 
@@ -657,12 +657,12 @@ class Plugin:
         for base, target, path in [(self.base, second, 'edition/book.docx'),
                                    (second, self.base, 'output/layout.docx')]:
             with self.subTest(target=target):
-                result = publish(self.source, overrides=review_params(base=base), input='git:' + target)
+                result = publish(self.source, overrides=review_params(base=base), input='git::' + target)
                 self.assertEqual(result, self.root.resolve() / path)
                 self.assertTrue(marked(parts(result.read_bytes())['word/document.xml']))
 
         custom = self.write('custom.toml', '[tool.typeast]\ndefaults = "defaults.yml"\n')
-        with self.assertRaisesRegex(ValueError, r'custom\.toml: git:[0-9a-f]+: .*file not found'):
+        with self.assertRaisesRegex(ValueError, r'custom\.toml: git::[0-9a-f]+: .*file not found'):
             publish(self.source, config=custom, overrides=review_params(base=self.base))
 
     def test_historical_toml_uses_current_syntax_and_validation(self):
@@ -675,8 +675,8 @@ class Plugin:
                 self.write('pyproject.toml', text)
                 revision = self.commit()
                 self.write('pyproject.toml', '[tool.typeast]\ndefaults = "defaults.yml"\n')
-                with self.assertRaisesRegex(ValueError, f'git:{revision}: .*{reason}'):
-                    publish(self.source, overrides=review_params(base=self.base), input='git:' + revision if revision else None)
+                with self.assertRaisesRegex(ValueError, f'git::{revision}: .*{reason}'):
+                    publish(self.source, overrides=review_params(base=self.base), input='git::' + revision if revision else None)
         with self.assertRaisesRegex(ValueError, 'TOML'):
             publish(self.source, config=self.root / 'workspace.yml', overrides=review_params(base=self.base))
 
@@ -688,8 +688,8 @@ class Plugin:
         Image.new('RGB', (12, 8), 'blue').save(picture)
         self.write('manuscripts/body.md', 'First version\n\n![Diagram](diagram.png)\n')
         first = self.commit()
-        expected = render_bytes(self.source, input='git:HEAD')
-        doc = parse(self.source, input='git:HEAD')
+        expected = render_bytes(self.source, input='git::HEAD')
+        doc = parse(self.source, input='git::HEAD')
         saved = doc.to_json()
         self.assertNotIn('typeast-git-', saved)
         self.assertEqual(json.loads(saved)['typeast']['input'],
@@ -724,7 +724,7 @@ class Plugin:
         pinned = added.read_bytes()
         self.write('manuscripts/body.md', '![Old](old.png)')
         first = self.commit()
-        doc = parse(self.source, input='git:HEAD')
+        doc = parse(self.source, input='git::HEAD')
         Image.new('RGB', (12, 8), 'red').save(added)
         self.assertNotEqual(self.commit(), first)
         next(nodes(doc['blocks'], 'Image'))[2][0] = 'new.png'
@@ -752,7 +752,7 @@ class Plugin:
         self.write('manuscripts/body.md', 'A change.\n\n![Diagram](diagram.png)\n')
         target = self.commit()
         progress = Mock()
-        output = publish(self.source, overrides=review_params(base=baseline), input='git:' + target,
+        output = publish(self.source, overrides=review_params(base=baseline), input='git::' + target,
                          progress=progress)
         events = [call.args[0] for call in progress.on_progress_event.call_args_list]
         self.assertEqual([e.name for e in events if e.kind == 'stage'],
@@ -775,7 +775,7 @@ class Plugin:
             target = self.commit()
             for revision in (None, target):
                 with self.subTest(queue=queue, revision=revision):
-                    output = publish(self.source, overrides=review_params(base=baseline), input='git:' + revision if revision else None)
+                    output = publish(self.source, overrides=review_params(base=baseline), input='git::' + revision if revision else None)
                     report = review_report(json.loads(output.with_suffix('.build.json').read_bytes()))
                     self.assertNotIn('skipped', report)
                     self.assertEqual(report['highlighted_objects'], 0)
@@ -809,7 +809,7 @@ class Plugin:
         self.write('manuscripts/body.md', '[File](manual.txt)')
         self.write('manuscripts/manual.txt', 'Sample')
         target = self.commit()
-        output = publish(self.source, overrides=review_params(base=self.base), input='git:' + target)
+        output = publish(self.source, overrides=review_params(base=self.base), input='git::' + target)
         self.assertEqual(len(list((self.root / '.typeast' / 'locks').glob('*.lock'))), 1)
         rels = parts(output.read_bytes())['word/_rels/document.xml.rels']
         self.assertIn('../manuscripts/manual.txt', [r.get('Target') for r in rels])
@@ -821,7 +821,7 @@ class Plugin:
         self.write('manuscripts/body.md', 'Revised text\n')
         target = self.commit()
         self.write('pyproject.toml', current)
-        result = publish(self.source, config=project, overrides=review_params(base=self.base), input='git:' + target)
+        result = publish(self.source, config=project, overrides=review_params(base=self.base), input='git::' + target)
         self.assertEqual(result, self.root / 'output/layout.docx')
         self.assertIn('Revised text', [p.text for p in Document(result).paragraphs])
 
@@ -830,7 +830,7 @@ class Plugin:
         target = self.commit()
         self.write('manuscripts/body.md', '不应出现在提交对比中')
         result = subprocess.run([sys.executable, '-m', 'typeast', 'publish', str(self.source),
-                                 '--diff-base', self.base, '--input', 'git:' + target, '--quiet'],
+                                 '--diff-base', self.base, '--input', 'git::' + target, '--quiet'],
                                 cwd=self.root, capture_output=True, text=True, encoding='utf-8')
         self.assertEqual(result.returncode, 0, result.stderr)
         output = self.root / 'output/layout.docx'
@@ -855,7 +855,7 @@ class Plugin:
         self.assertEqual(review_report(report)['base_commit'], self.base)
 
     def test_other_cli_review_options_default_base_to_head(self):
-        for options in ([], ['--diff-deletions', 'comments'], ['--input', 'git:HEAD'], ['--diff-base', 'HEAD']):
+        for options in ([], ['--diff-deletions', 'comments'], ['--input', 'git::HEAD'], ['--diff-base', 'HEAD']):
             with self.subTest(options=options):
                 result = subprocess.run([sys.executable, '-m', 'typeast', 'publish', str(self.source),
                                          *options, '--quiet'], cwd=self.root,
@@ -867,7 +867,7 @@ class Plugin:
                 self.assertEqual(review['deletions'], 'comments')
 
     def test_api_and_cli_builds_default_to_head(self):
-        for options in ({'overrides': review_params(deletions='comments')}, {'overrides': review_params(deletions='strike')}, {'input': 'git:HEAD'}):
+        for options in ({'overrides': review_params(deletions='comments')}, {'overrides': review_params(deletions='strike')}, {'input': 'git::HEAD'}):
             with self.subTest(options=options):
                 output = publish(self.source, **options)
                 review = review_report(json.loads(output.with_suffix('.build.json').read_text(encoding='utf-8')))
@@ -911,7 +911,7 @@ class Plugin:
             self.write('manuscripts/layout.md', f'---\n{metadata}\n---\n' + current)
             invalid = self.commit()
             self.write('manuscripts/layout.md', current)
-            for options in ({}, {'overrides': review_params(base=invalid)}, {'overrides': review_params(base=self.base), 'input': 'git:' + invalid}):
+            for options in ({}, {'overrides': review_params(base=invalid)}, {'overrides': review_params(base=self.base), 'input': 'git::' + invalid}):
                 with self.subTest(metadata=metadata, options=options):
                     with self.assertRaisesRegex(ValueError, reason):
                         publish(self.source, **options)
@@ -926,7 +926,7 @@ class Plugin:
         self.write('defaults.yml', settings + '}\n')
         for target in (None, self.commit()):
             with self.subTest(target=target):
-                output = publish(self.source, overrides=review_params(base=baseline), input='git:' + target if target else None)
+                output = publish(self.source, overrides=review_params(base=baseline), input='git::' + target if target else None)
                 report = review_report(json.loads(output.with_suffix('.build.json').read_bytes()))
                 self.assertNotIn('skipped', report)
                 self.assertIsNone(report['target_profile'])
@@ -1045,7 +1045,7 @@ class Plugin:
             events.clear()
             with self.subTest(base=revision), patch('typeast.workspace.pipeline.load_callable',
                                                     return_value=lambda root, options: plugin):
-                result = publish(self.source, overrides=review_params(base=revision), input='git:' + target) if revision else publish(self.source)
+                result = publish(self.source, overrides=review_params(base=revision), input='git::' + target) if revision else publish(self.source)
                 self.assertEqual(events, ['finish', 'stamp', 'finish'])
                 self.assertIn('Added at publication', marked(parts(result.read_bytes())['word/document.xml']))
 
@@ -1116,7 +1116,7 @@ class Plugin:
         with patch('typeast.builtins.hooks.git_review.default_base') as default:
             output = publish(self.source, profile='draft')
             self.assertFalse(review_report(json.loads(output.with_suffix('.build.json').read_text(encoding='utf-8'))))
-            selected = publish(self.source, profile='draft', input='git:HEAD')
+            selected = publish(self.source, profile='draft', input='git::HEAD')
             self.assertFalse(review_report(json.loads(selected.with_suffix('.build.json').read_bytes())))
             for options in ({'overrides': review_params(base='HEAD')}, {'overrides': review_params(deletions='comments')}):
                 with self.subTest(options=options), self.assertRaisesRegex(ValueError, 'git-review is not scheduled'):
@@ -1175,7 +1175,7 @@ class Plugin:
         with patch('typeast.builtins.git_input.shutil.which', return_value=None), \
                 patch('typeast.builtins.git_input.subprocess.run', side_effect=missing_git):
             output = publish(self.source, progress=progress.append)
-            for options in ({'overrides': review_params(base='HEAD')}, {'input': 'git:HEAD'}):
+            for options in ({'overrides': review_params(base='HEAD')}, {'input': 'git::HEAD'}):
                 with self.subTest(options=options), self.assertRaisesRegex(ValueError, 'Git executable not found'):
                     publish(self.source, **options)
         report = json.loads(output.with_suffix('.build.json').read_text(encoding='utf-8'))
@@ -1187,7 +1187,7 @@ class Plugin:
         from typeast.workspace.pipeline import _build
 
         self.write('output/ignored.docx', 'local output')
-        for options in ({}, {'overrides': review_params(base=self.base[:12])}):
+        for options in ({}, {'input': 'filesystem'}, {'overrides': review_params(base=self.base[:12])}):
             with self.subTest(options=options), \
                     patch('typeast.builtins.git_input.snapshot', side_effect=AssertionError('Unexpected snapshot')), \
                     patch('typeast.workspace.pipeline._build', wraps=_build) as builds, \
@@ -1219,7 +1219,7 @@ class Plugin:
                     patch('typeast.builtins.git_input.snapshot', wraps=snapshot) as snapshots, \
                     patch('typeast.workspace.pipeline._build', wraps=_build) as builds, \
                     patch('typeast.builtins.compare_docx', side_effect=AssertionError('Must skip comparison')):
-                output = publish(self.source, overrides=review_params(base=self.base), input='git:' + target)
+                output = publish(self.source, overrides=review_params(base=self.base), input='git::' + target)
                 self.assertEqual(snapshots.call_count, 1)
                 self.assertEqual(builds.call_count, 1)
                 self.assertEqual(output, self.root / 'output/layout.docx')

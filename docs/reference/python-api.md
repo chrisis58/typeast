@@ -71,6 +71,8 @@ output_path = publish(
 - **`inspect_extensions(kind=None, *, name=None, config=None, builtins=False, compact=True, lang="en")`** — queries registered extension metadata and packaged help. Use `inspect_extensions("renderer")["renderer"]` to list declarations across all three stages. `compact=False` adds registration details to the combined overview. For a named Renderer, use `detail = result["detail"]` and read `detail["stage"]`. Pass a full identifier such as `name="write::keep-together"` or an unambiguous short name. The result always includes `detail["identifier"]` for a Renderer. See [lookup rules](./cli#renderer-identifiers).
 - `configure_pandoc()` from `typeast.workspace` checks the selected Pandoc version (3.7 or later) and returns its first version line.
 
+With a source path, `input=None` and `input="filesystem"` both use [`filesystem`](../builtins/filesystem) to read the host files. Other providers can take a selector, such as `input="git::HEAD"`. The result of `parse()` identifies the source in `doc.provider`. Only pinned inputs have a `doc.identity` value. In `pre-publish`, use `ctx.input.original` for the host and `ctx.input.is_relocated` to check whether the directory changed. See [input providers](../extending/metadata-and-cli#input-providers).
+
 ### Read a pipeline inspection {#inspection-diagnostics}
 
 A successful `inspect_pipeline()` returns the plan directly. The CLI adds `ok`, `command`, `schema_version` and `diagnostics` when writing JSON. Its `warnings` list contains diagnostic dictionaries for possible conflicts. Use `final=True` to check the actual selections. The [coverage lists](./cli#inspection-diagnostics) separate completed steps from planned ones. A completed queue may have no callbacks.
@@ -97,7 +99,7 @@ else:
 
 ### Extension options and document inputs
 
-With `git-review` scheduled in `build.pre-publish`, pass `overrides={"params": {"hook": {"git-review": {"base": "HEAD~1"}}}}` to set a hook option. `input="git:HEAD"` selects the target. To omit the hook, use `skip_hooks={"git-review"}` and leave out its overrides. The input provider is independent of the publication queue. `inspect_extensions("inputs", name="git")` describes the provider.
+With `git-review` scheduled in `build.pre-publish`, pass `overrides={"params": {"hook": {"git-review": {"base": "HEAD~1"}}}}` to set a hook option. `input="git::HEAD"` selects the target. To omit the hook, use `skip_hooks={"git-review"}` and leave out its overrides. The input provider is independent of the publication queue. `inspect_extensions("inputs", name="git")` describes the provider.
 
 Import `Metadata`, `CliOption`, `BuildInput` and `input_provider` from `typeast`. Parser, Renderer and lifecycle hook contexts expose `ctx.meta` for ordinary fields, `ctx.meta.param("key")` for private options and `ctx.meta.inject("key", default=None)` for inherited values. See [the extension guide](../extending/metadata-and-cli) for complete examples.
 
@@ -110,7 +112,7 @@ from typeast import DiagnosticError
 from typeast.workspace import parse
 
 try:
-    parse("manuscript/main.md", input="git:HEAD~1")
+    parse("manuscript/main.md", input="git::HEAD~1")
 except DiagnosticError as error:
     source = error.input or {}
     revision = source.get("identity", source.get("selector"))
@@ -138,7 +140,7 @@ for heading in view.select("Header"):
 ```
 
 - `tree["blocks"]` contains the assembled Pandoc nodes, including edits by `post-parse` hooks. `tree["pandoc-api-version"]` identifies the AST version. `tree["meta"]` holds Python values, so an ordinary title is a string.
-- For the same entry path, `read_source(source, tree)` reuses the resolved root scope, including workspace defaults, the selected profile, overrides and hook edits. It reads neither the source file nor the YAML again. Each composed occurrence retains its source and local parameters. With `input="git:HEAD"`, paths refer to locations in the original workspace after the temporary snapshot closes.
+- For the same entry path, `read_source(source, tree)` reuses the resolved root scope, including workspace defaults, the selected profile, overrides and hook edits. It reads neither the source file nor the YAML again. Each composed occurrence retains its source and local parameters. With `input="git::HEAD"`, paths refer to locations in the original workspace after the temporary snapshot closes.
 - In `post-parse` or `pre-render`, use [`ctx.view`](../extending/lifecycle-and-hooks#phase-example) for the current `SourceView`. `ctx.view.select("Div.chapter")` returns nodes with scoped fields, so the callback can skip `read_source()`.
 - A `LoadedSource` or explicit `engine=`, `profile=` or `overrides=` selects a separate root configuration for a static query. See [source parameters](#source-parameters) for scoped lookups.
 
@@ -167,9 +169,11 @@ data = render_bytes(restored)
 | JSON field | What it carries |
 | --- | --- |
 | `pandoc` | The complete standard document, identical to the [Pandoc JSON export](./cli#parse-output) for the same parse. IDs, classes, attributes, inline markup and blocks stay here. |
-| `typeast` | Source paths, selected input, scope declarations, typed values, the build plan, plugin file declarations and resource fingerprints. Snapshot format `typeast.schema_version` is `4`. |
+| `typeast` | Source paths, selected input, scope declarations, typed values, the build plan, plugin file declarations and resource fingerprints. Snapshot format `typeast.schema_version` is `5`. |
 
 Only the `pandoc` member goes to Pandoc. Keep both members together for Typeast. Each Div has a scope slot in document order, including a null slot for a transparent Div. Repeated insertions have distinct slots. Editing or reordering the exported blocks independently can invalidate this correspondence. `json.dumps(doc)` omits the scope data.
+
+`typeast.input` is always an object. For working files it is `{"provider":"filesystem","identity":null,"selector":null}`. `from_json()` restores data only. To render or fingerprint new references, the workspace reopens the provider with the saved selector and checks the identity if one was pinned. The provider supplies the configuration and resources again. The saved AST replaces the need to read the Markdown files, even if the directory has moved. Temporary roots stay out of the snapshot.
 
 **Regenerating a snapshot after an upgrade**
 
@@ -354,6 +358,8 @@ The example prints `False Preview`. A checker can forbid a field in the source f
 ### Validate resolved parameters {#validate-parameters}
 
 `engine.validate_parameters(source)` accepts a `LoadedSource`. It returns `None` on success and raises `DiagnosticError` on failure. It reads no source files and starts no Pandoc process. It leaves the selected profile, queues and build state untouched.
+
+A static check selects no input provider. A workspace build adds `input` to the same diagnostic. The default `filesystem` keeps the original file path, field and error code.
 
 - `RenderPipeline` checks an explicit parser, the parse and `pre-render` queues, [DOCX option names and simple values](./docx-options), and [registered parameter checks](../extending/lifecycle-and-hooks#parameter-checks). A registered Layout can declare additional `docx_keys`. The Writer checks the keys against the actual final matches.
 - `RenderEngine` installs the built-in checks for page numbering and header options. Use `WorkspaceEngine` with its own `engine.parameter_loader` to include workspace plugins, output settings and the remaining queues.

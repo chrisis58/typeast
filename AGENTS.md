@@ -6,6 +6,7 @@
 
 - **通用引擎定位**　本仓库维护通用引擎、内置扩展和工作区模板。实际应用示例集中在 [typeast-examples](https://github.com/chrisis58/typeast-examples)。禁止混入下游具体业务模板、个人路径或任何真实身份/机构信息。
 - **[单一构建生命周期](docs/zh-CN/guide/what-is-typeast.md#single-build-lifecycle)**　`parse`、`render` 和 `publish` 共用一条构建管线，由终止阶段控制执行范围。共同阶段的校验、诊断与计时保持一致，不重复执行。规则预览留给 `inspect pipeline`。
+- 插件开发参见[接入点职责与选择](src/typeast/docs/extension-points.zh-CN.md)。
 - **[显式传递跨阶段数据](docs/zh-CN/guide/what-is-typeast.md#phase-data)**　用 AST、元数据和作用域参数传递后续阶段所需的数据。避免依赖插件实例和全局变量。修改 PARSE 或 RENDER 契约时，验证 `ParsedDocument` 可以在新进程中恢复，`pandoc` 部分与 `parse -o` 的结果一致，独立的 `typeast` 部分只保存重建所需的声明。
 - **[格式版本与兼容策略](docs/zh-CN/guide/what-is-typeast.md#schema-versioning)**　分别评估 CLI JSON、构建报告和完整解析快照的兼容性。只递增发生不兼容变更的格式版本，正式发布时不重置。验证旧快照不受支持时的诊断和[从源文件重新生成快照](docs/zh-CN/guide/what-is-typeast.md#snapshot-lifecycle)的步骤。
 - **测试隔离**　测试在各自的临时目录中创建所需的配置、原稿和输出。测试工作区生成时调用 `init_workspace(".", output_dir=...)` 或 `typeast init .`。
@@ -54,12 +55,12 @@ uv run --project ../typeast --no-sync typeast publish manuscript/main.md
 
 核对两次检查的 `coverage.executed` 分别止于 `post-parse` 和 `defer`，`coverage.planned` 中的步骤尚未执行。检查 `warnings` 里的预览冲突，使用 `--final` 核实。检查失败时逐项读取 `diagnostics`，排查相互独立的错误。
 
-确认 `parse` 默认不写出文件。带 `-o` 时只写入新建的标准 Pandoc JSON 文件，`--json` 仍向标准输出发送诊断和路径。确认 Pandoc 可以回读文件。`render` 只生成 `output/intermediate/main.docx`，`publish` 生成 `output/main.docx` 和 `output/main.build.json`。CLI JSON 与构建报告的 `schema_version` 独立维护，当前分别为 2 和 1。报告同时记录 `typeast_version`。完成后回到仓库根目录。不要在引擎仓库根目录运行 `typeast init .`。
+确认 `parse` 默认不写出文件。带 `-o` 时只写入新建的标准 Pandoc JSON 文件，`--json` 仍向标准输出发送诊断和路径。确认 Pandoc 可以回读文件。`render` 只生成 `output/intermediate/main.docx`，`publish` 生成 `output/main.docx` 和 `output/main.build.json`。CLI JSON 与构建报告的 `schema_version` 独立维护，当前分别为 3 和 2。报告同时记录 `typeast_version`。完成后回到仓库根目录。不要在引擎仓库根目录运行 `typeast init .`。
 
 ## 3. 内置帮助与 VitePress 文档站（SSOT）
 
 - **`src/typeast/docs/` 是单一事实来源**：其中的 `*.md` / `*.zh-CN.md` 与 `pipeline*.svg` 同时供 wheel 内 `typeast inspect` 离线读取，并由 `docs/scripts/sync-builtins.mjs` 自动同步到 VitePress 文档站。**不要直接编辑**同步生成的 `docs/builtins/<topic>.md`、`docs/zh-CN/builtins/<topic>.md` 与 `docs/public/images/pipeline*.svg`。
-- **内置扩展帮助契约**（受 `tests/test_inspection.py` 校验）：每个内置解析器、选择器规则和 Hook 都应声明 `summary` 和 `docs="typeast::docs/<topic>.md"`，并在同目录维护 `<topic>.zh-CN.md`，保留 `# 标题` 及顶部双语链接行。重建 wheel 后可用以下命令抽查：
+- **内置扩展帮助契约**（受 `tests/test_inspection.py` 校验）：每个内置输入提供器、解析器、选择器规则和 Hook 都应声明 `summary` 和 `docs="typeast::docs/<topic>.md"`，并在同目录维护 `<topic>.zh-CN.md`，保留 `# 标题` 及顶部双语链接行。重建 wheel 后可用以下命令抽查：
 
 ```sh
 uv run --no-sync typeast inspect --builtins

@@ -2,9 +2,9 @@
 
 读取 JSON 前，先确认数据格式，再检查对应的 `schema_version`。各格式按[格式版本与兼容策略](../guide/what-is-typeast#schema-versioning)独立计数。若有 `typeast_version` 字段，它记录生成数据的 Typeast 版本。
 
-1. **构建报告使用格式版本 1**。`typeast publish` 在成品 DOCX 旁写出 `.build.json`。
-2. **CLI 查询使用格式版本 2**。`init --json`、`parse --json` 和全部 `inspect --json` 查询无论成功或失败，都向 stdout 写出一个对象。
-3. **[解析快照](./python-api#restore-parse)使用格式版本 4**。版本号位于 `typeast.schema_version`。恢复渲染时需要同时保留 `pandoc` 和 `typeast`。
+1. **构建报告使用格式版本 2**。`typeast publish` 在成品 DOCX 旁写出 `.build.json`。
+2. **CLI 查询使用格式版本 3**。`init --json`、`parse --json` 和全部 `inspect --json` 查询无论成功或失败，都向 stdout 写出一个对象。
+3. **[解析快照](./python-api#restore-parse)使用格式版本 5**。版本号位于 `typeast.schema_version`。恢复渲染时需要同时保留 `pandoc` 和 `typeast`。
 
 [`parse -o`](./cli#parse-output) 写出标准 Pandoc JSON。文件中的 `pandoc-api-version` 描述 Pandoc AST 格式，不含 Typeast 格式版本。
 
@@ -32,7 +32,7 @@
 
 #### 产物与发布结果
 
-- 显式选择输入后，报告包含 `input.provider` 和 `input.identity`。使用 `--input git:HEAD` 时，标识为解析后的完整提交哈希。直接构建当前工作树时没有这一字段。
+- 报告始终记录 `input.provider` 和 `input.identity`。默认的 [`filesystem`](../builtins/filesystem) 直接读取宿主文件，`identity` 为 `null`。使用 `--input git::HEAD` 时，`identity` 为完整提交哈希。
 - 使用 `--keep-intermediate` 时，`intermediate_output` 给出保留的中间稿路径。
 - `output_sha256` 是成品 DOCX 的 SHA-256 摘要，`pandoc` 记录本次使用的 Pandoc 版本。
 - 执行过发布后队列时，最终快照才包含 `post_publish`。每个尝试过的动作都有 `name` 和 `status`。动作返回 `PostPublishResult` 时还会记录 `message` 和 `outputs`。失败时记录 `error` 和结构化诊断 `diagnostic`。
@@ -81,8 +81,8 @@
 ```json
 {
   "status": "completed",
-  "schema_version": 1,
-  "typeast_version": "0.2.0a8",
+  "schema_version": 2,
+  "typeast_version": "0.2.0a10.dev0",
   "source": "intro.md",
   "output": "/project/output/intro.docx",
   "build_profile": null,
@@ -99,6 +99,7 @@
     "RENDER": 1.5,
     "PUBLISH": 0.25
   },
+  "input": {"provider": "filesystem", "identity": null},
   "timings_seconds": {
     "Parse document": 0.5,
     "Render document": 1.3,
@@ -178,7 +179,7 @@ for scope in data["renderer"]["layout"]:
 
 ```json
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "command": "parse",
   "ok": false,
   "diagnostics": [
@@ -186,6 +187,7 @@ for scope in data["renderer"]["layout"]:
       "code": "wrong_hook_stage",
       "message": "...",
       "path": "manuscript/main.md",
+      "input": {"provider": "filesystem", "identity": null},
       "field": "build.post-parse",
       "hint": "..."
     }
@@ -219,13 +221,13 @@ Pandoc 转换失败时，`DiagnosticError` 提供 `code: pandoc_conversion_faile
 
 ### 定位出错的输入版本 {#input-diagnostics}
 
-使用 `--input` 时，结合诊断里的 `input` 和 `path` 定位文件。所选工作区内的路径相对于该版本的工作区根目录，使用 `/` 分隔。已发布 DOCX 等位于该目录之外的文件保留原路径。直接读取当前工作树时，普通诊断省略 `input`。
+工作区确定输入后，结合结构化诊断的 `input` 和 `path` 定位文件。原地读取时保留宿主路径。只有内容目录发生重定位时，目录内的文件才改用以 `/` 分隔的相对路径。位于目录外的文件保留原路径。参数解析等早于输入选择的错误可能没有 `input`。
 
 | 字段 | 含义 |
 | --- | --- |
-| `input.provider` | 已注册的输入提供器，例如 `git` |
-| `input.identity` | 提供器返回的版本标识，例如完整的 Git 提交哈希 |
-| `input.selector` | 无法打开输入且尚未取得版本标识时，记录请求值，例如 `HEAD~1` |
+| `input.provider` | 已注册的提供器名称，例如 `filesystem` 或 `git` |
+| `input.identity` | 提供器确认的版本标识，例如完整的 Git 提交哈希。实时输入为 `null` |
+| `input.selector` | 打开失败时记录请求值。实时输入带选择值时，也记录该值 |
 | `input.role` | 调用嵌套渲染的 Hook 可选填的输入用途 |
 
 假设[审阅基线](../builtins/git-review)中的某一章写了 `classes: chapter`。解析器要求该字段使用列表形式，例如 `classes: [chapter]`。这条 `publish` 诊断中的 `input.identity` 指向包含该错误的提交。

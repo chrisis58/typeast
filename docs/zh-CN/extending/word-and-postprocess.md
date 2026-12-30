@@ -24,7 +24,7 @@ def inspect_size(ctx: PostRenderContext) -> bytes:
 | `post-publish` | `ctx.meta`、`ctx.workspace`、`ctx.profile`、`ctx.docx`（实际发布 `Path`）、`ctx.build_report`（实际 `.build.json` `Path`）、`ctx.log`、`ctx.report` |
 
 - 字节 Hook 必须返回 DOCX `bytes`，原文未变时也一样。用 `@hook.pre_publish("name", read_only=True)` 声明只读检查，直接返回 `ctx.data`。若字节发生变化，会触发 `read_only_violation`。`read_only=True` 不能与 `requires_word=True` 共用。
-- 在 `pre-publish` 中可通过 `ctx.render_bytes(input="git:HEAD", profile=ctx.profile)` 独立渲染另一输入到 `post-render` 而不落盘。详见[元数据与命令行参数](./metadata-and-cli)。
+- 在 `pre-publish` 中可通过 `ctx.render_bytes(input="git::HEAD", profile=ctx.profile)` 独立渲染另一输入到 `post-render` 而不落盘。详见[元数据与命令行参数](./metadata-and-cli)。
 - 执行顺序由入口生效的队列决定。`pre-publish` 中的 `ctx.state` 只在本次构建的同名 Hook 调用之间共享。`ctx.writers` 列出所有未声明只读的发布前步骤。`ctx.destination` 是计划路径，实际成品路径请在 `post-publish` 中读取 `ctx.docx`。
 
 ## DOCX 包完整性校验 {#docx-integrity}
@@ -36,7 +36,7 @@ Typeast 会校验生成的 DOCX，以及字节 Hook 或 Word 步骤返回的每�
 
 ## Windows 桌面 Word 自动化（`requires_word=True`）
 
-桌面 Word Hook 需要 Windows、Microsoft Word 和 `word` 可选依赖（pywin32）。请保留工作区使用的版本约束。以新建项目为例，按环境执行 `uv add "typeast[word]>=0.2.0a8.dev0,<0.3"`、`poetry add "typeast[word]>=0.2.0a8.dev0,<0.3"` 或 `python -m pip install --pre "typeast[word]>=0.2.0a8.dev0,<0.3"`。
+桌面 Word Hook 需要 Windows、Microsoft Word 和 `word` 可选依赖（pywin32）。请保留工作区使用的版本约束。以新建项目为例，按环境执行 `uv add "typeast[word]>=0.2.0a10.dev0,<0.3"`、`poetry add "typeast[word]>=0.2.0a10.dev0,<0.3"` 或 `python -m pip install --pre "typeast[word]>=0.2.0a10.dev0,<0.3"`。
 
 `typeast inspect pipeline manuscript/main.md --json` 根据生效队列返回 `requires_word`，不会启动 Word 或检查安装情况。
 

@@ -46,17 +46,17 @@ my-project/
 ::: code-group
 
 ```sh [uv]
-uv add "typeast>=0.2.0a8.dev0,<0.3"
+uv add "typeast>=0.2.0a10.dev0,<0.3"
 uv run typeast init . --lang zh-CN
 ```
 
 ```sh [Poetry 2]
-poetry add "typeast>=0.2.0a8.dev0,<0.3" --allow-prereleases
+poetry add "typeast>=0.2.0a10.dev0,<0.3" --allow-prereleases
 poetry run typeast init . --lang zh-CN
 ```
 
 ```sh [Conda / venv]
-python -m pip install --pre "typeast>=0.2.0a8.dev0,<0.3"
+python -m pip install --pre "typeast>=0.2.0a10.dev0,<0.3"
 typeast init . --lang zh-CN
 ```
 
@@ -67,7 +67,7 @@ typeast init . --lang zh-CN
 | 环境 | 安装依赖 | 发布 |
 | --- | --- | --- |
 | uv | 已有 `uv.lock` 用 `uv sync --locked`，否则用 `uv sync` | `uv run typeast publish manuscript/main.md` |
-| Conda / venv | 原稿用 `python -m pip install --pre "typeast>=0.2.0a8.dev0,<0.3"`；带本地插件用 `pip install -e .` | `typeast publish manuscript/main.md` |
+| Conda / venv | 原稿用 `python -m pip install --pre "typeast>=0.2.0a10.dev0,<0.3"`；带本地插件用 `pip install -e .` | `typeast publish manuscript/main.md` |
 | Poetry 2 | `poetry install --no-root` | `poetry run typeast publish manuscript/main.md` |
 
 ## `pyproject.toml` 中的 `[tool.typeast]`

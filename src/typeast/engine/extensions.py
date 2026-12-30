@@ -268,7 +268,7 @@ def post_publish(name: str, *, summary: str = '', docs: str | None = None, cli: 
 
 
 def input_provider(name: str, *, summary: str = '', docs: str | None = None) -> Callable[[_Handler], _Handler]:
-    """Register a context manager (original: BuildInput, selector: str) yielding a BuildInput."""
+    """Declare a context manager (original: BuildInput, selector: str | None) yielding a BuildInput."""
     extension_name(name, 'input provider')
     declaration = Extension(name, summary=summary, docs=docs)
 

@@ -194,15 +194,16 @@ class CommandDisplayTests(unittest.TestCase):
                     self.assertNotIn('word_steps', actual)
                     self.assertNotIn('\x1b', actual)
                     if 'pipeline' in args:
-                        expected = dict(schema_version=2, command='inspect pipeline', ok=True,
+                        expected = dict(schema_version=3, command='inspect pipeline', ok=True,
                                         diagnostics=[], **inspect_pipeline(self.source))
                         self.assertEqual(json.loads(actual), expected)
 
     def test_parse_json_is_a_diagnostic_summary_with_an_optional_output_path(self):
         self.source.write_text('---\nprofiles: {draft: {title: Draft}}\n---\nExample\n', encoding='utf-8')
         args = 'parse', self.source, '--json', '--profile', 'draft'
-        expected = dict(schema_version=2, command='parse', ok=True, diagnostics=[],
-                        source=str(self.source), profile='draft')
+        expected = dict(schema_version=3, command='parse', ok=True, diagnostics=[],
+                        source=str(self.source), profile='draft', resource_base='.',
+                        input={'provider': 'filesystem', 'identity': None})
         before = set(self.root.rglob('*'))
         out, err = self.run_cli(*args)
         self.assertEqual(err, '')
@@ -292,7 +293,7 @@ class CommandDisplayTests(unittest.TestCase):
                     self.assertEqual(len(out.splitlines()), 1)
                     payload = json.loads(out)
                     diagnostic, = payload.pop('diagnostics')
-                    self.assertEqual(payload, dict(schema_version=2, command=command, ok=False))
+                    self.assertEqual(payload, dict(schema_version=3, command=command, ok=False))
                     self.assertEqual(diagnostic['code'], 'invalid_arguments')
                     self.assertIn(fragment, diagnostic['message'])
                     self.assertIn(f'typeast {command} --help', diagnostic['hint'])

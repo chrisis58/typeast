@@ -637,7 +637,7 @@ class FinalInspectionTests(unittest.TestCase):
                 (root / 'main.md').write_text('[A](a.md){.compose}\n\n[B](b.md){.compose}', encoding='utf8')
                 for name in ('a', 'b'):
                     (root / f'{name}.md').write_text('::: {.a .b}\n\nBody\n\n:::', encoding='utf8')
-                yield original.relocate(root, provider='draft', identity='stored')
+                yield original.relocate(root).pin('stored')
 
         @renderer.write('.a', key='style')
         def first(ctx):
@@ -649,7 +649,7 @@ class FinalInspectionTests(unittest.TestCase):
 
         self.rules.extend([draft, first, second])
         for final in (False, True):
-            stdout, stderr = self.cli(*(['--final'] if final else []), '--input', 'draft:v1', '--json', error=final)
+            stdout, stderr = self.cli(*(['--final'] if final else []), '--input', 'draft::v1', '--json', error=final)
             self.assertEqual(stderr, '')
             items = json.loads(stdout)['diagnostics' if final else 'warnings']
             self.assertEqual([item['path'] for item in items], ['a.md', 'b.md'])
@@ -670,7 +670,7 @@ class FinalInspectionTests(unittest.TestCase):
                 (root / 'main.md').write_text('[A](one.md){.compose #job}\n\n[B](two.md){.compose}', encoding='utf8')
                 (root / 'one.md').write_text('---\nclasses: [start]\n---\nFirst', encoding='utf8')
                 (root / 'two.md').write_text('::: {#here .ref secret="hidden"}\n\nPrivate text\n\n:::', encoding='utf8')
-                yield original.relocate(root, provider='draft', identity=selector)
+                yield original.relocate(root).pin(selector)
 
         @renderer.transform('.start')
         def resolve(ctx):
@@ -686,7 +686,7 @@ class FinalInspectionTests(unittest.TestCase):
             ctx.state['ref_path'] = ctx.path
 
         self.rules.extend([draft, resolve, collect])
-        args = ('--input', 'draft:v1', '--final')
+        args = ('--input', 'draft::v1', '--final')
         output, _ = self.cli(*args, '--json', error=True)
         detail, = json.loads(output)['diagnostics']
         self.assertEqual(detail['path'], 'two.md')
@@ -718,7 +718,7 @@ class FinalInspectionTests(unittest.TestCase):
                 (root / self.project.name).write_bytes(self.project.read_bytes())
                 (root / self.entry.name).write_text('[A](part.md){.compose}\n\n[B](part.md){.compose}\n', encoding='utf8')
                 (root / 'part.md').write_text('---\nclasses: [card]\n---\nHello', encoding='utf8')
-                yield original.relocate(root, provider='draft', identity=selector)
+                yield original.relocate(root).pin(selector)
 
         @renderer.transform('Div.card')
         def card(ctx):
@@ -730,7 +730,7 @@ class FinalInspectionTests(unittest.TestCase):
             pass
 
         self.rules.extend([draft, card, underline])
-        result = inspect_pipeline(self.entry, input='draft:v1', final=True, explain='Div.card')
+        result = inspect_pipeline(self.entry, input='draft::v1', final=True, explain='Div.card')
         self.assertEqual(result['input'], {'provider': 'draft', 'identity': 'v1'})
         self.assertFalse(roots[0].exists())
         self.assertNotIn(roots[0].name, json.dumps(result))
@@ -752,7 +752,7 @@ class FinalInspectionTests(unittest.TestCase):
 
         self.rules.append(invalid)
         with self.assertRaises(DiagnosticError) as caught:
-            inspect_pipeline(self.entry, input='draft:v2', final=True)
+            inspect_pipeline(self.entry, input='draft::v2', final=True)
         self.assertEqual(caught.exception.code, 'invalid_section_boundary')
         self.assertEqual(caught.exception.path, 'part.md')
         self.assertEqual(caught.exception.input, {'provider': 'draft', 'identity': 'v2'})

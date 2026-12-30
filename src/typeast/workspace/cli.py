@@ -21,8 +21,8 @@ def _source_argument(command):
 
 def _entry_options(command):
     command.add_argument('--profile', help='Select an entry profile instead of build.profile')
-    command.add_argument('--input', metavar='PROVIDER:SELECTOR',
-                         help='Select a registered document input (default: working files)')
+    command.add_argument('--input', metavar='PROVIDER[::SELECTOR]',
+                         help='Select an input provider and optional selector (default: current workspace files)')
 
 
 def _runtime_options(args):
@@ -127,13 +127,13 @@ def _query(args):
             overwrite=args.overwrite,
         )
     if args.command == 'parse':
+        from typeast.engine.sources import source_name
+        from .inputs import input_origin
         from .pipeline import _parse_entry
         tree = _parse_entry(args.source, config=args.config, profile=args.profile,
                             output=args.output, **_runtime_options(args))
-        result = dict(source=str(tree.entry), profile=tree.profile)
-        if tree.provider:
-            result['input'] = {'provider': tree.provider, 'identity': tree.identity}
-            result['resource_base'] = tree.entry.parent.relative_to(tree.config.parent).as_posix()
+        result = dict(source=str(tree.entry), profile=tree.profile, input=input_origin(tree),
+                      resource_base=source_name(tree.entry.parent, tree.config.parent))
         if args.output is not None:
             result['output'] = str(args.output.resolve())
         return result
