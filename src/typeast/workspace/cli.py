@@ -69,6 +69,11 @@ def _format_argument(command, *, inherit=False):
                          help='Display results using Rich on terminals or plain text when redirected by default')
 
 
+def _diagnostics(error):
+    """Use the engine's primary error and ordered related diagnostics on every CLI surface."""
+    return (error, *error.related) if isinstance(error, DiagnosticError) else (error,)
+
+
 def _error(args, error, *, warning=False):
     if use_rich(args.format, sys.stderr):
         from ._rich_output import print_error
@@ -96,7 +101,8 @@ def _run_clean(args):
         output, count = clean(args.config, dry_run=args.dry_run, on_busy=warn,
                               on_remove=preview.append if preview is not None else None)
     except (ValueError, OSError, RuntimeError, ImportError) as error:
-        _error(args, error)
+        for item in _diagnostics(error):
+            _error(args, item)
         raise SystemExit(1) from None
     if use_rich(args.format, sys.stdout):
         from ._rich_output import print_cleanup
@@ -152,7 +158,7 @@ def _query_name(command, kind):
 def _write_json(command, *, result=None, error=None):
     payload = dict(schema_version=CLI_SCHEMA_VERSION, command=command, ok=error is None, diagnostics=[])
     if error is not None:
-        payload['diagnostics'] = [item.as_dict() for item in (error, *error.related)]
+        payload['diagnostics'] = [item.as_dict() for item in _diagnostics(error)]
         if error.coverage is not None:
             payload['coverage'] = error.coverage
             payload['warnings'] = [item.as_dict() for item in error.warnings]
@@ -191,7 +197,7 @@ def _run_query(args):
         if args.json:
             _write_json(command, error=error)
         else:
-            for item in (error, *error.related):
+            for item in _diagnostics(error):
                 _error(args, item)
             for warning in error.warnings:
                 _error(args, warning, warning=True)
@@ -351,10 +357,11 @@ def main(argv=None):
         if not progress.uses_live_display or not interactive(sys.stdout):
             print('DOCX: ' + str(result))
     except (ValueError, OSError, RuntimeError, ImportError) as error:
-        if progress is None:
-            print('Error: ' + str(error), file=sys.stderr)
-        else:
-            progress.error(error)
+        for item in _diagnostics(error):
+            if progress is None:
+                print('Error: ' + str(item), file=sys.stderr)
+            else:
+                progress.error(item)
         raise SystemExit(1) from None
 
 

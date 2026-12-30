@@ -154,6 +154,8 @@ typeast publish manuscript/main.md --quiet
 
 脚本可以通过管道或重定向读取 stdout。例如，使用 `> result.txt` 时，构建成功后文件中只有一行 `DOCX: <路径>`，终端仍显示实时摘要。使用 `--progress plain`、`--quiet` 或重定向 stderr 时，stdout 也会保留这行结果。即使指定了 `--progress rich`，重定向 stderr 也不会隐藏 stdout 中的路径。`init`、`inspect` 和 `parse` 的 JSON 输出不受影响。
 
+构建失败时，`render` 和 `publish` 先将主错误写入 **stderr**，再依次输出每条关联诊断，每条只显示一次，退出码为 `1`。纯文本、Rich 和 `--quiet` 下顺序一致。支持 `--json` 的命令在 `diagnostics` 中使用相同顺序。
+
 - **`plain`** 逐行输出带时间戳的日志。等待期间每五秒重复提示当前操作。重定向 stderr 或将 `TERM` 设为 `dumb`、`unknown` 时，默认使用此模式。
 - **`rich`** 在交互终端原地刷新。重定向时会写入静态摘要，不含光标控制序列。设置 `NO_COLOR` 可关闭颜色。
 

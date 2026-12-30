@@ -3,7 +3,10 @@ from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path
 import sys
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
+
+
+CITATION_FILES = ('bibliography', 'csl', 'citation-abbreviations')
 
 
 def resource_path(declared_in: str | Path, resource: str | Path) -> Path:
@@ -18,13 +21,42 @@ def image_target(path: Path) -> str:
     return quote(path.as_posix(), safe="/:")
 
 
+def local_resource_path(target: object, *, image: bool = False) -> str | None:
+    """Return the local filename used for both fingerprinting and DOCX conversion."""
+    if not isinstance(target, str) or not target or target.startswith(('//', '\\\\')):
+        return None
+    if target[:5].lower() == 'data:':
+        return None
+    try:
+        url = urlsplit(target)
+    except ValueError:
+        return None
+    if url.scheme == 'file':
+        if url.netloc.lower() not in ('', 'localhost'):
+            return None
+        value = unquote(url.path)
+        if sys.platform == 'win32' and value.startswith('/') and Path(value[1:]).drive:
+            value = value[1:]
+    elif url.netloc or (url.scheme and not Path(target).is_absolute()):
+        return None
+    elif image:
+        # Strip URL suffixes before decoding. Keep the drive letter that
+        # urlsplit would interpret as a scheme on Windows.
+        value = unquote(target.partition('?')[0].partition('#')[0])
+    else:
+        # Ordinary metadata filenames can contain literal '#' and '%'.
+        value = target
+    return None if value.startswith(('//', '\\\\')) else value
+
+
 def relative_image(target: str) -> bool:
     """Return whether Pandoc would need a base directory for this image."""
     if Path(target).is_absolute():
         return False
     url = urlsplit(target)
     if url.scheme == "file":
-        return not (url.netloc or url.path.startswith("/"))
+        name = local_resource_path(target, image=True)
+        return bool(name and not Path(name).anchor)
     # A drive-relative Windows name (C:logo.png) is not an absolute URI.
     return bool(Path(target).drive) or not (url.scheme or url.netloc)
 

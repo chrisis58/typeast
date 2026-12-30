@@ -89,9 +89,11 @@ data = render_bytes(restored)
 
 `pandoc` 与 CLI 导出内容一致。`typeast` 保存来源、作用域和带类型的参数。第 3 版快照（`typeast.schema_version`）将 LOAD 冻结的构建计划保存在 `typeast.plan`。直接调用 `json.dumps(doc)` 会丢失这些信息。
 
-完整快照的 `typeast.resources` 按工作区相对路径记录本地图片、`docx.reference-doc`、`bibliography`、`csl` 和 `citation-abbreviations` 的 SHA-256 与字节数，不复制外部文件。`parse()` 在所选输入关闭前采集。恢复渲染时，`pre-render` 前的检查会对变化、缺失或不可读的文件分别发出 `resource_changed`、`resource_missing` 或 `resource_unreadable` 警告。检查不会阻止渲染。后续 Writer 仍需能读取所用资源。CLI `parse -o` 只写标准 AST。
+`parse()` 在输入关闭前记录本地图片、`docx.reference-doc`、`bibliography`、`csl` 和 `citation-abbreviations` 的 SHA-256 与字节数。快照不复制文件。编辑内存中的 AST 后，`doc.to_json()` 保留仍在引用的指纹，移除已删除的引用，并为新目标补算指纹。暂时无法读取的文件会在下次保存时重试。要采纳同一路径下的新内容，请重新解析。
 
-公式保留 Pandoc `Math` 节点、行内或独立类型及 TeX。需要纯文本保留公式源码时，使用 `pandoc -f json -t plain+tex_math_dollars`。DOCX 转换失败时查看 `pandoc_conversion_failed` 的 `pandoc_event` 和来源文件。
+换工作区恢复时，`typeast.resources` 中的相对路径跟随新工作区。`typeast.absolute_resources` 对应的绝对路径和本地绝对 `file:` URI 仍指向原文件。`pre-render` 前只核对仍被引用的文件。变化、缺失或不可读时，分别发出 `resource_changed`、`resource_missing` 或 `resource_unreadable` 警告。检查后继续渲染，Writer 仍需能读取必需文件。CLI `parse -o` 只写标准 AST。
+
+公式保留 Pandoc `Math` 节点、行内或独立类型及 TeX。需要纯文本保留公式源码时，使用 `pandoc -f json -t plain+tex_math_dollars`。DOCX 转换失败时查看 `pandoc_conversion_failed` 的 `pandoc_event` 和来源文件。`render` 和 `publish` 先显示主错误，再依次显示 `error.related` 中的诊断，`--quiet` 下也会全部显示。
 
 标题和正文可以修改。请在解析时指定 profile、Hook 队列和输出设置。解析后改写 `doc["meta"]["build"]` 会在保存或渲染时触发 `frozen_entry_config`。重复插入一段内容时请用 `copy.deepcopy(block)`。两个位置共享同一个内容节点时，保存和渲染都会报告 `ambiguous_node`。
 
@@ -346,7 +348,9 @@ for hit in view.select("Image, Link"):
 
 同一次 Markdown 读取中，解析器把常规 `<table>` 和 `<figure>` 块一起交给 Pandoc，只做一次 JSON → HTML → JSON 转换。通过 `.compose` 联合解析的章节也可以共用这次转换。含标题、`<base>` 或 HTML 脚注等可能影响其他块的内容会单独转换。若批量转换产生警告，或无法确认每个块及其行内内容的归属，解析器会逐块重试，便于定位出错的源文件。
 
-相对路径以声明它的文件为起点。若 `parts/method.md` 中写有 `assets/plot.png`，相对于 `main.md` 的资源路径就是 `parts/assets/plot.png`。调用 Transform 规则前，本地图片地址会转换为经过编码的绝对路径。DOCX 写出阶段会按输出目录调整本地附件链接。
+相对路径和 `file:logo.png` 这样的相对文件 URI 都以声明它们的文件为起点。若 `parts/method.md` 中写有 `assets/plot.png`，相对于 `main.md` 的资源路径就是 `parts/assets/plot.png`。调用 Transform 规则前，本地图片地址会转换为经过编码的绝对路径。DOCX 写出阶段会按输出目录调整本地附件链接。
+
+例如，`assets/plot%231.png?v=2#detail` 对应本地文件 `assets/plot#1.png`。指纹检查和 DOCX Writer 先去掉查询参数和片段，再解码文件名。标准 Pandoc AST 保留完整地址。远程 URL 保持原样。
 
 ## 在插件中复用 Markdown 解析能力
 

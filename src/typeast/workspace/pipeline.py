@@ -25,7 +25,7 @@ from typeast.engine.execution import emit_progress
 from typeast.engine.options import OptionValues
 from typeast.engine.pandoc_io import pandoc_executable
 
-from ._resources import resource_fingerprints
+from ._resources import resource_fingerprints, resource_paths, verify_resources
 from ._versions import BUILD_REPORT_SCHEMA_VERSION, typeast_version
 from .document import ParsedDocument
 from .inputs import (
@@ -670,17 +670,15 @@ def _build(source, *, until: _Phase, output=None, config=None, progress=None, pr
             raise DiagnosticError('invalid_parsed_options', 'The parsed document already has its build options',
                                   field='source', hint='Apply options at parse time and bind config in from_json().')
         source, config = document.entry, document.config
-        if document.provider:
-            input = f'{document.provider}:{document.selector}'
+        input = document._input_selector
     writes_files = not in_memory and (until is not _Phase.PARSE or output is not None)
     stages = _BuildStages(progress)
     status = 'failed'
     try:
         with (open_input(source, config, input, providers=_providers) as (selected, project),
               writing_outputs(selected.original.root) if writes_files else nullcontext()):
-            if document is not None and (selected.provider, selected.identity) != (document.provider, document.identity):
-                raise DiagnosticError('input_mismatch', 'The provider did not restore the parsed input identity',
-                                      path=selected.source, field='input', hint='Parse the selected input again.')
+            if document is not None:
+                document._check_input(selected)
             result = _build_document(selected, project, stages=stages, output=output, profile=profile, document=document,
                                      overrides=overrides, skip_hooks=skip_hooks, until=until,
                                      keep_intermediate=keep_intermediate, in_memory=in_memory,
@@ -738,7 +736,7 @@ def _build_document(selected, project, *, stages, output, profile, overrides, sk
                 _write_ast(destination, tree)
                 emit_progress(progress, 'output', 'AST', path=destination)
             # Fingerprint the selected input before releasing a temporary provider.
-            resources = resource_fingerprints(tree, root, engine.trace) if capture_resources else {}
+            resources = resource_fingerprints(resource_paths(tree, root), root, engine.trace) if capture_resources else {}
             tree._capture(selected, scopes, resources)
             return tree
     else:
@@ -749,7 +747,7 @@ def _build_document(selected, project, *, stages, output, profile, overrides, sk
 
     stages.enter(_Phase.RENDER)
     if document is not None and document._resources:
-        resource_fingerprints(tree, root, engine.trace, expected=document._resources)
+        verify_resources(tree, root, engine.trace, document._resources)
     from typeast.engine.docx_writer import _render_docx_from_ast, rebase_docx_links
 
     relative = source_path.relative_to(source_root)

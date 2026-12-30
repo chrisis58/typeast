@@ -89,9 +89,11 @@ data = render_bytes(restored)
 
 `pandoc` matches the CLI export. `typeast` preserves sources, scopes and typed options. Snapshot schema 3 (`typeast.schema_version`) stores the plan frozen at LOAD in `typeast.plan`. Plain `json.dumps(doc)` drops this information.
 
-The full snapshot records a SHA-256 digest and byte count in `typeast.resources` for local images, `docx.reference-doc`, `bibliography`, `csl` and `citation-abbreviations`, keyed by workspace-relative path. `parse()` captures them before the input closes without copying external files. On resume, the check before `pre-render` warns with `resource_changed`, `resource_missing` or `resource_unreadable`. Rendering continues, though the Writer may still require the file. CLI `parse -o` writes only the standard AST.
+Before the input closes, `parse()` records SHA-256 digests and byte counts for local images, `docx.reference-doc`, `bibliography`, `csl` and `citation-abbreviations` without copying files. After edits to the in-memory AST, `doc.to_json()` retains existing fingerprints, drops unused ones and captures new targets. A later save retries unavailable files. Parse again to accept changed content at the same path.
 
-Formulas retain their Pandoc `Math` nodes, inline or display type and TeX. Use `pandoc -f json -t plain+tex_math_dollars` to keep TeX in text output. For DOCX failures, check `pandoc_event` and the source path on `pandoc_conversion_failed`.
+On restore, relative paths in `typeast.resources` follow the new workspace. Absolute paths and local absolute `file:` URIs tracked by `typeast.absolute_resources` still refer to the original files. Before `pre-render`, the check covers only files still referenced. It warns with `resource_changed`, `resource_missing` or `resource_unreadable` and lets rendering continue. The Writer may still require the file. CLI `parse -o` writes only the standard AST.
+
+Formulas retain their Pandoc `Math` nodes, inline or display type and TeX. Use `pandoc -f json -t plain+tex_math_dollars` to keep TeX in text output. For DOCX failures, check `pandoc_event` and the source path on `pandoc_conversion_failed`. Both `render` and `publish` print the primary error followed by all diagnostics in `error.related`, even with `--quiet`.
 
 Edit the title or body freely. Set the profile, hook queues and output settings when parsing. Editing `doc["meta"]["build"]` afterwards triggers `frozen_entry_config` when saving or rendering. Use `copy.deepcopy(block)` to repeat a block. Sharing a content node between positions triggers `ambiguous_node` on both paths.
 
@@ -345,7 +347,9 @@ A standalone HTML image becomes a paragraph with an `Image`. Here the width in t
 
 During one Markdown read, ordinary `<table>` and `<figure>` blocks share one Pandoc JSON → HTML → JSON round trip, even across chapters parsed together with `.compose`. Blocks with headings, `<base>` or HTML footnotes are converted separately to keep their effects local. If Pandoc warns or the parser cannot match each block and its inline content to the original input, it retries one block at a time to locate the source of the error.
 
-Relative paths start from the file that declares them. In `parts/method.md`, `assets/plot.png` expands to `parts/assets/plot.png` relative to `main.md`. Local image targets become encoded absolute paths before Transform rules. The DOCX writer adjusts local attachment links for the output directory.
+Relative paths and relative file URIs such as `file:logo.png` start from the file that declares them. In `parts/method.md`, `assets/plot.png` expands to `parts/assets/plot.png` relative to `main.md`. Local image targets become encoded absolute paths before Transform rules. The DOCX writer adjusts local attachment links for the output directory.
+
+For example, `assets/plot%231.png?v=2#detail` refers to the local file `assets/plot#1.png`. The fingerprint check and DOCX Writer strip the query and fragment before decoding the filename. The standard Pandoc AST retains the full target. Remote URLs stay intact.
 
 ## Reuse Markdown in a plugin
 

@@ -213,6 +213,8 @@ If final validation fails after several matches scheduled work, the engine repor
 
 On conversion failure the Writer raises `DiagnosticError` with `code: pandoc_conversion_failed` and `stage: writer`. When available, `pandoc_event` records the Pandoc event name, such as `CouldNotConvertTeXMath`, `CouldNotFetchResource` or `CiteprocWarning`. The final AST can identify the source chapter by formula, image or citation. Check `path` and `field` (`Math`, `Image` or `Cite`). Ambiguous matches across files fall back to the entry. A process failure before logging retains stderr. A Writer failure before publication produces no new build report.
 
+One Pandoc run can report several problems. The CLI prints the primary error and the entries in `error.related` in order, even with `--quiet`. In Python, iterate over `(error, *error.related)` and read each item’s own `path`, `field` and `pandoc_event`.
+
 Structured warnings from a nested render appear in the parent report's `warnings` and progress events. `input.identity` identifies the input that issued the warning. The calling hook supplies `input.role`. A review baseline keeps `baseline` and its own commit even if the target is another Git revision.
 
 ### Locate a failure in a selected input {#input-diagnostics}
@@ -258,7 +260,7 @@ The planner can report `rule_conflict` and `layout_conflict` as warnings on the 
 | `invalid_output` | Use a `.docx` path for `inspect pipeline -o` |
 | `pandoc_unavailable` | Check `pypandoc-binary` and `PYPANDOC_PANDOC` |
 | `pandoc_conversion_failed` | Check the [Writer event](#writer-events), source and message. |
-| `resource_changed` | File contents changed since PARSE. Restore the original file for reproducibility. |
+| `resource_changed` | File contents changed since the reference was first captured at parse or save time. Restore the original file for reproducibility. |
 | `resource_missing`, `resource_unreadable` | Fingerprinting failed. Check the file and read permissions. |
 | `workspace_not_found`, `invalid_workspace`, `invalid_toml` | `pyproject.toml` path, TOML syntax, `[tool.typeast]` structure, and field types |
 | `template_io`, `invalid_template` | Check file access, front matter, YAML syntax and `include` paths. Circular YAML includes give `invalid_template`. |

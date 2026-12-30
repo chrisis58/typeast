@@ -66,7 +66,7 @@ class ImageValidationTests(unittest.TestCase):
         with ZipFile(stream, 'a') as package:
             package.writestr('word/media/unused.png', b'')
         data = stream.getvalue()
-        self.assertIs(_normalize_pictures(data, {}), data)
+        self.assertIs(_normalize_pictures(data), data)
 
     def test_other_supported_raster_formats_are_detected_from_content(self):
         for fmt in ('GIF', 'BMP', 'TIFF', 'WEBP'):

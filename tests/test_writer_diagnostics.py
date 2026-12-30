@@ -1,6 +1,8 @@
 """Join Pandoc's writer events to the final lexical scopes, without guessing."""
-from io import BytesIO
+from contextlib import redirect_stderr, redirect_stdout
+from io import BytesIO, StringIO
 import json
+import os
 from pathlib import Path
 from subprocess import CompletedProcess
 from tempfile import TemporaryDirectory
@@ -10,6 +12,7 @@ from zipfile import ZipFile
 
 from typeast import DiagnosticError, pandoc
 from typeast.workspace import ParsedDocument, init_workspace, parse, render, render_bytes
+from typeast.workspace.cli import main
 
 
 class WriterDiagnosticTests(unittest.TestCase):
@@ -59,6 +62,35 @@ class WriterDiagnosticTests(unittest.TestCase):
         with self.assertRaises(DiagnosticError) as caught:
             render_bytes(self.entry)
         self.assertEqual(Path(caught.exception.path), self.entry)
+
+    def test_commands_show_all_writer_diagnostics_once_in_every_display_mode(self):
+        self.entry.write_text('[A](chapters/part.md){.compose}\n\n[B](other.md){.compose}', encoding='utf8')
+        self.child.write_text(r'$\badAlpha{a}$', encoding='utf8')
+        self.entry.with_name('other.md').write_text(r'$\badBeta{b}$', encoding='utf8')
+        with self.assertRaises(DiagnosticError) as failure:
+            render_bytes(self.entry)
+        primary = failure.exception
+        order = [Path(issue.path).name for issue in (primary, *primary.related)]
+        self.assertCountEqual(order, ['part.md', 'other.md'])
+        for command in ('render', 'publish'):
+            for flags in (['--progress', 'plain'], ['--progress', 'rich'], ['--quiet']):
+                with self.subTest(command=command, flags=flags):
+                    out, err = StringIO(), StringIO()
+                    with (patch.dict(os.environ, COLUMNS='240', NO_COLOR='1'),
+                          redirect_stdout(out), redirect_stderr(err), self.assertRaises(SystemExit) as stopped):
+                        main([command, str(self.entry), *flags])
+                    self.assertEqual(stopped.exception.code, 1)
+                    self.assertEqual(out.getvalue(), '')
+                    messages = err.getvalue()
+                    self.assertEqual(messages.count('CouldNotConvertTeXMath'), 2, messages)
+                    self.assertIn('badAlpha', messages)
+                    self.assertIn('badBeta', messages)
+                    # The earlier progress lines list source files in LOAD order.
+                    details = messages[messages.index('Error'):]
+                    self.assertLess(details.index(order[0]), details.index(order[1]))
+                    self.assertEqual(messages.count('Check the indicated content'), 2)
+                    self.assertFalse(list(self.root.rglob('*.docx')))
+                    self.assertFalse(list(self.root.rglob('*.build.json')))
 
     def test_allowing_svg_fallback_does_not_suppress_a_math_failure(self):
         self.child.write_text('![Sample](invalid.svg)\n\n' + r'$\badGamma{a}$', encoding='utf8')

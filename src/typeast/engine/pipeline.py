@@ -86,8 +86,14 @@ class PreRenderContext(_AstContext):
 
 def relative_target(target, directory, base):
     url = urlsplit(target)
-    if directory == base or url.scheme or not url.path or target.startswith("/"):
+    if directory == base or not url.path or target.startswith("/"):
         return target
+    if url.scheme:
+        if url.scheme != 'file' or not relative_image(target):
+            return target
+        # Rebase file:plot.png with its declaring chapter. Keeping the scheme
+        # in urlunsplit would turn a relative filename into a rooted file URI.
+        url = url._replace(scheme='')
     path = directory / unquote(url.path)
     try:
         relative = Path(os.path.relpath(path, base)).as_posix()
@@ -107,7 +113,8 @@ def _resolve_images(blocks, base):
         if relative_image(target[0]):
             url = urlsplit(target[0])
             path = (base / unquote(url.path)).resolve()
-            target[0] = url._replace(path=image_target(path)).geturl()
+            # A relative file: URI is now a native absolute image target.
+            target[0] = url._replace(scheme='', path=image_target(path)).geturl()
 
 
 def _check_images(blocks: list[dict[str, Any]]) -> None:

@@ -1,6 +1,7 @@
 """A workspace PARSE result and its data-only JSON representation."""
 from copy import deepcopy
 import json
+import os
 import re
 from math import isfinite
 from pathlib import Path, PureWindowsPath
@@ -15,9 +16,10 @@ from typeast.engine.selectors import child_slots
 from typeast.engine.sources import LocalDiv, ParsedTree, SourceDiv, source_name
 from typeast.engine.validation import validate_document, validate_native_meta
 
+from ._resources import resource_fingerprints, resource_paths
 from ._versions import PARSED_DOCUMENT_SCHEMA_VERSION, typeast_version
 from .config import PROJECT_FILE, build_options, queue_names
-from .inputs import original_path
+from .inputs import open_input, original_path
 
 
 def _invalid(field, reason) -> NoReturn:
@@ -120,18 +122,36 @@ def _restore_scopes(tree, scopes, root):
         owner[key] = restored
 
 
-def _restore_resources(data):
+def _digest(record, field):
+    _mapping(record, field, ['sha256', 'bytes'])
+    if not re.fullmatch('[a-f0-9]{64}', _text(record['sha256'], field + '.sha256')):
+        _invalid(field + '.sha256', 'Expected a lowercase SHA-256 digest')
+    if type(record['bytes']) is not int or record['bytes'] < 0:
+        _invalid(field + '.bytes', 'Expected a nonnegative file size')
+    return record
+
+
+def _restore_resources(state, paths):
     field = 'typeast.resources'
-    for name, record in _mapping(data, field).items():
+    relative = {}
+    for name, record in _mapping(state['resources'], field).items():
         _relative(name, field)
-        if Path(name).as_posix() != name or name == '.':
-            _invalid(field, 'Expected a normalized relative resource path')
-        _mapping(record, field, ['sha256', 'bytes'])
-        if not re.fullmatch('[a-f0-9]{64}', _text(record['sha256'], field + '.sha256')):
-            _invalid(field + '.sha256', 'Expected a lowercase SHA-256 digest')
-        if type(record['bytes']) is not int or record['bytes'] < 0:
-            _invalid(field + '.bytes', 'Expected a nonnegative file size')
-    return data
+        path = Path(name)
+        if Path(os.path.normpath(path)).as_posix() != name or name == '.' or path in relative:
+            _invalid(field, 'Expected a unique normalized relative resource path')
+        relative[path] = _digest(record, field)
+    # The target itself is already in the AST or metadata. Bind the saved
+    # slots back to their absolute paths before any live AST edits can occur.
+    field = 'typeast.absolute_resources'
+    slots = _array(state['absolute_resources'], field)
+    absolute = [p for p in paths if p.is_absolute()]
+    if len(slots) != len(absolute):
+        _invalid(field, 'Expected a slot for each distinct absolute resource')
+    result = {p: relative[p] for p in paths if p in relative}
+    for i, (path, record) in enumerate(zip(absolute, slots)):
+        if record is not None:
+            result[path] = _digest(record, f'{field}[{i}]')
+    return result
 
 
 def _restore_plan(data, path):
@@ -182,6 +202,26 @@ class ParsedDocument(ParsedTree):
         validate_document(self)
         check_entry_config(self['meta'], self.path, 'PARSE', 'document', self.plan.settings())
 
+    @property
+    def _input_selector(self):
+        return f'{self.provider}:{self.selector}' if self.provider else None
+
+    def _check_input(self, selected):
+        if (selected.provider, selected.identity) != (self.provider, self.identity):
+            raise DiagnosticError('input_mismatch', 'The provider did not restore the parsed input identity',
+                                  path=selected.source, field='input', hint='Parse the selected input again.')
+
+    def _saved_resources(self, paths):
+        # Reopening a historical tree may be expensive. Saving unchanged or
+        # reduced inputs does not execute plugins, reload sources or touch files.
+        if all(p in self._resources for p in paths):
+            return {p: self._resources[p] for p in paths}
+        if self.provider:
+            with open_input(self.entry, self.config, self._input_selector) as (selected, _):
+                self._check_input(selected)
+                return resource_fingerprints(paths, selected.root, previous=self._resources)
+        return resource_fingerprints(paths, self.config.parent, previous=self._resources)
+
     def _working_copy(self, selected):
         """Rendering mutates blocks, links and metadata. Never consume a caller's tree."""
         self._validate()
@@ -217,6 +257,8 @@ class ParsedDocument(ParsedTree):
         native = self.native_meta['c'] if self.native_meta else {}
         # A hook can change a rich title and a later hook can restore its original value.
         retained = {k: None if v == meta.get(k) else v for k, v in native.items()}
+        paths = resource_paths(self, root, pandoc=pandoc)
+        resources = self._saved_resources(paths)
         context = {
             'schema_version': PARSED_DOCUMENT_SCHEMA_VERSION, 'typeast_version': typeast_version(),
             'entry': _location(self.entry, root, 'entry'), 'path': _location(self.path, root, 'path'),
@@ -228,19 +270,22 @@ class ParsedDocument(ParsedTree):
                 'build': {'pre-render': list(self.plan.pre_render), **self.plan.settings()},
                 'rule_overrides': [list(pair) for pair in sorted(self.plan.rule_overrides)],
             },
-            'resources': self._resources,
+            'resources': {p.as_posix(): record for p, record in resources.items() if not p.is_absolute()},
+            'absolute_resources': [resources.get(p) for p in paths if p.is_absolute()],
             'parameters': params, 'meta_order': list(self['meta']), 'native_meta': retained,
             'scopes': [_scope(node, root, i) for i, node in enumerate(divs)],
             'extra': {key: value for key, value in self.items() if key not in pandoc},
         }
-        return {'pandoc': pandoc, 'typeast': context}
+        return {'pandoc': pandoc, 'typeast': context}, resources
 
     def to_json(self) -> str:
-        """Serialize the standard Pandoc document and separate Typeast declarations."""
+        """Save the edited document, retaining existing digests and capturing new references."""
         try:
-            result = self._snapshot()
+            result, resources = self._snapshot()
             _check_values(result, 'document')
-            return json.dumps(result, ensure_ascii=False, allow_nan=False, separators=(',', ':'))
+            raw = json.dumps(result, ensure_ascii=False, allow_nan=False, separators=(',', ':'))
+            self._resources = resources
+            return raw
         except DiagnosticError:
             raise
         except (TypeError, ValueError, KeyError, RecursionError) as error:
@@ -266,7 +311,8 @@ class ParsedDocument(ParsedTree):
         if type(version) is not int or version != PARSED_DOCUMENT_SCHEMA_VERSION:
             _invalid('typeast.schema_version', 'Unsupported parsed document schema')
         _mapping(state, 'typeast', ['schema_version', 'typeast_version', 'entry', 'path', 'source', 'plan',
-                                    'parser', 'input', 'resources', 'parameters', 'meta_order', 'native_meta', 'scopes', 'extra'])
+                                    'parser', 'input', 'resources', 'absolute_resources', 'parameters',
+                                    'meta_order', 'native_meta', 'scopes', 'extra'])
         _text(state['typeast_version'], 'typeast.typeast_version')
         ast = _mapping(result['pandoc'], 'pandoc', ['pandoc-api-version', 'meta', 'blocks'])
         validate_document(ast, native=True)
@@ -297,11 +343,12 @@ class ParsedDocument(ParsedTree):
         doc = cls(ast, path=path, source_path=_path(root, state['source'], 'typeast.source'),
                   parser=_text(state['parser'], 'typeast.parser'), plan=plan,
                   native_meta={'t': 'MetaMap', 'c': native} if native else None)
-        if not same_value(doc._pandoc()['meta'], meta):
+        pandoc = doc._pandoc()
+        if not same_value(pandoc['meta'], meta):
             _invalid('typeast.parameters', 'Typed values conflict with Pandoc metadata')
         doc.entry = _path(root, state['entry'], 'typeast.entry')
         doc.config = config
-        doc._resources = _restore_resources(state['resources'])
+        doc._resources = _restore_resources(state, resource_paths(doc, root, pandoc=pandoc))
         if state['input'] is not None:
             origin = _mapping(state['input'], 'typeast.input', ['provider', 'identity', 'selector'])
             doc.provider = _text(origin['provider'], 'typeast.input.provider')

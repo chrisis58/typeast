@@ -213,6 +213,8 @@ Transform、Write 或 Layout 回调失败时，引擎自动在诊断中补充 `o
 
 Pandoc 转换失败时，`DiagnosticError` 提供 `code: pandoc_conversion_failed` 和 `stage: writer`。有结构化事件时，`pandoc_event` 保留 Pandoc 的事件名，例如 `CouldNotConvertTeXMath`、`CouldNotFetchResource` 或 `CiteprocWarning`。能根据最终 AST 确定唯一来源时，`path` 指向对应章节，`field` 标识 `Math`、`Image` 或 `Cite`。同一公式出现在多个文件时回退到入口。若进程在写日志前退出，诊断保留标准错误。Writer 在写出成品前失败时不会生成新的构建报告。
 
+一次 Pandoc 转换可能发现多处问题。CLI 先输出主错误，再依次输出 `error.related` 中的诊断，`--quiet` 下也会全部显示。在 Python 中遍历 `(error, *error.related)`，逐条读取各自的 `path`、`field` 和 `pandoc_event`。
+
 嵌套渲染的结构化警告也会进入外层报告的 `warnings` 和进度事件。`input.identity` 是产生警告的输入版本，`input.role` 由调用方指定。例如，审阅基线的警告标为 `baseline`，即使目标也来自另一个 Git 提交。
 
 ### 定位出错的输入版本 {#input-diagnostics}
@@ -258,7 +260,7 @@ Pandoc 转换失败时，`DiagnosticError` 提供 `code: pandoc_conversion_faile
 | `invalid_output` | `inspect pipeline -o` 的目标须使用 `.docx` 后缀 |
 | `pandoc_unavailable` | 检查 `pypandoc-binary` 安装和 `PYPANDOC_PANDOC` 设置 |
 | `pandoc_conversion_failed` | 查看 [Writer 事件](#writer-events)、来源和错误信息。|
-| `resource_changed` | 资源内容与快照不同。需要复现原稿时恢复旧文件。|
+| `resource_changed` | 资源内容与解析或保存时首次记录的指纹不同。需要复现原稿时恢复旧文件。|
 | `resource_missing`、`resource_unreadable` | 无法计算资源指纹。检查文件是否存在及其读取权限。|
 | `workspace_not_found`、`invalid_workspace`、`invalid_toml` | `pyproject.toml` 路径、TOML 语法、`[tool.typeast]` 结构与字段类型 |
 | `template_io`、`invalid_template` | 检查文件访问权限、frontmatter、YAML 语法和 `include` 路径。YAML 循环引用会报 `invalid_template`。 |

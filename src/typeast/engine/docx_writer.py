@@ -10,6 +10,7 @@ from zipfile import ZIP_STORED, BadZipFile, ZipFile
 
 from .pandoc_io import nodes, pandoc, run_pandoc
 from .pipeline import rebase_resources, relative_target
+from .resources import CITATION_FILES, image_target, local_resource_path
 from .diagnostics import DiagnosticError
 from .layouts import dispatch_layouts
 from .tracking import Tracking
@@ -688,6 +689,9 @@ def _writer_locations(scopes):
             elif frame.kind == 'Image':
                 target = frame.contents[2][0]
                 keys = [target, unquote(target)]
+                # Write rules can keep the original URL in the scope index.
+                if (name := local_resource_path(target, image=True)) and Path(name).is_absolute():
+                    keys.extend((name, image_target(Path(name))))
             elif frame.kind == 'Cite':
                 keys = [c.get('citationId') for c in frame.contents[0]]
             else:
@@ -823,11 +827,10 @@ def _replace_parts(source, updates, *, transient=False):
     return result.getvalue()
 
 
-def _normalize_pictures(data, tree, *, path=None, transient=False, trace=None, conversion_warnings=()):
+def _normalize_pictures(data, sources=(), *, path=None, transient=False, trace=None, conversion_warnings=()):
     """Check embedded media, repair footnote references and remove redundant descriptions."""
     from .docx_pictures import picture_updates
 
-    sources = {target[0] for _, _, target in nodes(tree, 'Image')}
     try:
         with ZipFile(BytesIO(data)) as source:
             updates, issues = picture_updates(source, sources)
@@ -847,6 +850,28 @@ def _normalize_pictures(data, tree, *, path=None, transient=False, trace=None, c
         raise DiagnosticError('invalid_docx', str(error), field='data', path=path) from error
 
 
+def _writer_resources(tree, directory):
+    """Give Pandoc the same local files as the snapshot, after Transform and tracking."""
+    # Collect the actual targets for picture cleanup in the same traversal.
+    sources = set()
+    for _, _, target in nodes(tree, 'Image'):
+        if name := local_resource_path(target[0], image=True):
+            target[0] = image_target(directory / name)
+        sources.add(target[0])
+    meta = tree['meta']
+    # Citeproc consumes filenames, not the encoded paths used for Image nodes.
+    for key in CITATION_FILES:
+        node = meta.get(key)
+        if node is None:
+            continue
+        for value in node['c'] if node['t'] == 'MetaList' else [node]:
+            name = plain(value)
+            path = local_resource_path(name)
+            if path and path != name:
+                value.update(t='MetaString', c=path)
+    return sources
+
+
 def _render_docx_from_ast(parsed, *, engine, output_dir, link_base=None):
     """Write the parsed document with the caller's configured pipeline."""
     source = parsed[0].path
@@ -859,7 +884,8 @@ def _render_docx_from_ast(parsed, *, engine, output_dir, link_base=None):
     meta.pop("docx", None)
     reference_doc = None
     if "reference-doc" in config:
-        reference_doc = (source.parent / text_value(config.pop("reference-doc"), "docx.reference-doc")).resolve()
+        name = text_value(config.pop("reference-doc"), "docx.reference-doc")
+        reference_doc = (source.parent / (local_resource_path(name) or name)).resolve()
         if not reference_doc.is_file():
             raise ValueError(f"docx.reference-doc: file does not exist: {reference_doc}")
     if output_dir is not None:
@@ -867,6 +893,7 @@ def _render_docx_from_ast(parsed, *, engine, output_dir, link_base=None):
         rebase_resources(tree, link_base or source.parent, Path(output_dir).resolve(), kinds=("Link",))
 
     tree = tracking.encode(tree)
+    sources = _writer_resources(tree, source.parent)
     conversion_warnings = []
 
     def generate(reference):
@@ -893,7 +920,7 @@ def _render_docx_from_ast(parsed, *, engine, output_dir, link_base=None):
     else:
         data = generate(reference_doc)
     needs_layout = bool(config or plan.initial.scopes or tracking.boundaries or tracking.selected)
-    data = _normalize_pictures(data, tree, path=source, transient=needs_layout,
+    data = _normalize_pictures(data, sources, path=source, transient=needs_layout,
                                trace=engine.trace, conversion_warnings=conversion_warnings)
     if not needs_layout:
         return data

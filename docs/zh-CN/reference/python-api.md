@@ -178,11 +178,26 @@ LOAD 冻结已选 profile、待执行的 Hook 队列、输出设置和显式覆�
 
 **核对本地资源**
 
-`typeast.workspace.parse()` 在 `post-parse` 结束后、关闭输入目录前，为 Writer 会读取的本地文件计算指纹。范围包括正文和富文本元数据里的 `Image`、`docx.reference-doc`，以及 citeproc 使用的 `bibliography`、`csl` 和 `citation-abbreviations`。Typeast 不扫描任意插件字段，也不跟踪普通超链接。
+`typeast.workspace.parse()` 在 `post-parse` 结束后、关闭输入目录前计算 SHA-256 指纹。范围包括富文本元数据和正文中的本地 `Image`，以及 `docx.reference-doc`、`bibliography`、`csl` 和 `citation-abbreviations`。普通超链接、远程 URL、网络共享路径、data URI 和插件自定义参数不参与计算。CLI `parse -o` 只导出标准 Pandoc AST。直接从源文件构建时跳过指纹计算。
 
-`doc.to_json()` 将指纹写入 `typeast.resources`。键是相对于所选工作区根目录的文件路径，每项含小写十六进制 `sha256` 和文件长度 `bytes`。同一路径只读一次。远程 URL、已内嵌的 data URI 和无法表示为相对路径的跨盘文件不参与计算。快照不会复制外部文件。CLI 的 `parse` 和直接从源文件执行的 `render`、`publish` 都跳过指纹计算。
+本地图片地址和 `file:` URI 先去掉查询参数和片段，再解码文件名。元数据中的普通文件路径按字面读取，例如 `"base #1.docx"`。
 
-`ParsedDocument.from_json()` 校验记录格式，不打开资源。`render(doc)` 和 `render_bytes(doc)` 重新打开原输入后，在 `pre-render` 之前核对仍被引用的文件。内容变化时，`resource_changed` 警告包含 `expected_sha256` 和 `actual_sha256`，继续使用当前文件。缺失或读取失败时分别发出 `resource_missing`、`resource_unreadable`。警告本身不阻止渲染，后续步骤仍可能因缺少必需文件而失败。保存已恢复的快照会保留原指纹。如需采纳新资源，或手头只有旧版格式的快照，请重新解析。
+请在内存中编辑文档，再调用 `doc.to_json()`。保存成功后，快照和内存文档使用同一份指纹基线。
+
+| 编辑操作 | 保存时的处理 |
+| --- | --- |
+| 保留、重排或重复引用 | 沿用原指纹，即使磁盘上的文件已经变化。 |
+| 删除最后一处引用 | 移除对应指纹，无需打开文件。 |
+| 新增或替换引用目标 | 每个新文件读取一次。暂时无法读取时发出 Python 警告，下次保存时重试。 |
+
+例如，把 `doc["meta"]["bibliography"]` 从 `"draft.bib"` 改为 `"final.bib"`，保存时会为 `final.bib` 计算指纹。如果路径不变，希望采纳新的文件内容，请重新解析源文件。对于历史输入，新增的相对引用从已锁定的版本读取。输入提供者重新打开的版本不一致时，保存会报告 `input_mismatch`。
+
+每条指纹记录包含小写十六进制的 `sha256` 和字节数 `bytes`。快照不复制文件内容。
+
+- `typeast.resources` 按规范化的工作区相对路径保存指纹。用 `ParsedDocument.from_json(data, config="copy/pyproject.toml")` 恢复时，相对引用跟随新工作区。
+- `typeast.absolute_resources` 对应绝对路径和指向绝对路径的本地 `file:` URI。它们始终指向原文件，跨盘也一样。数组按不同绝对路径首次出现的顺序保存指纹，暂时无法读取的位置为 `null`。Typeast 先遍历元数据和正文中的图片，再依次检查上面四项文件设置。路径本身保留在 AST 或元数据中。
+
+`from_json()` 只校验记录格式，不打开资源。`render(doc)` 和 `render_bytes(doc)` 在 `pre-render` 前只核对仍被引用的文件。多个引用指向同一路径时只读一次。内容变化时，`resource_changed` 包含 `expected_sha256` 和 `actual_sha256`。文件缺失或不可读时，分别发出 `resource_missing`、`resource_unreadable` 警告。检查后继续使用当前文件渲染，后续 Writer 仍可能因缺少必需文件而失败。
 
 **恢复构建时的约定**
 

@@ -468,6 +468,10 @@ class GitReviewTests(unittest.TestCase):
             self.assertEqual(len(caught.warnings), 1)
 
     def test_baseline_writer_diagnostics_keep_their_own_source_and_revision(self):
+        from contextlib import redirect_stderr, redirect_stdout
+        from io import StringIO
+        from typeast.workspace.cli import main
+
         self.write('manuscripts/body.md', r'$\badBaseline{x}$ and $\moreBadMath{y}$')
         old = self.commit()
         self.write('manuscripts/body.md', 'New content.')
@@ -480,6 +484,15 @@ class GitReviewTests(unittest.TestCase):
             self.assertEqual(error.path, 'manuscripts/body.md')
             self.assertEqual((error.stage, error.pandoc_event), ('writer', 'CouldNotConvertTeXMath'))
             self.assertNotIn('typeast-git-', str(error))
+        out, err = StringIO(), StringIO()
+        with redirect_stdout(out), redirect_stderr(err), self.assertRaises(SystemExit) as stopped:
+            main(['publish', str(self.source), '--input', 'git:HEAD', '--diff-base', old, '--quiet'])
+        self.assertEqual(stopped.exception.code, 1)
+        self.assertEqual(out.getvalue(), '')
+        self.assertEqual(err.getvalue().count('CouldNotConvertTeXMath'), 2)
+        self.assertEqual(err.getvalue().count('git:' + old), 2)
+        self.assertEqual(err.getvalue().count('manuscripts/body.md'), 2)
+        self.assertNotIn('typeast-git-', err.getvalue())
 
     def test_git_input_without_review_is_available_to_all_document_commands(self):
         from typeast.workspace import parse, inspect_pipeline, render, render_bytes
@@ -631,6 +644,37 @@ class GitReviewTests(unittest.TestCase):
             self.assertEqual(tree.to_json(), saved)
             image, = read_source(self.source, tree).select('Image')
             self.assertEqual(image.path, (self.root / 'manuscripts/body.md').resolve())
+
+    def test_edited_snapshot_adds_resources_only_from_the_pinned_git_input(self):
+        from hashlib import sha256
+        from PIL import Image
+        from typeast import nodes
+        from typeast.workspace import ParsedDocument, parse, render_bytes
+
+        folder = self.root / 'manuscripts'
+        original, added = folder / 'old.png', folder / 'new.png'
+        Image.new('RGB', (12, 8), 'blue').save(original)
+        Image.new('RGB', (12, 8), 'green').save(added)
+        pinned = added.read_bytes()
+        self.write('manuscripts/body.md', '![Old](old.png)')
+        first = self.commit()
+        doc = parse(self.source, input='git:HEAD')
+        Image.new('RGB', (12, 8), 'red').save(added)
+        self.assertNotEqual(self.commit(), first)
+        next(nodes(doc['blocks'], 'Image'))[2][0] = 'new.png'
+        with patch('typeast.ParameterLoader.load', side_effect=AssertionError('Unexpected LOAD')):
+            raw = doc.to_json()
+        self.assertNotIn('typeast-git-', raw)
+        self.assertEqual(json.loads(raw)['typeast']['resources'],
+                         {'manuscripts/new.png': {'sha256': sha256(pinned).hexdigest(), 'bytes': len(pinned)}})
+        with patch('typeast.builtins.git_input.snapshot', side_effect=AssertionError('Unexpected Git read')):
+            self.assertEqual(doc.to_json(), raw)
+            restored = ParsedDocument.from_json(raw, config=self.root / 'pyproject.toml')
+            self.assertEqual(restored.to_json(), raw)
+        with warnings.catch_warnings():
+            warnings.simplefilter('error', UserWarning)
+            with ZipFile(BytesIO(render_bytes(restored))) as package:
+                self.assertIn(pinned, [package.read(k) for k in package.namelist() if k.startswith('word/media/')])
 
     def test_snapshot_pictures_and_nested_render_stages(self):
         from unittest.mock import Mock

@@ -178,11 +178,26 @@ LOAD freezes the selected profile, pending hook queues, output settings and expl
 
 **Check local resources**
 
-After `post-parse`, `typeast.workspace.parse()` fingerprints the local files that the Writer can read from the parsed document. These include `Image` targets in the body and rich metadata, `docx.reference-doc`, and the citeproc inputs `bibliography`, `csl` and `citation-abbreviations`. Typeast collects the fingerprints before the selected input closes. It does not scan arbitrary plugin fields or follow hyperlinks.
+`typeast.workspace.parse()` records SHA-256 fingerprints after `post-parse`, before the input closes. It covers local `Image` targets in rich metadata and body blocks, `docx.reference-doc`, `bibliography`, `csl` and `citation-abbreviations`. It skips hyperlinks, remote URLs, network shares, data URIs and arbitrary plugin parameters. CLI `parse -o` exports the standard Pandoc AST. Builds from source skip fingerprinting.
 
-`doc.to_json()` stores the fingerprints in `typeast.resources`. Each workspace-relative path maps to a lowercase hexadecimal `sha256` digest and a `bytes` count. Each path is read once. The check skips remote URLs, inline data URIs and files on another drive without a relative path. Snapshots do not copy external files. CLI `parse` and ordinary builds from source skip this hashing step.
+For local image targets and `file:` URIs, Typeast removes the query and fragment before decoding the filename. Plain metadata paths such as `"base #1.docx"` are literal.
 
-`ParsedDocument.from_json()` validates the records without opening resources. Both `render(doc)` and `render_bytes(doc)` reopen the selected input and check files still referenced before `pre-render`. A `resource_changed` warning includes `expected_sha256` and `actual_sha256`. Rendering continues with the current bytes. Missing or unreadable files produce `resource_missing` or `resource_unreadable`. These warnings do not stop rendering, though a later step may require the file. Saving a restored document retains the original fingerprints. Parse again to adopt new resources or replace a snapshot from an older schema.
+Edit the in-memory document and then call `doc.to_json()`. The saved snapshot and the live document now share the same baseline.
+
+| Edit | What happens on save |
+| --- | --- |
+| Keep, reorder or repeat a reference | Keep its original digest, even if the file changed on disk. |
+| Remove the last reference | Drop its fingerprint without opening the file. |
+| Add or replace a target | Capture the new file once. If it is unavailable, saving emits a Python warning and a later save retries. |
+
+For example, changing `doc["meta"]["bibliography"]` from `"draft.bib"` to `"final.bib"` captures `final.bib` at save time. To accept new contents at an unchanged path, parse the source again. For a historical input, a new relative reference is read from the pinned revision. A provider that reopens a different input causes `input_mismatch`.
+
+Each fingerprint has a lowercase hexadecimal `sha256` and a byte count `bytes`. The snapshot stores no file contents.
+
+- `typeast.resources` maps normalized workspace-relative paths to fingerprints. After `ParsedDocument.from_json(data, config="copy/pyproject.toml")`, relative references follow the copy.
+- `typeast.absolute_resources` preserves absolute paths and local absolute `file:` URIs by reference. They still point to the original files, even on another drive. The array holds one fingerprint per distinct absolute path in first-use order, or `null` if unavailable. Typeast visits images in metadata and blocks, then the four file settings above. The paths themselves stay in the AST or metadata.
+
+`from_json()` validates records without opening resources. Before `pre-render`, `render(doc)` and `render_bytes(doc)` check only files still referenced, reading each path once even when several references resolve to it. `resource_changed` includes `expected_sha256` and `actual_sha256`. A missing or unreadable file gives `resource_missing` or `resource_unreadable`. The check lets rendering proceed with the current files. A later Writer step may still require a missing file.
 
 **Resuming a build**
 

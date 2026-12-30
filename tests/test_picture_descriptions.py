@@ -66,8 +66,7 @@ class PictureDescriptionTests(unittest.TestCase):
         blip.set(qn('r:link'), blip.attrib.pop(qn('r:embed')))
         stream = BytesIO()
         doc.save(stream)
-        tree = {'blocks': [{'t': 'Image', 'c': [['', [], []], [], [src, '']]}]}
-        data = _normalize_pictures(stream.getvalue(), tree)
+        data = _normalize_pictures(stream.getvalue(), {src})
         with ZipFile(stream) as original, ZipFile(BytesIO(data)) as package:
             self.assertEqual(package.namelist(), original.namelist())
             for name in original.namelist():
@@ -77,4 +76,4 @@ class PictureDescriptionTests(unittest.TestCase):
             self.assertEqual([p.get('descr') for p in root.iter(qn('wp:docPr'))], [src] * 3)
             self.assertEqual([p.get('descr') for p in root.iter(qn('pic:cNvPr'))],
                              [None, 'Custom description', src])
-        self.assertIs(_normalize_pictures(data, tree), data)
+        self.assertIs(_normalize_pictures(data, {src}), data)

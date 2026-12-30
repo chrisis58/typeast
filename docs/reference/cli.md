@@ -154,6 +154,8 @@ Both `publish` and `render` send progress to **stderr**. The default `auto` mode
 
 To capture the path, pipe or redirect stdout. For example, `> result.txt` saves one `DOCX: <path>` line on success while the live summary stays on the terminal. The CLI also prints this line to stdout with `--progress plain`, with `--quiet`, or when stderr is redirected, even with `--progress rich`. Progress never enters the JSON output of `init`, `inspect` or `parse`.
 
+When a build fails, `render` and `publish` print the primary error followed by each related diagnostic once on **stderr** and exit with status `1`. Plain text, Rich and `--quiet` preserve the same order. Commands that support `--json` use that order in `diagnostics`.
+
 - **`plain`** prints timestamped lines and repeats the current operation every five seconds while waiting. This is also the default when stderr is redirected or `TERM` is `dumb` or `unknown`.
 - **`rich`** shows the live view in a terminal. When redirected, it writes a static summary without cursor controls. Set `NO_COLOR` to disable colors.
 

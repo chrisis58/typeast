@@ -591,6 +591,30 @@ sys.stdout.buffer.write(render_bytes(tree))
         self.assertIn('required', error.exception.message)
         self.assertFalse((self.root / 'output').exists())
 
+    def test_edited_snapshot_rejects_new_files_from_a_different_provider_revision(self):
+        entry = self.write('entry.md', 'Text')
+        calls = []
+
+        @input_provider('archive')
+        @contextmanager
+        def archive(host, name):
+            calls.append(name)
+            version = 'first' if len(calls) == 1 else 'different'
+            yield host.relocate(host.root, provider='archive', identity=version)
+
+        with self.plugin(archive):
+            doc = parse(entry, input='archive:latest')
+            raw = doc.to_json()
+            doc['meta']['bibliography'] = 'new.bib'
+            with patch('typeast.workspace._resources._fingerprint', side_effect=AssertionError('wrong input')):
+                with self.assertRaises(DiagnosticError) as failure:
+                    doc.to_json()
+            self.assertEqual(failure.exception.code, 'input_mismatch')
+            self.assertEqual(failure.exception.input, {'provider': 'archive', 'identity': 'different'})
+            del doc['meta']['bibliography']
+            self.assertEqual(doc.to_json(), raw)
+            self.assertEqual(calls, ['latest', 'latest'])
+
     def test_provider_can_reopen_by_selector_but_must_return_the_same_identity(self):
         entry = self.write('entry.md', 'Text')
         identities = ['edition-5', 'edition-5', 'edition-6']

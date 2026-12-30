@@ -109,7 +109,9 @@ class InspectionTests(unittest.TestCase):
                                                      'from typeast.workspace import ParsedDocument, parse, render_bytes',
                                                      'doc.to_json()', '["pandoc"]', 'ParsedDocument.from_json(',
                                                      'render_bytes(restored)', 'typeast.plan', 'frozen_entry_config',
-                                                     'typeast.resources', 'resource_changed', 'resource_missing',
+                                                     'typeast.resources', 'typeast.absolute_resources', '`file:`',
+                                                     'assets/plot%231.png?v=2#detail', 'assets/plot#1.png',
+                                                     'resource_changed', 'resource_missing', 'error.related', '`--quiet`',
                                                      'bibliography', 'citation-abbreviations', 'plain+tex_math_dollars',
                                                      'resource_unreadable', 'pandoc_conversion_failed', 'pandoc_event',
                                                      'copy.deepcopy(block)', 'ambiguous_node',
@@ -124,7 +126,8 @@ class InspectionTests(unittest.TestCase):
                                              '`warnings`', '`diagnostics`')),
                 ('hooks', 'blank-compact', ('@hook.post_parse(',)),
                 ('hooks', 'git-review', ('from typeast.builtins import compare_docx', 'input.role',
-                                         'input.identity', '`warnings`', 'pandoc_event')),
+                                         'input.identity', '`warnings`', 'pandoc_event', 'doc.to_json()',
+                                         'input_mismatch', 'error.related', '`--quiet`')),
                 ('hooks', 'word-update', ('from typeast.workspace import AppliedWordLayout',)),
             ):
                 with self.subTest(lang=lang, name=name):
