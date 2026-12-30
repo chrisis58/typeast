@@ -41,6 +41,15 @@ class HtmlBatchTests(unittest.TestCase):
         dest.write_text(body, encoding='utf8')
         return dest
 
+    def test_in_memory_fragments_do_not_require_the_resource_directory(self):
+        missing = self.root / 'absent #1' / 'manuscript'
+        fragment = '![Sample](../assets/other.png)\n\n' + FIGURE + '\n\n' + TABLE
+        tree = parse_markdown(fragment, missing)
+        self.assertEqual(tree, parse_markdown(fragment, self.root))
+        self.assertEqual([image[2][0] for image in nodes(tree, 'Image')], ['../assets/other.png', 'plot.png'])
+        self.assertEqual([table[0][0] for table in nodes(tree, 'Table')], ['scores'])
+        self.assertFalse(missing.parent.exists())
+
     def test_parse_uses_one_html_round_trip_across_composed_sources(self):
         parts = []
         for i in range(4):

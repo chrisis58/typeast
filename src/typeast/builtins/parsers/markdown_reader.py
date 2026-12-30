@@ -33,8 +33,10 @@ def decode_markdown(data, directory, *, sources=None):
 
 
 def _read(text, directory, *, fail_on_warnings):
-    return run_pandoc(["-f", PANDOC_FORMAT, "-t", "json"], directory, normalize_col_tags(text).encode(),
-                      fail_on_warnings=fail_on_warnings)
+    # A fragment can come from a restored hook with no manuscript directory.
+    # Pandoc reads stdin and preserves relative targets for the assembled tree.
+    args = ["-f", PANDOC_FORMAT, "-t", "json", f"--resource-path={directory}"]
+    return run_pandoc(args, Path.cwd(), normalize_col_tags(text).encode(), fail_on_warnings=fail_on_warnings)
 
 
 def read_metadata(text, directory):
@@ -50,6 +52,6 @@ def read_markdown(text, directory, *, fail_on_warnings=True):
 
 
 def parse_markdown(text: str, directory: str | Path, *, fail_on_warnings: bool = True) -> dict[str, Any]:
-    """Parse a fragment with built-in Markdown and HTML support, without composing files."""
+    """Parse a Markdown/HTML fragment. Its resource directory need not exist."""
     tree, _ = read_markdown(text, directory, fail_on_warnings=fail_on_warnings)
     return tree

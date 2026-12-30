@@ -62,8 +62,8 @@ Decorators use underscores (`@hook.pre_parse`), while YAML `build` queues use hy
 | Decorator | YAML queue | Context & contract | Commands |
 | --- | --- | --- | --- |
 | `@hook.pre_parse(name)` | `build.pre-parse` | `PreParseContext` (`template`, `resources`, `log`, `report`) → return same or new `Template` | `parse`, `inspect pipeline`, `render`, `publish` |
-| `@hook.post_parse(name)` | `build.post-parse` | `PostParseContext` (`ast`, `resource_base`, `resources`, `sources`, `select`, `log`, `report`, `advance`) → edit AST in place | `parse`, `inspect pipeline`, `render`, `publish` |
-| `@hook.pre_render(name)` | `build.pre-render` | `PreRenderContext` (`ast`, `resource_base`, `sources`, `select`, `log`, `report`, `advance`) → prepare AST/resources in place | `inspect pipeline --final`, `render`, `publish` |
+| `@hook.post_parse(name)` | `build.post-parse` | `PostParseContext` (`ast`, `view`, `resource_base`, `resources`, `sources`, `select`, `log`, `report`, `advance`) → edit AST in place | `parse`, `inspect pipeline`, `render`, `publish` |
+| `@hook.pre_render(name)` | `build.pre-render` | `PreRenderContext` (`ast`, `view`, `resource_base`, `sources`, `select`, `log`, `report`, `advance`) → prepare AST/resources in place | `inspect pipeline --final`, `render`, `publish` |
 | `@hook.post_render(name)` | `build.post-render` | `PostRenderContext` (`data`, `log`, `report`) → return DOCX `bytes` | `render`, `publish` |
 | `@hook.pre_publish(name, requires_word=False, layout=False, read_only=False)` | `build.pre-publish` | `PrePublishContext` → return DOCX `bytes`, edit `ctx.document`, or return Word layout callback | `publish` |
 | `@hook.post_publish(name, requires_word=False)` | `build.post-publish` | `PostPublishContext` (`workspace`, `profile`, `docx`, `build_report`, `log`, `report`) → return `None` or `PostPublishResult` | `publish` |
@@ -76,7 +76,12 @@ LOAD freezes the profile, output settings and hook queues. A `pre-parse` hook ca
 
 ### Source metadata in AST hooks {#phase-example}
 
-Use `ctx.select("Div.note")` to select nodes in the whole tree. Use `ctx.sources` for per-occurrence source data in `post-parse` or `pre-render`.
+In `post-parse` and `pre-render`, `ctx.view` gives you a `SourceView` of the current document. `ctx.view.tree` is the same object as `ctx.ast`. The view reuses the current scopes and selectors without reading the source files or parsing parameters again.
+
+- `ctx.view.select("Div.note")` returns `SourceMatch` objects in document order. Read the node, effective source file and visible fields through `hit.node`, `hit.path` and `hit.meta`. Use `hit.meta_for("hook", "notes")` for that hook’s options at the match. `hit.closest("Div.chapter")` searches the node itself and then its ancestors.
+- `ctx.select("Div.note")` returns raw nodes. `ctx.sources` lists only the Divs inserted by composition, one per occurrence. You can edit them in place as shown below.
+
+Query the view before moving nodes or editing parameters. Each callback gets a fresh view reflecting earlier edits, including `pre-render` after snapshot restore. Keep views and matches within the callback.
 
 ```python
 from typeast import PostParseContext, hook
@@ -241,6 +246,7 @@ All builds run the same parameter checks after `post-parse`, once for the entry 
 | --- | --- |
 | Current template in `pre-parse` or a Parser | `toolkit.resource_path(ctx.template.path, "plot.png")` |
 | Entry directory in `post-parse` or `pre-render` | `ctx.resource_base / "figures/plot.png"` |
+| Matched source in `post-parse` or `pre-render` | `toolkit.resource_path(hit.path, "plot.png")` |
 | Matched node’s source in Transform, Write or Layout | `toolkit.resource_path(ctx.path, "plot.png")` |
 | Plugin assets | `toolkit.resource_path(__file__, "assets/logo.png")` |
 
@@ -265,7 +271,7 @@ Before Transform, Typeast resolves relative body image targets to encoded absolu
 
 ## Declare local files used by a plugin {#snapshot-dependencies}
 
-Suppose a composed chapter `chapters/intro.md` sets `data_file: values.csv` for a chart drawn during RENDER. Register this hook and add it to the entry’s `build.post-parse` queue. The [parse snapshot](../reference/python-api#restore-parse) can then check `chapters/values.csv` when rendering resumes. Keep `data_file` in the chapter so the plugin can locate the file.
+Suppose `chapters/intro.md` declares `classes: [chapter]` and `data_file: values.csv`. This hook registers `chapters/values.csv` for the [parse snapshot](../reference/python-api#restore-parse) so the plugin can read it during RENDER. Register the hook and add `chapter-data` to the entry’s `build.post-parse` queue. The same selector also covers an entry or inline Div with the `chapter` class.
 
 ```python
 from typeast import PostParseContext, hook
@@ -273,13 +279,15 @@ from typeast import PostParseContext, hook
 
 @hook.post_parse("chapter-data")
 def chapter_data(ctx: PostParseContext) -> None:
-    for source in ctx.sources:
-        filename = source.params.get("data_file")
+    for hit in ctx.view.select("Div.chapter"):
+        filename = hit.meta.get("data_file")
         if filename is not None:
-            ctx.resources.add(filename, relative_to=source.source_path)
+            ctx.resources.add(filename, relative_to=hit.path, field="data_file")
 ```
 
-`ctx.resources.add(path, *, relative_to=None)` accepts a `str` or `Path`, including a local `file:` URI. Ordinary filenames keep literal `#` and `%` characters. Reserve colons for the `file:` scheme and Windows drives. A remote URL, network share or empty string raises `invalid_resource` with the extension and source location.
+`ctx.resources.add(path, *, relative_to=None, field="resources")` accepts a `str` or `Path`, including a local `file:` URI. Ordinary filenames keep literal `#` and `%` characters. Reserve colons for the `file:` scheme and Windows drives.
+
+A remote URL, network share or empty string raises `invalid_resource`. The diagnostic includes the stage, extension, declaring file, field and a hint. Passing `relative_to=hit.path` and `field="data_file"` points the error at the chapter’s `data_file`. If `relative_to` itself is invalid, the diagnostic points to the callback’s source file. `field` only labels declaration errors and defaults to `resources`.
 
 | Call site | Base for a relative path |
 | --- | --- |

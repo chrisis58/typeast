@@ -139,6 +139,7 @@ for heading in view.select("Header"):
 
 - `tree["blocks"]` contains the assembled Pandoc nodes, including edits by `post-parse` hooks. `tree["pandoc-api-version"]` identifies the AST version. `tree["meta"]` holds Python values, so an ordinary title is a string.
 - For the same entry path, `read_source(source, tree)` reuses the resolved root scope, including workspace defaults, the selected profile, overrides and hook edits. It reads neither the source file nor the YAML again. Each composed occurrence retains its source and local parameters. With `input="git:HEAD"`, paths refer to locations in the original workspace after the temporary snapshot closes.
+- In `post-parse` or `pre-render`, use [`ctx.view`](../extending/lifecycle-and-hooks#phase-example) for the current `SourceView`. `ctx.view.select("Div.chapter")` returns nodes with scoped fields, so the callback can skip `read_source()`.
 - A `LoadedSource` or explicit `engine=`, `profile=` or `overrides=` selects a separate root configuration for a static query. See [source parameters](#source-parameters) for scoped lookups.
 
 When another tool needs a standard Pandoc document, run [`typeast parse manuscript/main.md -o output/main.ast.json`](./cli#parse-output) with an unused output path. It encodes document metadata as Pandoc `Meta*` values and omits Typeast controls and scope information. Direct `json.dumps(tree)` skips this conversion and loses in-memory associations.
@@ -184,7 +185,7 @@ LOAD freezes the selected profile, pending hook queues, output settings and expl
 
 `typeast.workspace.parse()` records SHA-256 fingerprints after `post-parse`, before the input closes. It covers local `Image` targets in rich metadata and body blocks, `docx.reference-doc`, `bibliography`, `csl` and `citation-abbreviations`. It skips hyperlinks, remote URLs, network shares and data URIs. It never guesses which plugin parameters name files. CLI `parse -o` exports the standard Pandoc AST. Builds from source skip fingerprinting.
 
-For other local inputs, call [`ctx.resources.add(path, *, relative_to=None)`](../extending/lifecycle-and-hooks#snapshot-dependencies) in `pre-parse`, a Parser or `post-parse`. For example, `ctx.resources.add("values.csv", relative_to=source.source_path)` declares an input beside a composed chapter. The call records the path. Typeast fingerprints plugin inputs and AST references together in one pass. Reparse the source to replace an older snapshot.
+For other local inputs, call [`ctx.resources.add(path, *, relative_to=None, field="resources")`](../extending/lifecycle-and-hooks#snapshot-dependencies) in `pre-parse`, a Parser or `post-parse`. In `post-parse`, `ctx.resources.add("values.csv", relative_to=hit.path, field="data_file")` declares a file beside the matched node’s source. `field` identifies the parameter to check if the declaration fails. Typeast records the path and fingerprints plugin inputs and AST references in one pass.
 
 For local image targets and `file:` URIs, Typeast strips the query and fragment, then decodes the filename once. The `svg-rasterize` hook resolves relative targets against `ctx.resource_base`. Plain metadata paths such as `"base #1.docx"` and `"data%20set.bib"` are literal. See [Local file names](./docx-options#local-files).
 
@@ -207,6 +208,8 @@ Each fingerprint has a lowercase hexadecimal `sha256` and a byte count `bytes`. 
 A path and its equivalent `file:` URI share an ID. Two distinct paths retain separate IDs even if their contents match. Reordering JSON object keys preserves these bindings. On restore, Typeast derives the IDs from the actual references. Missing or unexpected IDs give `invalid_parsed_document`.
 
 `from_json()` validates records without opening resources. Before `pre-render`, `render(doc)` and `render_bytes(doc)` check current AST references and plugin declarations, reading each path once even when several references resolve to it. `resource_changed` includes `expected_sha256` and `actual_sha256`. A missing or unreadable file gives `resource_missing` or `resource_unreadable`. The check lets rendering proceed with the current files. A later Writer step may still require a missing file.
+
+When you restore a local snapshot in another workspace, the DOCX Writer resolves relative paths from the relocated entry. For an entry at `manuscript/main.md` that refers to `../assets/plot.png`, `render_bytes(doc)` can run with the required configuration, plugins and `assets/plot.png` even if `manuscript/` is absent. Pandoc runs in a private temporary directory. The Writer does not create the missing directory. A `pre-render` hook can still parse in-memory Markdown and HTML fragments with `typeast.builtins.parse_markdown(text, ctx.resource_base)`.
 
 Plugins manage [temporary resources](../guide/what-is-typeast#temporary-resources). Prefer relative references for files needed after parsing. If a plugin generates a file in `pre-render`, keep it available until the Writer finishes reading it.
 
@@ -511,7 +514,7 @@ The four validators raise `ValueError` with the supplied field name. For instanc
 | `toolkit.to_meta(value, *, native=None)` | Encodes a Python value as Pandoc metadata. Numbers become text. Supply the original node as `native` to retain unchanged rich text. |
 | `toolkit.from_meta(node)` | Decodes a Pandoc metadata node to Python values, flattening formatted text. |
 | `toolkit.plain(node)` | Extracts plain text from Pandoc nodes or lists without changing the tree. |
-| `toolkit.resource_path(ctx.path, "images/plot.png")` | In a Renderer rule, resolve a path against the matched node’s source file. Pass `ctx.template.path` in a Parser and `__file__` for plugin assets. In `post-parse` and `pre-render`, use [`ctx.resource_base / "images/plot.png"`](../extending/lifecycle-and-hooks#resource-paths) directly. |
+| `toolkit.resource_path(ctx.path, "images/plot.png")` | Pass `ctx.path` in a Renderer, `ctx.template.path` in a Parser and `__file__` for plugin assets. In an AST hook, use `toolkit.resource_path(hit.path, "images/plot.png")` for a file beside a matched source or [`ctx.resource_base / "images/plot.png"`](../extending/lifecycle-and-hooks#resource-paths) for the entry directory. |
 | `toolkit.image_target(path)` | Encodes an absolute local path for a Pandoc `Image` target. |
 
 Use `from typeast import nodes, select` to query an AST and `from typeast import pandoc` to [invoke Pandoc](#pandoc).

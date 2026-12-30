@@ -2,6 +2,7 @@
 from copy import deepcopy
 from html.parser import HTMLParser
 import json
+from pathlib import Path
 import re
 from uuid import uuid4
 
@@ -251,8 +252,10 @@ def normalize_html_blocks(tree, directory, pandoc, *, resource_target=None, sour
 
     def round_trip(blocks):
         doc = {'pandoc-api-version': tree['pandoc-api-version'], 'meta': {}, 'blocks': blocks}
-        html = pandoc(['-f', 'json', '-t', 'html', '--wrap=none'], directory, json.dumps(doc).encode())
-        return json.loads(pandoc(['-f', 'html', '-t', 'json'], directory, html))['blocks']
+        work = Path.cwd()
+        resources = f'--resource-path={directory}'
+        html = pandoc(['-f', 'json', '-t', 'html', '--wrap=none', resources], work, json.dumps(doc).encode())
+        return json.loads(pandoc(['-f', 'html', '-t', 'json', resources], work, html))['blocks']
 
     results = _convert(fragments, round_trip)
     if resource_target:

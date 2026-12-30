@@ -91,11 +91,29 @@ data = render_bytes(restored)
 
 Before the input closes, `parse()` records SHA-256 digests and byte counts for local images, `docx.reference-doc`, `bibliography`, `csl` and `citation-abbreviations` without copying files. After edits to the in-memory AST, `doc.to_json()` retains existing fingerprints, drops unused ones and captures new targets. A later save retries unavailable files. Parse again to accept changed content at the same path.
 
-In `pre-parse`, a Parser or `post-parse`, plugins can declare extra local inputs with `ctx.resources.add("values.csv")`. Relative paths use the current template’s directory or the entry directory in `post-parse`. For a composed chapter, pass its declaring file with `ctx.resources.add("values.csv", relative_to=source.source_path)`. The paths in `typeast.dependencies` survive removal of AST references. Declaring a file does no I/O. Ordinary builds and CLI exports skip fingerprinting. Remote URLs raise `invalid_resource`.
+In `pre-parse`, a Parser or `post-parse`, plugins can declare extra local files with `ctx.resources.add("values.csv")`. Relative paths use the current template’s directory or the entry directory in `post-parse`. Paths in `typeast.dependencies` survive removal of AST references. Declarations perform no I/O. Ordinary builds and CLI exports skip fingerprinting.
+
+In `post-parse` and `pre-render`, `ctx.view` is a `SourceView` of the current AST that reuses its resolved scopes. `ctx.select()` returns raw nodes. Matches from `ctx.view.select()` also expose `hit.path`, `hit.meta`, `hit.meta_for("hook", name)` and `hit.closest(selector)`. Query before editing the tree. The next callback gets an updated view. Only PARSE callbacks can declare resources.
+
+```python
+from typeast import PostParseContext, hook
+
+
+@hook.post_parse("chapter-data")
+def chapter_data(ctx: PostParseContext) -> None:
+    for hit in ctx.view.select("Div.chapter"):
+        filename = hit.meta.get("data_file")
+        if filename is not None:
+            ctx.resources.add(filename, relative_to=hit.path, field="data_file")
+```
+
+For a chapter with `classes: [chapter]` and `data_file: values.csv`, `relative_to` names the declaring file. The resource path starts in its directory. An invalid path such as a remote URL raises `invalid_resource` with the stage, extension, chapter path, `data_file` and a hint. The default field is `resources`. If `relative_to` is invalid, the diagnostic points to the callback’s source file.
 
 On restore, relative paths in `typeast.resources` follow the new workspace. Absolute paths and local absolute `file:` URIs keep pointing to the original files. In `typeast.absolute_resources` the stable ID is the SHA-256 of the normalized absolute path. The `sha256` in the value fingerprints the contents. An unavailable file has a `null` value. JSON object key order has no effect on matching.
 
 Before `pre-render` the check covers current references and plugin declarations. It warns with `resource_changed`, `resource_missing` or `resource_unreadable` and lets rendering continue. The Writer may still require the file. CLI `parse -o` writes only the standard AST.
+
+The DOCX Writer runs Pandoc in a private temporary directory. On local snapshot restore, relative images, reference documents and citation files still resolve from the entry’s location in the new workspace. With the required resources in place, rendering can proceed even when the manuscript directory is absent. A missing explicit reference document raises `invalid_resource` for `docx.reference-doc`.
 
 Formulas retain their Pandoc `Math` nodes, inline or display type and TeX. Use `pandoc -f json -t plain+tex_math_dollars` to keep TeX in text output. For DOCX failures, check `pandoc_event` and the source path on `pandoc_conversion_failed`. Both `render` and `publish` print the primary error followed by all diagnostics in `error.related`, even with `--quiet`.
 
@@ -369,7 +387,7 @@ Choose the entry point by how much of the document you have.
 | --- | --- |
 | Use only the composable parser | `from typeast import RenderPipeline` and `from typeast.builtins import composable_markdown` let you create `RenderPipeline(composable_markdown)` without registering the default rules. |
 | Visit the payloads in an AST | Use `from typeast import nodes` to iterate over `nodes(tree, "Header")`. For complete nodes, import `select` from `typeast` and call `select(tree, "Header")`. |
-| Read a Markdown string | `typeast.builtins.parse_markdown(text, directory)` returns a Pandoc document and processes supported HTML. A `.compose` link stays a `Link` because the fragment reader does not load templates. |
+| Read a Markdown string | `typeast.builtins.parse_markdown(text, directory)` returns a Pandoc document and processes supported HTML. Relative targets stay relative even if the resource directory is absent. A `.compose` link stays a `Link` because the fragment reader does not load templates. |
 | Call Pandoc from a plugin | Use `from typeast import pandoc` and call `pandoc(args, source_dir, data)`. The process runs in `source_dir`. Input and output are bytes. Warnings fail the command by default. Pass `fail_on_warnings=False` to allow them. |
 | Find the scope of each node | `typeast.read_source(source, tree).select("Image, Link")` returns matches with `node`, `path` and `meta`. Omit `tree` to read the Markdown body once. Supply it to skip Pandoc. |
 | Load entry parameters only | Create `loader = ParameterLoader(defaults="defaults.yml")`, then call `source = loader.load(path)`. Omit `defaults` to check a file on its own. Read the selected profile and explicit parser from `source.profile` and `source.parser`. |

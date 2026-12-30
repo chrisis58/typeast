@@ -1,5 +1,5 @@
 """Fingerprints belong to the resumable input, never to ordinary Pandoc JSON."""
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from hashlib import sha256
 from io import BytesIO, StringIO
 import json
@@ -104,6 +104,63 @@ class SnapshotResourceTests(unittest.TestCase):
         self.assertEqual(snapshot['typeast']['resources'], expected)
         self.assertNotIn('private input', raw)
         self.assertNotIn('parent.csv', json.dumps(snapshot['pandoc']))
+
+    def test_scoped_declarations_and_pre_render_matches_survive_without_manuscripts(self):
+        entry = self.entry.parent / 'nested/book.md'
+        entry.parent.mkdir()
+        entry.write_text("""---
+classes: [chart]
+data_file: ../entry.csv
+build: {post-parse: [declare], pre-render: [charts]}
+---
+[Part](../chapters/test.md){.compose}
+
+::: {.chart}
+~~~typeast-params
+typeast: {context: {source: ../inline/note.md}}
+data_file: rows.csv
+~~~
+
+Inline.
+
+:::
+""", encoding='utf8')
+        self.part.write_text('---\nclasses: [chart]\ndata_file: rows.csv\n---\nChapter.', encoding='utf8')
+        files = [self.entry.with_name('entry.csv'), self.part.with_name('rows.csv'),
+                 self.entry.parent / 'inline/rows.csv']
+        files[-1].parent.mkdir()
+        for path in files:
+            path.write_bytes(path.parent.name.encode())
+        observed = []
+
+        @hook.post_parse('declare')
+        def declare(ctx):
+            for hit in ctx.view.select('Div.chart'):
+                ctx.resources.add(hit.meta['data_file'], relative_to=hit.path, field='data_file')
+
+        @hook.pre_render('charts')
+        def charts(ctx):
+            self.assertEqual(ctx.resource_base, entry.parent)
+            observed.extend((hit.path.parent / hit.meta['data_file']).resolve()
+                            for hit in ctx.view.select('Div.chart'))
+            fragment = parse_markdown('<table><tr><td>Generated</td></tr></table>', ctx.resource_base)
+            ctx.ast['blocks'].extend(fragment['blocks'])
+
+        with self.plugin(declare, charts):
+            raw = parse(entry).to_json()
+            state = json.loads(raw)['typeast']
+            expected = {p.relative_to(self.root).as_posix(): digest(p.read_bytes()) for p in files}
+            self.assertEqual(state['dependencies'], list(expected))
+            self.assertEqual(state['resources'], expected)
+            entry.unlink()
+            entry.parent.rmdir()
+            self.part.unlink()
+            files[-1].write_bytes(b'updated')
+            with self.assertWarnsRegex(UserWarning, 'resource_changed'):
+                doc = Document(BytesIO(render_bytes(self.restore(raw))))
+        self.assertEqual(doc.tables[0].cell(0, 0).text, 'Generated')
+        self.assertFalse(entry.parent.exists())
+        self.assertEqual(observed, files)
 
     def test_explicit_dependency_survives_ast_removal_and_checks_before_pre_render(self):
         self.entry.write_text('---\nbuild: {post-parse: [declare], pre-render: [read]}\n---\n'
@@ -219,6 +276,72 @@ print(json.dumps([[c.args[0].path.as_posix(), c.args[0].diagnostic['code']]
                 error = caught.exception
                 self.assertEqual((error.code, error.stage, error.extension, error.field, error.path),
                                  ('invalid_resource', 'post-parse', 'declare', 'resources', str(self.entry)))
+
+    def test_resource_errors_use_the_declaring_scope_and_field_in_api_and_cli(self):
+        self.entry.write_text('---\nbuild: {post-parse: [declare]}\n---\n'
+                              '[Part](chapters/test.md){.compose}', encoding='utf8')
+        self.part.write_text('---\nclasses: [catalog]\nfile: https://example.invalid/data.csv\n---\nItem',
+                             encoding='utf8')
+
+        @hook.post_parse('declare')
+        def declare(ctx):
+            item, = ctx.view.select('Div.catalog')
+            ctx.resources.add(item.meta['file'], relative_to=item.path, field='file')
+
+        with self.plugin(declare), patch.object(_resources, '_fingerprint', side_effect=AssertionError('unexpected read')):
+            for call in (parse, inspect_pipeline, render_bytes):
+                with self.subTest(call=call.__name__), self.assertRaises(DiagnosticError) as caught:
+                    call(self.entry)
+                error = caught.exception
+                self.assertEqual((error.code, error.stage, error.extension, error.path, error.field),
+                                 ('invalid_resource', 'post-parse', 'declare', str(self.part), 'file'))
+                self.assertTrue(error.hint)
+            output = StringIO()
+            with redirect_stdout(output), self.assertRaises(SystemExit):
+                main(['parse', str(self.entry), '--json'])
+            problem, = json.loads(output.getvalue())['diagnostics']
+            self.assertEqual((problem['code'], problem['field'], Path(problem['path'])),
+                             ('invalid_resource', 'file', self.part))
+            for command in ('render', 'publish'):
+                stderr = StringIO()
+                with self.subTest(command=command), redirect_stderr(stderr), self.assertRaises(SystemExit) as stopped:
+                    main([command, str(self.entry), '--quiet'])
+                self.assertEqual(stopped.exception.code, 1)
+                self.assertIn('post-parse declare', stderr.getvalue())
+                self.assertIn(str(self.part), stderr.getvalue())
+                self.assertIn("'file'", stderr.getvalue())
+                self.assertIn('Hint:', stderr.getvalue())
+
+    def test_invalid_resource_base_falls_back_to_the_callback_source(self):
+        self.entry.write_text('---\nbuild: {pre-parse: [before]}\n---\nSample', encoding='utf8')
+
+        @hook.pre_parse('before')
+        def before(ctx):
+            ctx.resources.add('local.csv', relative_to='https://example.invalid/source.md', field='data.input')
+            return ctx.template
+
+        with self.plugin(before), self.assertRaises(DiagnosticError) as caught:
+            parse(self.entry)
+        error = caught.exception
+        self.assertEqual((error.code, error.stage, error.extension, error.path, error.field),
+                         ('invalid_resource', 'pre-parse', 'before', str(self.entry), 'data.input'))
+        self.assertIn('relative_to', error.message)
+
+    def test_empty_or_non_text_resource_fields_report_the_default_field(self):
+        self.entry.write_text('---\nbuild: {pre-parse: [before]}\n---\nSample', encoding='utf8')
+
+        @hook.pre_parse('before')
+        def before(ctx):
+            ctx.resources.add('rows.csv', field=field)
+            return ctx.template
+
+        with self.plugin(before):
+            for field in ('', '   ', None, 42):
+                with self.subTest(field=field), self.assertRaises(DiagnosticError) as caught:
+                    parse(self.entry)
+                error = caught.exception
+                self.assertEqual((error.code, error.field, error.path),
+                                 ('invalid_resource', 'resources', str(self.entry)))
 
     def test_bad_declaration_records_are_rejected_without_file_io(self):
         snapshot = json.loads(parse(self.entry).to_json())
@@ -600,6 +723,77 @@ $\sqrt{x}$""", encoding='utf8')
             self.assertEqual(pixel(render_bytes(restored)), (0, 255, 0))
         self.assertEqual(len(changed.warnings), 1)
         self.assertEqual(restored.to_json(), saved)
+
+    def test_resume_without_creating_the_entry_directory_in_a_fresh_process(self):
+        host = self.root / 'empty'
+        init_workspace('.', output_dir=host, no_input=True)
+        entry = self.entry.parent / 'nested/book.md'
+        entry.parent.mkdir()
+        entry.write_text('---\nlang: zh-CN\ndocx: {page-size: A4}\n---\nRestored without source.', encoding='utf8')
+        saved = parse(entry).to_json()
+        self.assertEqual(json.loads(saved)['typeast']['resources'], {})
+        target = host / entry.relative_to(self.root)
+        code = """from pathlib import Path
+import sys
+from typeast.workspace import ParsedDocument, render_bytes
+doc = ParsedDocument.from_json(sys.stdin.buffer.read(), config=Path("pyproject.toml"))
+sys.stdout.buffer.write(render_bytes(doc))
+"""
+        result = subprocess.run([sys.executable, '-I', '-c', code], input=saved.encode(),
+                                cwd=host, capture_output=True, timeout=45)
+        self.assertEqual(result.returncode, 0, result.stderr.decode(errors='replace'))
+        doc = Document(BytesIO(result.stdout))
+        self.assertEqual(doc.paragraphs[0].text, 'Restored without source.')
+        self.assertAlmostEqual(doc.sections[0].page_width.cm, 21, places=1)
+        self.assertFalse(target.parent.exists())
+
+    def test_resumed_writer_uses_moved_resources_even_without_the_entry_directory(self):
+        host = self.root / 'moved #1 %20'
+        init_workspace('.', output_dir=host, no_input=True)
+        entry = self.entry.parent / 'nested/book.md'
+        entry.parent.mkdir()
+        entry.write_text('---\ndocx: {reference-doc: "../assets/paper%20A.docx"}\n'
+                         'bibliography: ["../assets/books%20A.bib"]\ncsl: file:../assets/style.csl\n'
+                         'citation-abbreviations: ../assets/abbr.json\n---\n'
+                         'See [@book].\n\n![Plot](../assets/plot%2520A.png)\n\n[Notes](../notes.md)',
+                         encoding='utf8')
+        folder = entry.parent.parent / 'assets'
+        folder.mkdir(exist_ok=True)
+        reference = Document()
+        reference.sections[0].header.paragraphs[0].text = 'Portable reference'
+        reference.save(folder / 'paper%20A.docx')
+        files = {
+            'books%20A.bib': b'@article{book,title={Right Title},author={Author},year={2025}}',
+            'style.csl': pandoc(['--print-default-data-file=default.csl'], folder),
+            'abbr.json': b'{"default":{"container-title":{}}}',
+            'plot%20A.png': picture('blue'),
+        }
+        for name, data in files.items():
+            (folder / name).write_bytes(data)
+        saved = parse(entry).to_json()
+        state = json.loads(saved)['typeast']
+        self.assertEqual(len(state['resources']), 5)
+        # Only the recorded files move. The original inputs and decoded aliases are decoys.
+        for key, info in state['resources'].items():
+            source, target = self.root / key, host / key
+            self.assertEqual(info, digest(source.read_bytes()))
+            target.parent.mkdir(exist_ok=True, parents=True)
+            target.write_bytes(source.read_bytes())
+            source.write_bytes(b'Stale input')
+            if '%20' in target.name:
+                target.with_name(target.name.replace('%20', ' ')).write_bytes(b'Wrong input')
+        restored = ParsedDocument.from_json(saved, config=host / 'pyproject.toml')
+        with warnings.catch_warnings():
+            warnings.simplefilter('error', UserWarning)
+            data = render_bytes(restored)
+        doc = Document(BytesIO(data))
+        self.assertEqual(doc.sections[0].header.paragraphs[0].text, 'Portable reference')
+        self.assertIn('Right Title', '\n'.join(p.text for p in doc.paragraphs))
+        with ZipFile(BytesIO(data)) as z:
+            self.assertIn(files['plot%20A.png'], [z.read(k) for k in z.namelist() if k.startswith('word/media/')])
+            self.assertIn(b'../notes.md', z.read('word/_rels/document.xml.rels'))
+        self.assertEqual(restored.to_json(), saved)
+        self.assertFalse(restored.entry.parent.exists())
 
     def test_writer_keeps_literal_percent_escapes_in_bibliographies_and_reference_docs(self):
         folder = self.entry.parent

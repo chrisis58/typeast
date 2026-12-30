@@ -181,7 +181,7 @@ class SourceMatch:
 
 @dataclass(frozen=True, slots=True, eq=False)
 class SourceView:
-    """One unmodified Pandoc tree. Only the root and declaring Divs retain fields."""
+    """A scope index for one tree at query time. Only the root and declaring Divs retain fields."""
     tree: dict
     _scopes: dict[int, Fields] = field(repr=False)
 
@@ -199,16 +199,21 @@ class SourceView:
         with source_errors(origin):
             validate_document(tree)
             root = Fields.entry(origin, params)
-            scopes = {id(tree): root}
+            return cls._index(tree, root, profile)
 
-            def collect(node, fields):
-                key = id(node)
-                if key in scopes:
-                    raise DiagnosticError.ambiguous_node(fields.path)
-                scopes[key] = fields
+    @classmethod
+    def _index(cls, tree, root, profile, *, bind=None, parent=None):
+        """Build the source index during the same walk that optionally binds render frames."""
+        scopes = {id(tree): root}
 
-            walk_parameters(tree['blocks'], root, profile, declare=collect)
-            return cls(tree, scopes)
+        def collect(node, fields):
+            key = id(node)
+            if key in scopes:
+                raise DiagnosticError.ambiguous_node(fields.path)
+            scopes[key] = fields
+
+        walk_parameters(tree['blocks'], root, profile, declare=collect, bind=bind, parent=parent)
+        return cls(tree, scopes)
 
     @property
     def parameters(self) -> tuple[tuple[Path, dict], ...]:
@@ -233,11 +238,12 @@ def walk_parameters(items, inherited, profile, *, declare=None, bind=None, paren
         fields, typed = inherited, None
         if node['t'] == 'Div':
             fields, typed = inherited.div(node, profile)
-            if declare is not None and fields is not inherited:
-                declare(node, fields)
         frame = bind(owner, slot, node, parent, fields, typed) if bind is not None else None
         if typed is not None:
             # Binding can replace a raw Div with a scoped one, consuming its parameter block.
             node = owner[slot]
+        # Index the surviving occurrence, including a Div promoted by bind().
+        if declare is not None and fields is not inherited:
+            declare(node, fields)
         if isinstance(node.get('c'), (list, dict)):
             walk_parameters(node['c'], fields, profile, declare=declare, bind=bind, parent=frame)

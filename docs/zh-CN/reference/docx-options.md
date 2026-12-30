@@ -37,6 +37,8 @@
 | `"file:data%20set.bib"` | `data set.bib` |
 | `"file:data%2520set.bib"` | `data%20set.bib` |
 
+DOCX Writer 以入口文件所在目录为基准，解析 AST 中的相对图片路径和上述元数据路径。Pandoc 在独立的临时目录中运行。恢复快照时，即使原稿目录不存在，也可以读取迁移后的资源。普通超链接仍相对于输出位置处理。若找不到显式指定的参考文档，Writer 会报告 `invalid_resource`，并标明入口文件和 `docx.reference-doc` 字段。
+
 快照采集指纹和 DOCX Writer 渲染时读取同一个文件。Typeast 只在把文件名传给 Pandoc 时转义字面上的百分号。`parse -o` 和快照的 `pandoc` 对象中保留元数据的原始写法。
 
 ## 内嵌图片的描述

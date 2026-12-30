@@ -70,6 +70,8 @@ typeast inspect pipeline layout.md --input git:HEAD~1 --final --json
 
 插件可在 PARSE 阶段用 `ctx.resources.add("values.csv")` 声明额外的本地文件。对 Git 临时检出目录中的文件，即使传入绝对路径，`typeast.dependencies` 也会保存提交内的相对路径，保证恢复时读取同一版本。
 
+在 `post-parse` 中，可用 `ctx.view.select("Div.chapter")` 查找子稿。调用 `ctx.resources.add(hit.meta["data_file"], relative_to=hit.path, field="data_file")` 后，若路径无效，`invalid_resource` 会给出提交标识 `input.identity`、子稿相对于仓库根目录的路径和字段名，便于定位到对应版本。
+
 Git 的临时输入目录在本次读取结束后释放。`post-parse` Hook 可以用 `ctx.resource_base / "figures/plot.png"` 检查当前版本中的文件，在 AST 中保留 `figures/plot.png`。避免把临时目录的绝对地址写入快照或 `parse -o` 导出。临时文件由插件管理，可在 `pre-render` 重新生成，待 Writer 读取后再清理。
 
 审阅基线的结构化警告会出现在发布报告的 `warnings` 和进度事件中，`input.role` 为 `baseline`。查看警告自身的 `input.identity` 和 `path`，即使目标来自另一个提交也能定位到基线。Writer 转换失败时，`pandoc_event` 会在有对应 Pandoc 事件时提供事件名。即使使用 `--quiet`，CLI 也会逐条显示主错误和 `error.related` 中的关联诊断。每条基线错误都保留对应的提交和路径。

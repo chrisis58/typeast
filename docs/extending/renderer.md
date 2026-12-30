@@ -128,7 +128,7 @@ The workspace runs these callbacks in order. Each Hook or rule receives `ctx.met
 
 | Callback | Additional access | Result |
 | --- | --- | --- |
-| `pre-render` | `ctx.ast` contains the assembled document. `ctx.sources` lists inserted Divs with `source_path` and `params`. `ctx.resource_base` is the entry directory. `ctx.select(...)` searches the whole tree. `ctx.advance(name, current, total)` reports progress. | Edit the AST in place and return `None`. |
+| `pre-render` | `ctx.ast` contains the assembled document. `ctx.sources` lists inserted Divs with `source_path` and `params`. `ctx.resource_base` is the entry directory. `ctx.select(...)` returns raw nodes. [`ctx.view.select(...)`](./lifecycle-and-hooks#phase-example) returns matches with sources and scoped fields. `ctx.advance(name, current, total)` reports progress. | Edit the AST in place and return `None`. |
 | Transform | The rule API below, `ctx.defer(callback)`, `ctx.section.mark(...)` and `ctx.section.export(key, value)`. | Edit in place, replace or remove a node as described [above](#transform). |
 | Deferred callback | Takes no arguments. A closure can still use the original context. Registration, section marks and exports have closed. | Complete pending AST edits before final matching. The return value is ignored. |
 | Write | The rule API and the mapped python-docx objects in `ctx.native` or `ctx.elements`. Pandoc has already converted the document. | Edit native content in place and return `None`. |

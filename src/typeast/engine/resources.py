@@ -1,6 +1,7 @@
 """Filesystem paths and resources from enabled packages."""
 from dataclasses import dataclass
 from importlib import resources
+import os
 from pathlib import Path
 import sys
 from urllib.parse import quote, unquote, urlsplit
@@ -73,19 +74,27 @@ class ResourceDeclarations:
     _source: Path
     _targets: dict[tuple[Path, Path], None]
 
-    def add(self, path: str | Path, *, relative_to: str | Path | None = None) -> None:
-        """Declare a file relative to the current source or another declaring file."""
+    def add(self, path: str | Path, *, relative_to: str | Path | None = None, field: str = 'resources') -> None:
+        """Declare a local input. The declaring file and field locate invalid declarations."""
         source = self._source
-        if relative_to is not None:
-            source = source.parent / self._local(relative_to, 'relative_to')
-        self._targets[source.parent, self._local(path, 'path')] = None
+        if not isinstance(field, str) or not field.strip():
+            raise DiagnosticError('invalid_resource', 'field must be a nonempty parameter name',
+                                  field='resources', path=source, hint='Pass a field name or omit field.')
 
-    def _local(self, target: str | Path, label: str) -> Path:
-        path = dependency_path(target)
-        if path is None:
-            raise DiagnosticError('invalid_resource', f'{label} must be a local file path or local file URI',
-                                  field='resources', path=self._source)
-        return path
+        if relative_to is not None:
+            owner = self._local(relative_to, 'relative_to', source, field)
+            source = Path(os.path.normpath(source.parent / owner))
+        self._targets[source.parent, self._local(path, 'path', source, field)] = None
+
+    @staticmethod
+    def _local(value: str | Path, label: str, source: Path, field: str) -> Path:
+        target = dependency_path(value)
+        if target is None:
+            hint = ('Pass the path of the declaring file or omit relative_to.' if label == 'relative_to'
+                    else 'Use a local filename or a local file: URI.')
+            raise DiagnosticError('invalid_resource', f'Invalid {label} for {field!r}. Expected a local file.',
+                                  field=field, path=source, hint=hint)
+        return target
 
 
 def relative_image(target: str) -> bool:

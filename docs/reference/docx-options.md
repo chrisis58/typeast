@@ -37,6 +37,8 @@ In `docx.reference-doc` and the top-level fields `bibliography`, `csl` and `cita
 | `"file:data%20set.bib"` | `data set.bib` |
 | `"file:data%2520set.bib"` | `data%20set.bib` |
 
+The DOCX Writer resolves relative image targets in the AST and the metadata paths above against the entry directory. Pandoc runs in a private temporary directory, so restored snapshots can use relocated resources even when the manuscript directory is absent. Hyperlinks remain relative to the output location. If the specified reference document is missing, the Writer reports `invalid_resource` with the entry path and the `docx.reference-doc` field.
+
 The snapshot fingerprints the file the DOCX writer reads. Typeast escapes literal percent signs only when passing filenames to Pandoc. The metadata in `parse -o` and the snapshot’s `pandoc` object keeps its original spelling.
 
 ## Embedded picture descriptions

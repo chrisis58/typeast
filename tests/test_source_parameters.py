@@ -706,9 +706,69 @@ profiles: {draft: {enabled: false}}
         self.assertEqual(visits, [(entry, {'title': root[1]['title'], 'language': root[1]['language']}), local])
         self.assertEqual(visits, [(hit.path, dict(hit.meta)) for hit in view.select(':root, Div.note')])
 
+    def test_ast_hooks_query_the_existing_scopes_for_entry_inline_and_repeated_sources(self):
+        entry = self.write('main.md', """---
+classes: [catalog]
+file: main.csv
+provide: {theme: {ink: green}}
+build: {post-parse: [catalog], pre-render: [look]}
+---
+::: {.catalog}
+~~~typeast-params
+typeast: {context: {source: local/card.md}}
+file: card.csv
+params: {hook: {catalog: {limit: 3}}}
+~~~
+
+[Card](card.csv)
+
+:::
+
+[One](parts/list.md){.compose}
+
+[Two](parts/list.md){.compose}
+""")
+        child = self.write('parts/list.md', '---\nclasses: [catalog]\nfile: list.csv\n---\n[Link](list.csv)')
+        observations = []
+
+        def observe(ctx, name):
+            self.assertIsInstance(ctx.view, SourceView)
+            self.assertIs(ctx.view.tree, ctx.ast)
+            root, = ctx.view.select(':root')
+            self.assertIs(ctx.meta, root.meta_for('hook', name))
+            self.assertEqual(len(ctx.sources), 2)
+            items = ctx.view.select('Div.catalog')
+            self.assertEqual([id(hit.node) for hit in items], list(map(id, ctx.select('Div.catalog'))))
+            self.assertIsNot(items[-1].node, items[-2].node)
+            self.assertEqual(items[1].meta_for('hook', 'catalog').param('limit'), 3)
+            self.assertEqual(items[2].meta.inject('theme.ink', default=None), 'green')
+            links = ctx.view.select(':root > Div.catalog Div.catalog Link')
+            self.assertEqual([link.closest('Div.catalog').meta['file'] for link in links],
+                             [item.meta['file'] for item in items[1:]])
+            self.assertEqual([link.closest(':root').path for link in links], [entry] * 3)
+            fields = ctx.view.parameters
+            self.assertEqual([p for p, _ in fields], [entry, self.root / 'local/card.md', child, child])
+            fields[1][1]['file'] = 'ignored'
+            observations.append([(hit.path, hit.meta['file']) for hit in items])
+
+        @hook.post_parse('catalog')
+        def catalog(ctx):
+            observe(ctx, 'catalog')
+            ctx.sources[0].params['file'] = 'first.csv'
+
+        @hook.pre_render('look')
+        def look(ctx):
+            observe(ctx, 'look')
+
+        with patch.object(SourceView, '_from_tree', side_effect=AssertionError('unexpected static re-scan')):
+            RenderEngine(catalog, look).render(entry)
+        initial = [(entry, 'main.csv'), (self.root / 'local/card.md', 'card.csv'),
+                   (child, 'list.csv'), (child, 'list.csv')]
+        self.assertEqual(observations, [initial, [*initial[:2], (child, 'first.csv'), initial[-1]]])
+
     def test_moved_div_resolves_its_relative_source_again_without_consuming_a_second_fence(self):
         entry = self.write('main.md', '''---
-build: {post-parse: [move]}
+build: {post-parse: [move, check-move]}
 ---
 :::: parent
 ~~~typeast-params
@@ -732,8 +792,17 @@ flag: visible
 
         @hook.post_parse('move')
         def move(ctx):
+            child, = ctx.view.select('Div.parent > Div.child')
+            self.assertEqual(child.path, self.root / 'parts/sub/item.md')
             parent, = ctx.select('Div.parent')
             ctx.ast['blocks'].append(parent['c'][1].pop())
+
+        @hook.post_parse('check-move')
+        def check_move(ctx):
+            child, = ctx.view.select(':root > Div.child')
+            self.assertEqual(child.path, self.root / 'sub/item.md')
+            self.assertIs(child.meta['flag'], False)
+            self.assertIsNone(child.closest('Div.parent'))
 
         @renderer.transform('Div.child')
         def collect(ctx):
@@ -741,7 +810,7 @@ flag: visible
 
         original = read_source(entry).parameters
         self.assertEqual(original[-1], (self.root / 'parts/sub/item.md', {'flag': False}))
-        tree = RenderEngine(move, collect).render(entry)
+        tree = RenderEngine(move, check_move, collect).render(entry)
         self.assertEqual(visits, [(self.root / 'sub/item.md', False, 1)])
         self.assertEqual(read_source(entry, tree).parameters[-1], (self.root / 'sub/item.md', {'flag': False}))
 

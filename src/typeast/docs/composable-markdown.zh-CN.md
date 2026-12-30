@@ -91,11 +91,29 @@ data = render_bytes(restored)
 
 `parse()` 在输入关闭前记录本地图片、`docx.reference-doc`、`bibliography`、`csl` 和 `citation-abbreviations` 的 SHA-256 与字节数。快照不复制文件。编辑内存中的 AST 后，`doc.to_json()` 保留仍在引用的指纹，移除已删除的引用，并为新目标补算指纹。暂时无法读取的文件会在下次保存时重试。要采纳同一路径下的新内容，请重新解析。
 
-插件还可在 `pre-parse`、Parser 和 `post-parse` 中用 `ctx.resources.add("values.csv")` 声明本地输入。相对路径以当前模板目录为准，`post-parse` 中以入口目录为准。处理组合子稿时用 `ctx.resources.add("values.csv", relative_to=source.source_path)` 指定声明文件。`typeast.dependencies` 保存这些路径，删除 AST 引用后仍会核对。声明时不读文件，普通构建和 CLI 导出不计算指纹。远程地址会触发 `invalid_resource`。
+插件可在 `pre-parse`、Parser 或 `post-parse` 中用 `ctx.resources.add("values.csv")` 声明额外的本地文件。相对路径以当前模板目录为准，`post-parse` 中以入口目录为准。`typeast.dependencies` 保存声明的路径，删除 AST 引用后仍会核对。声明时不读文件，普通构建和 CLI 导出不计算指纹。
+
+在 `post-parse` 和 `pre-render` 中，`ctx.view` 是当前 AST 的 `SourceView`，复用已解析的作用域。`ctx.select()` 返回原始节点，`ctx.view.select()` 的匹配结果还提供 `hit.path`、`hit.meta`、`hit.meta_for("hook", name)` 和 `hit.closest(selector)`。请在修改树之前查询，下一次回调会得到更新后的视图。只有 PARSE 阶段可以声明资源。
+
+```python
+from typeast import PostParseContext, hook
+
+
+@hook.post_parse("chapter-data")
+def chapter_data(ctx: PostParseContext) -> None:
+    for hit in ctx.view.select("Div.chapter"):
+        filename = hit.meta.get("data_file")
+        if filename is not None:
+            ctx.resources.add(filename, relative_to=hit.path, field="data_file")
+```
+
+子稿用 `classes: [chapter]` 和 `data_file: values.csv` 指定数据文件。`relative_to` 指向声明文件，资源从它所在的目录解析。若误填远程 URL 等无效路径，`invalid_resource` 会标明阶段、扩展、子稿路径和 `data_file`，并给出修复建议。省略 `field` 时使用 `resources`。若 `relative_to` 本身无效，则定位到当前回调的源文件。
 
 恢复时，`typeast.resources` 中的相对路径跟随新工作区。绝对路径和本地绝对 `file:` URI 仍指向原文件。`typeast.absolute_resources` 使用规范化绝对路径的 SHA-256 作为稳定标识，值中的 `sha256` 记录文件内容的指纹。文件暂时不可读时值为 `null`。JSON 对象键的顺序不影响匹配。
 
 `pre-render` 前核对当前引用和插件声明的文件。变化、缺失或不可读时，分别发出 `resource_changed`、`resource_missing` 或 `resource_unreadable` 警告。检查后继续渲染，Writer 仍需能读取必需文件。CLI `parse -o` 只写标准 AST。
+
+DOCX Writer 在独立的临时目录中运行 Pandoc。恢复本地快照时，相对图片、参考文档和引文资源仍以新工作区的入口位置为基准。若资源均可用，即使原稿目录已移除也能渲染。显式指定的参考文档缺失时，Writer 会报告 `invalid_resource` 并标明 `docx.reference-doc`。
 
 公式保留 Pandoc `Math` 节点、行内或独立类型及 TeX。需要纯文本保留公式源码时，使用 `pandoc -f json -t plain+tex_math_dollars`。DOCX 转换失败时查看 `pandoc_conversion_failed` 的 `pandoc_event` 和来源文件。`render` 和 `publish` 先显示主错误，再依次显示 `error.related` 中的诊断，`--quiet` 下也会全部显示。
 
@@ -370,7 +388,7 @@ for hit in view.select("Image, Link"):
 | --- | --- |
 | 只使用组合解析器 | 用 `from typeast import RenderPipeline` 和 `from typeast.builtins import composable_markdown` 导入后，创建 `RenderPipeline(composable_markdown)`，无需注册默认规则。 |
 | 遍历已有 AST 的节点内容 | 用 `from typeast import nodes` 导入后遍历 `nodes(tree, "Header")`。需要完整节点时，从 `typeast` 导入 `select`，调用 `select(tree, "Header")`。 |
-| 读取一段 Markdown 字符串 | `typeast.builtins.parse_markdown(text, directory)` 返回 Pandoc 文档，并转换支持的 HTML。它不会加载模板，所以 `.compose` 链接仍是 `Link`。 |
+| 读取一段 Markdown 字符串 | `typeast.builtins.parse_markdown(text, directory)` 返回 Pandoc 文档，并转换支持的 HTML。资源目录可以不存在，片段中的相对引用保留原有基准。它不会加载模板，所以 `.compose` 链接仍是 `Link`。 |
 | 在插件中调用 Pandoc | `from typeast import pandoc` 后，调用 `pandoc(args, source_dir, data)`。`source_dir` 是工作目录，`data` 和返回值均为字节串。默认将警告视为失败，允许警告时传入 `fail_on_warnings=False`。 |
 | 查找节点的作用域 | `typeast.read_source(source, tree).select("Image, Link")` 为每个匹配项提供 `node`、`path` 和 `meta`。省略 `tree` 时只读取一次 Markdown 正文，提供已有树时完全跳过 Pandoc。 |
 | 仅读取入口参数 | `loader = ParameterLoader(defaults="defaults.yml")` 后调用 `source = loader.load(path)`。省略 `defaults` 即可独立检查文件。`source.profile` 和 `source.parser` 分别保存选中的 profile 和显式指定的解析器。 |

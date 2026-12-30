@@ -119,6 +119,37 @@ class WriterDiagnosticTests(unittest.TestCase):
         self.assertIn('conversion log', caught.exception.message)
         self.assertEqual(Path(caught.exception.path), self.entry)
 
+    def test_missing_reference_doc_locates_the_entry_and_option(self):
+        self.entry.write_text('---\ndocx: {reference-doc: missing.docx}\n---\nText.', encoding='utf8')
+        with self.assertRaises(DiagnosticError) as caught:
+            render_bytes(self.entry)
+        error = caught.exception
+        self.assertEqual((error.stage, error.code, error.field, error.path),
+                         ('writer', 'invalid_resource', 'docx.reference-doc', str(self.entry)))
+
+    def test_pandoc_launch_error_is_a_writer_diagnostic(self):
+        self.child.write_text('Content', encoding='utf8')
+        with patch('typeast.engine.docx_writer.run_pandoc', side_effect=OSError('launch failed')):
+            with self.assertRaises(DiagnosticError) as caught:
+                render_bytes(self.entry)
+        error = caught.exception
+        self.assertEqual((error.stage, error.code, error.path),
+                         ('writer', 'pandoc_conversion_failed', str(self.entry)))
+        self.assertIn('launch failed', error.message)
+
+    def test_default_paper_lookup_uses_a_separate_directory_and_reports_writer_failures(self):
+        self.entry.write_text('---\ndocx: {page-size: A4}\n---\nText', encoding='utf8')
+        failed = ValueError('Missing bundled reference')
+        with patch('typeast.engine.docx_writer.pandoc', side_effect=failed) as run:
+            with self.assertRaises(DiagnosticError) as caught:
+                render_bytes(self.entry)
+        self.assertEqual(run.call_args.args[0], ['--print-default-data-file=reference.docx'])
+        self.assertNotEqual(run.call_args.args[1], self.entry.parent)
+        error = caught.exception
+        self.assertEqual((error.stage, error.code, error.path),
+                         ('writer', 'pandoc_conversion_failed', str(self.entry)))
+        self.assertIn('Missing bundled reference', error.message)
+
     def test_fatal_process_failure_does_not_require_a_log(self):
         self.child.write_text('Content', encoding='utf8')
         failed = CompletedProcess([], 43, b'', b'Writer failed before setting up logging')

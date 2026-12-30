@@ -139,6 +139,7 @@ for heading in view.select("Header"):
 
 - `tree["blocks"]` 包含组合后的 Pandoc 节点和 `post-parse` Hook 所做的改动。`tree["pandoc-api-version"]` 表示 AST 版本。`tree["meta"]` 保存 Python 值，例如普通标题是字符串。
 - 对同一入口调用 `read_source(source, tree)` 时，直接复用已解析的根作用域，包括工作区默认配置、生效的 profile、运行时覆盖和 Hook 所做的修改，无需重新读取入口或 YAML。每次组合插入都保留自己的来源和局部参数。使用 `input="git:HEAD"` 时，临时快照关闭后，来源路径指向原工作区中的对应位置。
+- 在 `post-parse` 或 `pre-render` 中，直接用 [`ctx.view`](../extending/lifecycle-and-hooks#phase-example) 查询本次回调的 `SourceView`。`ctx.view.select("Div.chapter")` 会同时返回匹配节点及其作用域信息，无需调用 `read_source()`。
 - 传入 `LoadedSource` 或显式指定 `engine=`、`profile=`、`overrides=` 时，静态查询使用单独指定的根配置。局部参数的查询方式见[来源参数](#source-parameters)。
 
 其他工具需要标准 Pandoc 文档时，运行 [`typeast parse manuscript/main.md -o output/main.ast.json`](./cli#parse-output)，输出路径必须尚未占用。导出时会把文档元数据编码为 Pandoc 的 `Meta*` 值，省去 Typeast 控制字段和作用域信息。直接调用 `json.dumps(tree)` 会跳过元数据转换，并丢失内存中的关联。
@@ -184,7 +185,7 @@ LOAD 冻结已选 profile、待执行的 Hook 队列、输出设置和显式覆�
 
 `typeast.workspace.parse()` 在 `post-parse` 结束后、关闭输入目录前计算 SHA-256 指纹。范围包括富文本元数据和正文中的本地 `Image`，以及 `docx.reference-doc`、`bibliography`、`csl` 和 `citation-abbreviations`。Typeast 跳过普通超链接、远程 URL、网络共享路径和 data URI，也不会猜测插件参数里哪些值是文件名。CLI `parse -o` 只导出标准 Pandoc AST。直接从源文件构建时跳过指纹计算。
 
-若插件还会读取其他本地文件，在 `pre-parse`、Parser 或 `post-parse` 中调用 [`ctx.resources.add(path, *, relative_to=None)`](../extending/lifecycle-and-hooks#snapshot-dependencies)。例如，`ctx.resources.add("values.csv", relative_to=source.source_path)` 声明与组合子稿同目录的输入。声明只记录路径，所有插件和 AST 共用一次指纹采集。旧版快照需要重新解析源文件。
+若插件还会读取其他本地文件，在 `pre-parse`、Parser 或 `post-parse` 中调用 [`ctx.resources.add(path, *, relative_to=None, field="resources")`](../extending/lifecycle-and-hooks#snapshot-dependencies)。在 `post-parse` 中，`ctx.resources.add("values.csv", relative_to=hit.path, field="data_file")` 声明与匹配节点的来源文件同目录的输入。`field` 标明声明出错时要检查的参数。声明只记录路径，所有插件和 AST 共用一次指纹采集。
 
 Typeast 先去掉本地图片地址和 `file:` URI 的查询参数与片段，再对文件名解码一次。`svg-rasterize` Hook 以 `ctx.resource_base` 为基准解析相对地址。元数据中的普通路径按字面读取，例如 `"base #1.docx"` 和 `"data%20set.bib"`。详见[本地文件名](./docx-options#local-files)。
 
@@ -207,6 +208,8 @@ Typeast 先去掉本地图片地址和 `file:` URI 的查询参数与片段，�
 同一路径及其等价的 `file:` URI 共用一个标识。两个内容相同的不同文件各有自己的标识。调整 JSON 对象键的顺序不会改变对应关系。恢复时，Typeast 从实际引用重新计算标识。缺少或多出标识会触发 `invalid_parsed_document`。
 
 `from_json()` 只校验记录格式，不打开资源。`render(doc)` 和 `render_bytes(doc)` 在 `pre-render` 前核对当前 AST 引用和插件声明的文件。多个引用指向同一路径时只读一次。内容变化时，`resource_changed` 包含 `expected_sha256` 和 `actual_sha256`。文件缺失或不可读时，分别发出 `resource_missing`、`resource_unreadable` 警告。检查后继续使用当前文件渲染，后续 Writer 仍可能因缺少必需文件而失败。
+
+在新工作区恢复本地快照时，DOCX Writer 以迁移后的入口位置解析相对路径。假设入口是 `manuscript/main.md`，图片引用为 `../assets/plot.png`，只要所需配置、插件和 `assets/plot.png` 可用，`render_bytes(doc)` 就能在没有 `manuscript/` 目录的情况下渲染。Pandoc 在独立的临时目录中运行，Writer 不会创建缺失的原稿目录。`pre-render` 仍可用 `typeast.builtins.parse_markdown(text, ctx.resource_base)` 解析内存中的 Markdown 和 HTML 片段。
 
 [临时资源](../guide/what-is-typeast#temporary-resources)由插件管理。解析后要保留的引用宜使用相对路径。插件若在 `pre-render` 生成新文件，需让它保留到 Writer 读取完毕。
 
@@ -511,7 +514,7 @@ def note(ctx: TransformContext) -> None:
 | `toolkit.to_meta(value, *, native=None)` | 将 Python 值编码为 Pandoc 元数据，数字转为文本。传入原始 `native` 节点可保留未改动文本的格式。 |
 | `toolkit.from_meta(node)` | 将 Pandoc 元数据节点解码为 Python 值，带格式的文字转为纯文本。 |
 | `toolkit.plain(node)` | 提取 Pandoc 节点或节点列表中的纯文本，保留原树。 |
-| `toolkit.resource_path(ctx.path, "images/plot.png")` | 在 Renderer 规则中相对于匹配节点的源文件解析路径。Parser 使用 `ctx.template.path`，插件自带资源使用 `__file__`。`post-parse` 和 `pre-render` 直接用 [`ctx.resource_base / "images/plot.png"`](../extending/lifecycle-and-hooks#resource-paths)。 |
+| `toolkit.resource_path(ctx.path, "images/plot.png")` | Renderer 使用 `ctx.path`，Parser 使用 `ctx.template.path`，插件自带资源使用 `__file__`。在 AST Hook 中，用 `toolkit.resource_path(hit.path, "images/plot.png")` 定位匹配来源旁的图片。若相对于入口目录，则直接用 [`ctx.resource_base / "images/plot.png"`](../extending/lifecycle-and-hooks#resource-paths)。 |
 | `toolkit.image_target(path)` | 把本地绝对路径编码为 Pandoc `Image` 的目标地址。 |
 
 查询 AST 用 `from typeast import nodes, select`，[调用 Pandoc](#pandoc) 用 `from typeast import pandoc`。

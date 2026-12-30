@@ -436,6 +436,36 @@ class GitReviewTests(unittest.TestCase):
             'manuscripts/image.png': {'sha256': sha256(b'old').hexdigest(), 'bytes': 3}})
         self.assertNotIn('typeast-git-', out.getvalue())
 
+    def test_scoped_resource_diagnostics_in_git_inputs_keep_the_declaring_file(self):
+        from typeast.workspace import parse
+
+        with (self.root / 'pyproject.toml').open('a', encoding='utf8') as config:
+            config.write('[[tool.typeast.plugins]]\nfactory = "catalog::Plugin"\npath = "src"\n')
+        self.write('src/catalog/__init__.py', """from typeast import hook
+
+@hook.post_parse("catalog")
+def catalog(ctx):
+    for hit in ctx.view.select("Div.catalog"):
+        ctx.resources.add(hit.meta["file"], relative_to=hit.path, field="file")
+
+class Plugin:
+    def __init__(self, root, options): pass
+    def install(self, engine): engine.register(catalog)
+""")
+        self.write('manuscripts/layout.md', '---\nbuild: {post-parse: [catalog]}\n---\n'
+                   '[Part](items/part.md){.compose}\n')
+        self.write('manuscripts/items/part.md',
+                   '---\nclasses: [catalog]\nfile: https://example.invalid/data\n---\nItem')
+        revision = self.commit()
+        self.write('manuscripts/items/part.md', 'Different working copy')
+        with self.assertRaises(DiagnosticError) as caught:
+            parse(self.source, input='git:' + revision)
+        error = caught.exception
+        self.assertEqual((error.code, error.stage, error.extension), ('invalid_resource', 'post-parse', 'catalog'))
+        self.assertEqual((error.path, error.field), ('manuscripts/items/part.md', 'file'))
+        self.assertEqual(error.input, {'provider': 'git', 'identity': revision})
+        self.assertNotIn('typeast-git-', json.dumps(error.as_dict()))
+
     def test_plugin_files_inside_git_input_survive_reopening_in_a_new_directory(self):
         from hashlib import sha256
         from typeast.workspace import ParsedDocument, parse, render_bytes

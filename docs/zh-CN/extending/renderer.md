@@ -128,7 +128,7 @@ def align(ctx: WriteContext) -> None:
 
 | 回调 | 专用接口 | 修改与返回值 |
 | --- | --- | --- |
-| `pre-render` | `ctx.ast` 是组合后的完整文档，`ctx.sources` 按插入顺序列出带 `source_path` 和 `params` 的子文稿 Div，`ctx.resource_base` 是入口目录。`ctx.select(...)` 查询全文，`ctx.advance(name, current, total)` 报告进度。 | 原地修改 AST，返回 `None`。 |
+| `pre-render` | `ctx.ast` 是组合后的完整文档，`ctx.sources` 按插入顺序列出带 `source_path` 和 `params` 的子文稿 Div，`ctx.resource_base` 是入口目录。`ctx.select(...)` 返回原始节点，[`ctx.view.select(...)`](./lifecycle-and-hooks#phase-example) 返回带来源和作用域的匹配结果。`ctx.advance(name, current, total)` 报告进度。 | 原地修改 AST，返回 `None`。 |
 | Transform | 下方的规则接口、`ctx.defer(callback)`、`ctx.section.mark(...)` 和 `ctx.section.export(key, value)`。 | 可原地修改、替换或删除节点，见上文 [Transform](#transform)。 |
 | 延迟回调 | 无参数，通过闭包使用原上下文。此时已不能登记新的回调、标记分节或导出节数据。 | 在最终匹配前完成 AST 修改。引擎忽略返回值。 |
 | Write | 下方的规则接口，以及 `ctx.native` 或 `ctx.elements` 中映射的 python-docx 对象。此时 Pandoc 已经完成转换。 | 原地修改原生文档内容，返回 `None`。 |

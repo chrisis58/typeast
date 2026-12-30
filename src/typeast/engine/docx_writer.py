@@ -720,12 +720,25 @@ def _writer_diagnostic(record, locations):
     return _writer_error(detail, path=path, field=field, event=event)
 
 
-def _pandoc_output(options, directory, data, conversion_warnings, scopes):
+def _bundled_data(name, work):
+    """Read a Pandoc data file without starting a document conversion."""
+    try:
+        return pandoc([f'--print-default-data-file={name}'], work)
+    except DiagnosticError:
+        raise
+    except ValueError as error:
+        raise _writer_error(str(error) or f'Cannot load Pandoc data file {name}') from error
+
+
+def _pandoc_output(options, data, conversion_warnings, scopes):
     # Evaluate the machine-readable log just once. Only a failed optional PNG
     # fallback for an embedded SVG may pass through to picture validation.
     with TemporaryDirectory(prefix='typeast-writer-') as folder:
-        log = Path(folder) / 'pandoc.json'
-        result = run_pandoc([*options, f'--log={log}'], directory, data, fail_on_warnings=False, check=False)
+        # A restored entry may have no directory. Local inputs were resolved
+        # against the entry before encoding, independent of this private cwd.
+        work = Path(folder)
+        log = work / 'pandoc.json'
+        result = run_pandoc([*options, f'--log={log}'], work, data, fail_on_warnings=False, check=False)
         if result.returncode:
             message = result.stderr.decode('utf-8', errors='replace').strip()
             raise _writer_error(message or f'Pandoc exited with status {result.returncode}')
@@ -762,19 +775,13 @@ def _pandoc_filename(path: str) -> str:
     return path.replace('%', '%25')
 
 
-def pandoc_docx(tree, directory, *, reference_doc=None, conversion_warnings=None, scopes=None):
+def pandoc_docx(tree, *, reference_doc=None, conversion_warnings=None, scopes=None):
     options = ["-f", "json", "-t", "docx", "--citeproc", "-o", "-"]
     if reference_doc is not None:
-        # A relative path also avoids treating a '#' in a shared parent folder
-        # (for example a Windows sandbox temp root) as a URI fragment.
-        try:
-            reference_path = os.path.relpath(reference_doc, directory)
-        except ValueError:  # Different Windows drives.
-            reference_path = str(reference_doc)
-        options.append(f"--reference-doc={_pandoc_filename(reference_path)}")
+        options.append(f"--reference-doc={_pandoc_filename(str(reference_doc))}")
     data = json.dumps(tree).encode()
     try:
-        return _pandoc_output(options, directory, data, conversion_warnings, scopes)
+        return _pandoc_output(options, data, conversion_warnings, scopes)
     except DiagnosticError as exc:
         # Some Pandoc distributions ship zh-Hans/Hant but only try the
         # geographical tag and zh.yaml for regional Chinese documents.
@@ -789,9 +796,9 @@ def pandoc_docx(tree, directory, *, reference_doc=None, conversion_warnings=None
     with TemporaryDirectory(prefix="pandoc-locale-") as folder:
         translations = Path(folder) / "translations"
         translations.mkdir()
-        alias = pandoc([f"--print-default-data-file=translations/{script}.yaml"], directory)
+        alias = _bundled_data(f"translations/{script}.yaml", Path(folder))
         (translations / "zh.yaml").write_bytes(alias)
-        return _pandoc_output([*options, f"--data-dir={folder}"], directory, data, conversion_warnings, scopes)
+        return _pandoc_output([*options, f"--data-dir={folder}"], data, conversion_warnings, scopes)
 
 
 def rebase_docx_links(data, directory, base):
@@ -855,13 +862,13 @@ def _normalize_pictures(data, sources=(), *, path=None, transient=False, trace=N
         raise DiagnosticError('invalid_docx', str(error), field='data', path=path) from error
 
 
-def _writer_resources(tree, directory):
+def _writer_resources(tree, resource_base):
     """Give Pandoc the same local files as the snapshot, after Transform and tracking."""
     # Collect the actual targets for picture cleanup in the same traversal.
     sources = set()
     for _, _, target in nodes(tree, 'Image'):
         if name := local_resource_path(target[0], image=True):
-            target[0] = image_target(directory / name)
+            target[0] = image_target(Path(os.path.abspath(resource_base / name)))
         sources.add(target[0])
     meta = tree['meta']
     # Plain metadata paths are literal. Decode local file: URIs once before escaping for Pandoc.
@@ -872,7 +879,8 @@ def _writer_resources(tree, directory):
         for value in node['c'] if node['t'] == 'MetaList' else [node]:
             name = plain(value)
             path = local_resource_path(name)
-            if path and (filename := _pandoc_filename(path)) != name:
+            if path:
+                filename = _pandoc_filename(os.path.abspath(resource_base / path))
                 value.update(t='MetaString', c=filename)
     return sources
 
@@ -892,7 +900,9 @@ def _render_docx_from_ast(parsed, *, engine, output_dir, link_base=None):
         name = text_value(config.pop("reference-doc"), "docx.reference-doc")
         reference_doc = (source.parent / (local_resource_path(name) or name)).resolve()
         if not reference_doc.is_file():
-            raise ValueError(f"docx.reference-doc: file does not exist: {reference_doc}")
+            raise DiagnosticError('invalid_resource', f'docx.reference-doc: file does not exist: {reference_doc}',
+                                  stage='writer', field='docx.reference-doc', path=source,
+                                  hint='Supply the reference document relative to the entry or use an absolute path.')
     if output_dir is not None:
         # Images are embedded from source.parent; hyperlinks live in the output package.
         rebase_resources(tree, link_base or source.parent, Path(output_dir).resolve(), kinds=("Link",))
@@ -902,28 +912,29 @@ def _render_docx_from_ast(parsed, *, engine, output_dir, link_base=None):
     conversion_warnings = []
 
     def generate(reference):
-        try:
-            return pandoc_docx(tree, source.parent, reference_doc=reference,
-                               conversion_warnings=conversion_warnings, scopes=engine.scopes)
-        except DiagnosticError as error:
-            for item in (error, *error.related):
-                item.at(source)
-            raise
+        return pandoc_docx(tree, reference_doc=reference, conversion_warnings=conversion_warnings, scopes=engine.scopes)
 
     engine.notify("Pandoc: generate DOCX and embed resources")
-    if reference_doc is None and 'page-size' in config:
-        # Pandoc fits pictures and tables to its input section *before* emitting
-        # OOXML. Set the printable width in its own blank document up front.
-        from docx import Document
+    try:
+        if reference_doc is None and 'page-size' in config:
+            # Fit images and tables to the printable width before emitting OOXML.
+            from docx import Document
 
-        blank = Document(BytesIO(pandoc(["--print-default-data-file=reference.docx"], source.parent)))
-        _paper_geometry(blank, config)
-        with TemporaryDirectory(prefix='typeast-paper-') as directory:
-            paper = Path(directory) / 'paper.docx'
-            blank.save(paper)
-            data = generate(paper)
-    else:
-        data = generate(reference_doc)
+            with TemporaryDirectory(prefix='typeast-paper-') as directory:
+                paper = Path(directory) / 'paper.docx'
+                blank = Document(BytesIO(_bundled_data("reference.docx", paper.parent)))
+                _paper_geometry(blank, config)
+                blank.save(paper)
+                data = generate(paper)
+        else:
+            data = generate(reference_doc)
+    except DiagnosticError as error:
+        for item in (error, *error.related):
+            item.at(source)
+        raise
+    except OSError as error:
+        raise _writer_error(str(error), path=source) from error
+
     needs_layout = bool(config or plan.initial.scopes or tracking.boundaries or tracking.selected)
     data = _normalize_pictures(data, sources, path=source, transient=needs_layout,
                                trace=engine.trace, conversion_warnings=conversion_warnings)

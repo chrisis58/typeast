@@ -70,6 +70,8 @@ A successful `parse --json` also returns the resolved `input.identity` and `reso
 
 Plugins can declare additional local files with `ctx.resources.add("values.csv")` during PARSE. Even if the plugin passes an absolute path inside the temporary Git checkout, `typeast.dependencies` records it relative to the revision’s root so the same version can be reopened.
 
+In `post-parse`, find chapters with `ctx.view.select("Div.chapter")`. If the path passed to `ctx.resources.add(hit.meta["data_file"], relative_to=hit.path, field="data_file")` is invalid, `invalid_resource` identifies the commit in `input.identity`, the chapter’s repository-relative path and the field name.
+
 The temporary Git checkout closes when the input is released. A `post-parse` hook can check `ctx.resource_base / "figures/plot.png"` in that revision and keep `figures/plot.png` in the AST. Avoid saving the checkout’s absolute path in a snapshot or `parse -o` export. Plugins manage temporary files, recreating them in `pre-render` as needed and cleaning up after the Writer reads them.
 
 Structured baseline warnings appear in the published report's `warnings` and progress events with `input.role` set to `baseline`. Read the warning's own `input.identity` and `path` even when the target is another commit. Writer conversion errors include `pandoc_event` when Pandoc supplied an event. Even with `--quiet`, the CLI prints the primary error and each diagnostic in `error.related`. Each baseline error keeps its own commit and path.

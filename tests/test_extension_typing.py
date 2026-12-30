@@ -64,7 +64,7 @@ from docx.table import Table
 from typeast import (
     CliOption, LayoutContext, LayoutTarget, ParserContext, PostParseContext, PostRenderContext,
     PreParseContext, PreRenderContext, Template,
-    RenderEngine, RenderPipeline, SourceMatch, StyleSet, StyleSpec, TransformContext, WriteContext,
+    RenderEngine, RenderPipeline, SourceMatch, SourceView, StyleSet, StyleSpec, TransformContext, WriteContext,
     hook, nodes, pandoc, parser, renderer, toolkit,
 )
 from typeast.builtins import assemble, compare_docx, composable_markdown, parse_markdown
@@ -136,11 +136,17 @@ def parse_one(ctx: ParserContext) -> dict[str, object]:
 def after(ctx: PostParseContext) -> None:
     for source in ctx.sources:
         ctx.resources.add("data.csv", relative_to=source.source_path)
+    view: SourceView = ctx.view
+    for hit in view.select("Div.catalog"):
+        ctx.resources.add("data.csv", relative_to=hit.path, field="data")
     ctx.resources.add("data.csv", relative_to=42)  # type: ignore[arg-type]
+    ctx.resources.add("data.csv", field=42)  # type: ignore[arg-type]
 
 
 @hook.pre_render("images")
 def images(ctx: PreRenderContext) -> None:
+    for hit in ctx.view.select("Image"):
+        owner: SourceMatch | None = hit.closest("Div.chapter")
     ctx.resources.add("late.csv")  # type: ignore[attr-defined]
     ctx.advance("Images", 0, len(ctx.select("Image")), path=Path("part.md"))
 

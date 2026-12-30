@@ -16,7 +16,7 @@ from .extensions import HOOK_KINDS, Hook, hook_registration
 from .pandoc_io import nodes
 from .plan import BuildPlan, check_entry_config
 from .template import Template
-from .source_parameters import LoadedSource, ParameterLoader
+from .source_parameters import LoadedSource, ParameterLoader, SourceView
 from .sources import ParsedTree, SourceDiv, classes, source_name, take_source, with_source
 from .scopes import Scopes
 from .rules import Registration, RuleIndex, TransformPass
@@ -63,11 +63,12 @@ class ParserContext(_SourceContext):
 
 @dataclass
 class _AstContext(Execution):
-    """One Pandoc tree and per-occurrence source metadata."""
+    """Use view for scoped queries before editing the AST. Each callback receives a fresh index."""
 
     ast: dict
     resource_base: Path
     sources: tuple[SourceDiv, ...] = field(repr=False)
+    view: SourceView = field(kw_only=True, repr=False, compare=False)
 
     _progress: Callable | None = field(default=None, kw_only=True, repr=False, compare=False)
 
@@ -638,8 +639,8 @@ class RenderPipeline:
         tree, plan = parsed
         for name, prepare in steps:
             with extension_boundary(stage, name, tree.path), self.trace.run(stage, name) as run:
-                meta = self._hook_meta(name, tree['meta'], tree.path)
-                options = dict(meta=meta, log=run.log, report=run.report, _progress=self._progress)
+                options = dict(meta=plan.root.fields.metadata('hook', name), log=run.log, report=run.report,
+                               view=plan.view, _progress=self._progress)
                 ctx: _AstContext
                 if stage == 'post-parse':
                     ctx = PostParseContext(tree, tree.path.parent, tuple(plan.sources), **options,

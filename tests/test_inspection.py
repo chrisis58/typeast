@@ -111,6 +111,8 @@ class InspectionTests(unittest.TestCase):
                                                      'render_bytes(restored)', 'typeast.plan', 'frozen_entry_config',
                                                      'typeast.resources', 'typeast.absolute_resources', '`file:`',
                                                      'ctx.resources.add(', 'typeast.dependencies', 'invalid_resource',
+                                                     'SourceView', 'ctx.view.select("Div.chapter")',
+                                                     'relative_to=hit.path', 'field="data_file"', 'docx.reference-doc',
                                                      'SourceMatch.closest(selector)', 'hit.closest("Div.example")',
                                                      'SHA-256', '`sha256`', '`null`',
                                                      'toolkit.resource_path(ctx.template.path,',
@@ -137,6 +139,7 @@ class InspectionTests(unittest.TestCase):
                 ('hooks', 'git-review', ('from typeast.builtins import compare_docx', 'input.role',
                                          'input.identity', '`warnings`', 'pandoc_event', 'doc.to_json()',
                                          'input_mismatch', 'ctx.resources.add(', 'typeast.dependencies',
+                                         'ctx.view.select("Div.chapter")', 'invalid_resource', 'field="data_file"',
                                          'error.related', '`--quiet`')),
                 ('hooks', 'word-update', ('from typeast.workspace import AppliedWordLayout',)),
             ):

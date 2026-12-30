@@ -62,8 +62,8 @@ Python 装饰器使用下划线（`@hook.pre_parse`），YAML `build` 队列使�
 | 装饰器 | YAML 队列 | 上下文与返回值契约 | 触发命令 |
 | --- | --- | --- | --- |
 | `@hook.pre_parse(name)` | `build.pre-parse` | `PreParseContext`（`template`、`resources`、`log`、`report`）→ 返回当前或新 `Template` | `parse`、`inspect pipeline`、`render`、`publish` |
-| `@hook.post_parse(name)` | `build.post-parse` | `PostParseContext`（`ast`、`resource_base`、`resources`、`sources`、`select`、`log`、`report`、`advance`）→ 就地修改 AST | `parse`、`inspect pipeline`、`render`、`publish` |
-| `@hook.pre_render(name)` | `build.pre-render` | `PreRenderContext`（`ast`、`resource_base`、`sources`、`select`、`log`、`report`、`advance`）→ 渲染前准备 AST 与资源 | `inspect pipeline --final`、`render`、`publish` |
+| `@hook.post_parse(name)` | `build.post-parse` | `PostParseContext`（`ast`、`view`、`resource_base`、`resources`、`sources`、`select`、`log`、`report`、`advance`）→ 就地修改 AST | `parse`、`inspect pipeline`、`render`、`publish` |
+| `@hook.pre_render(name)` | `build.pre-render` | `PreRenderContext`（`ast`、`view`、`resource_base`、`sources`、`select`、`log`、`report`、`advance`）→ 渲染前准备 AST 与资源 | `inspect pipeline --final`、`render`、`publish` |
 | `@hook.post_render(name)` | `build.post-render` | `PostRenderContext`（`data`、`log`、`report`）→ 返回 DOCX `bytes` | `render`、`publish` |
 | `@hook.pre_publish(name, requires_word=False, layout=False, read_only=False)` | `build.pre-publish` | `PrePublishContext` → 返回 DOCX `bytes`、就地编辑 `ctx.document` 或返回 Word 分页回调 | `publish` |
 | `@hook.post_publish(name, requires_word=False)` | `build.post-publish` | `PostPublishContext`（`workspace`、`profile`、`docx`、`build_report`、`log`、`report`）→ 返回 `None` 或 `PostPublishResult` | `publish` |
@@ -76,7 +76,12 @@ LOAD 冻结 profile、输出设置和 Hook 队列。`pre-parse` 可以返回新�
 
 ### 在 AST Hook 中处理来源元数据 {#phase-example}
 
-用 `ctx.select("Div.note")` 查询整棵树。在 `post-parse` 或 `pre-render` 中，`ctx.sources` 可以访问每次引入文稿的来源数据。
+`post-parse` 和 `pre-render` 通过 `ctx.view` 直接访问当前文档的 `SourceView`。`ctx.view.tree` 和 `ctx.ast` 指向同一棵树，视图复用本次构建的作用域和选择器，无需重新读取源文件或解析参数。
+
+- `ctx.view.select("Div.note")` 按文档顺序返回 `SourceMatch`。通过 `hit.node`、`hit.path` 和 `hit.meta` 读取节点、有效来源文件和可见参数。`hit.meta_for("hook", "notes")` 读取该位置的 Hook 参数，`hit.closest("Div.chapter")` 从自身向上查找最近的章节。
+- `ctx.select("Div.note")` 直接返回原始节点。`ctx.sources` 只列出每次组合引入的子稿 Div，可用于下面的就地编辑。
+
+先查询，再移动节点或修改参数。每次回调开始时，视图都反映上一次回调的改动。恢复快照后，`pre-render` 也会得到当前视图。请勿跨回调保存视图或匹配结果。
 
 ```python
 from typeast import PostParseContext, hook
@@ -241,6 +246,7 @@ engine.register_parameter_check(validate_params)
 | --- | --- |
 | `pre-parse` 或 Parser 中的当前模板 | `toolkit.resource_path(ctx.template.path, "plot.png")` |
 | `post-parse` 或 `pre-render` 中的入口目录 | `ctx.resource_base / "figures/plot.png"` |
+| `post-parse` 或 `pre-render` 中匹配节点的来源文件 | `toolkit.resource_path(hit.path, "plot.png")` |
 | Transform、Write 或 Layout 中匹配节点的源文件 | `toolkit.resource_path(ctx.path, "plot.png")` |
 | 插件自带素材 | `toolkit.resource_path(__file__, "assets/logo.png")` |
 
@@ -265,7 +271,7 @@ Transform 运行前，Typeast 将正文中的相对图片地址解析为编码�
 
 ## 声明插件依赖的本地文件 {#snapshot-dependencies}
 
-假设组合子稿 `chapters/intro.md` 通过 `data_file: values.csv` 指定绘图数据，插件到 RENDER 才读取它。注册以下 Hook 并加入入口的 `build.post-parse`，就能让[解析快照](../reference/python-api#restore-parse)在恢复渲染时核对 `chapters/values.csv`。子稿中仍需保留 `data_file`，供插件定位文件。
+假设子稿 `chapters/intro.md` 声明了 `classes: [chapter]` 和 `data_file: values.csv`。下面的 Hook 为[解析快照](../reference/python-api#restore-parse)登记 `chapters/values.csv`，插件到 RENDER 才读取文件。注册 Hook 并将 `chapter-data` 加入入口的 `build.post-parse`。同一个选择器也能匹配带 `chapter` 类的入口和内嵌 Div。
 
 ```python
 from typeast import PostParseContext, hook
@@ -273,13 +279,15 @@ from typeast import PostParseContext, hook
 
 @hook.post_parse("chapter-data")
 def chapter_data(ctx: PostParseContext) -> None:
-    for source in ctx.sources:
-        filename = source.params.get("data_file")
+    for hit in ctx.view.select("Div.chapter"):
+        filename = hit.meta.get("data_file")
         if filename is not None:
-            ctx.resources.add(filename, relative_to=source.source_path)
+            ctx.resources.add(filename, relative_to=hit.path, field="data_file")
 ```
 
-`ctx.resources.add(path, *, relative_to=None)` 接受 `str` 或 `Path`，也支持本地 `file:` URI。普通文件名中的 `#` 和 `%` 按字面处理。冒号仅用于 `file:` 协议和 Windows 盘符。远程地址、网络共享和空字符串会触发 `invalid_resource`，诊断会标明扩展和来源。
+`ctx.resources.add(path, *, relative_to=None, field="resources")` 接受 `str` 或 `Path`，也支持本地 `file:` URI。普通文件名中的 `#` 和 `%` 按字面处理。冒号仅用于 `file:` 协议和 Windows 盘符。
+
+远程地址、网络共享和空字符串会触发 `invalid_resource`。诊断包含阶段、扩展、声明文件、字段名和修复建议。传入 `relative_to=hit.path` 和 `field="data_file"` 后，错误会定位到子稿的 `data_file`。若 `relative_to` 本身无效，诊断指向当前回调的源文件。`field` 只用于声明错误的定位，省略时默认为 `resources`。
 
 | 调用位置 | 相对路径的起点 |
 | --- | --- |

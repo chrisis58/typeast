@@ -6,7 +6,7 @@ from typing import Any
 from .diagnostics import DiagnosticError
 from .parameters import Metadata
 from .selectors import Cursor
-from .source_parameters import Fields, walk_parameters
+from .source_parameters import Fields, SourceView, walk_parameters
 from .sources import LocalDiv, SourceDiv
 
 
@@ -101,7 +101,7 @@ class Scopes:
                 node['c'] = [attr, blocks[1:]]
             return self._add(key, node, parent, fields, previous)
 
-        walk_parameters(tree['blocks'], fields, profile, bind=bind, parent=self.root)
+        self.view = SourceView._index(tree, fields, profile, bind=bind, parent=self.root)
 
     def _add(self, key, node, parent, fields, previous):
         if isinstance(node, SourceDiv):
