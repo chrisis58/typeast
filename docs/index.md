@@ -36,7 +36,7 @@ features:
 
 ## A six-page journal article
 
-This article was built from Markdown, BibTeX, and CSV. Explore the numbered equations on page 4 and the results table on page 5, then download the DOCX to edit them directly in Word.
+The same plugin builds this article and a [one-page math note][brief-pdf] from Markdown and CSV. The article also uses BibTeX for citations. Open page 4 for the numbered equations and page 5 for the results table. Both are editable in Word.
 
 <!-- @include: @/.vitepress/article.inc#preview -->
 

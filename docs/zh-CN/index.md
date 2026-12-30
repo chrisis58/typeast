@@ -36,7 +36,7 @@ features:
 
 ## 六页期刊论文示例
 
-这篇论文由 Markdown、BibTeX 和 CSV 生成。点开第 4 页查看编号公式，第 5 页查看曲线图和结果表；下载 DOCX 后，可在 Word 中直接编辑公式与表格。
+同一个插件用 Markdown 和 CSV 排版这篇论文和一份[单页数学短稿][brief-pdf]。论文还用 BibTeX 管理文献。点开第 4 页看编号公式，第 5 页看曲线图和结果表。下载 DOCX 后，可在 Word 中直接编辑公式和表格。
 
 <!-- @include: @/.vitepress/article.inc#preview -->
 

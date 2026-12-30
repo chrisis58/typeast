@@ -1,6 +1,6 @@
 // Update the bilingual walkthrough from a local clone, e.g. from docs/:
-// pnpm run sync:article ../../typeast-examples article-v0.1.0
-// Update the two repository READMEs when changing tags.
+// pnpm run sync:article ../../typeast-examples article-v0.2.0
+// Publish the tag and update both READMEs. Keep the rendered files in typeast-examples/article/preview.
 // Commit the small include so normal builds need neither GitHub nor a second checkout.
 import { execFileSync } from 'node:child_process'
 import { writeFileSync } from 'node:fs'
@@ -49,7 +49,10 @@ function excerpt(key, file, lang, selection = /[\s\S]+/) {
 excerpt('sections', 'manuscript/paper/index.md', 'md', /^\[Summary\][\s\S]*?^\[Funding\].*$/m)
 excerpt('equation', 'manuscript/paper/sections/showcases.md', 'md', /^::: \{#eq_bos\}[\s\S]*?^:::$/m)
 excerpt('counts', 'manuscript/brief/counts.csv', 'csv')
-link('table', 'manuscript/brief/counts.md')
+excerpt('table', 'manuscript/brief/counts.md', 'md')
+excerpt('write', 'src/articlekit/body.py', 'python', /^@renderer\.write\("Div\.article Table,[\s\S]*?(?=\n\n)/m)
+link('project', 'pyproject.toml')
+link('summary', 'manuscript/paper/sections/summary.md')
 link('register', 'src/articlekit/__init__.py')
 link('image', 'manuscript/paper/sections/implementation.md')
 link('costs', 'manuscript/paper/tables/costs.md')
@@ -59,7 +62,9 @@ link('defaults', 'manuscript/defaults.yml')
 link('parser', 'src/articlekit/inputs.py')
 link('content', 'src/articlekit/content.py')
 link('layout', 'src/articlekit/layout.py')
+link('release', 'src/articlekit/release.py')
 link('notice', 'NOTICE.md')
+link('brief-pipeline', 'preview/GridPaths.pipeline.md')
 link('pipeline', 'preview/MocoExtendProblem.pipeline.md')
 link('paper-docx', 'preview/MocoExtendProblem.docx', true)
 link('paper-pdf', 'preview/MocoExtendProblem.pdf', true)
@@ -68,6 +73,10 @@ link('brief-pdf', 'preview/GridPaths.pdf', true)
 for (let page = 1; page <= 6; page++) {
   if (!files.has(`article/preview/pages/paper-${page}.png`)) throw new Error(`Missing page ${page}`)
 }
+const project = git('show', `${sha}:article/pyproject.toml`)
+const typeast = project.match(/"typeast==([\w.-]+)"/)?.[1]
+if (!typeast) throw new Error(`Missing Typeast version pin at ${tag}`)
+region('versions', `[${tag}][workspace] · [Typeast ${typeast}][project]`)
 region('preview', `<ArticlePreview base="${raw}/preview/pages" />`)
 region('clone', `git clone --branch ${tag} --depth 1 ${root}.git\ncd typeast-examples/article`)
 region('links', links.join('\n'))
