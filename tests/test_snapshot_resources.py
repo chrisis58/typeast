@@ -567,6 +567,116 @@ $\sqrt{x}$""", encoding='utf8')
             self.assertEqual(warning.diagnostic['expected_sha256'], digest(self.image.read_bytes())['sha256'])
             self.assertEqual(warning.diagnostic['actual_sha256'], digest(other.read_bytes())['sha256'])
 
+    def test_relative_svg_file_uri_uses_the_fingerprinted_file_not_the_working_directory(self):
+        name = 'Plot%20 #蓝.SVG'
+        target = 'file:' + quote(name) + '?version=1'
+        self.entry.write_text(f'---\nbuild: {{pre-render: [svg-rasterize]}}\n---\n![Plot]({target})', encoding='utf8')
+
+        def svg(color):
+            return (f'<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16">'
+                    f'<rect width="16" height="16" fill="{color}"/></svg>').encode()
+
+        def pixel(data):
+            with ZipFile(BytesIO(data)) as package:
+                media, = [package.read(k) for k in package.namelist() if k.startswith('word/media/')]
+            with Image.open(BytesIO(media)) as png:
+                return png.convert('RGB').getpixel((8, 8))
+
+        self.addCleanup(os.chdir, Path.cwd())
+        os.chdir(self.root)
+        (self.root / name).write_bytes(svg('blue'))
+        self.entry.with_name(name).write_bytes(svg('red'))
+        saved = parse(self.entry).to_json()
+        snapshot = json.loads(saved)
+        self.assertEqual(snapshot['typeast']['resources'], {'manuscript/' + name: digest(svg('red'))})
+        self.assertEqual(next(nodes(snapshot['pandoc'], 'Image'))[2][0], target)
+        self.assertEqual(pixel(render_bytes(self.entry)), (255, 0, 0))
+        self.assertEqual(pixel(render_bytes(self.restore(saved))), (255, 0, 0))
+
+        moved = init_workspace('.', output_dir=self.root / 'copy', no_input=True)
+        (moved / 'manuscript' / name).write_bytes(svg('lime'))
+        restored = ParsedDocument.from_json(saved, config=moved / 'pyproject.toml')
+        with self.assertWarnsRegex(UserWarning, 'resource_changed') as changed:
+            self.assertEqual(pixel(render_bytes(restored)), (0, 255, 0))
+        self.assertEqual(len(changed.warnings), 1)
+        self.assertEqual(restored.to_json(), saved)
+
+    def test_writer_keeps_literal_percent_escapes_in_bibliographies_and_reference_docs(self):
+        folder = self.entry.parent
+        ref = folder / 'paper%20copy.docx'
+        bib = folder / 'books%23A.bib'
+
+        def write_book(path, title):
+            path.write_text(f'@article{{id,title={{{title}}},author={{Author}},year={{2025}}}}', encoding='utf8')
+
+        def check(data, title):
+            doc = Document(BytesIO(data))
+            self.assertEqual(doc.sections[0].header.paragraphs[0].text, 'Selected')
+            self.assertIn(title, '\n'.join(p.text for p in doc.paragraphs))
+
+        for path, label in [(ref, 'Selected'), (folder / 'paper copy.docx', 'Decoy')]:
+            template = Document()
+            template.sections[0].header.paragraphs[0].text = label
+            template.save(path)
+        write_book(folder / 'books#A.bib', 'Decoy')
+
+        for mode, filename in [('path', lambda p: p.name), ('relative URI', lambda p: 'file:' + quote(p.name)),
+                               ('absolute URI', lambda p: p.as_uri())]:
+            with self.subTest(mode=mode):
+                write_book(bib, 'Selected')
+                self.entry.write_text(f'---\ndocx: {{reference-doc: "{filename(ref)}"}}\n'
+                                      f'bibliography: ["{filename(bib)}"]\n---\nSee [@id].', encoding='utf8')
+                saved = parse(self.entry).to_json()
+                snapshot = json.loads(saved)
+                state = snapshot['typeast']
+                self.assertEqual(toolkit.from_meta(snapshot['pandoc']['meta']['bibliography']), [filename(bib)])
+                if mode == 'absolute URI':
+                    expected = {path_id(p): digest(p.read_bytes()) for p in (ref, bib)}
+                    self.assertEqual(state['absolute_resources'], expected)
+                else:
+                    expected = {'manuscript/' + p.name: digest(p.read_bytes()) for p in (ref, bib)}
+                    self.assertEqual(state['resources'], expected)
+
+                check(render_bytes(self.entry), 'Selected')
+                restored = self.restore(saved)
+                write_book(bib, 'Revised')
+                with self.assertWarnsRegex(UserWarning, 'resource_changed.*books%23A.bib') as changed:
+                    check(render_bytes(restored), 'Revised')
+                self.assertEqual(len(changed.warnings), 1)
+                self.assertEqual(restored.to_json(), saved)
+
+    def test_bibliography_list_distinguishes_a_literal_escape_from_an_encoded_space(self):
+        files = {'data%20set.bib': 'Literal', 'data set.bib': 'Space'}
+        for name, key in files.items():
+            self.entry.with_name(name).write_text(
+                f'@article{{{key},title={{{key}}},author={{Writer}},year={{2026}}}}', encoding='utf8')
+        for literal in ('data%20set.bib', 'file:data%2520set.bib'):
+            with self.subTest(literal=literal):
+                self.entry.write_text(f'---\nbibliography: ["{literal}", "file:data%20set.bib"]\n'
+                                      '---\n\n[@Literal; @Space].', encoding='utf8')
+                saved = parse(self.entry).to_json()
+                self.assertCountEqual(json.loads(saved)['typeast']['resources'], ['manuscript/' + f for f in files])
+                with warnings.catch_warnings():
+                    warnings.simplefilter('error', UserWarning)
+                    doc = Document(BytesIO(render_bytes(self.restore(saved))))
+                refs = '\n'.join(p.text for p in doc.paragraphs)
+                for title in files.values():
+                    self.assertIn(title, refs)
+
+    def test_citeproc_auxiliary_files_are_the_same_ones_as_in_the_snapshot(self):
+        folder = self.entry.parent
+        (folder / 'books.bib').write_bytes(b'@article{id,title={Checked},author={Author},year={2025}}')
+        for key, name, data in [('csl', 'style%20A.csl', pandoc(['--print-default-data-file=default.csl'], folder)),
+                                ('citation-abbreviations', 'abbr%20A.json', b'{"default":{"container-title":{}}}')]:
+            with self.subTest(key=key):
+                (folder / name).write_bytes(data)
+                (folder / name.replace('%20', ' ')).write_bytes(b'Invalid decoy')
+                self.entry.write_text(f'---\nbibliography: books.bib\n{key}: "{name}"\n---\nSee [@id].', encoding='utf8')
+                saved = parse(self.entry).to_json()
+                self.assertEqual(json.loads(saved)['typeast']['resources']['manuscript/' + name], digest(data))
+                with ZipFile(BytesIO(render_bytes(self.restore(saved)))) as package:
+                    self.assertIn(b'Checked', package.read('word/document.xml'))
+
     def test_file_uris_in_titles_and_writer_metadata_use_the_files_that_were_hashed(self):
         folder = self.entry.parent
         ref = folder / 'Template 新.docx'

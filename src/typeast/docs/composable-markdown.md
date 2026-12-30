@@ -359,6 +359,8 @@ Relative paths and relative file URIs such as `file:logo.png` start from the fil
 
 For example, `assets/plot%231.png?v=2#detail` refers to the local file `assets/plot#1.png`. The fingerprint check and DOCX Writer strip the query and fragment before decoding the filename. The standard Pandoc AST retains the full target. Remote URLs stay intact.
 
+For `docx.reference-doc`, `bibliography`, `csl` and `citation-abbreviations`, plain paths are literal. Both `data%20set.bib` and `file:data%2520set.bib` select the file named `data%20set.bib`. Use `file:data%20set.bib` for `data set.bib` with a space. The snapshot and the DOCX writer use the same file.
+
 ## Reuse Markdown in a plugin
 
 Choose the entry point by how much of the document you have.

@@ -4,10 +4,10 @@ from io import BytesIO
 from pathlib import Path
 import re
 from struct import unpack_from
-from urllib.parse import unquote, urlsplit
-from urllib.request import url2pathname
+from urllib.parse import urlsplit
 
 from typeast import hook, nodes
+from typeast.engine.resources import local_resource_path
 
 from ..parsers.html_images import image_dimensions
 
@@ -18,15 +18,10 @@ RASTER_ATTRIBUTES = {'width', 'height', 'docx-width', 'docx-height'}
 
 
 def local_svg(target, base):
-    url = urlsplit(target)
-    if url.fragment or Path(unquote(url.path)).suffix.lower() != '.svg':
+    name = local_resource_path(target, image=True)
+    if not name or Path(name).suffix.lower() != '.svg' or urlsplit(target).fragment:
         return None
-    if url.scheme == 'file' and url.netloc.lower() in ('', 'localhost'):
-        return Path(url2pathname(url.path)).resolve()
-    path = Path(unquote(target.split('?', 1)[0]))
-    if url.netloc or (url.scheme and not path.is_absolute()):
-        return None
-    return (base / path).resolve()
+    return (base / name).resolve()
 
 
 def read_svg(path, *, warn=None):

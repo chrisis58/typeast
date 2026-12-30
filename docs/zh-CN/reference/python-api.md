@@ -182,7 +182,7 @@ LOAD 冻结已选 profile、待执行的 Hook 队列、输出设置和显式覆�
 
 若插件还会读取其他本地文件，在 `pre-parse`、Parser 或 `post-parse` 中调用 [`ctx.resources.add(path, *, relative_to=None)`](../extending/lifecycle-and-hooks#snapshot-dependencies)。例如，`ctx.resources.add("values.csv", relative_to=source.source_path)` 声明与组合子稿同目录的输入。声明只记录路径，所有插件和 AST 共用一次指纹采集。旧版快照需要重新解析源文件。
 
-本地图片地址和 `file:` URI 先去掉查询参数和片段，再解码文件名。元数据中的普通文件路径按字面读取，例如 `"base #1.docx"`。
+Typeast 先去掉本地图片地址和 `file:` URI 的查询参数与片段，再对文件名解码一次。`svg-rasterize` Hook 以 `ctx.resource_base` 为基准解析相对地址。元数据中的普通路径按字面读取，例如 `"base #1.docx"` 和 `"data%20set.bib"`。详见[本地文件名](./docx-options#local-files)。
 
 请在内存中编辑文档，再调用 `doc.to_json()`。保存成功后，快照和内存文档使用同一份指纹基线。
 

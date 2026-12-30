@@ -15,6 +15,8 @@ build:
 
 Enable this hook on the entry or in workspace defaults to process every chapter. Each queued invocation scans the entire AST once and converts each local file once. The report counts references in `references`, unique conversions in `converted` and repeated uses in `cache_hits`.
 
+The hook uses the same local image paths as the snapshot. It resolves relative targets against `ctx.resource_base`, regardless of the shell’s working directory. In the entry file, `file:assets/plot%20A.svg?rev=2` selects `assets/plot A.svg`. Use `file:assets/plot%2520A.svg` for a filename containing a literal `%20`.
+
 The hook scans `Image` nodes in `blocks`. Remote URLs, data URIs and targets with a fragment such as `plot.svg#detail` are skipped. `parse` and the default pipeline preview stop before this hook. `typeast inspect pipeline manuscript/main.md --final` runs the conversion in memory. Use `render` or `publish` to verify the embedded image.
 
 ## Set the PNG resolution

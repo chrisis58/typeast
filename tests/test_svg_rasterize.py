@@ -11,7 +11,7 @@ from docx import Document
 from docx.shared import Cm
 from typeast import RenderEngine, nodes, toolkit
 from typeast.workspace import publish, parse, configure_pandoc, render
-from typeast.builtins.hooks.svg_rasterize import read_svg
+from typeast.builtins.hooks.svg_rasterize import local_svg, read_svg
 
 
 SVG = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 40">'
@@ -142,6 +142,18 @@ class SvgRasterizeTests(unittest.TestCase):
                 self.write_svg('bad.svg', attrs)
                 with self.assertRaisesRegex(ValueError, rf'bad\.svg: .*{error}'):
                     RenderEngine().render(entry)
+
+    def test_svg_local_targets_share_the_image_path_rules(self):
+        svg = self.write_svg('nested/chart #1.SVG').resolve()
+        for target in ('chart%20%231.SVG', 'file:chart%20%231.SVG', svg.as_uri(),
+                       svg.as_uri().replace('file:///', 'file://localhost/'), toolkit.image_target(svg)):
+            with self.subTest(target=target):
+                self.assertEqual(local_svg(target + '?rev=2', svg.parent), svg)
+                self.assertIsNone(local_svg(target + '#section', svg.parent))
+        for target in ('file://example.invalid/plot.svg', '//example.invalid/plot.svg',
+                       'https://example.invalid/plot.svg', 'data:image/svg+xml,plot.svg', 'file:plot.png'):
+            with self.subTest(target=target):
+                self.assertIsNone(local_svg(target, svg.parent))
 
     def test_only_enabled_local_svg_references_are_converted(self):
         body = ('![Remote](https://example.invalid/vector.svg)\n\n'

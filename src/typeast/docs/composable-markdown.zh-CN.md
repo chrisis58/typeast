@@ -360,6 +360,8 @@ for hit in view.select("Image, Link"):
 
 例如，`assets/plot%231.png?v=2#detail` 对应本地文件 `assets/plot#1.png`。指纹检查和 DOCX Writer 先去掉查询参数和片段，再解码文件名。标准 Pandoc AST 保留完整地址。远程 URL 保持原样。
 
+`docx.reference-doc`、`bibliography`、`csl` 和 `citation-abbreviations` 中的普通路径按字面读取。`data%20set.bib` 和 `file:data%2520set.bib` 都指向文件名含有 `%20` 的 `data%20set.bib`。`file:data%20set.bib` 则指向带空格的 `data set.bib`。快照采集指纹和 DOCX 渲染使用同一个文件。
+
 ## 在插件中复用 Markdown 解析能力
 
 根据手头的输入和需要的输出选择入口。

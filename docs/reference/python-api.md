@@ -182,7 +182,7 @@ LOAD freezes the selected profile, pending hook queues, output settings and expl
 
 For other local inputs, call [`ctx.resources.add(path, *, relative_to=None)`](../extending/lifecycle-and-hooks#snapshot-dependencies) in `pre-parse`, a Parser or `post-parse`. For example, `ctx.resources.add("values.csv", relative_to=source.source_path)` declares an input beside a composed chapter. The call records the path. Typeast fingerprints plugin inputs and AST references together in one pass. Reparse the source to replace an older snapshot.
 
-For local image targets and `file:` URIs, Typeast removes the query and fragment before decoding the filename. Plain metadata paths such as `"base #1.docx"` are literal.
+For local image targets and `file:` URIs, Typeast strips the query and fragment, then decodes the filename once. The `svg-rasterize` hook resolves relative targets against `ctx.resource_base`. Plain metadata paths such as `"base #1.docx"` and `"data%20set.bib"` are literal. See [Local file names](./docx-options#local-files).
 
 Edit the in-memory document and then call `doc.to_json()`. The saved snapshot and the live document now share the same baseline.
 

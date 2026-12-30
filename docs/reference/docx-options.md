@@ -27,6 +27,18 @@ All document-wide Word formatting lives under the top-level `docx` mapping in `m
 - `grid.type` defaults to `lines` when a grid is supplied. A positive `line-pitch-pt` must round to at least one twip (1/20 pt).
 - `page-number-position` requires `relative-to: bottom-margin`. The optional `offset-pt` defaults to `0` and must be finite. Supply page width and margins through page settings or the reference document.
 
+## Local file names {#local-files}
+
+In `docx.reference-doc` and the top-level fields `bibliography`, `csl` and `citation-abbreviations`, write a local filename exactly as it appears on disk. The same rule applies to each item in a bibliography list. Typeast decodes percent escapes once in a `file:` URI.
+
+| `bibliography` value | File beside the entry Markdown file |
+| --- | --- |
+| `"data%20set.bib"` | `data%20set.bib` |
+| `"file:data%20set.bib"` | `data set.bib` |
+| `"file:data%2520set.bib"` | `data%20set.bib` |
+
+The snapshot fingerprints the file the DOCX writer reads. Typeast escapes literal percent signs only when passing filenames to Pandoc. The metadata in `parse -o` and the snapshot’s `pandoc` object keeps its original spelling.
+
 ## Embedded picture descriptions
 
 The core DOCX writer keeps the author's alternative text and title on `wp:docPr`. For example, `![Network diagram](figures/network.png)` keeps “Network diagram” as alt text. Pandoc may also copy the image source into `pic:cNvPr/@descr`. When that value exactly matches an image target in the final AST, Typeast removes the redundant attribute before layout and `post-render`. This covers local paths, temporary Git snapshot paths and data URIs from SVG rasterization. No configuration is required.

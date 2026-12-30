@@ -27,6 +27,18 @@
 - 配置了 `grid` 时，`type` 默认为 `lines`。`line-pitch-pt` 须为正数，换算后四舍五入至少为 1 缇（1/20 磅）。
 - `page-number-position` 必须指定 `relative-to: bottom-margin`。`offset-pt` 可省略，默认为 `0`，须为有限数值。纸张宽度和页边距由页面设置或参考文档提供。
 
+## 本地文件名 {#local-files}
+
+在 `docx.reference-doc` 和顶层字段 `bibliography`、`csl`、`citation-abbreviations` 中，普通路径按磁盘上的实际文件名填写。`bibliography` 列表的每一项也遵循这个规则。使用 `file:` URI 时，Typeast 会将百分号编码解码一次。
+
+| `bibliography` 的值 | 入口 Markdown 文件所在目录下实际读取的文件 |
+| --- | --- |
+| `"data%20set.bib"` | `data%20set.bib` |
+| `"file:data%20set.bib"` | `data set.bib` |
+| `"file:data%2520set.bib"` | `data%20set.bib` |
+
+快照采集指纹和 DOCX Writer 渲染时读取同一个文件。Typeast 只在把文件名传给 Pandoc 时转义字面上的百分号。`parse -o` 和快照的 `pandoc` 对象中保留元数据的原始写法。
+
 ## 内嵌图片的描述
 
 核心 DOCX Writer 在 `wp:docPr` 中保留作者的替代文字和标题。例如，`![网络结构图](figures/network.png)` 的替代文字仍是“网络结构图”。Pandoc 有时还会将图片来源复制到 `pic:cNvPr/@descr`。当该值与最终 AST 中的图片目标完全一致时，Typeast 会在应用版式和执行 `post-render` 前移除这个冗余属性。这项处理默认生效，覆盖本地路径、Git 快照临时路径和 SVG 栅格化产生的数据 URI。

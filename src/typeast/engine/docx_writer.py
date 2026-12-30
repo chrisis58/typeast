@@ -757,6 +757,11 @@ def _pandoc_output(options, directory, data, conversion_warnings, scopes):
     return result.stdout
 
 
+def _pandoc_filename(path: str) -> str:
+    """Protect literal percent signs from Pandoc's URL decoding of local filenames."""
+    return path.replace('%', '%25')
+
+
 def pandoc_docx(tree, directory, *, reference_doc=None, conversion_warnings=None, scopes=None):
     options = ["-f", "json", "-t", "docx", "--citeproc", "-o", "-"]
     if reference_doc is not None:
@@ -766,7 +771,7 @@ def pandoc_docx(tree, directory, *, reference_doc=None, conversion_warnings=None
             reference_path = os.path.relpath(reference_doc, directory)
         except ValueError:  # Different Windows drives.
             reference_path = str(reference_doc)
-        options.append(f"--reference-doc={reference_path}")
+        options.append(f"--reference-doc={_pandoc_filename(reference_path)}")
     data = json.dumps(tree).encode()
     try:
         return _pandoc_output(options, directory, data, conversion_warnings, scopes)
@@ -859,7 +864,7 @@ def _writer_resources(tree, directory):
             target[0] = image_target(directory / name)
         sources.add(target[0])
     meta = tree['meta']
-    # Citeproc consumes filenames, not the encoded paths used for Image nodes.
+    # Plain metadata paths are literal. Decode local file: URIs once before escaping for Pandoc.
     for key in CITATION_FILES:
         node = meta.get(key)
         if node is None:
@@ -867,8 +872,8 @@ def _writer_resources(tree, directory):
         for value in node['c'] if node['t'] == 'MetaList' else [node]:
             name = plain(value)
             path = local_resource_path(name)
-            if path and path != name:
-                value.update(t='MetaString', c=path)
+            if path and (filename := _pandoc_filename(path)) != name:
+                value.update(t='MetaString', c=filename)
     return sources
 
 
