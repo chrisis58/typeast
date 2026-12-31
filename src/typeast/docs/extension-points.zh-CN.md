@@ -69,6 +69,14 @@ typeast render manuscript/main.md --input git::HEAD
 | 让 Layout 使用章节信息 | Transform 用 `ctx.section.mark()` 标记节，用 `ctx.section.export(...)` 传递标题。Layout 通过 `ctx.exports` 读取，按需用 `validate=`、`writes=`、`style_keys=` 和 `docx_keys=` 声明校验、写入目标、样式和选项。 |
 | 选择发布前的处理方式 | 字节检查可声明 `read_only=True`。操作桌面 Word 用 `requires_word=True`，需要分页回调时再加 `layout=True`。在 `pre-publish` 中可用 `ctx.render_bytes(...)` 将另一份输入独立渲染到 `post-render`。 |
 
+### 报告可继续处理的问题 {#callback-warnings}
+
+Parser、Renderer 和生命周期 Hook 在遇到问题但仍能继续时，可以调用 `ctx.warn(code, message, *, path=None, field=None, hint=None, line=None, column=None)`。例如，Transform 改用文档默认样式时可以调用 `ctx.warn("unknown_tone", "已采用文档默认样式", field="tone", hint="请选择 info 或 caution。")`。请提供稳定的警告码和可读的说明。行号与列号从 1 开始，未知时省略。
+
+Typeast 自动补齐阶段、扩展和来源路径。规则命中的节点记录在 `origin` 中。`ctx.defer(...)` 回调的阶段为 `defer`，仍可定位登记它的 Transform。可以用 `path=` 指明具体素材。`post-publish` 默认指向实际发布的 DOCX。
+
+普通日志用 `ctx.log.warning(...)`，单次调用的统计写入 `ctx.report`，需要中止时用 `raise DiagnosticError(...)`。只有实际执行的回调才可能发出警告。对比 `typeast inspect pipeline manuscript/main.md --final --json` 与 `typeast publish manuscript/main.md --quiet --json`，后者还会执行 DOCX 处理和发布步骤。即使构建成功也请查看 `warnings`。进度事件通过 `event.diagnostic` 携带相同的结构化警告。
+
 ### 用现有节点生成文档
 
 解析器可用 `ctx.document()` 创建空文档，或通过 `ctx.document(blocks=[table], meta=metadata)` 传入原生 Pandoc 块和带类型标签的元数据。每次解析入口时，管线复用首次取得的 Pandoc API 版本。联合读取和通过校验的 `ctx.parse(child)` 结果都能提供版本，父模板和后续子模板无需重复探测。若尚无版本，管线按需探测一次。

@@ -36,4 +36,6 @@ Hook 只扫描 `blocks` 中的 `Image` 节点，跳过远程 URL、数据 URI �
 
 命名空间不符、Typeast 的 `raster` 位置不正确或属性名无法识别时，Hook 会提示并忽略相应设置，其他有效设置仍生效。重复声明 Typeast 栅格化参数，或为已识别的尺寸属性提供非法值，会导致构建失败。
 
-在 `.build.json` 的 `hooks.pre-render` 中找到 `svg-rasterize.report.images`。每个文件记录来源 `source` 和实际 PNG 像素宽高 `width`、`height`。`settings` 为 `metadata` 表示采用指定像素尺寸，为 `intrinsic` 表示沿用 SVG 自身尺寸。分辨率不符合预期时，可查看该图的 `warnings`。
+`svg-rasterize` 调用 [`ctx.warn()`](extension-points.md#callback-warnings) 时，警告码为 `ignored_raster_settings`，`stage` 为 `pre-render`，`field` 为 `metadata.raster`。用 `path` 定位 SVG，查看 `hint` 中的修复建议。同一文件被引用多次时只检查一次。运行 `typeast inspect pipeline manuscript/main.md --final --json` 即可在写入 DOCX 前看到警告。快速预览会在此 Hook 之前停止。`render --json` 和 `publish --json` 同样返回该警告，指定 `--quiet` 时也会保留。
+
+在 `.build.json` 顶层 `warnings` 可查到同样的结构化信息。再到 `hooks.pre-render` 中找到 `svg-rasterize.report.images`。每个文件记录来源 `source` 和实际 PNG 像素宽高 `width`、`height`。`settings` 为 `metadata` 表示采用指定像素尺寸，为 `intrinsic` 表示沿用 SVG 自身尺寸。分辨率不符合预期时，可查看该图的 `warnings`。

@@ -19,9 +19,9 @@ def inspect_size(ctx: PostRenderContext) -> bytes:
 
 | 阶段 | 主要上下文字段 |
 | --- | --- |
-| `post-render` | `ctx.meta`、`ctx.data`（DOCX `bytes`）、`ctx.log`、`ctx.report` |
-| `pre-publish` | `ctx.data`、`ctx.entry`、`ctx.meta`、`ctx.input`、`ctx.render_bytes`、`ctx.state`、`ctx.profile`、`ctx.destination`、`ctx.config_path`、`ctx.writers`、`ctx.document`（常规 Word 步骤为已打开 COM 文档，其余为 `None`）、`ctx.log`、`ctx.report` |
-| `post-publish` | `ctx.meta`、`ctx.workspace`、`ctx.profile`、`ctx.docx`（实际发布 `Path`）、`ctx.build_report`（实际 `.build.json` `Path`）、`ctx.log`、`ctx.report` |
+| `post-render` | `ctx.meta`、`ctx.data`（DOCX `bytes`）、`ctx.warn()`、`ctx.log`、`ctx.report` |
+| `pre-publish` | `ctx.data`、`ctx.entry`、`ctx.meta`、`ctx.input`、`ctx.render_bytes`、`ctx.state`、`ctx.profile`、`ctx.destination`、`ctx.config_path`、`ctx.writers`、`ctx.document`（常规 Word 步骤为已打开 COM 文档，其余为 `None`）、`ctx.warn()`、`ctx.log`、`ctx.report` |
+| `post-publish` | `ctx.meta`、`ctx.workspace`、`ctx.profile`、`ctx.docx`（实际发布 `Path`）、`ctx.build_report`（实际 `.build.json` `Path`）、`ctx.warn()`、`ctx.log`、`ctx.report` |
 
 - 字节 Hook 必须返回 DOCX `bytes`，原文未变时也一样。用 `@hook.pre_publish("name", read_only=True)` 声明只读检查，直接返回 `ctx.data`。若字节发生变化，会触发 `read_only_violation`。`read_only=True` 不能与 `requires_word=True` 共用。
 - 在 `pre-publish` 中可通过 `ctx.render_bytes(input="git::HEAD", profile=ctx.profile)` 独立渲染另一输入到 `post-render` 而不落盘。详见[元数据与命令行参数](./metadata-and-cli)。

@@ -3,6 +3,7 @@
 
 - `manuscript/` 顶层保留 `AGENTS.md`、入口模板 `main.md` 和共享配置 `defaults.yml`。章节放在 `chapters/`，按需创建 `figures/` 和 `appendices/`。
 - 在工作区根目录运行 `typeast parse manuscript/main.md --json`，解析全文并校验参数。需要核对渲染时，用 `typeast render manuscript/main.md` 写到未占用的路径。正式发布可直接运行 `typeast publish manuscript/main.md`。
+- 交给脚本处理时，可用 `typeast publish manuscript/main.md --quiet --json`。即使失败也要检查 `outputs` 和 `warnings`，发布后动作失败时仍可能保留新文件。
 - 模板的 `build.read-only` 为 `false`，重新发布可能覆盖手工编辑的文件。请把要保留的副本另存到 `output/` 之外。若需在同一次发布中保留中间稿，运行 `typeast publish manuscript/main.md --keep-intermediate`。
 - 检查组合后的 ID 和引用文字时，可运行 `typeast parse manuscript/main.md -o output/main.ast.json --json`。标准 Pandoc JSON 写入新文件，诊断留在标准输出。图片的相对路径以入口目录为基准，绝对路径仍指向原文件。
 - 在 `manuscript/chapters/` 下新增章节后，在 `manuscript/main.md` 中插入独立成段的 `[结果](chapters/results.md){.compose}`，前后留空行。图片和附件路径相对于所在章节文件。
@@ -17,6 +18,7 @@
 
 - Keep `AGENTS.md`, the entry template `main.md` and shared settings in `defaults.yml` at the root of `manuscript/`. Store chapters in `chapters/` and add `figures/` or `appendices/` as needed.
 - From the workspace root, run `typeast parse manuscript/main.md --json` to parse the full document and validate parameters. To inspect a draft, use `typeast render manuscript/main.md` with an unused path. For publication, run `typeast publish manuscript/main.md` directly.
+- For scripts, run `typeast publish manuscript/main.md --quiet --json`. Check `outputs` and `warnings` even on failure. A post-publish action can fail after the new files are in place.
 - The starter sets `build.read-only` to `false`. Publishing again can overwrite manual edits. Keep long-lived copies outside `output/`. To retain the intermediate DOCX in the same run, use `typeast publish manuscript/main.md --keep-intermediate`.
 - To check composed IDs and reference labels, run `typeast parse manuscript/main.md -o output/main.ast.json --json`. The new file holds standard Pandoc JSON. Diagnostics go to stdout. Read relative image targets from the entry directory. Absolute targets still point to the original files.
 - Create new chapters as `.md` files under `manuscript/chapters/` and insert `[Results](chapters/results.md){.compose}` in `manuscript/main.md` as a separate paragraph with blank lines around it. Resolve images and attachments relative to their declaring chapter.

@@ -180,7 +180,9 @@ build:
 
         @hook.pre_parse('select')
         def select(ctx):
-            self.assertEqual(set(vars(ctx)), {'template', 'resources', 'log', 'report', 'meta'})
+            public = {key for key in vars(ctx) if not key.startswith('_')}
+            self.assertEqual(public, {'template', 'resources', 'log', 'report', 'meta'})
+            self.assertTrue(callable(ctx.warn))
             self.assertFalse(hasattr(ctx, 'params') or hasattr(ctx, 'inject'))
             return replace(ctx.template, body='Changed', parser='custom')
 

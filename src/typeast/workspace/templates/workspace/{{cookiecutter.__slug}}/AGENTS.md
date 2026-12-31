@@ -3,7 +3,7 @@
 
 Run commands from the project root. Read `[tool.typeast]` in `pyproject.toml` first. Keep the existing environment manager, dependencies and build settings.
 
-For `init`, `parse` and `inspect` with `--json`, read one JSON object from stdout on exit codes `0`, `1` and `2`. On `2`, follow the `invalid_arguments` hint and correct the command before editing any files.
+For `init`, `parse`, `inspect`, `render` and `publish` with `--json`, read one UTF-8 JSON object from stdout on exit codes `0`, `1` and `2`. On `2`, follow the `invalid_arguments` hint and correct the command before editing any files. For builds, read `stage` and `outputs` before opening any report. A file from a previous run can still exist after a failure.
 
 {% if cookiecutter.starter == 'plugin' %}Run document commands in a consuming workspace. Replace `entry.md` with its actual entry path. {% endif %}To inspect the assembled AST, run `typeast parse {% if cookiecutter.starter == 'plugin' %}entry.md{% else %}manuscript/main.md{% endif %} -o output/main.ast.json --json`. The new file contains standard Pandoc JSON. Choose an unused path and read diagnostics from stdout.
 
@@ -36,7 +36,7 @@ With uv, use `uv sync --locked` for a checked-in lockfile. With Poetry, run `poe
 
 在项目根目录运行命令。先阅读 `pyproject.toml` 的 `[tool.typeast]`，保留已有的环境管理工具、依赖和构建配置。
 
-`init`、`parse`、`inspect` 加 `--json` 时，退出码为 `0`、`1` 或 `2` 都从 stdout 读取一个 JSON 对象。退出码为 `2` 时，根据 `invalid_arguments` 的提示先修正命令，避免误改文件。
+`init`、`parse`、`inspect`、`render` 和 `publish` 加 `--json` 时，退出码为 `0`、`1` 或 `2` 都从 stdout 读取一个 UTF-8 JSON 对象。退出码为 `2` 时，根据 `invalid_arguments` 的提示先修正命令，避免误改文件。构建后先读 `stage` 和 `outputs` 再打开报告。失败时目录中可能仍有上次的文件。
 
 {% if cookiecutter.starter == 'plugin' %}文档命令在使用插件的工作区运行，请将 `entry.md` 替换为实际入口。{% endif %}如需查看组装后的 AST，运行 `typeast parse {% if cookiecutter.starter == 'plugin' %}entry.md{% else %}manuscript/main.md{% endif %} -o output/main.ast.json --json`。标准 Pandoc JSON 写入新文件，路径必须尚不存在。诊断写到标准输出。
 

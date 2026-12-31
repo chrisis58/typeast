@@ -265,7 +265,9 @@ Text
         @hook.post_render('start')
         def start(ctx):
             self.assertIsInstance(ctx.data, bytes)
-            self.assertEqual(set(vars(ctx)), {'data', 'log', 'report', 'meta'})
+            public = {key for key in vars(ctx) if not key.startswith('_')}
+            self.assertEqual(public, {'data', 'log', 'report', 'meta'})
+            self.assertTrue(callable(ctx.warn))
             ctx.report['count'] = 1
             return ctx.data
 

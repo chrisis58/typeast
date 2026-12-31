@@ -36,4 +36,6 @@ Here the PNG is 1600 × 800 pixels. A single positive integer `width` or `height
 
 The hook warns about raster settings in another namespace, a misplaced Typeast `raster` or unknown attributes. It ignores those settings and uses any valid ones. Duplicate Typeast declarations and invalid values of recognized dimensions fail the build.
 
-In `.build.json`, open `hooks.pre-render` and find `svg-rasterize.report.images`. Each file has a `source` and the actual PNG `width` and `height`. `settings` is `metadata` for an explicit pixel size or `intrinsic` for the SVG's own size. Check `warnings` when the resolution differs from what you expected.
+`svg-rasterize` calls [`ctx.warn()`](extension-points.md#callback-warnings) with `code="ignored_raster_settings"`, `stage="pre-render"` and `field="metadata.raster"`. Check `path` for the SVG and `hint` for a suggested fix. Repeated references to the same file share the check. Run `typeast inspect pipeline manuscript/main.md --final --json` to see the warning without writing a DOCX. The quick preview stops before this hook. `render --json` and `publish --json` also include the warning. `--quiet` preserves it.
+
+In `.build.json`, check the top-level `warnings` for the same details. Open `hooks.pre-render` and find `svg-rasterize.report.images`. Each file has a `source` and the actual PNG `width` and `height`. `settings` is `metadata` for an explicit pixel size or `intrinsic` for the SVG's own size. Check `warnings` when the resolution differs from what you expected.

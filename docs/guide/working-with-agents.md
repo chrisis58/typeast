@@ -77,10 +77,10 @@ If `requires_word` is `true` and desktop Word is unavailable, use `render` for a
 
 #### Streams and exit codes
 
-- With `--json`, read one UTF-8 JSON object from stdout for `init`, `inspect` and `parse` on exit codes `0`, `1` and `2`. Plugin prints go to stderr. Check `warnings` for preview conflicts even on success.
+- With `--json`, read one UTF-8 JSON object from stdout for `init`, `inspect`, `parse`, `render` and `publish` on exit codes `0`, `1` and `2`. Read `warnings` when present even on success. Progress and plugin prints go to stderr.
 - Exit code `0` means success. On `1`, read `diagnostics` to investigate the failure or lookup miss. On `2`, follow the `invalid_arguments` hint and correct the command before changing the manuscript or configuration.
 - Match renderer rules by their full `identifier`, such as `write::table-header`. Identify the [CLI or build report format](../reference/build-report) before interpreting `schema_version`. The report’s `typeast_version` identifies the installed release.
-- `render` and `publish` send progress and warnings to stderr. With redirected stdout, `--progress plain` or `--quiet`, read `DOCX: <path>` from stdout on success.
+- Run `typeast publish manuscript/main.md --quiet --json` and read [`stage` and `outputs`](../reference/build-report#build-outputs) before opening a report. A failed `post-publish` action can leave new files. If the build failed earlier, the same filename may still refer to a previous success.
 
 ### 4. Investigate diagnostics and check the report
 
@@ -108,7 +108,7 @@ Use the actual published path to find the report. For example, `main-1.docx` has
 | Field in `.build.json` | What the agent should check |
 | --- | --- |
 | `status` | Wait for `completed`. A `running` report is provisional. If `failed`, the DOCX was written but a later action failed. Check `post_publish` for `error` and `diagnostic`. |
-| `warnings` | Report each affected media part (`field`) and source clue (`message`) for `invalid_image`. Preserve the original image for the author to check. |
+| `warnings` | Use `stage`, `extension` and `path` to locate a plugin warning. For `ignored_raster_settings`, check the actual pixel dimensions. Report each affected media part (`field`) and source clue (`message`) for `invalid_image`. Preserve the original image for the author to check. |
 | `word_toc_update` | `pending` means Word still needs to refresh the table of contents or figures. `not-applicable` means there are no `TOC` fields. See `word_export` to check whether Word ran. |
 | `word_navigation` | If the project requires a navigation check, look for `passed`. Distinguish `not-run` from `not-applicable` when reporting coverage. |
 | `hooks` & `post_publish` | Verify expected hooks actually ran and check their `report` payloads and `outputs`. |

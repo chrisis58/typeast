@@ -149,6 +149,27 @@ Typeast checks the parser result, the AST after each AST hook, Transform replace
 - Keep the Pandoc API version array, metadata mapping, tagged block lists, attribute triples, and link targets structurally valid.
 - [Structured diagnostics](../reference/cli#extension-diagnostics) identify the failing stage and extension. When available, they also include the source path and field.
 
+### Warn and continue {#callback-warnings}
+
+A Parser, a Renderer rule or a lifecycle hook can call `ctx.warn()` if it can still produce a usable result. Here a Transform leaves the note’s original classes intact when it cannot apply the requested tone.
+
+```python
+from typeast import renderer
+
+@renderer.transform("Div.note", name="note-tone")
+def note_tone(ctx):
+    tone = ctx.meta.param("tone", "info")
+    if tone not in ("info", "caution"):
+        ctx.warn("unknown_tone", "Using the document style", field="tone",
+                 hint="Choose info or caution.")
+        return
+    ctx.node["c"][0][1].append(tone)
+```
+
+Use a stable code so scripts can recognize the issue across languages. Typeast supplies `stage`, `extension` and the default path. When the issue concerns another file, pass its path and, if known, `line` and `column`. A rule keeps its [match origin](../reference/build-report#rule-origin) even with a different path.
+
+Use `ctx.log.warning(...)` for ordinary log messages and `ctx.report` for details of a particular invocation. Neither adds a structured warning. Raise `DiagnosticError` when the extension cannot continue. A later error leaves earlier warnings in the [CLI result](../reference/build-report#build-outputs).
+
 ### Deferred edits and checks {#deferred-rendering}
 
 In a Transform rule, schedule a zero-argument callback with `ctx.defer(callback)` for cross-chapter references. Callbacks run in registration order after traversal and before final AST validation and Write matching.
@@ -159,7 +180,7 @@ In a Transform rule, schedule a zero-argument callback with `ctx.defer(callback)
 
 #### Where a deferred error came from {#rule-origin}
 
-Typeast adds the matched rule, selector, node and source path to errors in Transform, Write and Layout. A deferred callback inherits the Transform match that registered it. The engine keeps the [execution details](../reference/build-report#rule-origin) even if the node is later removed.
+Typeast adds the matched rule, selector, node and source path to warnings and errors in Transform, Write and Layout. A deferred callback inherits the Transform match that registered it. The engine keeps the [execution details](../reference/build-report#rule-origin) even if the node is later removed.
 
 **One callback per match.** Suppose `book.md` declares `known: [alpha]` and composes a chapter with `[@missing]`. In this example, `engine.render("book.md")` reports the chapter and the `Cite` node that registered the check. The callback can raise an ordinary exception or a `DiagnosticError` with a specific code and field.
 

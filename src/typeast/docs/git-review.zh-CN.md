@@ -89,7 +89,7 @@ typeast inspect pipeline layout.md --input git::HEAD~1 --final --json
 
 Git 的临时输入目录在本次读取结束后释放。`post-parse` Hook 可以用 `ctx.resource_base / "figures/plot.png"` 检查当前版本中的文件，在 AST 中保留 `figures/plot.png`。避免把临时目录的绝对地址写入快照或 `parse -o` 导出。临时文件由插件管理，可在 `pre-render` 重新生成，待 Writer 读取后再清理。
 
-审阅基线的结构化警告会出现在发布报告的 `warnings` 和进度事件中，`input.role` 为 `baseline`。查看警告自身的 `input.identity` 和 `path`，即使目标来自另一个提交也能定位到基线。Writer 转换失败时，`pandoc_event` 会在有对应 Pandoc 事件时提供事件名。即使使用 `--quiet`，CLI 也会逐条显示主错误和 `error.related` 中的关联诊断。每条基线错误都保留对应的提交和路径。
+审阅基线的结构化警告会出现在`publish --json`、发布报告的 `warnings` 和进度事件中，`input.role` 为 `baseline`。查看警告自身的 `input.identity` 和 `path`，即使目标来自另一个提交也能定位到基线。Writer 转换失败时，`pandoc_event` 会在有对应 Pandoc 事件时提供事件名。即使使用 `--quiet`，CLI 也会逐条显示主错误和 `error.related` 中的关联诊断。每条基线错误都保留对应的提交和路径。
 
 ## 比较时如何选择 profile
 

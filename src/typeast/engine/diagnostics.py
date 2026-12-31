@@ -144,21 +144,27 @@ def _rule_origin(record):
         return {k: record[k] for k in ('identifier', 'stage', 'name', 'plugin', 'selector', 'node', 'index', 'id')}
 
 
+def locate_diagnostic(item, stage, name, path, *, rule=None):
+    """Fill only missing context, preserving a nested callback's own location."""
+    item.at(path)
+    if item.stage is None:
+        item.stage = stage
+        if item.extension is None:
+            item.extension = name
+        if item.origin is None and item.match is None and item.input is None:
+            item.origin = _rule_origin(rule)
+
+
 @contextmanager
 def extension_boundary(stage, name, path, *, rule=None):
     """Attach the innermost invocation to errors without hiding an existing diagnostic."""
     try:
         yield
     except DiagnosticError as error:
-        error.at(path)
-        if error.stage is None:
-            error.stage = stage
-            if error.extension is None:
-                error.extension = name
-            if error.origin is None and error.match is None and error.input is None:
-                error.origin = _rule_origin(rule)
-            if error.code == 'invalid_ast' and stage in ('parser', 'transform'):
-                error.code = f'invalid_{stage}_result'
+        for item in (error, *error.related):
+            if item.stage is None and item.code == 'invalid_ast' and stage in ('parser', 'transform'):
+                item.code = f'invalid_{stage}_result'
+            locate_diagnostic(item, stage, name, path, rule=rule)
         raise
     except Exception as error:
         code = 'io_error' if isinstance(error, OSError) else 'extension_failed'

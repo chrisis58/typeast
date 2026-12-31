@@ -18,7 +18,7 @@ from docx.enum.section import WD_SECTION
 from lxml import etree as ET
 from PIL import Image
 
-from typeast import DiagnosticError, nodes, read_source, toolkit
+from typeast import DiagnosticError, RenderEngine, nodes, read_source, toolkit
 from typeast.builtins.git_input import git
 from typeast.workspace import ParsedDocument, init_workspace, inspect_pipeline, parse, publish, render_bytes
 
@@ -483,6 +483,28 @@ assert Document(BytesIO(data)).paragraphs[0].text == 'Example'
                 self.assertEqual(first, 'False Preview')
                 self.assertIn('chapters/overview.md', overview)
                 self.assertIn('chapters/next-steps.md', next_steps)
+
+    def test_warning_examples_keep_fallback_content_and_reset_between_renders(self):
+        for lang, suffix in (('', ''), ('zh-CN', '.zh-CN')):
+            with self.subTest(lang=lang), TemporaryDirectory() as temp:
+                entry = Path(temp).resolve() / 'note.md'
+                entry.write_text('::: {.note}\n\nBody\n\n:::', encoding='utf8')
+                help_page = files('typeast').joinpath('docs', f'extension-points{suffix}.md').read_text('utf8')
+                for term in ('ctx.warn(', 'ctx.log.warning(', 'event.diagnostic', 'ctx.defer('):
+                    self.assertIn(term, help_page)
+                page = (DOCS / lang / 'extending/lifecycle-and-hooks.md').read_text(encoding='utf8')
+                example, = snippets(page.split('{#callback-warnings}')[1].split('\n### ')[0], 'python')
+                scope = {}
+                exec(example, scope)
+                engine = RenderEngine(scope['note_tone'])
+                options = {'params': {'transform': {'note-tone': {'tone': 'missing'}}}}
+                with self.assertWarnsRegex(UserWarning, 'unknown_tone'):
+                    tree = engine.render(entry, overrides=options)
+                warning, = engine.trace.warnings
+                self.assertEqual((warning['field'], warning['extension']), ('tone', 'transform::note-tone'))
+                self.assertEqual(tree['blocks'][0]['c'][0][1], ['note'])
+                self.assertEqual(engine.render(entry)['blocks'][0]['c'][0][1], ['note', 'info'])
+                self.assertEqual(engine.trace.warnings, [])
 
     def test_deferred_examples_distinguish_the_registration_from_the_data_path(self):
         for lang in ('', 'zh-CN'):

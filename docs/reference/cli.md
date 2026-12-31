@@ -63,7 +63,7 @@ For a [reusable parse result](./python-api#restore-parse), call `ParsedDocument.
 - `1` — command failed or lookup found no match
 - `2` — CLI argument / usage error
 
-For `init`, `parse` and `inspect`, pass `--json` to read one UTF-8 JSON object from stdout on all three exit codes. A missing argument, invalid choice or option conflict returns `2` with `invalid_arguments` and a help hint in `diagnostics`. For example, `typeast parse --json` lacks a template path. Retry with `typeast parse manuscript/main.md --json`.
+For `init`, `parse`, `render`, `publish` and `inspect`, pass `--json` to read one UTF-8 JSON object from stdout on all three exit codes. A missing argument, invalid choice or option conflict returns `2` with `invalid_arguments` and a help hint in `diagnostics`. For example, `typeast parse --json` lacks a template path. Retry with `typeast parse manuscript/main.md --json`.
 
 ## Common options
 
@@ -80,7 +80,7 @@ For `init`, `parse` and `inspect`, pass `--json` to read one UTF-8 JSON object f
 | `--explain SELECTOR` | `inspect pipeline` | Show matching nodes, candidate rules, specificity and selected rules |
 | `--final` | `inspect pipeline` | Run AST callbacks and inspect final matches. Pair with `--explain` to compare the two trees |
 | `--format {auto,rich,plain}` | `inspect`, `parse`, `init`, `clean` | Choose how to display results and diagnostics |
-| `--json` | `init`, `inspect`, `parse` | Emit a single UTF-8 JSON object (`schema_version: 3`) to stdout |
+| `--json` | `init`, `inspect`, `parse`, `render`, `publish` | Emit a single UTF-8 JSON object (`schema_version: 3`) to stdout |
 | `--progress {auto,rich,plain}` | `publish`, `render` | Choose how to display progress on stderr |
 | `--quiet` | `publish`, `render` | Hide progress even with `--progress rich`. Results and errors remain visible. |
 
@@ -110,7 +110,7 @@ Use `--format` for command results and `--progress` for live builds. For `inspec
 | `rich` | Format tables, Markdown help and error panels even when redirected. Redirected Rich output is static UTF-8 text without terminal styling codes. |
 | `plain` | Keep the original line-oriented output and raw Markdown help. |
 
-Set `NO_COLOR` to keep the layout without colors. Redirected `inspect` output uses UTF-8 in all formats. `--json` takes precedence over `--format` and uses [CLI JSON schema 3](./build-report). `--help` still displays text help.
+Set `NO_COLOR` to keep the layout without colors. Typeast writes UTF-8 to redirected stdout and stderr for every command, including plain text, Rich output and argument errors. Decode each pipe as UTF-8 even on Windows with a different default code page. `--json` takes precedence over `--format` and uses [CLI JSON schema 3](./build-report). `--help` still displays text help.
 
 - `init` lists the files written. Rich adds a directory tree and next steps for the selected starter. `--format` alone keeps interactive prompts.
 - `parse` prints the source path on success and the AST path when exported. Rich and JSON also show the effective profile. Failures include a diagnostic code, source, field and hint when available. Rich displays circular references as a path tree.
@@ -152,9 +152,9 @@ typeast publish manuscript/main.md --quiet
 
 Both `publish` and `render` send progress to **stderr**. The default `auto` mode uses a live Rich display when stderr is an interactive terminal. If **stdout** is also an interactive terminal, the summary shows the DOCX path once and the CLI omits the extra `DOCX:` line.
 
-To capture the path, pipe or redirect stdout. For example, `> result.txt` saves one `DOCX: <path>` line on success while the live summary stays on the terminal. The CLI also prints this line to stdout with `--progress plain`, with `--quiet`, or when stderr is redirected, even with `--progress rich`. Progress never enters the JSON output of `init`, `inspect` or `parse`.
+For text output without `--json`, pipe or redirect stdout. For example, `> result.txt` saves one `DOCX: <path>` line on success while the live summary stays on the terminal. The CLI also prints this line to stdout with `--progress plain`, with `--quiet`, or when stderr is redirected, even with `--progress rich`.
 
-When a build fails, `render` and `publish` print the primary error followed by each related diagnostic once on **stderr** and exit with status `1`. Plain text, Rich and `--quiet` preserve the same order. Commands that support `--json` use that order in `diagnostics`.
+Without `--json`, failed builds print the primary error followed by each related diagnostic once on **stderr**. Plain text, Rich and `--quiet` preserve the same order. With `--json`, read those errors in `diagnostics` on stdout.
 
 - **`plain`** prints timestamped lines and repeats the current operation every five seconds while waiting. This is also the default when stderr is redirected or `TERM` is `dumb` or `unknown`.
 - **`rich`** shows the live view in a terminal. When redirected, it writes a static summary without cursor controls. Set `NO_COLOR` to disable colors.
@@ -164,6 +164,17 @@ During `publish`, the display tracks `INIT`, `LOAD`, `PARSE`, `RENDER` and `PUBL
 Progress tracks Transform calls and distinct local files processed by `svg-rasterize`. For operations without a known total, the display shows the operation and elapsed time. The summary lists outputs and sizes. On failure, check the stage, hints and reference tree for a template cycle.
 
 The `publish` summary uses `elapsed_seconds` from the [build report](./build-report), including post-publication actions. After 15 seconds without an update during a Word operation, plain and live progress suggest checking for a hidden dialog and writable `TEMP` and `TMP` folders. Word continues running. Use `--progress plain` to keep a log of the individual operations.
+
+### Read the result of a build {#build-json}
+
+```sh
+typeast render manuscript/main.md -o preview.docx --json
+typeast publish manuscript/main.md --keep-intermediate --quiet --json
+```
+
+`--json` reserves stdout for one [CLI result](./build-report#build-outputs), including when both streams are interactive. Progress stays on stderr. `--quiet` hides progress and leaves the JSON intact.
+
+Read `ok` and `diagnostics` first. Once the build starts, `stage` gives the last workspace stage reached. Check `warnings` even on success. Each `outputs` entry identifies a file by `name` and `path` in the order the build reported it. A failed build can have outputs. For example, a failing `post-publish` hook leaves the DOCX and its failed report in place. An older report in the same directory says nothing about this invocation.
 
 ## Workspace scaffolding (`init`) {#init}
 
@@ -253,6 +264,8 @@ The selector runs independently on each tree. Read `final_index` in `explain_pos
 
 Run `typeast inspect pipeline manuscript/main.md --json` to check the entry and preview rule matches. To check a warning against the tree the build uses, run `typeast inspect pipeline manuscript/main.md --final --json` with the same input, profile and overrides. You can go straight to `--final` when you need the transformed tree.
 
+Inspection collects warnings only from callbacks it runs. For example, `--final` runs `svg-rasterize` when enabled and can report `ignored_raster_settings`. The quick preview stops before that hook. Neither mode runs DOCX callbacks.
+
 | Finding | Default preview | `--final` |
 | --- | --- | --- |
 | Equal priority for one rule key (`rule_conflict`) | Warning. No winner for that key. Other keys still resolve. | Error when selecting Transform after `pre-render` or Write and Layout after `defer` |
@@ -295,7 +308,7 @@ The `coverage` object below comes from a successful default preview.
 | Field | Meaning |
 | --- | --- |
 | `coverage.executed`, `coverage.planned` | Completed steps and steps that remain in the publication plan |
-| `warnings`, `diagnostics` | Preview conflicts and blocking errors. For selector ties, read `match.key` and, for Transform, `match.when`. |
+| `warnings`, `diagnostics` | Warnings from executed steps, preview conflicts and blocking errors. For selector ties, read `match.key` and, for Transform, `match.when`. |
 | `config`, `source`, `profile`, `plugins`, `pandoc` | Configuration path, entry path, active profile, plugin factories, Pandoc version |
 | `input` | For a provider such as `git`, its `provider` name and resolved `identity`. Omitted for working files. |
 | `style_sets` | Active style set names for this plan |

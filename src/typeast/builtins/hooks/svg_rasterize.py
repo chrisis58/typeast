@@ -112,7 +112,8 @@ def svg_rasterize(ctx):
         warnings = []
         svg, options, dimensions = read_svg(path, warn=warnings.append)
         for warning in warnings:
-            ctx.log.warning('%s: %s', source.as_posix(), warning)
+            ctx.warn('ignored_raster_settings', warning, path=path, field='metadata.raster',
+                     hint='Check <metadata> placement, the urn:typeast:svg namespace and raster attributes.')
         png = rasterize_png(path, svg, options)
         # Read the actual IHDR size, including aspect-ratio rounding by resvg.
         width, height = unpack_from('>II', png, 16)

@@ -89,7 +89,7 @@ In `post-parse`, find chapters with `ctx.view.select("Div.chapter")`. If the pat
 
 The temporary Git checkout closes when the input is released. A `post-parse` hook can check `ctx.resource_base / "figures/plot.png"` in that revision and keep `figures/plot.png` in the AST. Avoid saving the checkout’s absolute path in a snapshot or `parse -o` export. Plugins manage temporary files, recreating them in `pre-render` as needed and cleaning up after the Writer reads them.
 
-Structured baseline warnings appear in the published report's `warnings` and progress events with `input.role` set to `baseline`. Read the warning's own `input.identity` and `path` even when the target is another commit. Writer conversion errors include `pandoc_event` when Pandoc supplied an event. Even with `--quiet`, the CLI prints the primary error and each diagnostic in `error.related`. Each baseline error keeps its own commit and path.
+Structured baseline warnings appear in `publish --json`, the published report's `warnings` and progress events with `input.role` set to `baseline`. Read the warning's own `input.identity` and `path` even when the target is another commit. Writer conversion errors include `pandoc_event` when Pandoc supplied an event. Even with `--quiet`, the CLI prints the primary error and each diagnostic in `error.related`. Each baseline error keeps its own commit and path.
 
 ## Profile selection
 

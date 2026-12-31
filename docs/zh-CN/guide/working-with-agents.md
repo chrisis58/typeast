@@ -77,10 +77,10 @@ uv 项目在命令前加 `uv run`，Poetry 项目加 `poetry run`。已激活 Co
 
 #### 输出流与退出码
 
-- `init`、`inspect`、`parse` 加 `--json` 后，退出码为 `0`、`1` 或 `2` 时都从 stdout 读取单个 UTF-8 JSON 对象。插件的打印内容转到 stderr。即使检查成功，也要查看 `warnings` 中的预览冲突。
+- `init`、`inspect`、`parse`、`render`、`publish` 加 `--json` 后，退出码为 `0`、`1` 或 `2` 时都从 stdout 读取单个 UTF-8 JSON 对象。即使成功也要检查返回的 `warnings`。构建进度和插件打印内容写到 stderr。
 - 退出码 `0` 表示成功。退出码 `1` 时根据 `diagnostics` 排查命令失败或查询未命中的原因。退出码 `2` 时先按 `invalid_arguments` 的 `hint` 核对命令用法，避免误改原稿或配置。
 - 按完整的 `identifier` 匹配渲染规则，如 `write::table-header`。读取 `schema_version` 前先区分 [CLI 输出和构建报告的格式](../reference/build-report)。报告中的 `typeast_version` 是引擎版本。
-- `render` 和 `publish` 将进度和警告写入 stderr。重定向 stdout 或使用 `--progress plain`、`--quiet` 时，成功后从 stdout 读取 `DOCX: <path>`。
+- 执行 `typeast publish manuscript/main.md --quiet --json` 后，先看 [`stage` 和 `outputs`](../reference/build-report#build-outputs)，再打开报告。`post-publish` 失败时可能已有新文件。若更早就失败了，同名文件可能仍来自上次成功的构建。
 
 ### 4. 排查失败和警告，核对构建报告
 
@@ -108,7 +108,7 @@ uv 项目在命令前加 `uv run`，Poetry 项目加 `poetry run`。已激活 Co
 | `.build.json` 字段 | Agent 应核查的内容 |
 | --- | --- |
 | `status` | `running` 表示发布尚未结束，最终应为 `completed`。若为 `failed`，说明成品已写出，但后续动作失败。请查看 `post_publish` 中的 `error` 和 `diagnostic`。 |
-| `warnings` | 遇到 `invalid_image` 时，向作者说明受影响的 DOCX 媒体部件（`field`）和源文件线索（`message`）。保留原图供作者核查。 |
+| `warnings` | 通过 `stage`、`extension` 和 `path` 定位插件警告。遇到 `ignored_raster_settings` 时，核对实际像素尺寸。遇到 `invalid_image` 时，向作者说明受影响的 DOCX 媒体部件（`field`）和源文件线索（`message`）。保留原图供作者核查。 |
 | `word_toc_update` | `pending` 表示目录或图表目录仍需 Word 刷新。`not-applicable` 表示文档没有 `TOC` 域。要确认 Word 是否运行过，请查看 `word_export`。 |
 | `word_navigation` | 若需要验收导航，核对结果是否为 `passed`。`not-run` 表示尚未执行检查，`not-applicable` 表示本次无需检查。 |
 | `hooks` 与 `post_publish` | 确认预期 Hook 已按顺序执行，检查各自 `report` 统计与派生产物 `outputs`。 |

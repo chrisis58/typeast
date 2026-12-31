@@ -79,6 +79,8 @@ class WorkspaceTemplateTests(unittest.TestCase):
                             self.assertIn(command, guide)
                         self.assertNotIn("pipx", guide)
                         self.assertIn("invalid_arguments", guide)
+                        self.assertIn("`outputs`", guide)
+                        self.assertIn("`stage`", guide)
                         self.assertIn("-o output/main.ast.json", guide)
                         self.assertIn("Pandoc JSON", guide)
                         if name != "AGENTS.md":
@@ -114,6 +116,7 @@ class WorkspaceTemplateTests(unittest.TestCase):
                     self.assertEqual((root / "src" / module / "presets/reading.yml").is_file(), coding)
                     if writing:
                         guide = (root / "manuscript/AGENTS.md").read_text("utf-8")
+                        self.assertIn("typeast publish manuscript/main.md --quiet --json", guide)
                         self.assertIn("write::table-header", guide)
                         self.assertIn("inspect pipeline manuscript/main.md --explain Table --json", guide)
                         self.assertIn("--final", guide)
@@ -145,6 +148,7 @@ class WorkspaceTemplateTests(unittest.TestCase):
                             code = (root / "src" / module / file).read_text("utf-8")
                             self.assertIn("from typeast import", code)
                             self.assertNotIn("typeast.engine", code)
+                        self.assertIn("ctx.warn(", (root / "src/AGENTS.md").read_text("utf-8"))
                         for path in (root / "AGENTS.md", root / "src/AGENTS.md"):
                             guide = path.read_text("utf-8")
                             self.assertIn("transform::reading-note", guide)

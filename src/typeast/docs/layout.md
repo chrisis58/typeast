@@ -50,7 +50,7 @@ Use `engine.validate_parameters(source)` with a `LoadedSource` to check page set
 
 To tie a check to a document-wide Layout, register the rule first and call `engine.register_parameter_check(check_options, root_layout=my_layout)`. Only the winning rule at `:root` applies its check. Replacing the built-in `page.defaults` rule also disables its page option checks.
 
-When a Transform, Write or Layout callback fails, Typeast automatically reports the matched rule and node in `origin`. For `defer` this is the match that registered the callback. If a Layout reports a value collected in another chapter, keep `ctx.path` with the value at collection time and use `raise DiagnosticError("invalid_label", "Missing label", path=path, field="label")`. This locates the data while keeping the Layout match.
+When a Transform, Write or Layout callback calls `ctx.warn()` or fails, Typeast automatically reports the matched rule and node in `origin`. For `defer` this is the match that registered the callback. If a Layout reports a value collected in another chapter, keep `ctx.path` with the value at collection time and use `raise DiagnosticError("invalid_label", "Missing label", path=path, field="label")`. This locates the data while keeping the Layout match.
 
 ## Built-in page-layout
 

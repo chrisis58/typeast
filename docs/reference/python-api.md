@@ -77,7 +77,7 @@ With a source path, `input=None` and `input="filesystem"` both use [`filesystem`
 
 A successful `inspect_pipeline()` returns the plan directly. The CLI adds `ok`, `command`, `schema_version` and `diagnostics` when writing JSON. Its `warnings` list contains diagnostic dictionaries for possible conflicts. Use `final=True` to check the actual selections. The [coverage lists](./cli#inspection-diagnostics) separate completed steps from planned ones. A completed queue may have no callbacks.
 
-On failure, catch the first `DiagnosticError`. Its `related` tuple contains additional independent errors and `warnings` holds any preview warnings. Each item is a `DiagnosticError`. Use `as_dict()` on each item separately. During inspection, `error.coverage` describes the steps completed before failure. It can be `None` if setup failed before execution.
+On failure, catch the first `DiagnosticError`. Its `related` tuple contains additional independent errors and `warnings` holds preview conflicts and warnings from executed callbacks. Each item is a `DiagnosticError`. Use `as_dict()` on each item separately. During inspection, `error.coverage` describes the steps completed before failure. It can be `None` if setup failed before execution.
 
 ```python
 from typeast import DiagnosticError
@@ -556,6 +556,10 @@ Use `from typeast import nodes, select` to query an AST and `from typeast import
 
 `parse`, `render`, `publish`, `render_bytes` and `RenderEngine` accept a synchronous `progress` callback. A function such as `messages.append` receives only strings. Each extension can use `ctx.log`, a standard `logging.Logger` that forwards formatted messages without changing the root logger.
 
+`ctx.warn(code, message, *, path=None, field=None, hint=None, line=None, column=None) -> None` reports a [recoverable issue](../extending/lifecycle-and-hooks#callback-warnings). Use nonempty strings for `code` and `message`. Optional `field` and `hint` are strings. `line` and `column` are positive integers starting at 1. Supply a `str` or `Path` to identify a particular file.
+
+Contexts default to the source template for a Parser or `pre-parse`, the matched source for Renderer rules, the published DOCX for `post-publish` and the entry for other hooks. The workspace maps temporary paths to the selected input. A deferred warning has `stage="defer"` and keeps the registering Transform’s `origin`.
+
 To collect structured events as well, implement `on_progress_event` on the callable. This works independently of the CLI display.
 
 ```python
@@ -581,7 +585,7 @@ publish("manuscript/main.md", progress=BuildLog())
 
 Each `ProgressEvent` has a `kind` and `name`. A workspace build emits `stage` transitions, a `profile` event for a named selection, `template` loads, `hook` calls, `work` counts, `warning` messages and `output` paths as applicable. Hook events include `queue` and `status` (`running`, `completed` or `failed`). The final event for each hook includes `elapsed` in seconds.
 
-For a [picture display warning](./docx-options#picture-warnings), `event.kind` is `warning` and `event.diagnostic` contains the same fields as a [build report](./build-report) warning. Other events can have `diagnostic=None`. Without a progress callback, Python emits a `UserWarning`. Each new build resets `engine.trace.warnings`.
+When `event.kind == "warning"`, check `event.diagnostic`. Structured warnings from `ctx.warn()` or the [Writer](./docx-options#picture-warnings) carry the same fields as the [build report](./build-report). Ordinary `ctx.log.warning()` events have `diagnostic=None`. Without a progress callback a structured warning emits a Python `UserWarning`. Each build starts with a fresh `engine.trace.warnings` list.
 
 The workspace emits `stage` when each stage starts and `stage-end` when it completes or fails. Each pair shares a `name`, such as `RENDER`. The end event carries `status` and `elapsed` in seconds, matching `stage_timings_seconds` when a report is written. Nested renders keep their stage events local. Standalone engine calls emit extension progress without workspace stages.
 

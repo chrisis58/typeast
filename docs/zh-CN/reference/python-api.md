@@ -77,7 +77,7 @@ output_path = publish(
 
 `inspect_pipeline()` 成功时直接返回计划。`ok`、`command`、`schema_version` 和 `diagnostics` 由 CLI 输出 JSON 时添加。`warnings` 列表以字典形式给出可能的冲突。要核实实际匹配，传入 `final=True`。[阶段记录](./cli#inspection-diagnostics)区分已完成与仅规划的步骤，已完成的队列可以为空。
 
-失败时捕获第一个 `DiagnosticError`。它的 `related` 元组保存其他相互独立的错误，`warnings` 保存已有的预览警告。每一项都是 `DiagnosticError`，可分别调用 `as_dict()`。`error.coverage` 记录检查失败前已完成的步骤。如果在执行前的准备工作中失败，它可能为 `None`。
+失败时捕获第一个 `DiagnosticError`。它的 `related` 元组保存其他相互独立的错误，`warnings` 保存预览冲突和实际执行的回调发出的警告。每一项都是 `DiagnosticError`，可分别调用 `as_dict()`。`error.coverage` 记录检查失败前已完成的步骤。如果在执行前的准备工作中失败，它可能为 `None`。
 
 ```python
 from typeast import DiagnosticError
@@ -556,6 +556,10 @@ def note(ctx: TransformContext) -> None:
 
 `parse`、`render`、`publish`、`render_bytes` 和 `RenderEngine` 均接受同步的 `progress` 回调。传入 `messages.append` 这样的函数时，只会收到字符串。扩展可通过标准库的 `ctx.log` 记录日志，格式化后的消息会转发给回调，不会修改 Python 的根日志器。
 
+使用 `ctx.warn(code, message, *, path=None, field=None, hint=None, line=None, column=None) -> None` 报告[可继续处理的问题](../extending/lifecycle-and-hooks#callback-warnings)。`code` 和 `message` 是非空字符串。可选的 `field` 和 `hint` 是字符串，`line` 和 `column` 是从 1 开始的正整数。要指明具体文件，可传入字符串或 `Path`。
+
+默认路径由上下文决定。Parser 和 `pre-parse` 使用正在处理的模板，Renderer 规则使用命中节点的来源文件，`post-publish` 使用实际发布的 DOCX，其他 Hook 使用入口文件。工作区会按所选输入映射临时路径。延迟回调的警告标为 `stage="defer"`，`origin` 仍指向登记它的 Transform。
+
 如果还需要结构化事件，可在可调用对象上实现 `on_progress_event`。此接口独立于命令行的展示方式。
 
 ```python
@@ -581,7 +585,7 @@ publish("manuscript/main.md", progress=BuildLog())
 
 每个 `ProgressEvent` 都有 `kind` 和 `name`。工作区构建按实际情况发出阶段切换 `stage`、具名配置选择 `profile`、模板加载 `template`、Hook 调用 `hook`、工作计数 `work`、警告 `warning` 和产物路径 `output` 事件。Hook 事件带有队列名 `queue` 和状态 `status`，状态可为 `running`、`completed` 或 `failed`。每次 Hook 调用结束时，`elapsed` 记录本次耗时，单位为秒。
 
-出现[图片显示警告](./docx-options#picture-warnings)时，`event.kind` 为 `warning`，`event.diagnostic` 与[构建报告](./build-report)中的警告字段一致。其他事件的 `diagnostic` 可以为 `None`。未传入进度回调时，Python 发出 `UserWarning`。每次构建都会重置 `engine.trace.warnings`。
+当 `event.kind == "warning"` 时，请检查 `event.diagnostic`。`ctx.warn()` 或 [Writer](./docx-options#picture-warnings) 的结构化警告与[构建报告](./build-report)中的字段一致，普通 `ctx.log.warning()` 日志事件的 `diagnostic` 为 `None`。未传入进度回调时，结构化警告会触发 Python 的 `UserWarning`。每次构建都会重置 `engine.trace.warnings`。
 
 工作区在阶段开始时发送 `stage`，在阶段完成或失败时发送 `stage-end`。这对事件的 `name` 相同，例如 `RENDER`。结束事件携带 `status` 和以秒为单位的 `elapsed`，发布时与报告中的 `stage_timings_seconds` 一致。嵌套渲染的阶段事件只在内层生效。单独调用核心引擎时仍有扩展进度事件，工作区阶段事件仅由工作区发送。
 

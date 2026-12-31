@@ -18,12 +18,17 @@ def waiting_hint(message, elapsed):
     return ''
 
 
-def output_stream(stream):
-    """Keep redirected documentation and diagnostics readable on legacy Windows code pages."""
-    if interactive(stream) or getattr(stream, 'buffer', None) is None:
+def output_stream(stream, *, force_utf8=False):
+    """Use UTF-8 for pipes, redirected files and JSON, preserving native terminal text."""
+    if not force_utf8 and interactive(stream):
         return stream
+    if isinstance(stream, codecs.StreamWriter) or getattr(stream, 'buffer', None) is None:
+        return stream
+    # Borrow the binary stream. Do not reconfigure or close a caller's TextIOWrapper.
     stream.flush()
-    return codecs.getwriter('utf-8')(stream.buffer, errors='backslashreplace')
+    writer = codecs.getwriter('utf-8')(stream.buffer, errors='backslashreplace')
+    writer.buffer, writer.encoding = stream.buffer, 'utf-8'
+    return writer
 
 
 def console_for(stream):

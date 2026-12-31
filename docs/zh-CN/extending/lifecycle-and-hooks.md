@@ -149,6 +149,27 @@ Typeast 校验解析结果、每次 AST Hook 执行后的文档、Transform 返�
 - 保持 Pandoc API 版本数组、元数据映射、带类型标记的块列表、属性三元组和链接目标结构完整。
 - [结构化诊断](../reference/cli#extension-diagnostics)标明失败的阶段和扩展，并在可用时给出来源路径及字段。
 
+### 发出警告后继续执行 {#callback-warnings}
+
+Parser、Renderer 规则和生命周期 Hook 在仍能生成可用结果时，可以调用 `ctx.warn()`。下面的 Transform 无法应用指定的提示样式时，会保留原有类名。
+
+```python
+from typeast import renderer
+
+@renderer.transform("Div.note", name="note-tone")
+def note_tone(ctx):
+    tone = ctx.meta.param("tone", "info")
+    if tone not in ("info", "caution"):
+        ctx.warn("unknown_tone", "已采用文档默认样式", field="tone",
+                 hint="请选择 info 或 caution。")
+        return
+    ctx.node["c"][0][1].append(tone)
+```
+
+请使用稳定的警告码，让脚本能识别不同语言下的同一问题。Typeast 提供 `stage`、`extension` 和默认路径。问题涉及其他文件时，可以指定 `path`，已知行列时还可以传入 `line` 和 `column`。即使另行指定路径，规则仍然保留[匹配位置](../reference/build-report#rule-origin)。
+
+普通日志使用 `ctx.log.warning(...)`，特定调用的细节写入 `ctx.report`，两者都不会自动生成结构化警告。扩展无法继续时抛出 `DiagnosticError`。即使后续报错，先前的警告仍保留在 [CLI 结果](../reference/build-report#build-outputs)中。
+
 ### 延迟回填与校验 {#deferred-rendering}
 
 跨章引用可以在 Transform 规则中通过 `ctx.defer(callback)` 登记无参回调。遍历结束后，引擎按登记顺序执行，再校验最终 AST 并匹配 Write 规则。
@@ -159,7 +180,7 @@ Typeast 校验解析结果、每次 AST Hook 执行后的文档、Transform 返�
 
 #### 定位延迟回调的错误 {#rule-origin}
 
-Transform、Write 或 Layout 报错时，Typeast 自动补充规则、选择器、节点和来源路径。延迟回调沿用登记它的那次 Transform 匹配。即使节点后来被删除，引擎仍保留[执行位置](../reference/build-report#rule-origin)。
+Transform、Write 或 Layout 发出警告或报错时，Typeast 自动补充规则、选择器、节点和来源路径。延迟回调沿用登记它的那次 Transform 匹配。即使节点后来被删除，引擎仍保留[执行位置](../reference/build-report#rule-origin)。
 
 **每次匹配分别登记回调。** 假设 `book.md` 声明了 `known: [alpha]`，组合进来的章节写了 `[@missing]`。执行下面的示例后，调用 `engine.render("book.md")` 会定位到该章节和登记检查的 `Cite` 节点。回调可以抛出普通异常，也可以用 `DiagnosticError` 指定错误码和字段。
 

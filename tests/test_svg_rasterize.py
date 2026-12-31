@@ -103,13 +103,18 @@ class SvgRasterizeTests(unittest.TestCase):
                            '![Plain](ordinary.svg)\n\n![Print](print.svg)\n')
         log = []
         output = publish(entry, progress=log.append)
-        warnings = [line for line in log if 'WARNING' in line]
+        warnings = [line for line in log if 'Warning [ignored_raster_settings]' in line]
         self.assertEqual(len(warnings), 2)
         self.assertIn('old.svg', warnings[0])
         self.assertIn('mixed.svg', warnings[1])
         report = json.loads(output.with_suffix('.build.json').read_text(encoding='utf-8'))
         stats = report['hooks']['pre-render'][0]['svg-rasterize']['report']
         self.assertEqual((stats['references'], stats['converted'], stats['cache_hits']), (5, 4, 1))
+        self.assertEqual([Path(w['path']).name for w in report['warnings']], ['old.svg', 'mixed.svg'])
+        for warning in report['warnings']:
+            self.assertEqual(warning['code'], 'ignored_raster_settings')
+            self.assertEqual(warning['field'], 'metadata.raster')
+            self.assertEqual((warning['stage'], warning['extension']), ('pre-render', 'svg-rasterize'))
         old, mixed, ordinary, printed = stats['images']
         for image in (old, mixed):
             warning, = image['warnings']

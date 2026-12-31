@@ -220,6 +220,10 @@ class _PlanEngine(WorkspaceEngine):
         super().__init__(*args, **kwargs)
         self._workspace_steps = ['init']
 
+    def _reset_execution(self):
+        super()._reset_execution()
+        self.trace.on_warning = self._warnings.append
+
     def coverage(self, *, failed=False):
         executed = self._workspace_steps + self.trace.ast_steps
         planned = [] if failed else [step for step in _AFTER_PARSE if step not in executed]
@@ -252,8 +256,8 @@ class _PlanEngine(WorkspaceEngine):
         if error not in self._errors:
             self._errors.append(error)
         first, *more = self._errors
-        first.related = tuple(more)
-        first.warnings = tuple(self._warnings)
+        first.related = (*first.related, *more)
+        first.warnings = (*first.warnings, *self._warnings)
         first.coverage = self.coverage(failed=True)
         for item in (*more, *self._warnings):
             describe_input_error(item, self.input)
@@ -374,7 +378,7 @@ def inspect_pipeline(source, *, explain=None, final=False, config=None, profile=
     Final inspection executes pre-render, Transform and deferred callbacks once.
     Write and Layout are planned only. No DOCX is produced. See coverage
     and warnings on the plan. On failure, DiagnosticError.related holds
-    further independent errors and DiagnosticError.warnings holds previews.
+    further errors. DiagnosticError.warnings holds callback warnings and preview conflicts.
     """
     plan, _, _ = _pipeline_plan(source, explain=explain, final=final, config=config, profile=profile,
                                 overrides=overrides, output=output, input=input, skip_hooks=skip_hooks)

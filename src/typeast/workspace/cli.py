@@ -1,5 +1,5 @@
 import argparse
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 import json
 from pathlib import Path
 import sys
@@ -12,6 +12,7 @@ from .scaffold import STARTERS, _create_workspace
 
 
 _QUERY_COMMANDS = ('init', 'parse', 'inspect')
+_BUILD_COMMANDS = ('render', 'publish')
 CONFIG_HELP = 'TOML file with [tool.typeast] (default: search upward for pyproject.toml)'
 
 
@@ -58,6 +59,8 @@ def _document_arguments(command, *, output=True, config_default=None):
 
 
 def _progress_arguments(command):
+    command.add_argument('--json', action='store_true',
+                         help='Print one JSON result with the last stage, written paths, warnings and diagnostics')
     command.add_argument('--progress', choices=('auto', 'rich', 'plain'), default='auto',
                          help='Progress on stderr (auto uses Rich in interactive terminals)')
     command.add_argument('--quiet', action='store_true', help='Hide progress, including --progress rich')
@@ -75,14 +78,15 @@ def _diagnostics(error):
 
 
 def _error(args, error, *, warning=False):
+    warning_title = 'Preview warning' if warning and error.match else 'Warning'
     if use_rich(args.format, sys.stderr):
         from ._rich_output import print_error
-        title = 'Preview warning' if warning else args.command.capitalize() + ' failed'
+        title = warning_title if warning else args.command.capitalize() + ' failed'
         print_error(console_for(sys.stderr), error, title=title, warning=warning)
     else:
-        label = f'Preview warning [{error.code}]' if warning else 'Error'
+        label = f'{warning_title} [{error.code}]' if warning else 'Error'
         print(f'{label}: {error}', file=sys.stderr)
-        if isinstance(error, DiagnosticError) and (error.match or error.origin) and error.hint:
+        if isinstance(error, DiagnosticError) and (warning or error.match or error.origin) and error.hint:
             print(f'Hint: {error.hint}', file=sys.stderr)
 
 
@@ -115,7 +119,37 @@ def _run_clean(args):
         print(f"{action} {count} item{'s' if count != 1 else ''} from {output}")
 
 
-def _query(args):
+class _BuildEvents:
+    """Observe this invocation only, including outputs committed before a later failure."""
+
+    def __init__(self, display=None, *, show_warnings=False):
+        self.display = display
+        self.show_warnings = show_warnings
+        self.stage = None
+        self.outputs = []
+        self.warnings = []
+
+    def __call__(self, message):
+        if self.display is not None:
+            self.display(message)
+
+    def on_progress_event(self, event):
+        if event.kind == 'stage':
+            self.stage = event.name
+        elif event.kind == 'output':
+            self.outputs.append(dict(name=event.name, path=str(event.path)))
+        elif event.kind == 'warning' and event.diagnostic is not None:
+            self.warnings.append(event.diagnostic)
+            if self.show_warnings:
+                print(event.name, file=sys.stderr)
+        if self.display is not None:
+            self.display.on_progress_event(event)
+
+    def result(self):
+        return dict(stage=self.stage, outputs=self.outputs, warnings=self.warnings)
+
+
+def _query(args, events):
     if args.command == 'init':
         no_input = True if (args.json or args.no_input) else None
         return _create_workspace(
@@ -131,7 +165,7 @@ def _query(args):
         from .inputs import input_origin
         from .pipeline import _parse_entry
         tree = _parse_entry(args.source, config=args.config, profile=args.profile,
-                            output=args.output, **_runtime_options(args))
+                            output=args.output, progress=events, **_runtime_options(args))
         result = dict(source=str(tree.entry), profile=tree.profile, input=input_origin(tree),
                       resource_base=source_name(tree.entry.parent, tree.config.parent))
         if args.output is not None:
@@ -161,41 +195,38 @@ def _write_json(command, *, result=None, error=None):
         payload['diagnostics'] = [item.as_dict() for item in _diagnostics(error)]
         if error.coverage is not None:
             payload['coverage'] = error.coverage
-            payload['warnings'] = [item.as_dict() for item in error.warnings]
     if result is not None:
         payload.update(result)
-    text = json.dumps(payload, ensure_ascii=False) + '\n'
-    # Windows pipes may default to a legacy code page. Keep the CLI wire format
-    # UTF-8 without changing the encoding of a caller's redirected text stream.
-    buffer = getattr(sys.stdout, 'buffer', None)
-    if buffer is None:
-        sys.stdout.write(text)
-    else:
-        buffer.write(text.encode('utf-8', errors='backslashreplace'))
-        buffer.flush()
+    if error is not None and (error.coverage is not None or error.warnings):
+        payload['warnings'] = [*payload.get('warnings', ()), *(item.as_dict() for item in error.warnings)]
+    # A terminal may also use a legacy code page. JSON has one wire encoding.
+    print(json.dumps(payload, ensure_ascii=False), file=output_stream(sys.stdout, force_utf8=True), flush=True)
+
+
+def _diagnostic(args, error):
+    if isinstance(error, DiagnosticError):
+        return error
+    path = (getattr(error, 'filename', None) or getattr(args, 'source', None)
+            or getattr(args, 'output_dir', None) or getattr(args, 'config', None))
+    code = 'io_error' if isinstance(error, OSError) else 'validation_error'
+    return DiagnosticError(code, str(error) or type(error).__name__, path=path,
+                           hint='Check workspace settings, template metadata and plugin declarations.')
 
 
 def _run_query(args):
     command = _query_name(args.command, getattr(args, 'kind', None))
+    events = _BuildEvents(show_warnings=not args.json) if args.command == 'parse' else None
     try:
         # Keep ordinary plugin print() output away from the machine-readable stream.
         with redirect_stdout(sys.stderr if args.json else sys.stdout):
-            result = _query(args)
+            result = _query(args, events)
     except Exception as error:
-        if not isinstance(error, DiagnosticError):
-            path = (
-                getattr(error, 'filename', None)
-                or getattr(args, 'source', None)
-                or getattr(args, 'output_dir', None)
-                or getattr(args, 'config', None)
-            )
-            code = 'io_error' if isinstance(error, OSError) else 'validation_error'
-            error = DiagnosticError(code, str(error) or type(error).__name__, path=path,
-                                    hint='Check workspace settings, template metadata and plugin declarations.')
+        error = _diagnostic(args, error)
         if command == 'inspect pipeline' and error.coverage is None:
             error.coverage = dict(executed=[], planned=[])
         if args.json:
-            _write_json(command, error=error)
+            partial = dict(warnings=events.warnings) if events and events.warnings else None
+            _write_json(command, result=partial, error=error)
         else:
             for item in _diagnostics(error):
                 _error(args, item)
@@ -203,6 +234,8 @@ def _run_query(args):
                 _error(args, warning, warning=True)
         raise SystemExit(1) from None
     if args.json:
+        if events and events.warnings:
+            result['warnings'] = events.warnings
         _write_json(command, result=result)
     elif use_rich(args.format, sys.stdout):
         console = console_for(sys.stdout)
@@ -225,14 +258,13 @@ def _run_query(args):
             print('AST: ' + result['output'])
     else:
         from .inspection import format_inspection
-        with redirect_stdout(output_stream(sys.stdout)):
-            format_inspection(args.kind, result)
+        format_inspection(args.kind, result)
 
 
 def _parse_args(argv: list[str]) -> argparse.Namespace:
     # argparse can fail before it reaches --json. A token after -- is positional.
     options = argv[:argv.index('--')] if '--' in argv else argv
-    json_query = '--json' in options and options[0] in _QUERY_COMMANDS
+    json_query = '--json' in options and options[0] in (*_QUERY_COMMANDS, *_BUILD_COMMANDS)
     args = argparse.Namespace()
 
     class Parser(argparse.ArgumentParser):
@@ -332,37 +364,47 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     return args
 
 
-def main(argv=None):
-    args = _parse_args(list(sys.argv[1:] if argv is None else argv))
-    if args.command in _QUERY_COMMANDS:
-        return _run_query(args)
-    if args.command == 'clean':
-        return _run_clean(args)
-    progress = None
+def _run_build(args):
+    progress = events = None
     try:
         from .progress import ConsoleProgress
-        progress = ConsoleProgress(quiet=args.quiet, mode=args.progress, command=args.command,
-                                   source=args.source)
-        if args.command == 'publish':
-            from .api import publish
-            with progress:
-                result = publish(args.source, output=args.output, config=args.config,
-                                 progress=progress, profile=args.profile, keep_intermediate=args.keep_intermediate,
-                                 **_runtime_options(args))
-        else:
-            from .pipeline import render
-            with progress:
-                result = render(args.source, output=args.output, config=args.config, profile=args.profile,
-                                progress=progress, **_runtime_options(args))
-        if not progress.uses_live_display or not interactive(sys.stdout):
-            print('DOCX: ' + str(result))
-    except (ValueError, OSError, RuntimeError, ImportError) as error:
-        for item in _diagnostics(error):
-            if progress is None:
-                print('Error: ' + str(item), file=sys.stderr)
+        progress = ConsoleProgress(quiet=args.quiet, mode=args.progress, command=args.command, source=args.source)
+        events = _BuildEvents(progress) if args.json else None
+        with redirect_stdout(sys.stderr if args.json else sys.stdout), progress:
+            options = dict(output=args.output, config=args.config, profile=args.profile,
+                           progress=events or progress, **_runtime_options(args))
+            if args.command == 'publish':
+                from .api import publish
+                result = publish(args.source, keep_intermediate=args.keep_intermediate, **options)
             else:
-                progress.error(item)
+                from .pipeline import render
+                result = render(args.source, **options)
+    except Exception as error:
+        if args.json:
+            partial = events.result() if events is not None else None
+            _write_json(args.command, result=partial, error=_diagnostic(args, error))
+        else:
+            for item in _diagnostics(error):
+                if progress is None:
+                    print('Error: ' + str(item), file=sys.stderr)
+                else:
+                    progress.error(item)
         raise SystemExit(1) from None
+    if events:
+        _write_json(args.command, result=events.result())
+    elif not progress.uses_live_display or not interactive(sys.stdout):
+        print('DOCX: ' + str(result))
+
+
+def main(argv=None):
+    # Apply the same UTF-8 policy to argparse, plain text, Rich, JSON and plugin messages.
+    with redirect_stdout(output_stream(sys.stdout)), redirect_stderr(output_stream(sys.stderr)):
+        args = _parse_args(list(sys.argv[1:] if argv is None else argv))
+        if args.command in _QUERY_COMMANDS:
+            return _run_query(args)
+        if args.command == 'clean':
+            return _run_clean(args)
+        return _run_build(args)
 
 
 if __name__ == '__main__':

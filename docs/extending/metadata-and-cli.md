@@ -90,7 +90,7 @@ publish(
 
 ### Validation & hook scheduling
 
-- Explicit `--set` or Python `overrides` must target registered names. For example, `params.transform.missing.label` fails with `unknown_transform` if no such rule exists. RENDER logs an unused override if the registered Renderer is never selected. A plain `parse` stops before this check. Shared YAML presets may include defaults for other workspaces.
+- Explicit `--set` or Python `overrides` must target registered names. For example, `params.transform.missing.label` fails with `unknown_transform` if no such rule exists. If the registered Renderer is never selected, RENDER and `inspect pipeline --final` report `unused_override` with the parameter path in `field`. A plain `parse` stops before this check. Shared YAML presets may include defaults for other workspaces.
 - A hook parameter does not schedule the hook. Use the entry queue or override it with `--set`. An explicit parameter for an unscheduled hook raises `inactive_hook` before parsing, including when `--skip-hook NAME` removes its owner.
 
 ### Types & flag conflicts

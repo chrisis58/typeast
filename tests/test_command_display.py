@@ -1,6 +1,6 @@
 """Terminal, pipe and JSON contracts for workspace result commands."""
 from contextlib import redirect_stderr, redirect_stdout
-from io import StringIO
+from io import BytesIO, StringIO, TextIOWrapper
 import json
 import os
 from pathlib import Path
@@ -271,6 +271,10 @@ class CommandDisplayTests(unittest.TestCase):
         cases = [
             (['init', '.', '--starter', 'unknown', '--json'], 'init', '--starter'),
             (['parse', '--json'], 'parse', 'source'),
+            (['render', '--json'], 'render', 'source'),
+            (['publish', '--json'], 'publish', 'source'),
+            (['render', self.source, '--keep-intermediate', '--json'], 'render', '--keep-intermediate'),
+            (['publish', '--progress', 'bad', '--json'], 'publish', '--progress'),
             (['parse', self.source, '-o', 'out.docx', '--json'], 'parse', '-o'),
             (['parse', self.source, '-o', '-', '--json'], 'parse', '-o'),
             (['parse', self.source, '--keep-intermediate', '--json'], 'parse', '--keep-intermediate'),
@@ -316,7 +320,8 @@ class CommandDisplayTests(unittest.TestCase):
             load.assert_called_once()
 
     def test_json_does_not_replace_help_or_change_unrelated_usage_errors(self):
-        for args in (['parse', '--json', '--help'], ['inspect', 'renderer', '--help', '--json']):
+        for args in (['parse', '--json', '--help'], ['inspect', 'renderer', '--help', '--json'],
+                     ['render', '--help', '--json'], ['publish', '--json', '--help']):
             with self.subTest(args=args):
                 with redirect_stdout(StringIO()) as out, redirect_stderr(StringIO()) as err:
                     with self.assertRaises(SystemExit) as shown:
@@ -326,7 +331,7 @@ class CommandDisplayTests(unittest.TestCase):
                 self.assertEqual(err.getvalue(), '')
         for args in (['init', '--starter', 'invalid'], ['inspect', 'pipeline'],
                      ['parse', '--format', 'bad', '--', '--json'],
-                     ['clean', '--json'], ['publish', '--json'], ['render', '--json']):
+                     ['clean', '--json'], ['publish'], ['render', '--progress', 'bad', '--', '--json']):
             with self.subTest(args=args):
                 out, err = self.run_cli(*args, status=2)
                 self.assertEqual(out, '')
@@ -461,6 +466,94 @@ class CommandDisplayTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn('页眉标题', result.stdout.decode('utf-8'))
                 self.assertNotIn(b'\x1b', result.stdout)
+
+    def test_legacy_pipes_use_utf8_for_plain_text_progress_and_json(self):
+        entry = self.source.rename(self.root / '原稿.md')
+
+        def invoke(*args, encoding='cp1252', status=0, cwd=self.root):
+            result = subprocess.run([sys.executable, '-m', 'typeast', *map(str, args)], cwd=cwd,
+                                    env=dict(os.environ, PYTHONIOENCODING=encoding), timeout=45, capture_output=True)
+            out, err = result.stdout.decode('utf-8'), result.stderr.decode('utf-8')
+            self.assertEqual(result.returncode, status, (out, err))
+            self.assertNotIn('Traceback', err)
+            self.assertNotIn('\ufffd', out + err)
+            return out, err
+
+        sample = self.root / '项目' / 'sample'
+        sample.mkdir(parents=True)
+        out, _ = invoke('init', '.', '--no-input', '--format', 'plain', cwd=sample)
+        self.assertIn(str(sample), out)
+        self.assertTrue((sample / 'pyproject.toml').is_file())
+        out, _ = invoke('parse', entry, '--format', 'plain')
+        self.assertIn(str(entry), out)
+        out, err = invoke('parse', '缺少.md', '--format', 'plain', status=1)
+        self.assertEqual(out, '')
+        self.assertIn('缺少.md', err)
+        out, err = invoke('render', entry, '--progress', '未知', status=2)
+        self.assertEqual(out, '')
+        self.assertIn('未知', err)
+        for command, encoding in [('render', 'cp1252'), ('publish', 'cp936')]:
+            target = self.root / 'output' / f'手册-📋-{command}.docx'
+            out, err = invoke(command, entry, '-o', target, '--quiet', encoding=encoding)
+            self.assertEqual((out.strip(), err), ('DOCX: ' + str(target), ''))
+            self.assertTrue(target.is_file())
+            if command == 'publish':
+                self.assertEqual(json.loads(target.with_suffix('.build.json').read_bytes())['status'], 'completed')
+            extra = target.with_stem(target.stem + '-json')
+            out, err = invoke(command, entry, '-o', extra, '--json', '--progress', 'plain', encoding=encoding)
+            data = json.loads(out)
+            self.assertTrue(data['ok'])
+            self.assertIn('手册-📋', out)
+            self.assertIn('原稿.md', err)
+            self.assertEqual(data['outputs'][0], dict(name='DOCX', path=str(extra)))
+        out, _ = invoke('clean', '--dry-run', '--format', 'plain')
+        self.assertIn('手册-📋-render.docx', out)
+        self.assertTrue(target.exists())
+
+    def test_numbered_fallback_and_progress_redirected_to_files_use_utf8(self):
+        entry = self.source.rename(self.root / '原稿.md')
+        target = self.root / '手册-📋.docx'
+        target.write_bytes(b'previous')
+        stdout, stderr = self.root / 'stdout.txt', self.root / 'stderr.txt'
+        with publish_lock(target, workspace=self.root) as acquired, stdout.open('wb') as out, stderr.open('wb') as err:
+            self.assertTrue(acquired)
+            result = subprocess.run([sys.executable, '-m', 'typeast', 'publish', str(entry), '-o', str(target),
+                                     '--progress', 'plain'], stdout=out, stderr=err, cwd=self.root,
+                                    env=dict(os.environ, PYTHONIOENCODING='cp1252'), timeout=45)
+        log = stderr.read_text(encoding='utf-8')
+        self.assertEqual(result.returncode, 0, log)
+        chosen = target.with_stem(target.stem + '-1')
+        self.assertEqual(stdout.read_text(encoding='utf-8').strip(), 'DOCX: ' + str(chosen))
+        self.assertIn(chosen.name, log)
+        self.assertIn(entry.name, log)
+        self.assertTrue(chosen.with_suffix('.build.json').is_file())
+        self.assertEqual(target.read_bytes(), b'previous')
+
+    def test_json_stays_utf8_on_a_legacy_interactive_stream(self):
+        class LegacyTerminal(TextIOWrapper):
+            def isatty(self):
+                return True
+
+        entry = self.source.rename(self.root / '手册-📋.md')
+        for codec in ('cp1252', 'gbk'):
+            with self.subTest(codec=codec), LegacyTerminal(BytesIO(), encoding=codec) as out:
+                with redirect_stdout(out), redirect_stderr(Terminal()):
+                    main(['parse', str(entry), '--json'])
+                self.assertEqual(json.loads(out.buffer.getvalue().decode('utf-8'))['source'], str(entry))
+                self.assertEqual(out.encoding, codec)
+
+    def test_main_borrows_binary_streams_without_reconfiguring_or_closing_them(self):
+        entry = self.source.rename(self.root / '原稿.md')
+        with TextIOWrapper(BytesIO(), encoding='ascii') as out, TextIOWrapper(BytesIO(), encoding='gbk') as err:
+            with redirect_stdout(out), redirect_stderr(err):
+                main(['parse', str(entry)])
+                self.assertIs(sys.stdout, out)
+                self.assertIs(sys.stderr, err)
+                with self.assertRaises(SystemExit):
+                    main(['parse', str(self.root / '缺少-📋.md')])
+            self.assertEqual((out.encoding, err.encoding), ('ascii', 'gbk'))
+            self.assertIn(entry.name, out.buffer.getvalue().decode('utf-8'))
+            self.assertIn('缺少-📋.md', err.buffer.getvalue().decode('utf-8'))
 
     def test_redirected_rich_help_is_utf8_under_legacy_stdio(self):
         env = dict(os.environ, PYTHONIOENCODING='ascii')

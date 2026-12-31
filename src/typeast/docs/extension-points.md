@@ -69,6 +69,14 @@ These interfaces attach to plugin registration or an existing stage. They requir
 | Pass chapter data to Layout | In Transform use `ctx.section.mark()` to mark a section and `ctx.section.export(...)` to pass a title. Layout reads `ctx.exports`. Use `validate=`, `writes=`, `style_keys=` and `docx_keys=` to declare checks, write targets, styles and options. |
 | Choose how to prepare a publication | Byte checks can declare `read_only=True`. Use `requires_word=True` for desktop Word and add `layout=True` for a pagination callback. In `pre-publish`, `ctx.render_bytes(...)` can render a separate input through `post-render`. |
 
+### Report a recoverable issue {#callback-warnings}
+
+In a Parser, Renderer or lifecycle Hook, call `ctx.warn(code, message, *, path=None, field=None, hint=None, line=None, column=None)` when the callback can continue. For example, a Transform that falls back to the document style can call `ctx.warn("unknown_tone", "Using the document style", field="tone", hint="Choose info or caution.")`. Supply a stable code and a readable message. Use positive, one-based positions when known.
+
+Typeast adds the stage, extension and source path. For a rule it captures the matched node in `origin`. In `ctx.defer(...)` the stage becomes `defer` and the registration still identifies the Transform. Pass `path=` to point at a specific asset. In `post-publish` the default is the published DOCX.
+
+Use `ctx.log.warning(...)` for a log line, `ctx.report` for per-call measurements and `raise DiagnosticError(...)` to stop. Only executed callbacks can contribute warnings. Compare `typeast inspect pipeline manuscript/main.md --final --json` with `typeast publish manuscript/main.md --quiet --json`. The latter also runs the DOCX and publication steps. Look for `warnings` even on success. Progress events carry the same structured warning in `event.diagnostic`.
+
 ### Create a document from existing nodes
 
 Use `ctx.document()` for an empty document or `ctx.document(blocks=[table], meta=metadata)` for native Pandoc blocks and tagged metadata. Each entry parse reuses the first available Pandoc API version. A joint read or a validated `ctx.parse(child)` result supplies it to the parent and later children. The pipeline probes once on demand if the version is still unknown.

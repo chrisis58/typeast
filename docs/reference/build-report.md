@@ -3,7 +3,7 @@
 Identify the format before checking `schema_version`. Each format follows the [versioning and compatibility policy](../contributing/design-principles#schema-versioning) independently. Where present, `typeast_version` identifies the Typeast release that wrote the data.
 
 1. **Build reports (schema 2)** are written beside the DOCX as `.build.json` by `typeast publish`.
-2. **CLI queries (schema 3)** write one object to stdout on success or failure. This applies to `init --json`, `parse --json` and all `inspect --json` queries.
+2. **CLI JSON (schema 3)** gives the result of one invocation. Add `--json` to `init`, `parse`, `render`, `publish` or `inspect`.
 3. **[Parsed documents](./python-api#restore-parse) (schema 5)** store their version in `typeast.schema_version`. Keep `pandoc` and `typeast` together to resume rendering.
 
 The file from [`parse -o`](./cli#parse-output) is standard Pandoc JSON. Its `pandoc-api-version` describes the Pandoc AST. It carries no Typeast schema version.
@@ -36,7 +36,7 @@ Each snapshot starts with the build summary, followed by output information, pub
 - `intermediate_output` gives the path to the retained draft when you use `--keep-intermediate`.
 - `output_sha256` is the SHA-256 digest of the published DOCX. `pandoc` identifies the Pandoc version used for the build.
 - `post_publish` appears in the final snapshot if the post-publication queue ran. Each attempted action records `name` and `status`. An action returning `PostPublishResult` adds `message` and `outputs`. A failed action includes `error` and a structured `diagnostic`.
-- `warnings` appears when the core writer issues a warning. Each entry contains `code`, `message`, `path`, `field` and `hint`. An [`invalid_image` warning](./docx-options#picture-warnings) can accompany `status: completed`. Inspect `field` for the DOCX media part and `message` for the image source when available. Hook-specific warnings remain in the hook's report.
+- `warnings` collects structured warnings in the order they were raised, including those from [`ctx.warn()`](../extending/lifecycle-and-hooks#callback-warnings) and the Writer. A `completed` report can include [`invalid_image`](./docx-options#picture-warnings). Its `field` identifies the DOCX media part and `message` gives the source when available. For `ignored_raster_settings`, `path` points to the SVG. The final report includes warnings from post-publication actions even if an action failed. The field is absent when there were no warnings.
 
 #### Execution details
 
@@ -171,9 +171,9 @@ for scope in data["renderer"]["layout"]:
 
 ## Structured diagnostics (`--json`)
 
-`typeast init . --json`, `typeast parse manuscript/main.md --json` and `typeast inspect ... --json` each write one UTF-8 JSON object to stdout. Plugin `print()` calls go to stderr.
+With `--json` the CLI writes one UTF-8 JSON object to stdout on exit codes `0`, `1` and `2`. Ordinary plugin `print()` calls and human progress go to stderr. `diagnostics` lists the primary failure first, followed by related errors. `warnings` contains recoverable issues. Check it even when `ok` is `true`.
 
-A successful `parse --json` response includes `source` and `profile`. Only a successful [`parse -o` export](./cli#parse-output) adds `output`, the absolute path of the new file. The file uses Pandoc’s own JSON format. The CLI schema version applies to stdout only. A parse creates no `.build.json` report.
+A successful `parse --json` response includes `source` and `profile`. Only a successful [`parse -o` export](./cli#parse-output) adds `output`, the absolute path of the new file. The file uses Pandoc’s own JSON format. The CLI schema version applies to stdout only. A parse creates no `.build.json` report. When a callback warns, `parse` adds `warnings` to the result even if a later check fails.
 
 [Exit codes](./cli) `1` and `2` both set `ok` to `false`. For an argument error, `command` identifies the recognized command, such as `inspect pipeline`. Read each item in `diagnostics` and branch on its `code`. The wording of `message` can vary by Python version. Here `parse` found a Hook in the wrong stage.
 
@@ -199,13 +199,39 @@ A successful `parse --json` response includes `source` and `profile`. Only a suc
 
 Plugin failures have `stage: "plugin"` and identify the factory in `extension`. A failed import or lookup reports `plugin_load_error` at `plugins[i].factory`. A factory or `install()` failure reports `plugin_init_error` at `plugins[i]`. For Python syntax errors, `path` points to the source file and `line` and `column` give the position when available. The CLI also shows the cause during dynamic `--help`. In Python, inspect `error.__cause__` for the original exception. A plugin's own `DiagnosticError` keeps its code and location.
 
-[Pipeline inspection](./cli#inspection-diagnostics) separates preview conflicts in `warnings[]` from blocking errors in `diagnostics[]`. Both lists can be nonempty on the same run. Read `coverage.executed` to see which steps completed and `coverage.planned` to see which steps the plan leaves to a build. These fields belong to CLI queries. The `warnings[]` in a `.build.json` file describe an actual build.
+[Pipeline inspection](./cli#inspection-diagnostics) puts preview conflicts and warnings from executed callbacks in `warnings[]`. Blocking errors go in `diagnostics[]`. Read `coverage.executed` and `coverage.planned` to distinguish completed steps from planned ones. The quick preview stops before `pre-render`. Use `--final` to collect warnings from that queue, Transform and deferred callbacks. Write and Layout callbacks run only during a build.
 
 For a node match, inspect `warnings[].match` or `diagnostics[].match`. Its `ast_stage` identifies preview (`post-parse`), Transform selection (`pre-render`) or final Write and Layout selection (`final`). Locate the node by `index`, `node`, `id`, `classes` and `ancestors`. For `rule_conflict` use `match.key` and, for Transform, `match.when` to find the affected group in `candidates`. The leaders have `reason: "equal_priority"` and no winner. Python exposes the same data in `DiagnosticError.match`.
 
+### Which files did this build write? {#build-outputs}
+
+`typeast render manuscript/main.md --json` and `typeast publish manuscript/main.md --json` include three fields once a build starts. An argument error (exit `2`) occurs before any build.
+
+| Field | How to use it |
+| --- | --- |
+| `stage` | Last workspace stage entered, one of `INIT`, `LOAD`, `PARSE`, `RENDER` or `PUBLISH`. A diagnostic’s own `stage` can be more specific, such as `post-publish`. |
+| `outputs` | Ordered `{name, path}` records from this invocation. The names `Intermediate`, `DOCX` and `Report` identify the retained copy, actual DOCX and matching report. A hook’s `PostPublishResult.outputs` follow the report, labeled by file extension or hook name. |
+| `warnings` | Structured warnings up to the stopping point. An empty list means none were recorded. `--quiet` leaves them intact. |
+
+A successful `render` might return the following result.
+
+```json
+{
+  "schema_version": 3,
+  "command": "render",
+  "ok": true,
+  "diagnostics": [],
+  "stage": "RENDER",
+  "outputs": [{"name": "DOCX", "path": "/work/output/preview.docx"}],
+  "warnings": []
+}
+```
+
+On exit `1`, read `outputs` before opening a file. A failure before writing leaves it empty, even when a previous run left a report marked `completed`. A retained intermediate can survive a later failure. A failed initial report write rolls back the publication. After a `post-publish` failure the list includes the committed DOCX and report, along with any earlier outputs. Check the report’s `status` and `post_publish` entries. When a file is busy, use the numbered path returned by this run.
+
 ### Locate a rule or deferred callback {#rule-origin}
 
-When a Transform, Write or Layout callback fails, the engine adds `origin` to the diagnostic. For a [deferred callback](../extending/lifecycle-and-hooks#rule-origin), `stage` is `"defer"` and `extension` holds the full identifier of the registering Transform, such as `transform::collect`. Its `origin.stage` is `"transform"`. The top-level `path` defaults to the matched source. An explicit `DiagnosticError(path=...)` takes precedence and uses the same input mapping, even when the plugin reports a value from another file.
+When a Transform, Write or Layout callback warns or fails, the engine adds `origin` to the diagnostic. For a [deferred callback](../extending/lifecycle-and-hooks#rule-origin), `stage` is `"defer"` and `extension` holds the full identifier of the registering Transform, such as `transform::collect`. Its `origin.stage` is `"transform"`. The top-level `path` defaults to the matched source. An explicit path supplied to `ctx.warn()` or `DiagnosticError` takes precedence and uses the same input mapping, even when the plugin reports a value from another file.
 
 `origin` records `identifier`, `stage`, `name`, `plugin`, `selector`, `node`, `index` and `id` at rule entry. Transform indices refer to the traversal after `pre-render`. Write and Layout indices refer to the final AST. An index distinguishes repeated occurrences within one pass. The object omits document text, custom attributes and plugin state. Python exposes `DiagnosticError.origin` as a dictionary or `None`.
 
@@ -247,7 +273,7 @@ Suppose a chapter in the [review baseline](../builtins/git-review) declares `cla
 }
 ```
 
-This mapping covers `diagnostics[]` from `parse` and `inspect pipeline`, `warnings[]` in both pipeline previews and build reports, and failed `post_publish[].diagnostic` records. The report's top-level `input` describes the target. In Python, read [`DiagnosticError.input`](./python-api#input-errors).
+This mapping covers `diagnostics[]` and `warnings[]` from `parse`, `inspect pipeline`, `render` and `publish`, warnings in build reports, and failed `post_publish[].diagnostic` records. The report's top-level `input` describes the target. In Python, read [`DiagnosticError.input`](./python-api#input-errors).
 
 ### Diagnostic codes {#diagnostic-codes}
 
@@ -258,8 +284,8 @@ The planner can report `rule_conflict` and `layout_conflict` as warnings on the 
 | Code | What to check |
 | --- | --- |
 | `invalid_arguments` | Exit code `2`. Use `message` and `hint` to check required arguments, flag names, allowed values and conflicting options |
-| `output_exists`, `scaffold_error` | For `parse -o`, choose a new JSON path. For `init`, check the existing project table, starter files and permissions. |
-| `invalid_output` | Use a `.docx` path for `inspect pipeline -o` |
+| `output_exists`, `scaffold_error` | Choose an unused JSON path for `parse -o` or an unused DOCX path for `render`. For `init`, check existing settings, starter files and permissions. |
+| `invalid_output` | Use a `.docx` path with `-o` for `inspect pipeline`, `render` and `publish`. |
 | `pandoc_unavailable` | Check `pypandoc-binary` and `PYPANDOC_PANDOC` |
 | `pandoc_conversion_failed` | Check the [Writer event](#writer-events), source and message. |
 | `resource_changed` | File contents changed since the reference was first captured at parse or save time. Restore the original file for reproducibility. |
@@ -301,8 +327,12 @@ The planner can report `rule_conflict` and `layout_conflict` as warnings on the 
 | `word_unavailable`, `word_automation_failed` | Check Windows desktop Word, `typeast[word]` and the operation identified by `field`. |
 | `word_layout_unstable`, `word_verification_failed` | Check pagination convergence and the saved field results after reopening the document. |
 
-#### Non-blocking warning codes (`warnings[]` in `.build.json`)
+#### Non-blocking warnings
+
+These codes are built in. Extensions can supply their own codes via [`ctx.warn()`](../extending/lifecycle-and-hooks#callback-warnings). Use `code` for automation, `message` for the reader and `hint` for a suggested fix.
 
 | Code | What to check |
 | --- | --- |
-| `invalid_image` | Embedded picture in the DOCX is empty, unreadable, or malformed SVG—bytes are preserved; check `field` (media part) and `message` (source path) and review in Word or PDF. See [Picture display warnings](./docx-options#picture-warnings). |
+| `unused_override` | An explicit Renderer override did not match. Check `field` and the selectors on the final tree. |
+| `ignored_raster_settings` | Check the [SVG metadata](../builtins/svg-rasterize) in `path`. Inspect `svg-rasterize.report.images` for the resulting pixel dimensions. |
+| `invalid_image` | The original image bytes are preserved. Check the DOCX media part in `field` and the source in `message`, then review the result in Word or PDF. See [picture display warnings](./docx-options#picture-warnings). |

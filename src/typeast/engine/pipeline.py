@@ -12,7 +12,7 @@ from urllib.parse import quote, unquote, urlsplit
 
 from .diagnostics import DiagnosticError, extension_boundary
 from .docx_options import check_docx_option, check_keys as check_docx_keys
-from .execution import Execution, ExecutionTrace, emit_progress, extension_logger
+from .execution import Execution, ExecutionTrace, emit_progress
 from .extensions import HOOK_KINDS, Hook, hook_registration
 from .pandoc_io import nodes, pandoc
 from .plan import BuildPlan, check_entry_config
@@ -628,7 +628,7 @@ class RenderPipeline:
                     meta = self._hook_meta(name, template.params, template.path)
                     resources = ResourceDeclarations(template.path, self._resource_dependencies)
                     result = prepare(PreParseContext(template, resources=resources, meta=meta,
-                                                     log=run.log, report=run.report))
+                                                     **run.context(template.path)))
                     if not isinstance(result, Template):
                         raise DiagnosticError('invalid_source_result', f'{name}: pre-parse must return a Template',
                                               field='build.pre-parse', path=template.path)
@@ -664,7 +664,7 @@ class RenderPipeline:
                                 self._parse_session,
                                 _source_path=None if parents else self._source,
                                 resources=ResourceDeclarations(path, self._resource_dependencies),
-                                meta=meta, log=run.log, report=run.report)
+                                meta=meta, **run.context(path))
             structural = {'parser': name, 'path': template.path}
             tree = self.parsers[name](ctx)
             for field, expected in structural.items():
@@ -690,7 +690,7 @@ class RenderPipeline:
         tree, plan = parsed
         for name, prepare in steps:
             with extension_boundary(stage, name, tree.path), self.trace.run(stage, name) as run:
-                options = dict(meta=plan.root.fields.metadata('hook', name), log=run.log, report=run.report,
+                options = dict(meta=plan.root.fields.metadata('hook', name), **run.context(tree.path),
                                view=plan.view, _progress=self._progress)
                 ctx: _AstContext
                 if stage == 'post-parse':
@@ -817,8 +817,11 @@ class RenderPipeline:
         self._finalize_layout_plan(final)
         active = {(r.declaration.stage, r.declaration.name) for r in self.rules if r.identifier in self._style_rules}
         for kind, name in sorted(tree.plan.rule_overrides - active):
-            extension_logger(self.notify, progress=self._progress).warning(
-                'Unused override: params.%s.%s has no match in this document', kind, name)
+            field = f'params.{kind}.{name}'
+            self.trace.on_warning(DiagnosticError(
+                'unused_override', f'Unused override: {field} has no match in this document',
+                path=tree.path, stage='render', field=field,
+                hint='Check the selector or omit this override for the current document.'))
         meta = self._render_metadata(tree).copy()
         meta.pop('provide', None)
         meta.pop('params', None)

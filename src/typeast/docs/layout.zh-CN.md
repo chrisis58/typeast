@@ -50,7 +50,7 @@ page-numbering:
 
 如果参数检查由文档级 Layout 提供，先注册规则，再调用 `engine.register_parameter_check(check_options, root_layout=my_layout)`。只有在 `:root` 上胜出的规则才会执行关联检查。通过 `page.defaults` 这个键替换内置规则时，内置页面参数检查也会随之停用。
 
-Transform、Write 或 Layout 回调失败时，Typeast 自动在诊断的 `origin` 中记录命中的规则与节点。对于 `defer`，记录的是登记回调的那次匹配。若 Layout 检查的数据来自另一章，插件可在收集时随值保存 `ctx.path`，报错时用 `raise DiagnosticError("invalid_label", "缺少标签", path=path, field="label")` 定位数据，同时保留 Layout 的匹配信息。
+Transform、Write 或 Layout 回调调用 `ctx.warn()` 或失败时，Typeast 自动在诊断的 `origin` 中记录命中的规则与节点。对于 `defer`，记录的是登记回调的那次匹配。若 Layout 检查的数据来自另一章，插件可在收集时随值保存 `ctx.path`，报错时用 `raise DiagnosticError("invalid_label", "缺少标签", path=path, field="label")` 定位数据，同时保留 Layout 的匹配信息。
 
 ## 内置 page-layout
 

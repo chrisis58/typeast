@@ -71,7 +71,8 @@ poetry run typeast publish manuscript/main.md
 
 - **导出 Pandoc JSON**：{% if cookiecutter.starter == 'plugin' %}在使用插件的工作区运行 `typeast parse entry.md -o output/main.ast.json --json`{% else %}`uv run typeast parse manuscript/main.md -o output/main.ast.json --json`{% endif %} 将标准 Pandoc JSON 写入新文件，诊断输出到 stdout。
 - **预览构建计划**：{% if cookiecutter.starter == 'plugin' %}`typeast inspect pipeline entry.md --json`{% else %}`uv run typeast inspect pipeline manuscript/main.md --json`{% endif %} 查看 `coverage.executed` / `coverage.planned`、`warnings` 和 `diagnostics`；加 `--final` 在转换后的 AST 上核实预览冲突。
-- **JSON 退出码**：`init`、`parse`、`inspect` 加 `--json` 后始终输出单个 JSON 对象（参数错误时退出码为 `2`，诊断码为 `invalid_arguments`）。
+- `init`、`parse`、`inspect`、`render` 和 `publish` 加 `--json` 后向 stdout 写出单个 UTF-8 JSON 对象。参数错误时退出码为 `2`，诊断码为 `invalid_arguments`。
+- 对于 `render` 和 `publish`，请读取 `stage`、`outputs`、`warnings` 和 `diagnostics`。发布后动作失败时，DOCX 和报告可能已写入，请以本次返回的路径为准。使用较早的 Typeast 时，可用 `--help` 确认选项是否可用。
 {% if cookiecutter.starter != 'plugin' %}
 > `uv run typeast clean` 会清空 `output/` 内的全部文件（含手工修改）。清理前先用 `uv run typeast clean --dry-run` 预览。
 

@@ -254,8 +254,8 @@ class WorkspaceEngine(RenderEngine):
 def _docx_context(step, data, engine, run, *, document=None):
     meta = engine._hook_meta(step.name, engine._published_meta, engine.entry)
     if step.stage == 'post-render':
-        return PostRenderContext(data=data, meta=meta, log=run.log, report=run.report)
-    return PrePublishContext(data=data, log=run.log, report=run.report, entry=engine.entry,
+        return PostRenderContext(data=data, meta=meta, **run.context(engine.entry))
+    return PrePublishContext(data=data, **run.context(engine.entry), entry=engine.entry,
                              meta=meta, profile=engine.effective_profile, input=engine.input,
                              render_bytes=engine.render_bytes, state=engine._hook_states.setdefault(step.name, {}),
                              destination=engine.publish_destination, config_path=engine.config_path,
@@ -592,7 +592,7 @@ def _run_post_publish(engine, context, report, notify):
                   engine.trace.run(step.stage, name) as run):
                 try:
                     meta = engine._hook_meta(name, engine._published_meta, engine.entry)
-                    result = step.callback(replace(context, meta=meta, log=run.log, report=run.report))
+                    result = step.callback(replace(context, meta=meta, **run.context(context.docx)))
                     if result is not None and not isinstance(result, PostPublishResult):
                         raise TypeError('expected PostPublishResult or None')
                     record = {'name': name, 'status': 'completed'}
@@ -742,9 +742,11 @@ def _build_document(inputs, selected, project, *, stages, output, profile, overr
             raise _ast_exists(destination)
     elif destination is not None:
         if destination.suffix.lower() != '.docx':
-            raise ValueError('output must use .docx')
+            raise DiagnosticError('invalid_output', 'output must use .docx', path=destination,
+                                  field='output', hint='Choose a DOCX path.')
         if until is _Phase.RENDER and destination.exists():
-            raise ValueError(f'render output already exists: {destination}')
+            raise DiagnosticError('output_exists', 'render output already exists', path=destination,
+                                  field='output', hint='Choose an unused DOCX path.')
     engine, source_root, pandoc_version = initialize_workspace(
         inputs, selected, project, profile=profile, progress=progress, measure=measure)
     root, source_path = engine.root, engine.entry
@@ -843,8 +845,6 @@ def _build_document(inputs, selected, project, *, stages, output, profile, overr
         payload = dict(schema_version=BUILD_REPORT_SCHEMA_VERSION, typeast_version=typeast_version(),
                        hooks=engine.trace.hooks, parsers=engine.trace.parsers,
                        renderer=engine.trace.renderer_report(), style_sets=engine.active_style_sets)
-        if engine.trace.warnings:
-            payload['warnings'] = [input_diagnostic(selected, item) for item in engine.trace.warnings]
         if keep_intermediate:
             payload['intermediate_output'] = str(saved)
         report = json.loads(json.dumps(payload, ensure_ascii=False, allow_nan=False))
@@ -852,6 +852,9 @@ def _build_document(inputs, selected, project, *, stages, output, profile, overr
         raise ValueError(f'Invalid build report: expected JSON-compatible values: {error}') from error
 
     def save_report(path, status):
+        # A post-publish callback can warn before it succeeds or fails.
+        if engine.trace.warnings:
+            report['warnings'] = [input_diagnostic(selected, item) for item in engine.trace.warnings]
         now = perf_counter()
         report.update(status=status, **stages.snapshot(now), generated_utc=datetime.now(timezone.utc).isoformat())
         atomic_write(path, _report_bytes(report))

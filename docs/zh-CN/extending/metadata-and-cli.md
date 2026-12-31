@@ -90,7 +90,7 @@ publish(
 
 ### 校验与 Hook 调度
 
-- 显式 `--set` 或 Python `overrides` 须指向已注册的扩展。例如规则不存在时，`params.transform.missing.label` 会触发 `unknown_transform`。显式覆盖已注册但未选中的 Renderer 时，RENDER 会记录未使用参数的警告。单独执行 `parse` 尚未到达此检查。共享 YAML 预设可以包含其他工作区的默认值。
+- 显式 `--set` 或 Python `overrides` 须指向已注册的扩展。例如规则不存在时，`params.transform.missing.label` 会触发 `unknown_transform`。显式覆盖已注册但未选中的 Renderer 时，RENDER 和 `inspect pipeline --final` 会报告 `unused_override`，`field` 给出参数路径。单独执行 `parse` 尚未到达此检查。共享 YAML 预设可以包含其他工作区的默认值。
 - 给 Hook 传参不会将它加入队列。请在入口配置队列，或用 `--set` 覆盖队列。显式给未调度的 Hook 传参会在解析前触发 `inactive_hook`，包括用 `--skip-hook NAME` 跳过该 Hook 的情况。
 
 ### 类型转换与选项冲突

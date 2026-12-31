@@ -63,7 +63,7 @@ pandoc -f json -t plain output/main.ast.json
 - `1` — 命令执行失败或查询未命中
 - `2` — 命令行参数或用法错误
 
-使用 `init`、`parse` 或 `inspect` 时，加 `--json` 可在以上三种退出码下从 stdout 读取单个 UTF-8 JSON 对象。缺少必填参数、选项值不在允许范围内或选项冲突时，命令返回 `2`，并在 `diagnostics` 中给出 `invalid_arguments` 和帮助提示。例如，`typeast parse --json` 缺少模板路径。补上路径后可执行 `typeast parse manuscript/main.md --json`。
+使用 `init`、`parse`、`render`、`publish` 或 `inspect` 时，加 `--json` 可在以上三种退出码下从 stdout 读取单个 UTF-8 JSON 对象。缺少必填参数、选项值不在允许范围内或选项冲突时，命令返回 `2`，并在 `diagnostics` 中给出 `invalid_arguments` 和帮助提示。例如，`typeast parse --json` 缺少模板路径。补上路径后可执行 `typeast parse manuscript/main.md --json`。
 
 ## 通用选项
 
@@ -80,7 +80,7 @@ pandoc -f json -t plain output/main.ast.json
 | `--explain SELECTOR` | `inspect pipeline` | 列出匹配的节点、候选规则、选择器优先级与选中结果 |
 | `--final` | `inspect pipeline` | 执行 AST 回调，检查最终规则匹配。与 `--explain` 合用可对照两棵树 |
 | `--format {auto,rich,plain}` | `inspect`、`parse`、`init`、`clean` | 选择结果与诊断信息的显示方式 |
-| `--json` | `init`、`inspect`、`parse` | 向 stdout 输出单个 UTF-8 JSON 对象（`schema_version: 3`） |
+| `--json` | `init`、`inspect`、`parse`、`render`、`publish` | 向 stdout 输出单个 UTF-8 JSON 对象（`schema_version: 3`） |
 | `--progress {auto,rich,plain}` | `publish`、`render` | 选择 stderr 上的进度显示方式 |
 | `--quiet` | `publish`、`render` | 隐藏进度，优先于 `--progress rich`，保留结果和错误信息 |
 
@@ -110,7 +110,7 @@ typeast parse manuscript/main.md --json
 | `rich` | 强制使用表格、Markdown 帮助和错误面板。重定向后写出静态 UTF-8 文本，不含终端样式控制码。 |
 | `plain` | 保留原有的逐行输出与 Markdown 帮助源码。 |
 
-设置 `NO_COLOR` 可关闭颜色并保留布局。重定向时，`inspect` 的所有输出格式均使用 UTF-8。`--json` 优先于 `--format`，使用 [CLI JSON 格式版本 3](./build-report)。`--help` 仍显示文本帮助。
+设置 `NO_COLOR` 可关闭颜色并保留布局。所有命令都以 UTF-8 写入重定向的 stdout 和 stderr，包括纯文本、Rich 输出和参数错误。在 Windows 上，即使默认代码页不同，也请用 UTF-8 解码这两条输出流。`--json` 优先于 `--format`，使用 [CLI JSON 格式版本 3](./build-report)。`--help` 仍显示文本帮助。
 
 - `init` 列出本次写入的文件。Rich 视图还会按生成内容显示目录树和适用的后续命令。单独指定 `--format` 时保留交互提问。
 - `parse` 成功时显示入口路径，导出时也显示 AST 路径。Rich 和 JSON 还会给出生效的 profile。失败时尽量给出诊断码、来源、字段和处理建议。Rich 用路径树显示循环引用。
@@ -152,9 +152,9 @@ typeast publish manuscript/main.md --quiet
 
 `publish` 和 `render` 都将进度写入 **stderr**。默认的 `auto` 模式在 stderr 连接交互终端时启用 Rich 实时视图。如果 **stdout** 也连接交互终端，DOCX 路径只在摘要中显示一次，末尾不再重复打印 `DOCX:` 行。
 
-脚本可以通过管道或重定向读取 stdout。例如，使用 `> result.txt` 时，构建成功后文件中只有一行 `DOCX: <路径>`，终端仍显示实时摘要。使用 `--progress plain`、`--quiet` 或重定向 stderr 时，stdout 也会保留这行结果。即使指定了 `--progress rich`，重定向 stderr 也不会隐藏 stdout 中的路径。`init`、`inspect` 和 `parse` 的 JSON 输出不受影响。
+未指定 `--json` 时，可以重定向 stdout 获取路径。例如 `> result.txt` 在成功时保存一行 `DOCX: <路径>`，终端仍显示实时摘要。 使用 `--progress plain`、`--quiet` 或重定向 stderr 时，即使手动选择了 `--progress rich`，CLI 也会在成功后向 stdout 写出路径。
 
-构建失败时，`render` 和 `publish` 先将主错误写入 **stderr**，再依次输出每条关联诊断，每条只显示一次，退出码为 `1`。纯文本、Rich 和 `--quiet` 下顺序一致。支持 `--json` 的命令在 `diagnostics` 中使用相同顺序。
+未指定 `--json` 时，构建失败会在 **stderr** 先显示主错误，再依次显示每条关联诊断。纯文本、Rich 和 `--quiet` 下的顺序一致。加上 `--json` 后，在 stdout 的 `diagnostics` 中按相同顺序读取错误。
 
 - **`plain`** 逐行输出带时间戳的日志。等待期间每五秒重复提示当前操作。重定向 stderr 或将 `TERM` 设为 `dumb`、`unknown` 时，默认使用此模式。
 - **`rich`** 在交互终端原地刷新。重定向时会写入静态摘要，不含光标控制序列。设置 `NO_COLOR` 可关闭颜色。
@@ -164,6 +164,17 @@ typeast publish manuscript/main.md --quiet
 进度显示 Transform 调用和 `svg-rasterize` 处理的本地 SVG 文件，同一图片只计一次。没有已知总数时显示当前操作和耗时。摘要列出产物和大小。失败时请查看阶段、诊断提示和环路引用树。
 
 `publish` 摘要使用[构建报告](./build-report)中的 `elapsed_seconds`，包含发布后动作的耗时。Word 操作连续 15 秒没有进度更新时，纯文本日志和实时界面会提示检查隐藏的对话框以及 `TEMP`、`TMP` 目录的写入权限。Word 会继续运行。需要保留每个操作的日志时，可使用 `--progress plain`。
+
+### 读取本次构建结果 {#build-json}
+
+```sh
+typeast render manuscript/main.md -o preview.docx --json
+typeast publish manuscript/main.md --keep-intermediate --quiet --json
+```
+
+使用 `--json` 时，stdout 只输出一个 [CLI 结果对象](./build-report#build-outputs)，交互终端也一样。进度仍写入 stderr。`--quiet` 可以隐藏进度，JSON 内容保持完整。
+
+先读 `ok` 和 `diagnostics`。构建开始后，`stage` 表示本次到达的最后一个工作区阶段。即使成功，也应检查 `warnings`。`outputs` 按构建过程中确认产物的顺序列出各项的 `name` 和 `path`。构建失败时仍可能有产物。例如 `post-publish` 回调失败后，DOCX 和标记失败的本次报告仍会保留。目录里上次留下的报告无法说明这次的执行结果。
 
 ## 初始化工作区（`init`） {#init}
 
@@ -253,6 +264,8 @@ typeast inspect pipeline manuscript/main.md --set build.output-filename=proof --
 
 运行 `typeast inspect pipeline manuscript/main.md --json` 检查入口并预览规则匹配。若要在构建实际使用的 AST 上核实警告，保持输入、profile 和覆盖参数不变，运行 `typeast inspect pipeline manuscript/main.md --final --json`。需要变换后的 AST 时，可以直接使用 `--final`。
 
+检查只收集实际执行过的扩展发出的警告。例如，启用 `svg-rasterize` 后，`--final` 会运行它，可能报告 `ignored_raster_settings`。快速预览在该 Hook 之前结束。两种模式都不会运行 DOCX 回调。
+
 | 检查项 | 默认预览 | `--final` |
 | --- | --- | --- |
 | 同一规则键的最高优先级并列（`rule_conflict`） | 警告。该键没有胜出者，其他键照常匹配 | `pre-render` 后选择 Transform，或 `defer` 后选择 Write 和 Layout 时若有冲突，报错 |
@@ -295,7 +308,7 @@ Transform 可能移除引起冲突的 class，也可能添加 class 引入新冲
 | 字段 | 含义 |
 | --- | --- |
 | `coverage.executed`、`coverage.planned` | 已完成的步骤和发布计划中尚未执行的步骤 |
-| `warnings`、`diagnostics` | 预览冲突和阻断错误。优先级并列时查看 `match.key`，Transform 冲突还可查看 `match.when`。 |
+| `warnings`、`diagnostics` | 已执行步骤产生的警告、预览冲突和阻断错误。优先级并列时查看 `match.key`，Transform 冲突还可查看 `match.when`。 |
 | `config`、`source`、`profile`、`plugins`、`pandoc` | 配置文件、入口路径、选中 profile、插件工厂与 Pandoc 版本 |
 | `input` | 使用 `git` 等输入提供器时，包含提供器名称 `provider` 和解析后的标识 `identity`。读取工作树时省略。 |
 | `style_sets` | 本次计划中启用的样式集名称 |

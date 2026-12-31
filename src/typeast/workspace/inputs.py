@@ -82,7 +82,7 @@ def describe_input_error(error, selected, *, request=None):
     if error.input and 'identity' in error.input:
         return  # An inner render has already located its input.
     request = error.input or request
-    for item in error.related:
+    for item in (*error.related, *error.warnings):
         describe_input_error(item, selected, request=request)
     if selected.is_relocated or request:
         error.at(selected.source)

@@ -212,7 +212,7 @@ class WriteContext(RuleContext):
 def context_fields(engine, rule, frame, run):
     d = rule.declaration
     return dict(_frame=frame, root=engine.scopes.root, state=engine.state, styles=engine.resolved_styles,
-                meta=frame.fields.metadata(d.stage, d.name), log=run.log, report=run.report)
+                meta=frame.fields.metadata(d.stage, d.name), **run.context(frame.path))
 
 
 def rule_record(rule, frame):
@@ -249,7 +249,8 @@ class TransformPass:
             emit_progress(self.engine._progress, 'work', 'Transforms', current=0, total=self.total)
             self._visit(root)
         self.engine.trace.ast_steps.append('transform')
-        for path, record, callbacks in self.pending:
+        for path, record, callbacks, run in self.pending:
+            run.stage = 'defer'
             with (self.engine.trace.deferred(record, len(callbacks)),
                   extension_boundary('defer', record['identifier'], path, rule=record)):
                 for callback in callbacks:
@@ -331,7 +332,7 @@ class TransformPass:
                         record['exports'] = exports
                         frame.add_exports(rule.identifier, exports)
                     if callbacks:
-                        self.pending.append((frame.path, record, callbacks))
+                        self.pending.append((frame.path, record, callbacks, run))
                     if not frame.parent:
                         if value is not None:
                             raise DiagnosticError('invalid_ast', ':root must edit the document in place', field='ast')

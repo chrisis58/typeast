@@ -19,9 +19,9 @@ def inspect_size(ctx: PostRenderContext) -> bytes:
 
 | Stage | Key context attributes |
 | --- | --- |
-| `post-render` | `ctx.meta`, `ctx.data` (DOCX `bytes`), `ctx.log`, `ctx.report` |
-| `pre-publish` | `ctx.data`, `ctx.entry`, `ctx.meta`, `ctx.input`, `ctx.render_bytes`, `ctx.state`, `ctx.profile`, `ctx.destination`, `ctx.config_path`, `ctx.writers`, `ctx.document` (open Word COM doc for ordinary Word hooks, else `None`), `ctx.log`, `ctx.report` |
-| `post-publish` | `ctx.meta`, `ctx.workspace`, `ctx.profile`, `ctx.docx` (actual published `Path`), `ctx.build_report` (actual `.build.json` `Path`), `ctx.log`, `ctx.report` |
+| `post-render` | `ctx.meta`, `ctx.data` (DOCX `bytes`), `ctx.warn()`, `ctx.log`, `ctx.report` |
+| `pre-publish` | `ctx.data`, `ctx.entry`, `ctx.meta`, `ctx.input`, `ctx.render_bytes`, `ctx.state`, `ctx.profile`, `ctx.destination`, `ctx.config_path`, `ctx.writers`, `ctx.document` (open Word COM doc for ordinary Word hooks, else `None`), `ctx.warn()`, `ctx.log`, `ctx.report` |
+| `post-publish` | `ctx.meta`, `ctx.workspace`, `ctx.profile`, `ctx.docx` (actual published `Path`), `ctx.build_report` (actual `.build.json` `Path`), `ctx.warn()`, `ctx.log`, `ctx.report` |
 
 - A byte hook must return DOCX `bytes`, even if unchanged. For a `@hook.pre_publish("name", read_only=True)` check, return `ctx.data` directly. Changes raise `read_only_violation`. A read-only declaration cannot be combined with `requires_word=True`.
 - During `pre-publish`, `ctx.render_bytes(input="git::HEAD", profile=ctx.profile)` renders a second input through `post-render` without writing files. See [Metadata & CLI Options](./metadata-and-cli).

@@ -3,7 +3,7 @@
 读取 JSON 前，先确认数据格式，再检查对应的 `schema_version`。各格式按[格式版本与兼容策略](../contributing/design-principles#schema-versioning)独立计数。若有 `typeast_version` 字段，它记录生成数据的 Typeast 版本。
 
 1. **构建报告使用格式版本 2**。`typeast publish` 在成品 DOCX 旁写出 `.build.json`。
-2. **CLI 查询使用格式版本 3**。`init --json`、`parse --json` 和全部 `inspect --json` 查询无论成功或失败，都向 stdout 写出一个对象。
+2. **CLI JSON 使用格式版本 3**，描述一次命令的结果。`init`、`parse`、`render`、`publish` 和 `inspect` 均支持 `--json`。
 3. **[解析快照](./python-api#restore-parse)使用格式版本 5**。版本号位于 `typeast.schema_version`。恢复渲染时需要同时保留 `pandoc` 和 `typeast`。
 
 [`parse -o`](./cli#parse-output) 写出标准 Pandoc JSON。文件中的 `pandoc-api-version` 描述 Pandoc AST 格式，不含 Typeast 格式版本。
@@ -36,7 +36,7 @@
 - 使用 `--keep-intermediate` 时，`intermediate_output` 给出保留的中间稿路径。
 - `output_sha256` 是成品 DOCX 的 SHA-256 摘要，`pandoc` 记录本次使用的 Pandoc 版本。
 - 执行过发布后队列时，最终快照才包含 `post_publish`。每个尝试过的动作都有 `name` 和 `status`。动作返回 `PostPublishResult` 时还会记录 `message` 和 `outputs`。失败时记录 `error` 和结构化诊断 `diagnostic`。
-- `warnings` 在核心 Writer 发出警告时出现，每条包含 `code`、`message`、`path`、`field` 和 `hint`。状态为 `completed` 时也可能有 [`invalid_image` 警告](./docx-options#picture-warnings)。可通过 `field` 定位 DOCX 媒体部件，来源可识别时会写入 `message`。Hook 自行记录的警告仍保留在对应 Hook 的报告中。
+- `warnings` 按发生顺序收集 [`ctx.warn()`](../extending/lifecycle-and-hooks#callback-warnings) 和 Writer 等发出的结构化警告。`completed` 报告也可能包含 [`invalid_image`](./docx-options#picture-warnings)，其 `field` 标明 DOCX 媒体部件，`message` 在来源可识别时给出来源。`ignored_raster_settings` 的 `path` 指向 SVG。最终报告也记录发布后动作发出的警告，包括发生失败的动作。没有警告时省略此字段。
 
 #### 执行明细
 
@@ -171,9 +171,9 @@ for scope in data["renderer"]["layout"]:
 
 ## 结构化诊断（`--json`）
 
-`typeast init . --json`、`typeast parse manuscript/main.md --json` 和 `typeast inspect ... --json` 均向 stdout 输出单个 UTF-8 JSON 对象。插件自身的 `print()` 会重定向到 stderr。
+加上 `--json` 后，在退出码为 `0`、`1` 或 `2` 时，CLI 都会向 stdout 写出一个 UTF-8 JSON 对象。插件的普通 `print()` 和构建进度写入 stderr。`diagnostics` 先列出主错误，再列出关联错误。`warnings` 记录可以继续执行的问题，即使 `ok` 为 `true` 也值得检查。
 
-`parse --json` 成功时包含 `source` 和 `profile`。只有通过 [`parse -o`](./cli#parse-output) 成功导出后，才会多出 `output` 字段，表示新文件的绝对路径。该文件使用 Pandoc 自身的 JSON 格式。CLI 的 schema 版本只适用于标准输出。解析不会生成 `.build.json` 构建报告。
+`parse --json` 成功时包含 `source` 和 `profile`。只有通过 [`parse -o`](./cli#parse-output) 成功导出后，才会多出 `output` 字段，表示新文件的绝对路径。该文件使用 Pandoc 自身的 JSON 格式。CLI 的 schema 版本只适用于标准输出。解析不会生成 `.build.json` 构建报告。 如果回调发出警告，`parse` 会在结果中附上 `warnings`，后续检查失败时也会保留。
 
 [退出码](./cli)为 `1` 或 `2` 时，`ok` 都是 `false`。参数解析失败时，`command` 标明已识别的命令，如 `inspect pipeline`。脚本应遍历 `diagnostics`，根据每一项的 `code` 处理。`message` 的措辞可能随 Python 版本变化。下例中，`parse` 发现 Hook 登记在错误的阶段。
 
@@ -199,13 +199,39 @@ for scope in data["renderer"]["layout"]:
 
 插件故障的 `stage` 为 `"plugin"`，`extension` 标明工厂。导入模块或查找工厂失败时，`plugin_load_error` 指向 `plugins[i].factory`。调用工厂或 `install()` 失败时，`plugin_init_error` 指向 `plugins[i]`。Python 语法错误的 `path` 指向出错的源码文件，解释器提供位置时还会返回 `line` 与 `column`。动态加载 `--help` 时也会显示原因。Python 调用者可从 `error.__cause__` 获取原始异常。插件主动抛出的 `DiagnosticError` 保留自身的错误码和位置。
 
-[管线检查](./cli#inspection-diagnostics)将预览冲突记入 `warnings[]`，阻断错误记入 `diagnostics[]`，两者可以在同一次检查中出现。通过 `coverage.executed` 确认已完成的步骤，通过 `coverage.planned` 查看留待构建执行的步骤。这些字段属于 CLI 查询结果。`.build.json` 中的 `warnings[]` 记录实际构建产生的警告。
+[管线检查](./cli#inspection-diagnostics)将预览冲突和实际执行的回调发出的警告放在 `warnings[]` 中，阻断错误放在 `diagnostics[]` 中。通过 `coverage.executed` 和 `coverage.planned` 区分已完成和仅计划的步骤。快速预览在 `pre-render` 前结束。需要检查该队列、Transform 和延迟回调发出的警告时加上 `--final`。Write 和 Layout 回调只在实际构建时执行。
 
 节点问题可查看 `warnings[].match` 或 `diagnostics[].match`。其中 `ast_stage` 标明预览（`post-parse`）、Transform 匹配（`pre-render`）或最终 Write 和 Layout 匹配（`final`）。用 `index`、`node`、`id`、`classes` 和 `ancestors` 定位节点。遇到 `rule_conflict` 时，按 `match.key` 在 `candidates` 中查找相应分组，Transform 还要核对 `match.when`。最高优先级并列的候选标为 `reason: "equal_priority"`，该组没有胜出者。Python 的 `DiagnosticError.match` 提供相同信息。
 
+### 本次构建写出了哪些文件 {#build-outputs}
+
+`typeast render manuscript/main.md --json` 和 `typeast publish manuscript/main.md --json` 在构建开始后提供以下三个字段。参数错误发生在构建前，退出码为 `2`。
+
+| 字段 | 读取方法 |
+| --- | --- |
+| `stage` | 本次进入的最后一个工作区阶段，取值为 `INIT`、`LOAD`、`PARSE`、`RENDER` 或 `PUBLISH`。单条诊断中的 `stage` 可以更具体，例如 `post-publish`。 |
+| `outputs` | 按顺序记录本次产物，每项包含 `name` 和 `path`。`Intermediate`、`DOCX`、`Report` 分别标识保留的中间稿、实际写入的 DOCX 和配套报告。报告之后是 Hook 通过 `PostPublishResult.outputs` 声明的文件，以扩展名或 Hook 名标识。 |
+| `warnings` | 截至停止时收集到的结构化警告。无警告时为空列表，`--quiet` 保留此项。 |
+
+一次成功的 `render` 可能返回以下结果。
+
+```json
+{
+  "schema_version": 3,
+  "command": "render",
+  "ok": true,
+  "diagnostics": [],
+  "stage": "RENDER",
+  "outputs": [{"name": "DOCX", "path": "/work/output/preview.docx"}],
+  "warnings": []
+}
+```
+
+退出码为 `1` 时，先看 `outputs` 再打开文件。写入前失败时列表为空，即使目录中留有上次标记为 `completed` 的报告。若已保留中间稿，后续失败时列表仍会包含它。首次写报告失败时会回滚本次发布。若 `post-publish` 失败，列表中已有发布的 DOCX、配套报告以及先前完成的其他产物。请核对报告的 `status` 和 `post_publish` 记录。遇到文件占用时，以本次返回的带编号路径为准。
+
 ### 定位规则或延迟回调 {#rule-origin}
 
-Transform、Write 或 Layout 回调失败时，引擎自动在诊断中补充 `origin`。[延迟回调](../extending/lifecycle-and-hooks#rule-origin)失败时，顶层 `stage` 为 `"defer"`，`extension` 是登记回调的 Transform 完整标识，如 `transform::collect`，`origin.stage` 为 `"transform"`。顶层 `path` 默认取匹配节点的来源路径。插件显式提供的 `DiagnosticError(path=...)` 优先，并沿用输入版本的路径映射，因此可以指向另一份文件中的数据。
+Transform、Write 或 Layout 回调发出警告或失败时，引擎自动在诊断中补充 `origin`。[延迟回调](../extending/lifecycle-and-hooks#rule-origin)中的诊断把 `stage` 标为 `"defer"`，`extension` 是登记回调的 Transform 完整标识，例如 `transform::collect`，`origin.stage` 为 `"transform"`。顶层 `path` 默认取匹配节点的来源路径。插件在 `ctx.warn()` 或 `DiagnosticError` 中显式传入的路径优先，并沿用输入版本的路径映射，因此可以指向另一份文件中的数据。
 
 `origin` 记录进入规则时的 `identifier`、`stage`、`name`、`plugin`、`selector`、`node`、`index` 和 `id`。Transform 的序号来自 `pre-render` 之后的遍历，Write 与 Layout 的序号来自最终 AST。序号可以区分同一轮遍历中多次插入的节点。该对象不含正文、自定义属性或插件状态。Python 中的 `DiagnosticError.origin` 是字典或 `None`。
 
@@ -247,7 +273,7 @@ Pandoc 转换失败时，`DiagnosticError` 提供 `code: pandoc_conversion_faile
 }
 ```
 
-上述映射适用于 `parse` 和 `inspect pipeline` 的 `diagnostics[]`、管线预览和构建报告中的 `warnings[]`，以及失败的 `post_publish[].diagnostic`。报告顶层的 `input` 描述构建目标。Python 中读取 [`DiagnosticError.input`](./python-api#input-errors)。
+上述映射适用于 `parse`、`inspect pipeline`、`render` 和 `publish` 的 `diagnostics[]` 和 `warnings[]`、构建报告中的 `warnings[]`，以及失败的 `post_publish[].diagnostic`。报告顶层的 `input` 描述构建目标。Python 中读取 [`DiagnosticError.input`](./python-api#input-errors)。
 
 ### 常见诊断码速查 {#diagnostic-codes}
 
@@ -258,8 +284,8 @@ Pandoc 转换失败时，`DiagnosticError` 提供 `code: pandoc_conversion_faile
 | 错误码 | 排查方向 |
 | --- | --- |
 | `invalid_arguments` | 退出码 `2`。根据 `message` 和 `hint` 核对必填参数、选项拼写、候选值与互斥选项 |
-| `output_exists`、`scaffold_error` | `parse -o` 需改用未占用的 JSON 路径。`init` 需检查已有的工作区配置、模板文件和写入权限。 |
-| `invalid_output` | `inspect pipeline -o` 的目标须使用 `.docx` 后缀 |
+| `output_exists`、`scaffold_error` | `parse -o` 需改用未占用的 JSON 路径，`render` 需改用未占用的 DOCX 路径。`init` 需检查已有的工作区配置、模板文件和写入权限。 |
+| `invalid_output` | `inspect pipeline`、`render` 和 `publish` 的 `-o` 目标须使用 `.docx` 后缀。 |
 | `pandoc_unavailable` | 检查 `pypandoc-binary` 安装和 `PYPANDOC_PANDOC` 设置 |
 | `pandoc_conversion_failed` | 查看 [Writer 事件](#writer-events)、来源和错误信息。|
 | `resource_changed` | 资源内容与解析或保存时首次记录的指纹不同。需要复现原稿时恢复旧文件。|
@@ -301,8 +327,12 @@ Pandoc 转换失败时，`DiagnosticError` 提供 `code: pandoc_conversion_faile
 | `word_unavailable`、`word_automation_failed` | 检查 Windows 桌面 Word、`typeast[word]` 和 `field` 指向的自动化操作。 |
 | `word_layout_unstable`、`word_verification_failed` | 检查分页是否稳定，以及保存后重新打开文档时域结果是否保留。 |
 
-#### 非阻断警告码（`.build.json` 中的 `warnings[]`）
+#### 非阻断警告
+
+下表列出常见的内置警告码。扩展可以通过 [`ctx.warn()`](../extending/lifecycle-and-hooks#callback-warnings) 提供自己的警告码。脚本按 `code` 判断，读者可查看 `message` 中的说明和 `hint` 中的处理建议。
 
 | 警告码 | 排查方向 |
 | --- | --- |
-| `invalid_image` | DOCX 内嵌图片为空、无法解码或 SVG 有误——原始字节已保留；根据 `field`（媒体部件）与 `message`（源文件）定位，并在 Word 或 PDF 中复核。详见[图片显示警告](./docx-options#picture-warnings)。 |
+| `unused_override` | 显式指定的 Renderer 参数未命中。检查 `field` 对应的参数和最终 AST 上的规则匹配情况。 |
+| `ignored_raster_settings` | 检查 `path` 指向的 [SVG 元数据](../builtins/svg-rasterize)。通过 `svg-rasterize.report.images` 核对实际像素尺寸。 |
+| `invalid_image` | 原始图片字节已保留。根据 `field` 中的 DOCX 媒体部件和 `message` 中的来源定位，在 Word 或 PDF 中复核。详见[图片显示警告](./docx-options#picture-warnings)。 |

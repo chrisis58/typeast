@@ -1,5 +1,7 @@
 """Per-render execution history, independent of the CLI and report storage."""
+from collections.abc import Callable
 from contextlib import contextmanager
+from copy import deepcopy
 from dataclasses import dataclass, field
 import logging
 from pathlib import Path
@@ -7,6 +9,7 @@ from time import perf_counter
 from typing import Literal
 import warnings
 
+from .diagnostics import DiagnosticError, locate_diagnostic
 from .parameters import Metadata
 
 
@@ -56,8 +59,51 @@ def extension_logger(notify=None, label='typeast', *, progress=None):
     return logger
 
 
+@dataclass
+class _Invocation:
+    stage: str
+    extension: str
+    rule: dict | None
+    sink: Callable[[DiagnosticError], None]
+    log: logging.Logger
+    report: dict = field(default_factory=dict)
+    path: Path | None = None
+
+    def context(self, path):
+        self.path = path
+        return dict(log=self.log, report=self.report, _invocation=self)
+
+
+class _WarningContext:
+    _invocation: _Invocation | None
+
+    def warn(self, code: str, message: str, *, path: str | Path | None = None,
+             field: str | None = None, hint: str | None = None,
+             line: int | None = None, column: int | None = None) -> None:
+        """Report a recoverable diagnostic at this invocation without stopping the build."""
+        for key, value in (('code', code), ('message', message)):
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f'warn: {key} must be a nonempty string')
+        if path is not None and not isinstance(path, (str, Path)):
+            raise TypeError('warn: path must be a string or Path')
+        for key, value in (('field', field), ('hint', hint)):
+            if value is not None and not isinstance(value, str):
+                raise TypeError(f'warn: {key} must be a string')
+        for key, value in (('line', line), ('column', column)):
+            if value is not None and (type(value) is not int or value < 1):
+                raise ValueError(f'warn: {key} must be a positive integer')
+        item = DiagnosticError(code, message, path=path, field=field, hint=hint, line=line, column=column)
+        run = self._invocation
+        if run is None:  # A standalone context constructed by a caller, outside the pipeline.
+            warnings.warn(f'Warning [{code}] {item}', stacklevel=2)
+            return
+        locate_diagnostic(item, run.stage, run.extension, run.path, rule=run.rule)
+        run.sink(item)
+
+
 @dataclass(kw_only=True)
-class Execution:
+class Execution(_WarningContext):
+    _invocation: _Invocation | None = field(default=None, repr=False, compare=False)
     meta: Metadata = field(default_factory=Metadata, repr=False, compare=False)
     log: logging.Logger = field(default_factory=extension_logger, repr=False, compare=False)
     report: dict = field(default_factory=dict, repr=False, compare=False)
@@ -70,6 +116,7 @@ class ExecutionTrace:
         self.notify = notify
         self.progress = progress
         self.warnings = []
+        self.on_warning: Callable[[DiagnosticError], None] = self._diagnostic
         self.hooks = {}
         # Completed AST checkpoints, including empty queues. Callback records
         # remain separate so a failed or partially run queue is never inferred.
@@ -78,15 +125,22 @@ class ExecutionTrace:
         self.rules = []
         self._layout_records = {}
 
+    def _diagnostic(self, item):
+        self._record_warning(item.as_dict(), str(item))
+
     def warn(self, code, message, *, path, field, hint, **details):
         detail = dict(code=code, message=message, path=str(path), field=field, hint=hint, **details)
+        self._record_warning(detail, message)
+
+    def _record_warning(self, detail, message):
         self.warnings.append(detail)
-        text = f'Warning [{code}] {message}'
+        text = f"Warning [{detail['code']}] {message}"
         if self.progress is None:
             warnings.warn(text, stacklevel=3)
         else:
             self.notify(text)
-            emit_progress(self.progress, 'warning', text, path=path, diagnostic=detail.copy())
+            path = Path(detail['path']) if detail['path'] else None
+            emit_progress(self.progress, 'warning', text, path=path, diagnostic=deepcopy(detail))
 
     def parser(self, name, **details):
         self.parsers.append({name: details})
@@ -131,7 +185,7 @@ class ExecutionTrace:
 
         call = {}
         try:
-            with self._measure('layout', rule['name'], call) as run:
+            with self._measure('layout', rule['name'], call, rule=rule) as run:
                 yield run
         finally:
             record['elapsed_seconds'] = round(record['elapsed_seconds'] + call['elapsed_seconds'], 6)
@@ -143,7 +197,7 @@ class ExecutionTrace:
     @contextmanager
     def rule(self, record):
         self.rules.append(record)
-        with self._measure(record['stage'], record['name'], record) as run:
+        with self._measure(record['stage'], record['name'], record, rule=record) as run:
             yield run, record
 
     @contextmanager
@@ -163,8 +217,9 @@ class ExecutionTrace:
             record['elapsed_seconds'] = round(perf_counter() - start, 6)
 
     @contextmanager
-    def _measure(self, stage, name, record):
-        run = Execution(log=extension_logger(self.notify, f'{stage} {name}', progress=self.progress))
+    def _measure(self, stage, name, record, *, rule=None):
+        log = extension_logger(self.notify, f'{stage} {name}', progress=self.progress)
+        run = _Invocation(stage, rule['identifier'] if rule else name, rule, self.on_warning, log)
         record['report'] = run.report
         start = perf_counter()
         try:
