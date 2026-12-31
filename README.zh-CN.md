@@ -66,6 +66,12 @@ uv run typeast publish manuscript/main.md
 
 [示例工作区](https://github.com/chrisis58/typeast-examples/tree/aa413726e82bd6e0fdca66a8ccca14ee9da2e213/tender) · [下载 DOCX](https://raw.githubusercontent.com/chrisis58/typeast-examples/aa413726e82bd6e0fdca66a8ccca14ee9da2e213/tender/preview/docx/Library-Bid.docx) · [预览 PDF](https://github.com/chrisis58/typeast-examples/blob/aa413726e82bd6e0fdca66a8ccca14ee9da2e213/tender/preview/Library-Bid.pdf) · [查看逐项响应表](https://raw.githubusercontent.com/chrisis58/typeast-examples/aa413726e82bd6e0fdca66a8ccca14ee9da2e213/tender/preview/pages/matrix.png)
 
+### PackBox Studio 使用手册
+
+[使用手册示例](https://chrisis58.github.io/typeast/zh-CN/examples/manual)从一份 Markdown 和九张插图生成两种版式。试着单独修改图注，保留图片的替代文字，再看印刷版如何让插图和图注同页。
+
+[示例工作区](https://github.com/chrisis58/typeast-examples/tree/62f837e144bbbf3ebfada6f07647698ee0a864c0/manual) · [下载 DOCX](https://raw.githubusercontent.com/chrisis58/typeast-examples/62f837e144bbbf3ebfada6f07647698ee0a864c0/manual/preview/PackBox-Studio-User-Manual.docx) · [Word 版 PDF，30 页](https://raw.githubusercontent.com/chrisis58/typeast-examples/62f837e144bbbf3ebfada6f07647698ee0a864c0/manual/preview/PackBox-Studio-User-Manual.pdf) · [印刷版 PDF，31 页](https://raw.githubusercontent.com/chrisis58/typeast-examples/62f837e144bbbf3ebfada6f07647698ee0a864c0/manual/preview/PackBox-Studio-Print.pdf) · [来源与 MIT 许可](https://github.com/chrisis58/typeast-examples/blob/62f837e144bbbf3ebfada6f07647698ee0a864c0/manual/NOTICE.md)
+
 ## 相关指南
 
 [什么是 Typeast](https://chrisis58.github.io/typeast/zh-CN/guide/what-is-typeast) · [组合章节](https://chrisis58.github.io/typeast/zh-CN/guide/writing-and-composition) · [复用 YAML 预设](https://chrisis58.github.io/typeast/zh-CN/guide/workspace-and-config#package-presets) · [开发插件](https://chrisis58.github.io/typeast/zh-CN/extending/plugin-tutorial)

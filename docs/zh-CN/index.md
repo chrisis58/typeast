@@ -57,3 +57,15 @@ features:
 项目、机构和报价均为虚构。原稿、插图和代码采用 [MIT 许可证][tender-license]。
 
 <!-- @include: @/.vitepress/tender.inc#links -->
+
+## 软件使用手册示例
+
+PackBox Studio 使用手册包含九张带图注的插图和 16 张可编辑表格。对照两版 PDF 的第 22 页，看看印刷版如何让纸盒折叠图和图注排在同一页。
+
+<!-- @include: @/.vitepress/manual.inc#preview -->
+
+[构建手册](./examples/manual) · [DOCX][manual-docx] · [Word 版 PDF，30 页][manual-pdf] · [印刷版 PDF，31 页][manual-print]
+
+原手册和插图由 sbarrak 创作。[来源与 MIT 许可][manual-notice]
+
+<!-- @include: @/.vitepress/manual.inc#links -->

@@ -66,6 +66,12 @@ The [bid example](https://chrisis58.github.io/typeast/examples/tender) builds a 
 
 [Example workspace](https://github.com/chrisis58/typeast-examples/tree/aa413726e82bd6e0fdca66a8ccca14ee9da2e213/tender) · [Download DOCX](https://raw.githubusercontent.com/chrisis58/typeast-examples/aa413726e82bd6e0fdca66a8ccca14ee9da2e213/tender/preview/docx/Library-Bid.docx) · [Preview PDF](https://github.com/chrisis58/typeast-examples/blob/aa413726e82bd6e0fdca66a8ccca14ee9da2e213/tender/preview/Library-Bid.pdf) · [Response matrix](https://raw.githubusercontent.com/chrisis58/typeast-examples/aa413726e82bd6e0fdca66a8ccca14ee9da2e213/tender/preview/pages/matrix.png)
 
+### PackBox Studio user manual
+
+The [manual example](https://chrisis58.github.io/typeast/examples/manual) builds two editions from one Markdown file and nine illustrations. Edit a figure caption without changing the alternative text, or check how the print layout keeps the illustration and caption on the same page.
+
+[Example workspace](https://github.com/chrisis58/typeast-examples/tree/62f837e144bbbf3ebfada6f07647698ee0a864c0/manual) · [Download DOCX](https://raw.githubusercontent.com/chrisis58/typeast-examples/62f837e144bbbf3ebfada6f07647698ee0a864c0/manual/preview/PackBox-Studio-User-Manual.docx) · [Word PDF, 30 pages](https://raw.githubusercontent.com/chrisis58/typeast-examples/62f837e144bbbf3ebfada6f07647698ee0a864c0/manual/preview/PackBox-Studio-User-Manual.pdf) · [Print PDF, 31 pages](https://raw.githubusercontent.com/chrisis58/typeast-examples/62f837e144bbbf3ebfada6f07647698ee0a864c0/manual/preview/PackBox-Studio-Print.pdf) · [Source and MIT notices](https://github.com/chrisis58/typeast-examples/blob/62f837e144bbbf3ebfada6f07647698ee0a864c0/manual/NOTICE.md)
+
 ## Guides
 
 [What is Typeast?](https://chrisis58.github.io/typeast/guide/what-is-typeast) · [Compose chapters](https://chrisis58.github.io/typeast/guide/writing-and-composition) · [Reuse YAML presets](https://chrisis58.github.io/typeast/guide/workspace-and-config#package-presets) · [Build a plugin](https://chrisis58.github.io/typeast/extending/plugin-tutorial)

@@ -103,4 +103,4 @@ poetry run typeast publish manuscript/main.md
 
 > 长期改动请写回 Markdown 或 `manuscript/defaults.yml`——再次发布会覆盖 `output/main.docx`。只想快速校验原稿而不生成 DOCX 时，把 `publish` 换成 [`parse`](../reference/cli#parse)。
 
-接下来可以[添加新章节](./writing-and-composition)、[调整页面样式](./styling-and-layout)，或试做[期刊论文](../examples/article)和[分册投标文件](../examples/tender)。
+接下来可以[添加新章节](./writing-and-composition)、[调整页面样式](./styling-and-layout)，或试做[期刊论文](../examples/article)、[分册投标文件](../examples/tender)和[软件手册](../examples/manual)。

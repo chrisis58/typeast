@@ -57,3 +57,15 @@ One set of chapters produces a 26-page bid, a commercial offer and a technical r
 The project, organizations and prices are fictional. The manuscript, diagrams and code use the [MIT License][tender-license].
 
 <!-- @include: @/.vitepress/tender.inc#links -->
+
+## A software user manual
+
+The PackBox Studio manual includes nine captioned illustrations and 16 editable tables. Compare page 22 in the two PDFs to see how the print layout keeps a folding diagram with its caption.
+
+<!-- @include: @/.vitepress/manual.inc#preview -->
+
+[Build the manual](./examples/manual) · [DOCX][manual-docx] · [Word PDF, 30 pages][manual-pdf] · [Print PDF, 31 pages][manual-print]
+
+The original manual and illustrations are by sbarrak. [Source and MIT notices][manual-notice]
+
+<!-- @include: @/.vitepress/manual.inc#links -->

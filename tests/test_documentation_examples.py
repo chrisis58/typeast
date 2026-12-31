@@ -158,10 +158,18 @@ class DocumentationTests(unittest.TestCase):
                 output = site / 'public' / lang
                 index = (output / 'llms.txt').read_text(encoding='utf8')
                 group = index.split(f'## {heading}\n', 1)[1].split('\n## ', 1)[0]
-                self.assertIn('/examples/index.md', group)
+                for name in ('index', 'article', 'tender', 'manual'):
+                    with self.subTest(lang=lang, example=name):
+                        self.assertEqual(index.count(f'/examples/{name}.md'), 1)
+                        self.assertIn(f'/examples/{name}.md', group)
+                        page = (output / 'examples' / f'{name}.md').read_text(encoding='utf8')
+                        self.assertNotIn('@include:', page)
+                        refs = set(re.findall(r'\]\[([\w.-]+)\]', page))
+                        definitions = set(re.findall(r'^\[([\w.-]+)\]: ', page, re.M))
+                        self.assertLessEqual(refs, definitions)
+                        if name != 'index':
+                            self.assertIn(f'cd typeast-examples/{name}', page)
                 for name in ('article', 'tender'):
-                    self.assertEqual(index.count(f'/examples/{name}.md'), 1)
-                    self.assertIn(f'/examples/{name}.md', group)
                     old = output / 'guide' / f'{name}-example.html'
                     self.assertIn(f'../examples/{name}', old.read_text(encoding='utf8'))
                     self.assertEqual(old.with_suffix('.md').read_bytes(),

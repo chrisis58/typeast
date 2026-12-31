@@ -6,6 +6,7 @@
     "sync": "node scripts/sync-builtins.mjs && node scripts/generate-llms.mjs",
     "sync:article": "node scripts/sync-article.mjs",
     "sync:tender": "node scripts/sync-tender.mjs",
+    "sync:manual": "node scripts/sync-manual.mjs",
     "dev": "pnpm run sync && vitepress dev",
     "build": "pnpm run sync && vitepress build",
     "preview": "vitepress preview"
