@@ -25,13 +25,13 @@ features:
   - title: 可复用样式与分节版式
     details: 在 YAML 预设中维护纸张、中英文字体、三线表、动态页眉和页码格式，让多个章节共用一套样式。
   - title: 章节组合与构建配置
-    details: 用 .compose 链接编排章节顺序。为草稿和审阅稿定义不同配置，再用 --profile 选择。
+    details: 用 .compose 链接调整章节顺序。切换构建配置，就能从同一份原稿生成草稿和审阅稿。
   - title: 面向 Git 与 AI Agent 协作
-    details: 用 parse --json 检查改动，运行 inspect pipeline 预览规则匹配，再用 git-review 在 Word 中审阅差异。
+    details: 让 Agent 检查章节改动。作者可以在 Git 中逐行核对原稿，也可以在 Word 中审阅带有改动标记的副本。
   - title: 跨平台构建，按需接入桌面 Word
     details: 使用随包提供的 Pandoc 生成 DOCX。需要刷新域、检查分页或导出 PDF 时，可接入 Windows 桌面 Word。
   - title: 可扩展的 Python 插件体系
-    details: 用类 CSS 选择器匹配 Pandoc 节点，通过 Python 规则转换 AST、调整原生 Word 对象和设置分节版式。
+    details: 用 Python 插件把 CSV 数据排成三线表，或按学校和期刊的要求设置页眉与页码。多份原稿可以复用同一套规则。
 ---
 
 ## 六页期刊论文示例

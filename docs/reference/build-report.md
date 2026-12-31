@@ -1,6 +1,6 @@
 # Build Report & Diagnostics
 
-Identify the format before checking `schema_version`. Each format follows the [versioning and compatibility policy](../guide/what-is-typeast#schema-versioning) independently. Where present, `typeast_version` identifies the Typeast release that wrote the data.
+Identify the format before checking `schema_version`. Each format follows the [versioning and compatibility policy](../contributing/design-principles#schema-versioning) independently. Where present, `typeast_version` identifies the Typeast release that wrote the data.
 
 1. **Build reports (schema 2)** are written beside the DOCX as `.build.json` by `typeast publish`.
 2. **CLI queries (schema 3)** write one object to stdout on success or failure. This applies to `init --json`, `parse --json` and all `inspect --json` queries.

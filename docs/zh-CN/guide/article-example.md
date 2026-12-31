@@ -17,7 +17,7 @@ description: 预览六页可编辑的 Word 论文，跟踪 CSV 数据如何生�
 
 <!-- @include: @/.vitepress/article.inc#versions -->
 
-[工作区配置][project]通过 `[[tool.typeast.plugins]]` 加载 `articlekit::Plugin`。[`Plugin.install`][register] 注册解析器、Hook 和[渲染规则](../extending/renderer)，两篇稿件都按 [`defaults.yml`][defaults] 中的顺序执行 Hook。可以先下载成品，对比同一套规则在两篇稿件上的效果。
+先下载两份成品，比较同一套规则在期刊论文和数学短稿中的排版效果。
 
 | 对比项 | 期刊论文 | 数学短稿 |
 | --- | --- | --- |
@@ -26,62 +26,6 @@ description: 预览六页可编辑的 Word 论文，跟踪 CSV 数据如何生�
 | 页面 | [`issue.yml`][issue] 提供期刊侧栏信息，并加宽左页边距 | 使用默认页边距，无侧栏 |
 | 成品 | [DOCX][paper-docx] · [六页 PDF][paper-pdf] | [DOCX][brief-docx] · [单页 PDF][brief-pdf] |
 | 构建摘要 | [MocoExtendProblem][pipeline] | [GridPaths][brief-pipeline] |
-
-## 用 Markdown 组合章节
-
-[论文入口][sections]中的每个 `.compose` 链接独占一段。`composable-markdown` 解析器在链接处插入对应内容，移动链接就能调整整章的位置。
-
-<!-- @include: @/.vitepress/article.inc#sections -->
-
-以 [`summary.md`][summary] 为例，文件头声明了 `classes: [article-heading]` 和 `heading: Summary`。`transform::article-heading` 在 `Div.article-heading` 内插入标题，`#summary` 书签保留在原容器上。四个章节在 Word 中共用一个节。
-
-[实现部分][image]给插图设置了 `#fig_files` 锚点。[应用示例章节][equation]用 `[](#fig_files)` 跨文件引用该图，还在定义下方公式之前用 `[](#eq_bos)` 引用了它。
-
-<!-- @include: @/.vitepress/article.inc#equation -->
-
-组合完成后，[`cross-references`][content] 先在整份 AST 中为目标编号，再为文字为空的链接填入引用。重排章节时，编号随之更新。示例插件用 `fig_`、`tab_` 和 `eq_` 前缀区分图、表和公式，并检查目标结构。如果新项目希望自由命名 ID，可改用内置的 [`numbered-references`](/zh-CN/builtins/numbered-references) Hook，按节点结构识别对象并编号。
-
-入口声明了 `bibliography: paper.bib`、`csl: ../apa.csl` 和 `link-citations: true`。Pandoc citeproc 处理 `[@key]` 引用，把 11 条参考文献放入 References 标题下的 `#refs` 容器。
-
-## 从 CSV 生成 Word 表格
-
-[数学短稿][brief]通过 `[Small grid counts](counts.md){.compose}` 引入[这份表格模板][table]。
-
-<!-- @include: @/.vitepress/article.inc#table -->
-
-[`counts.csv`][counts] 的第一行是列名，后面四行是数据。
-
-<!-- @include: @/.vitepress/article.inc#counts -->
-
-1. **解析数据。** [`csv-table`][parser] 读取模板旁的 CSV，按 Markdown 解析表题，生成 Pandoc `Table`。解析器用 `ctx.resources.add(source, field="source")` 登记 CSV，[完整解析快照](../reference/python-api#restore-parse)会记录它的 SHA-256。文件变化后，恢复快照时会发出警告，表格仍保留原先解析的行。要使用新数据，重新解析即可。
-2. **分配列宽。** [`transform::data-table`][content] 匹配 `Div.data-table`，设置其中 `Table` 的列宽比例。短稿各列等宽。[论文的表格模板][costs]给五列分别设置权重，并通过 `math-columns: [1]` 让解析器把第一列作为公式处理。
-3. **设置 Word 表格样式。** Pandoc 生成原生表格后，[`write::article-table`][write] 用 `ctx.native` 取得表格，设置三线表边框和跨页重复表头。
-
-<!-- @include: @/.vitepress/article.inc#write -->
-
-CSV 表同时命中这条规则的两个选择器，Typeast 对这张表只执行一次规则。普通 Markdown 表只命中 `Div.article Table`，也能得到相同的样式。[短稿的构建摘要][brief-pipeline]中有两次调用，每张表各一次。记录的行数包含表头。
-
-## 跟踪论文的构建过程
-
-两篇稿件的入口都声明了 `classes: [article]`。[`transform::article`][content] 匹配 `Div.article`，通过 `ctx.section.export("article", data)` 将标题、作者和单位信息交给当前节。[`layout::article-page`][layout] 匹配 `:root`，从 `ctx.exports` 读取这些信息，并通过 `ctx.meta.inject` 取得页面配置和出版信息。只有期刊论文引入了 `issue.yml`。
-
-[论文的构建摘要][pipeline]记录了各阶段实际执行的操作。
-
-| 阶段 | 执行内容 |
-| --- | --- |
-| PARSE | `author-index` 为四位作者匹配两家单位。`composable-markdown` 和 `csv-table` 组合原稿，`cross-references` 解析七处交叉引用。[`article-resources`][register] 登记本次排版需要的图片和字体。 |
-| Pre-render 与 Transform | `local-images` 检查两幅图，为其中一幅补充尺寸。Transform 规则导出文章信息、插入四个标题并设置列宽。`transform::running-title` 记录本次构建的默认标题。 |
-| Write 与 Layout | `write::figure-alt` 为两幅图保留替代文字，`write::article-table` 设置一张表的样式，`layout::article-page` 排版作者署名和侧栏，在页眉放置期刊标志，在页脚显示 `short-title`。 |
-| Post-render | `print-styles` 排版正文、代码、公式和参考文献。`embed-fonts` 嵌入六个字体文件。 |
-| PUBLISH | [`check-links`][release] 检查 20 个内部链接。发布后，`build-notes` 校验已保存的 DOCX，将其 SHA-256 写入 `.pipeline.md` 摘要。 |
-
-插件生成的 Markdown 摘要省去了本地路径。Typeast 的标准 [`.build.json` 报告](../reference/build-report)则在 `renderer.transform`、`renderer.write` 和 `renderer.layout` 下分别记录渲染规则的执行结果。
-
-### 恢复快照时需要哪些文件
-
-`article-resources` 在 `post-parse` 阶段用 `ctx.view.select("Div.article")` 查找文章，按需登记期刊标志、链接图标和 ORCID 图标。只有 `post-render` 队列包含 `embed-fonts` 时，才会登记六个字体文件。使用 `draft` 配置或传入 `--skip-hook embed-fonts` 时，快照会省去这些字体。
-
-在其他目录恢复[完整快照](../reference/python-api#restore-parse)时，安装插件，复制 `pyproject.toml` 和快照列出的资源，保留相对路径。正文和表格数据已保存在快照中，无需复制 Markdown 源稿。如果标志或字体发生变化，Typeast 会发出警告，并用当前文件渲染。
 
 ## 在本地构建
 
@@ -123,6 +67,64 @@ uv run --locked typeast render manuscript/brief/index.md --profile draft -o outp
 ```sh
 uv run --locked --extra word typeast publish manuscript/paper/index.md --profile pdf
 ```
+
+## 用 Markdown 组合章节
+
+[论文入口][sections]中的每个 `.compose` 链接独占一段。`composable-markdown` 解析器在链接处插入对应内容，移动链接就能调整整章的位置。
+
+<!-- @include: @/.vitepress/article.inc#sections -->
+
+以 [`summary.md`][summary] 为例，文件头声明了 `classes: [article-heading]` 和 `heading: Summary`。`transform::article-heading` 在 `Div.article-heading` 内插入标题，`#summary` 书签保留在原容器上。四个章节在 Word 中共用一个节。
+
+[实现部分][image]给插图设置了 `#fig_files` 锚点。[应用示例章节][equation]用 `[](#fig_files)` 跨文件引用该图，还在定义下方公式之前用 `[](#eq_bos)` 引用了它。
+
+<!-- @include: @/.vitepress/article.inc#equation -->
+
+组合完成后，[`cross-references`][content] 先在整份 AST 中为目标编号，再为文字为空的链接填入引用。重排章节时，编号随之更新。示例插件用 `fig_`、`tab_` 和 `eq_` 前缀区分图、表和公式，并检查目标结构。如果新项目希望自由命名 ID，可改用内置的 [`numbered-references`](/zh-CN/builtins/numbered-references) Hook，按节点结构识别对象并编号。
+
+入口声明了 `bibliography: paper.bib`、`csl: ../apa.csl` 和 `link-citations: true`。Pandoc citeproc 处理 `[@key]` 引用，把 11 条参考文献放入 References 标题下的 `#refs` 容器。
+
+## 从 CSV 生成 Word 表格
+
+[数学短稿][brief]通过 `[Small grid counts](counts.md){.compose}` 引入[这份表格模板][table]。
+
+<!-- @include: @/.vitepress/article.inc#table -->
+
+[`counts.csv`][counts] 的第一行是列名，后面四行是数据。
+
+<!-- @include: @/.vitepress/article.inc#counts -->
+
+1. **解析数据。** [`csv-table`][parser] 读取模板旁的 CSV，按 Markdown 解析表题，生成 Pandoc `Table`。解析器用 `ctx.resources.add(source, field="source")` 登记 CSV，[完整解析快照](../reference/python-api#restore-parse)会记录它的 SHA-256。文件变化后，恢复快照时会发出警告，表格仍保留原先解析的行。要使用新数据，重新解析即可。
+2. **分配列宽。** [`transform::data-table`][content] 匹配 `Div.data-table`，设置其中 `Table` 的列宽比例。短稿各列等宽。[论文的表格模板][costs]给五列分别设置权重，并通过 `math-columns: [1]` 让解析器把第一列作为公式处理。
+3. **设置 Word 表格样式。** Pandoc 生成原生表格后，[`write::article-table`][write] 用 `ctx.native` 取得表格，设置三线表边框和跨页重复表头。
+
+<!-- @include: @/.vitepress/article.inc#write -->
+
+CSV 表同时命中这条规则的两个选择器，Typeast 对这张表只执行一次规则。普通 Markdown 表只命中 `Div.article Table`，也能得到相同的样式。[短稿的构建摘要][brief-pipeline]中有两次调用，每张表各一次。记录的行数包含表头。
+
+## 跟踪论文的构建过程
+
+[工作区配置][project]通过 `[[tool.typeast.plugins]]` 加载 `articlekit::Plugin`。[`Plugin.install`][register] 注册解析器、Hook 和[渲染规则](../extending/renderer)，两篇稿件都按 [`defaults.yml`][defaults] 中的顺序执行 Hook。
+
+两篇稿件的入口都声明了 `classes: [article]`。[`transform::article`][content] 匹配 `Div.article`，通过 `ctx.section.export("article", data)` 将标题、作者和单位信息交给当前节。[`layout::article-page`][layout] 匹配 `:root`，从 `ctx.exports` 读取这些信息，并通过 `ctx.meta.inject` 取得页面配置和出版信息。只有期刊论文引入了 `issue.yml`。
+
+[论文的构建摘要][pipeline]记录了各阶段实际执行的操作。
+
+| 阶段 | 执行内容 |
+| --- | --- |
+| PARSE | `author-index` 为四位作者匹配两家单位。`composable-markdown` 和 `csv-table` 组合原稿，`cross-references` 解析七处交叉引用。[`article-resources`][register] 登记本次排版需要的图片和字体。 |
+| Pre-render 与 Transform | `local-images` 检查两幅图，为其中一幅补充尺寸。Transform 规则导出文章信息、插入四个标题并设置列宽。`transform::running-title` 记录本次构建的默认标题。 |
+| Write 与 Layout | `write::figure-alt` 为两幅图保留替代文字，`write::article-table` 设置一张表的样式，`layout::article-page` 排版作者署名和侧栏，在页眉放置期刊标志，在页脚显示 `short-title`。 |
+| Post-render | `print-styles` 排版正文、代码、公式和参考文献。`embed-fonts` 嵌入六个字体文件。 |
+| PUBLISH | [`check-links`][release] 检查 20 个内部链接。发布后，`build-notes` 校验已保存的 DOCX，将其 SHA-256 写入 `.pipeline.md` 摘要。 |
+
+插件生成的 Markdown 摘要省去了本地路径。Typeast 的标准 [`.build.json` 报告](../reference/build-report)则在 `renderer.transform`、`renderer.write` 和 `renderer.layout` 下分别记录渲染规则的执行结果。
+
+### 恢复快照时需要哪些文件
+
+`article-resources` 在 `post-parse` 阶段用 `ctx.view.select("Div.article")` 查找文章，按需登记期刊标志、链接图标和 ORCID 图标。只有 `post-render` 队列包含 `embed-fonts` 时，才会登记六个字体文件。使用 `draft` 配置或传入 `--skip-hook embed-fonts` 时，快照会省去这些字体。
+
+在其他目录恢复[完整快照](../reference/python-api#restore-parse)时，安装插件，复制 `pyproject.toml` 和快照列出的资源，保留相对路径。正文和表格数据已保存在快照中，无需复制 Markdown 源稿。如果标志或字体发生变化，Typeast 会发出警告，并用当前文件渲染。
 
 ## 扩展示例
 

@@ -114,7 +114,7 @@ factory = "typeast_my_report_plugin::Plugin"
 path = "src"
 ```
 
-Keep `path` inside the workspace and use relative imports (`from .renderer import add_label`). Omit `path` for installed packages. At equal selector specificity, later plugins override earlier ones for a shared key.
+Keep `path` inside the workspace. Omit it for installed packages. When rules share a key and have equal specificity, the later plugin takes precedence. To write your own plugin, see the [plugin tutorial](../extending/plugin-tutorial).
 
 ### Select a template {#template-path}
 
@@ -245,4 +245,4 @@ profiles:
         ink: gray
 ```
 
-  Extensions read inherited values via `ctx.meta.inject("theme.ink", default="black")`. Sibling and parent scopes stay isolated, mappings merge recursively, and explicit falsy/`null` values are preserved.
+  A plugin that uses `theme.ink` gets `black` by default and `gray` with `--profile draft`. Overriding the color in one chapter affects only that chapter and its descendants. Mappings merge recursively and preserve explicit values such as `false`, `0`, `""`, `[]` and `null`.

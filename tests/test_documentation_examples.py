@@ -74,7 +74,7 @@ class HelpExampleTests(unittest.TestCase):
         exports = {pkg.__name__: pkg.__all__ for pkg in (typeast, builtins, workspace)}
         pages = [p for p in files('typeast').joinpath('docs').iterdir() if p.name.endswith('.md')]
         for lang in ('', 'zh-CN'):
-            for section in ('guide', 'reference', 'extending'):
+            for section in ('guide', 'reference', 'extending', 'contributing'):
                 pages.extend((DOCS / lang / section).glob('*.md'))
         for page in pages:
             for code in snippets(page.read_text(encoding='utf8'), 'python'):
@@ -143,6 +143,50 @@ class HelpExampleTests(unittest.TestCase):
 
 @unittest.skipUnless((DOCS / 'extending').is_dir(), 'Site source is outside the source distribution')
 class DocumentationTests(unittest.TestCase):
+    def test_introduction_publishes_the_default_manuscript(self):
+        for lang in ('', 'zh-CN'):
+            with self.subTest(lang=lang), TemporaryDirectory() as temp:
+                root = init_workspace('.', output_dir=temp, lang=lang or 'en')
+                intro = (DOCS / lang / 'guide/what-is-typeast.md').read_text(encoding='utf8')
+                manuscript, = snippets(intro, 'markdown')
+                command, = snippets(intro, 'sh')
+                prefix, run, tool, action, entry = shlex.split(command)
+                self.assertEqual((prefix, run, tool, action), ('uv', 'run', 'typeast', 'publish'))
+                self.assertEqual(manuscript.rstrip(), (root / entry).read_text(encoding='utf8').rstrip())
+                self.assertFalse(inspect_pipeline(root / entry)['requires_word'])
+                subprocess.run([sys.executable, '-I', '-m', tool, action, entry], cwd=root,
+                               check=True, capture_output=True)
+                docx = root / 'output/main.docx'
+                self.assertIn(docx.relative_to(root).as_posix(), intro)
+                document = Document(docx)
+                titles = re.findall(r'^\[([^\]]+)\]\(.+?\)\{\.compose\}$', manuscript, re.M)
+                self.assertEqual([p.text for p in document.paragraphs if p.style.name == 'Heading 1'], titles)
+                self.assertEqual(len(document.tables), 1)
+                report = json.loads(docx.with_suffix('.build.json').read_text(encoding='utf8'))
+                self.assertEqual(report['status'], 'completed')
+
+    def test_design_links_resolve_in_both_languages(self):
+        anchors = {}
+        for lang, suffix in (('', ''), ('zh-CN', '.zh-CN')):
+            site = DOCS / lang
+            principles = (site / 'contributing/design-principles.md').read_text(encoding='utf8')
+            anchors[lang] = re.findall(r'^#+ .+ \{#([\w-]+)\}$', principles, re.M)
+            self.assertEqual(len(anchors[lang]), len(set(anchors[lang])))
+            intro = (site / 'guide/what-is-typeast.md').read_text(encoding='utf8')
+            self.assertNotIn('{#design-principles}', intro)
+            files = [DOCS.parent / f'CONTRIBUTING{suffix}.md', DOCS.parent / f'README{suffix}.md']
+            if lang == 'zh-CN':
+                files.append(DOCS.parent / 'AGENTS.md')
+            for section in ('guide', 'reference', 'extending'):
+                files.extend((site / section).glob('*.md'))
+            for path in files:
+                text = path.read_text(encoding='utf8')
+                for page, fragment in re.findall(r'/(what-is-typeast|design-principles)(?:\.md)?#([\w-]+)', text):
+                    if fragment in anchors[lang] or page == 'design-principles':
+                        self.assertEqual(page, 'design-principles', path)
+                        self.assertIn(fragment, anchors[lang], path)
+        self.assertEqual(anchors[''], anchors['zh-CN'])
+
     def test_quick_start_files_and_workspace_profiles(self):
         for lang, stem in [('', 'Project Specification'), ('zh-CN', '技术规范')]:
             with self.subTest(lang=lang), TemporaryDirectory() as temp:
@@ -231,7 +275,7 @@ class DocumentationTests(unittest.TestCase):
                 parser = docs.joinpath(f'composable-markdown{suffix}.md').read_text(encoding='utf8')
                 self.assertIn(f']({topic})', parser)
                 url = f'/{lang}/builtins/extension-points' if lang else '/builtins/extension-points'
-                for page in ('guide/what-is-typeast.md', 'extending/architecture.md'):
+                for page in ('contributing/design-principles.md', 'extending/architecture.md'):
                     self.assertIn(f']({url})', (DOCS / lang / page).read_text(encoding='utf8'))
 
     def test_figure_example_separates_snapshot_content_resources_and_word_formatting(self):

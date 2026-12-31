@@ -115,6 +115,8 @@ docx:
 
 优先级：文档级 `docx.header-style` < 外层布局 `header.style` < 当前章节 `docx.header-style`。单文档首页默认页眉可使用 `docx.initial-header-style`。
 
-## 进阶：自定义分节布局与插件样式集
+## 复用已有的版式
 
-插件可用 `StyleSet` 封装样式集，在 Transform 中调用 `ctx.section.mark(page_break="before")` 控制章节另起一页。详见[渲染器](/zh-CN/extending/renderer)、[样式集](/zh-CN/extending/lifecycle-and-hooks)和[布局作用域](/zh-CN/builtins/layout)。
+例如，每期简报的页眉文字不同，但纸张、页边距和页码格式相同。把共用的设置保存在 [YAML 预设](./workspace-and-config#package-presets)里，在每期的 [`.page-layout`](/zh-CN/builtins/layout) 中填写当期页眉。
+
+要把样式和自定义排版规则打包给其他工作区使用，参见[样式集](../extending/lifecycle-and-hooks#style-sets)和[渲染器](../extending/renderer)。

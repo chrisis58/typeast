@@ -138,7 +138,7 @@ def report_figures(ctx):
     ctx.log.info("Figures: %s", ctx.meta["figure_count"])
 ```
 
-注册两个函数，分别加入对应阶段的队列。`ctx.report` 用于记录构建报告。普通文档元数据也会交给 Pandoc，请只放适合共享的字段。详见[跨阶段数据传递原则](../guide/what-is-typeast#phase-data)。
+注册两个函数，分别加入对应阶段的队列。`ctx.report` 用于记录构建报告。普通文档元数据也会交给 Pandoc，请只放适合共享的字段。详见[跨阶段数据传递原则](../contributing/design-principles#phase-data)。
 
 ### 扩展执行边界校验 {#ast-validation}
 
@@ -217,7 +217,7 @@ def collect(ctx):
 engine = RenderEngine(check_references, collect)
 ```
 
-## 样式集（`StyleSet`）与自动注册
+## 样式集（`StyleSet`）与自动注册 {#style-sets}
 
 用 `StyleSpec` 声明样式并打包为具名 `StyleSet`：
 
@@ -294,7 +294,7 @@ def print_image(ctx):
 
 Transform 运行前，Typeast 将正文中的相对图片地址解析为编码后的绝对路径，保留查询串和片段。远程 URL 和 data URI 保持原样。规则新增本地图片时，用 `toolkit.image_target(path)` 编码绝对路径。
 
-[临时资源由插件管理](../guide/what-is-typeast#temporary-resources)。如果图片需要在 `pre-render` 生成，保留生成参数，待 Writer 完成嵌入后再清理文件。若在 Hook 返回时就删除文件，Writer 将无法读取它。
+[临时资源由插件管理](../contributing/design-principles#temporary-resources)。如果图片需要在 `pre-render` 生成，保留生成参数，待 Writer 完成嵌入后再清理文件。若在 Hook 返回时就删除文件，Writer 将无法读取它。
 
 ## 声明插件依赖的本地文件 {#snapshot-dependencies}
 
@@ -351,4 +351,11 @@ def format_callout(ctx):
 my_plugin = ["docs/*.md", "presets/**/*.yml", "assets/*"]
 ```
 
-在独立环境安装插件 wheel，检查 `typeast inspect renderer transform::callout --json` 的 `detail.documentation`，确认帮助文件已随包分发。
+### 验证已安装的插件 {#test-plugin}
+
+先用 `unittest` 和 `TemporaryDirectory()` 在临时工作区中测试一份虚构稿件，按[插件教程](./plugin-tutorial)配置 `path = "src"`。发布前再验证安装包。
+
+1. 用 `uv build --wheel` 构建 wheel，在全新环境中安装。另建工作区，保留 `[[tool.typeast.plugins]]` 中的 `factory`，去掉 `path`，以免源码目录掩盖漏打包的文件。
+2. 运行 `typeast inspect renderer transform::callout --json`，再加 `--lang zh-CN` 运行一次。核对两次返回的 `detail.documentation` 是否分别包含英文和中文帮助。中文缺失时会回退到英文。
+3. 如果插件提供 [YAML 预设](./plugin-tutorial#ship-a-preset)，用 `include: my_plugin::presets/report.yml` 引用实际随包发布的文件，构建一份使用该预设和素材的文档。
+4. 如果插件在 PARSE 阶段[声明了资源](#snapshot-dependencies)，保存[完整快照](../reference/python-api#restore-parse)，再用新进程恢复渲染。将结果与直接构建的文档对比，确认渲染无需依赖前一个进程的内存状态。

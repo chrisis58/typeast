@@ -98,7 +98,7 @@ def format_body(ctx):
 
 ### 3. 注册两条规则与发布前校验
 
-保存为 `src/demo_notes/__init__.py`。Typeast 调用 `Plugin(root, options)` 时，`root` 是配置目录，`options` 来自 `[tool.typeast.plugins.options]`。
+保存为 `src/demo_notes/__init__.py`。用 `from .handlers import …` 从同一个包加载规则，这样本地 `path = "src"` 和安装后的 wheel 都能找到它们。Typeast 调用 `Plugin(root, options)` 时，`root` 是配置目录，`options` 来自 `[tool.typeast.plugins.options]`。
 
 ```python
 from io import BytesIO

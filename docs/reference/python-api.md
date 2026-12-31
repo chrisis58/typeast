@@ -13,7 +13,7 @@ Choose the import path by the work you want to do. Each package lists its public
 | Load project settings or publish an entry | `from typeast.workspace import WorkspaceEngine, publish` |
 | [Save a parse result and resume rendering](#restore-parse) | `from typeast.workspace import ParsedDocument, parse, render_bytes` |
 
-Importing `typeast` provides the contracts without loading the default extensions, workspace or DOCX Writer. The [package architecture](../extending/architecture#package-architecture) explains how the caller selects an implementation.
+Importing `typeast` provides the contracts without loading the default extensions, workspace or DOCX Writer. See [Choose a pipeline](../extending/architecture#package-architecture) to load a project’s configuration or select your own extensions.
 
 ## Workspace API (`typeast.workspace`)
 
@@ -177,7 +177,7 @@ Only the `pandoc` member goes to Pandoc. Keep both members together for Typeast.
 
 **Regenerating a snapshot after an upgrade**
 
-If `ParsedDocument.from_json()` rejects an older snapshot, the `invalid_parsed_document` diagnostic for `typeast.schema_version` shows the expected and received versions. [Rebuild the snapshot from source](../guide/what-is-typeast#snapshot-lifecycle). Run `parse()` with the original source revision and build options. Reapply any in-memory AST edits, then save the string returned by `doc.to_json()` as UTF-8. Editing the version number alone cannot recreate missing fields or resource fingerprints.
+If `ParsedDocument.from_json()` rejects an older snapshot, the `invalid_parsed_document` diagnostic for `typeast.schema_version` shows the expected and received versions. [Rebuild the snapshot from source](../contributing/design-principles#snapshot-lifecycle). Run `parse()` with the original source revision and build options. Reapply any in-memory AST edits, then save the string returned by `doc.to_json()` as UTF-8. Editing the version number alone cannot recreate missing fields or resource fingerprints.
 
 **Editing a parsed document**
 
@@ -215,7 +215,7 @@ A path and its equivalent `file:` URI share an ID. Two distinct paths retain sep
 
 When you restore a local snapshot in another workspace, the DOCX Writer resolves relative paths from the relocated entry. For an entry at `manuscript/main.md` that refers to `../assets/plot.png`, `render_bytes(doc)` can run with the required configuration, plugins and `assets/plot.png` even if `manuscript/` is absent. Pandoc runs in a private temporary directory. The Writer does not create the missing directory. A `pre-render` hook can still parse in-memory Markdown and HTML fragments with `typeast.builtins.parse_markdown(text, ctx.resource_base)`.
 
-Plugins manage [temporary resources](../guide/what-is-typeast#temporary-resources). Prefer relative references for files needed after parsing. If a plugin generates a file in `pre-render`, keep it available until the Writer finishes reading it.
+Plugins manage [temporary resources](../contributing/design-principles#temporary-resources). Prefer relative references for files needed after parsing. If a plugin generates a file in `pre-render`, keep it available until the Writer finishes reading it.
 
 **Resuming a build**
 
@@ -225,7 +225,7 @@ Plugins manage [temporary resources](../guide/what-is-typeast#temporary-resource
 - On resume, a different input identity gives `input_mismatch`. Applying load options again gives `invalid_parsed_options`. Restore the object with `ParsedDocument.from_json()` before rendering. Passing a plain dictionary or publishing a parsed document gives `invalid_parsed_document`.
 - Restore trusted data only. A result may contain private parameters and reference local resources. The receiver supplies the host configuration. Unsupported snapshot schemas or non-JSON values produce a structured diagnostic. A standard Pandoc file alone cannot resume a build.
 
-See [cross-phase plugin data](../guide/what-is-typeast#phase-data) and the [hook example](../extending/lifecycle-and-hooks#phase-example).
+See [cross-phase plugin data](../contributing/design-principles#phase-data) and the [hook example](../extending/lifecycle-and-hooks#phase-example).
 
 ### Parse an entry with workspace settings {#workspace-parse}
 

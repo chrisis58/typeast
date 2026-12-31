@@ -98,7 +98,7 @@ def format_body(ctx):
 
 ### 3. Register the rules and publication check
 
-Save as `src/demo_notes/__init__.py`. Typeast invokes `Plugin(root, options)` with the configuration directory and the `options` mapping from `[tool.typeast.plugins.options]`:
+Save this as `src/demo_notes/__init__.py`. Use a relative import from `.handlers` so the rules load from the same package with both `path = "src"` and an installed wheel. Typeast passes the configuration directory and the `[tool.typeast.plugins.options]` mapping to `Plugin(root, options)`.
 
 ```python
 from io import BytesIO

@@ -60,9 +60,13 @@ uv run typeast publish manuscript/main.md
 
 ## 相关指南
 
-[愿景与设计原则](https://chrisis58.github.io/typeast/zh-CN/guide/what-is-typeast#design-principles) · [组合章节](https://chrisis58.github.io/typeast/zh-CN/guide/writing-and-composition) · [复用 YAML 预设](https://chrisis58.github.io/typeast/zh-CN/guide/workspace-and-config#package-presets) · [开发插件](https://chrisis58.github.io/typeast/zh-CN/extending/plugin-tutorial) · [参与贡献](CONTRIBUTING.zh-CN.md)
+[什么是 Typeast](https://chrisis58.github.io/typeast/zh-CN/guide/what-is-typeast) · [组合章节](https://chrisis58.github.io/typeast/zh-CN/guide/writing-and-composition) · [复用 YAML 预设](https://chrisis58.github.io/typeast/zh-CN/guide/workspace-and-config#package-presets) · [开发插件](https://chrisis58.github.io/typeast/zh-CN/extending/plugin-tutorial)
 
 **Agent Native** — 查阅 [AI Agent 协作指南](https://chrisis58.github.io/typeast/zh-CN/guide/working-with-agents)、[文档索引](https://chrisis58.github.io/typeast/zh-CN/llms.txt)或[完整文档](https://chrisis58.github.io/typeast/zh-CN/llms-full.txt)，运行 `typeast parse manuscript/main.md --json` 检查原稿。作者可以[在 Word 中审阅改动](https://chrisis58.github.io/typeast/zh-CN/builtins/git-review)。
+
+## 参与贡献
+
+[设计原则](https://chrisis58.github.io/typeast/zh-CN/contributing/design-principles) · [贡献指南](CONTRIBUTING.zh-CN.md)
 
 ## 许可证
 

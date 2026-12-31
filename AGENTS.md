@@ -1,20 +1,20 @@
 # Typeast 仓库开发约定
 
-设计新功能或调整扩展接口时，参考[项目愿景与设计原则](docs/zh-CN/guide/what-is-typeast.md)和贡献指南中的[设计自查](CONTRIBUTING.zh-CN.md#设计自查)。
+设计新功能或调整扩展接口时，参考[项目愿景与设计原则](docs/zh-CN/contributing/design-principles.md)和贡献指南中的[设计自查](CONTRIBUTING.zh-CN.md#设计自查)。
 
 ## 1. 仓库与子包边界
 
 - **通用引擎定位**　本仓库维护通用引擎、内置扩展和工作区模板。实际应用示例集中在 [typeast-examples](https://github.com/chrisis58/typeast-examples)。禁止混入下游具体业务模板、个人路径或任何真实身份/机构信息。
-- **[单一构建生命周期](docs/zh-CN/guide/what-is-typeast.md#single-build-lifecycle)**　`parse`、`render` 和 `publish` 共用一条构建管线，由终止阶段控制执行范围。共同阶段的校验、诊断与计时保持一致，不重复执行。规则预览留给 `inspect pipeline`。
+- **[单一构建生命周期](docs/zh-CN/contributing/design-principles.md#single-build-lifecycle)**　`parse`、`render` 和 `publish` 共用一条构建管线，由终止阶段控制执行范围。共同阶段的校验、诊断与计时保持一致，不重复执行。规则预览留给 `inspect pipeline`。
 - 插件开发参见[接入点职责与选择](src/typeast/docs/extension-points.zh-CN.md)。
-- **[显式传递跨阶段数据](docs/zh-CN/guide/what-is-typeast.md#phase-data)**　用 AST、元数据和作用域参数传递后续阶段所需的数据。避免依赖插件实例和全局变量。修改 PARSE 或 RENDER 契约时，验证 `ParsedDocument` 可以在新进程中恢复，`pandoc` 部分与 `parse -o` 的结果一致，独立的 `typeast` 部分只保存重建所需的声明。
-- **[格式版本与兼容策略](docs/zh-CN/guide/what-is-typeast.md#schema-versioning)**　分别评估 CLI JSON、构建报告和完整解析快照的兼容性。只递增发生不兼容变更的格式版本，正式发布时不重置。验证旧快照不受支持时的诊断和[从源文件重新生成快照](docs/zh-CN/guide/what-is-typeast.md#snapshot-lifecycle)的步骤。
+- **[显式传递跨阶段数据](docs/zh-CN/contributing/design-principles.md#phase-data)**　用 AST、元数据和作用域参数传递后续阶段所需的数据。避免依赖插件实例和全局变量。修改 PARSE 或 RENDER 契约时，验证 `ParsedDocument` 可以在新进程中恢复，`pandoc` 部分与 `parse -o` 的结果一致，独立的 `typeast` 部分只保存重建所需的声明。
+- **[格式版本与兼容策略](docs/zh-CN/contributing/design-principles.md#schema-versioning)**　分别评估 CLI JSON、构建报告和完整解析快照的兼容性。只递增发生不兼容变更的格式版本，正式发布时不重置。验证旧快照不受支持时的诊断和[从源文件重新生成快照](docs/zh-CN/contributing/design-principles.md#snapshot-lifecycle)的步骤。
 - **测试隔离**　测试在各自的临时目录中创建所需的配置、原稿和输出。测试工作区生成时调用 `init_workspace(".", output_dir=...)` 或 `typeast init .`。
 - **子包隔离**（受 `tests/test_package_boundaries.py` 约束）：
-  - 遵循[由工作区选择构建输入](docs/zh-CN/guide/what-is-typeast.md#workspace-inputs)。改动输入提供器时，验证宿主和历史版本的插件列表或选项不同时，嵌套渲染仍使用宿主提供器。
+  - 遵循[由工作区选择构建输入](docs/zh-CN/contributing/design-principles.md#workspace-inputs)。改动输入提供器时，验证宿主和历史版本的插件列表或选项不同时，嵌套渲染仍使用宿主提供器。
   - `src/typeast/engine/` 只依赖核心内部模块和通用库，**不得导入根包 API、`typeast.builtins` 或 `typeast.workspace`**。自定义 Parser 及已有 AST 的静态查询不加载默认扩展和 Writer。
   - `src/typeast/builtins/` 中的内置扩展必须通过公开的 `engine.register(...)` 注册；注册不等于调度执行。
-  - 遵循[公开 API 与依赖方向](docs/zh-CN/guide/what-is-typeast.md#public-api)的四条原则。通用插件接口从 `typeast` 导出，专用能力分别从 `typeast.builtins` 和 `typeast.workspace` 导出。用 `__all__` 声明公开名称，文档、离线帮助和模板中每个名称只使用一条导入路径。
+  - 遵循[公开 API 与依赖方向](docs/zh-CN/contributing/design-principles.md#public-api)的四条原则。通用插件接口从 `typeast` 导出，专用能力分别从 `typeast.builtins` 和 `typeast.workspace` 导出。用 `__all__` 声明公开名称，文档、离线帮助和模板中每个名称只使用一条导入路径。
   - 规则使用 `@renderer.transform`、`@renderer.write` 和 `@renderer.layout`，生命周期回调使用 `@hook.pre_parse` 等装饰器。从 `typeast` 导入 `renderer` 和 `hook`。解析器、输入提供器继续使用 `@parser` 和 `@input_provider`。从 `typeast` 导入 `toolkit`，用 `toolkit.text`、`toolkit.plain` 等函数校验参数和处理 Pandoc 内容。命名空间保持无状态，注册状态属于管线。同一阶段内各插件的规则名称必须唯一，通过 `key` 指定可相互覆盖的操作。
   - 用 `typeast inspect renderer` 查看渲染目录。Renderer 的规范标识为 `类型::名称`，查询时只在无歧义时可省略类型。JSON 中的 `identifier` 和单独引用始终使用完整标识，`name` 保留短名。`inspect pipeline` 的 `rules` 是选择器匹配计划。构建报告的 `renderer.transform`、`renderer.write` 和 `renderer.layout` 分别记录执行结果。通用 Pandoc 调用从 `typeast` 导入 `pandoc`。
   - `src/typeast/__init__.py` 只负责导出。默认装配放在 `src/typeast/_api.py`，Writer 使用显式传入的管线。用安装后的 wheel 验证隔离导入和自定义管线。
@@ -56,7 +56,7 @@ uv run --project ../typeast --no-sync typeast publish manuscript/main.md
 
 核对两次检查的 `coverage.executed` 分别止于 `post-parse` 和 `defer`，`coverage.planned` 中的步骤尚未执行。检查 `warnings` 里的预览冲突，使用 `--final` 核实。检查失败时逐项读取 `diagnostics`，排查相互独立的错误。
 
-确认 `parse` 默认不写出文件。带 `-o` 时只写入新建的标准 Pandoc JSON 文件，`--json` 仍向标准输出发送诊断和路径。确认 Pandoc 可以回读文件。`render` 只生成 `output/intermediate/main.docx`，`publish` 生成 `output/main.docx` 和 `output/main.build.json`。CLI JSON 与构建报告的 `schema_version` 独立维护，当前分别为 3 和 2。报告同时记录 `typeast_version`。完成后回到仓库根目录。不要在引擎仓库根目录运行 `typeast init .`。
+确认 `parse` 默认不写出文件。带 `-o` 时只写入新建的标准 Pandoc JSON 文件，`--json` 仍向标准输出发送诊断和路径。确认 Pandoc 可以回读文件。`render` 只生成 `output/intermediate/main.docx`，`publish` 生成 `output/main.docx` 和 `output/main.build.json`。按[构建报告与诊断码](docs/zh-CN/reference/build-report.md)分别核对 CLI JSON 与构建报告的 `schema_version`，并确认报告记录了 `typeast_version`。完成后回到仓库根目录。不要在引擎仓库根目录运行 `typeast init .`。
 
 ## 3. 内置帮助与 VitePress 文档站（SSOT）
 

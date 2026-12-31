@@ -8,7 +8,7 @@ const zh = computed(() => lang.value === 'zh-CN')
 const visible = computed(() => {
   if (page.value.isNotFound) return false
   const rel = page.value.relativePath || ''
-  return /^(?:zh-CN\/)?(?:guide|builtins|extending|reference)\/.+\.md$/.test(rel)
+  return /^(?:zh-CN\/)?(?:guide|builtins|extending|reference|contributing)\/.+\.md$/.test(rel)
 })
 
 const mdHref = computed(() => withBase('/' + page.value.relativePath))

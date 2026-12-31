@@ -6,7 +6,7 @@ Thank you for your interest in contributing to Typeast. Keep the repository gene
 
 ## Design review
 
-Use the [project’s vision and design principles](docs/guide/what-is-typeast.md) to evaluate a proposal against a small example.
+Use the [project’s vision and design principles](docs/contributing/design-principles.md) to evaluate a proposal against a small example.
 
 1. If only the formatting changes, can the author keep the same Markdown?
 2. Can a Pandoc node, an existing extension point or shared configuration express the idea? What recurring need would justify a new concept?
@@ -15,13 +15,13 @@ Use the [project’s vision and design principles](docs/guide/what-is-typeast.md
 5. Can a manuscript keep classes and attributes that no current rule uses?
 6. Which execution contract protects the AST, the mapping to Word objects or the DOCX package if this step fails?
 7. Can the plugin that owns an option choose its fallback, warning or error policy?
-8. Can `typeast parse` catch the error using existing parameters and the parsed tree? Can it reuse the build's checks without running rendering or publication steps?
-9. Can the engine identify a failing rule or deferred callback automatically? If the plugin combines values from several files, does it retain the [source of each value](docs/guide/what-is-typeast.md#diagnostic-sources) long enough to report the right file?
-10. Does the change follow the [public API principles](docs/guide/what-is-typeast.md#public-api)? Check the documented import path, the core dependencies, who chooses the defaults and whether another entry point duplicates this one.
-11. Does the change preserve [one build lifecycle](docs/guide/what-is-typeast.md#single-build-lifecycle)? Do `parse`, `render` and `publish` run each shared phase once and stop at the requested boundary?
-12. Does a fresh process have [all the data the next phase needs](docs/guide/what-is-typeast.md#phase-data)? Compare a regular render with one from `ParsedDocument.from_json(document.to_json())`, including scoped options, assets and layout.
-13. Does the plugin keep its [temporary resources](docs/guide/what-is-typeast.md#temporary-resources) available through the last read and clean them up afterward? Can it recreate required files when rendering resumes?
-14. Which [JSON schema](docs/guide/what-is-typeast.md#schema-versioning) does the change affect? Check a sample from the previous release. Can readers still interpret it correctly? If the format breaks compatibility, increment its version and explain how to migrate the data or [regenerate the snapshot](docs/guide/what-is-typeast.md#snapshot-lifecycle).
+8. Can `typeast parse` give [fast feedback](https://chrisis58.github.io/typeast/contributing/design-principles#fast-feedback) using existing parameters and the parsed tree? Can it reuse the build's checks without running rendering or publication steps?
+9. Can the engine identify a failing rule or deferred callback automatically? If the plugin combines values from several files, does it retain the [source of each value](https://chrisis58.github.io/typeast/contributing/design-principles#diagnostic-sources) long enough to report the right file?
+10. Does the change follow the [public API principles](https://chrisis58.github.io/typeast/contributing/design-principles#public-api)? Check the documented import path, the core dependencies, who chooses the defaults and whether another entry point duplicates this one.
+11. Does the change preserve [one build lifecycle](https://chrisis58.github.io/typeast/contributing/design-principles#single-build-lifecycle)? Do `parse`, `render` and `publish` run each shared phase once and stop at the requested boundary? Do nested renders reuse the [host workspace’s input providers](https://chrisis58.github.io/typeast/contributing/design-principles#workspace-inputs)?
+12. Does a fresh process have [all the data the next phase needs](https://chrisis58.github.io/typeast/contributing/design-principles#phase-data)? Compare a regular render with one from `ParsedDocument.from_json(document.to_json())`, including scoped options, assets and layout.
+13. Does the plugin keep its [temporary resources](https://chrisis58.github.io/typeast/contributing/design-principles#temporary-resources) available through the last read and clean them up afterward? Can it recreate required files when rendering resumes?
+14. Which [JSON schema](https://chrisis58.github.io/typeast/contributing/design-principles#schema-versioning) does the change affect? Check a sample from the previous release. Can readers still interpret it correctly? If the format breaks compatibility, increment its version and explain how to migrate the data or [regenerate the snapshot](https://chrisis58.github.io/typeast/contributing/design-principles#snapshot-lifecycle).
 15. Does the change follow the [plugin extension point guide](src/typeast/docs/extension-points.md)?
 
 ## Local development with uv
@@ -83,7 +83,7 @@ Check each result before continuing.
 
 1. Plain `parse` creates no output. The second invocation writes standard Pandoc JSON to a new file. Check the `output` path in stdout. With the Pandoc CLI on your path, run `pandoc -f json -t plain output/main.ast.json` to read the chapters back.
 2. The last step in `coverage.executed` should be `post-parse` in the preview and `defer` with `--final`. Check `warnings` and all `diagnostics`. Neither query should produce a DOCX.
-3. `render` writes `output/intermediate/main.docx`. After `publish`, open `output/main.docx` and confirm `status: completed` in `output/main.build.json`. CLI JSON uses `schema_version: 2`. The report uses `schema_version: 1` and includes `typeast_version`.
+3. `render` writes `output/intermediate/main.docx`. After `publish`, open `output/main.docx` and confirm `status: completed` in `output/main.build.json`. Check `schema_version` for the CLI output and report against the [format reference](docs/reference/build-report.md), then check the report’s `typeast_version`.
 
 For a full application, see [typeast-examples](https://github.com/chrisis58/typeast-examples).
 
@@ -118,6 +118,8 @@ To try the installed wheel, repeat the [uv workspace check](#test-a-generated-wo
 
 ## Documentation and built-in help
 
+Choose a page by the reader’s task. Use `guide/` for writing and reviewing documents, `extending/` for plugin development and `reference/` for commands, settings and data formats. Record the reasons for project decisions in the [design principles](docs/contributing/design-principles.md) and link to them where needed.
+
 - Edit bilingual built-in help and `pipeline*.svg` in `src/typeast/docs/`. Keep each help page’s title and language links. The two `builtins/index.md` pages are authored in the site. All other built-in pages and `docs/public/images/pipeline*.svg` are generated.
 - Update both languages in the root README, contribution guide, site and workspace templates. Keep the instructions in generated `AGENTS.md` files specific to the selected starter.
 - Preview and validate the VitePress site locally (requires Node.js 20+ and pnpm):
@@ -140,12 +142,17 @@ uv run --no-sync typeast inspect renderer transform::running-title --builtins --
 
 ## Architecture boundaries
 
-- Keep `src/typeast/__init__.py` focused on exports. Declare public names in `__all__` and use the same import paths in the reference, offline help and templates. Expose shared validation, text and path helpers through `from typeast import toolkit`.
-- Keep `src/typeast/engine/` independent of the root API, `typeast.builtins` and `typeast.workspace`. Pass an explicit pipeline to the Writer.
-- Put default choices in `src/typeast/_api.py`. Verify that a custom parser and `read_source(source, tree)` work without importing the default extensions or DOCX Writer.
-- Built-in extensions in `src/typeast/builtins/` register through the public `engine.register(...)` API.
-- Core rendering and base DOCX generation must stay cross-platform; Windows desktop Word automation stays isolated under `requires_word=True` / `typeast[word]`.
-- See [AGENTS.md](AGENTS.md) for the concise repository-specific development checklist.
+Review the [public API and dependency rules](https://chrisis58.github.io/typeast/contributing/design-principles#public-api). With the wheel installed, run the boundary tests from the repository root.
+
+```sh
+uv run --no-sync python -m unittest discover -s tests -p test_package_boundaries.py -v
+```
+
+- When editing `src/typeast/__init__.py`, check `__all__` and the documented import paths. Put shared helpers in `toolkit`.
+- When editing `src/typeast/engine/` or `_api.py`, verify that a custom parser and `read_source(source, tree)` work without loading the default extensions or DOCX Writer. Keep the default assembly in `_api.py`.
+- Register new built-ins in `src/typeast/builtins/` through `engine.register(...)`. Keep basic DOCX generation cross-platform. Declare `requires_word=True` for extensions that rely on Windows desktop Word and put their dependencies in `typeast[word]`.
+
+See [AGENTS.md](AGENTS.md) for other repository conventions.
 
 ## License
 

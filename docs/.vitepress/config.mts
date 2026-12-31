@@ -2,6 +2,22 @@ import { defineConfig } from 'vitepress'
 
 const repoUrl = 'https://github.com/chrisis58/typeast'
 
+const contributing = {
+  text: 'Contributing',
+  items: [
+    { text: 'Design principles', link: '/contributing/design-principles' },
+    { text: 'Contribution guide', link: `${repoUrl}/blob/main/CONTRIBUTING.md` },
+  ],
+}
+
+const contributingZh = {
+  text: '参与贡献',
+  items: [
+    { text: '设计原则', link: '/zh-CN/contributing/design-principles' },
+    { text: '贡献指南', link: `${repoUrl}/blob/main/CONTRIBUTING.zh-CN.md` },
+  ],
+}
+
 function editLinkPattern({ filePath }: { filePath: string }): string {
   const base = 'https://github.com/chrisis58/typeast'
   const zhBuiltin = /^zh-CN\/builtins\/(?!index\.md$)([^/]+)\.md$/.exec(filePath)
@@ -151,7 +167,9 @@ export default defineConfig({
                 { text: 'Python API', link: '/reference/python-api' },
               ],
             },
+            contributing,
           ],
+          '/contributing/': [contributing],
         },
         editLink: {
           pattern: editLinkPattern,
@@ -259,7 +277,9 @@ export default defineConfig({
                 { text: 'Python API 参考', link: '/zh-CN/reference/python-api' },
               ],
             },
+            contributingZh,
           ],
+          '/zh-CN/contributing/': [contributingZh],
         },
         editLink: {
           pattern: editLinkPattern,

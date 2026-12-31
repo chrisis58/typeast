@@ -138,7 +138,7 @@ def report_figures(ctx):
     ctx.log.info("Figures: %s", ctx.meta["figure_count"])
 ```
 
-Register both functions and queue each at its declared stage. `ctx.report` is reserved for reporting. Only use values in document metadata that you are willing to share with Pandoc. See the [phase data principle](../guide/what-is-typeast#phase-data).
+Register both functions and queue each at its declared stage. `ctx.report` is reserved for reporting. Only use values in document metadata that you are willing to share with Pandoc. See the [phase data principle](../contributing/design-principles#phase-data).
 
 ### Validation at extension boundaries {#ast-validation}
 
@@ -217,7 +217,7 @@ def collect(ctx):
 engine = RenderEngine(check_references, collect)
 ```
 
-## Style sets & automatic registration
+## Style sets & automatic registration {#style-sets}
 
 Define Word styles with `StyleSpec` and group them into a named `StyleSet`:
 
@@ -294,7 +294,7 @@ def print_image(ctx):
 
 Before Transform, Typeast resolves relative body image targets to encoded absolute paths and keeps queries and fragments. Remote URLs and data URIs pass through unchanged. For a local image created by a rule, encode its absolute path with `toolkit.image_target(path)`.
 
-[Plugins manage temporary resources](../guide/what-is-typeast#temporary-resources). If a picture must be generated in `pre-render`, save the inputs needed to generate it and clean up after the Writer embeds it. Deleting the file when the hook returns leaves the Writer without a picture to read.
+[Plugins manage temporary resources](../contributing/design-principles#temporary-resources). If a picture must be generated in `pre-render`, save the inputs needed to generate it and clean up after the Writer embeds it. Deleting the file when the hook returns leaves the Writer without a picture to read.
 
 ## Declare local files used by a plugin {#snapshot-dependencies}
 
@@ -351,4 +351,11 @@ def format_callout(ctx):
 my_plugin = ["docs/*.md", "presets/**/*.yml", "assets/*"]
 ```
 
-Build and install the wheel in an isolated environment. Check `detail.documentation` in `typeast inspect renderer transform::callout --json` to catch missing package data.
+### Verify the installed plugin {#test-plugin}
+
+First test a small, fictional manuscript with `unittest` and `TemporaryDirectory()`. Set `path = "src"` as in the [plugin tutorial](./plugin-tutorial). Before distributing the plugin, test the installed package too.
+
+1. Run `uv build --wheel` and install the wheel in a clean environment. In a separate workspace, keep the `factory` under `[[tool.typeast.plugins]]` and omit `path` so local source files cannot mask missing package data.
+2. Run `typeast inspect renderer transform::callout --json`, then repeat with `--lang zh-CN`. Check that `detail.documentation` contains the English and Chinese text respectively. Missing translations fall back to English.
+3. If the plugin ships a [YAML preset](./plugin-tutorial#ship-a-preset), reference a packaged file such as `include: my_plugin::presets/report.yml` and build a document that uses the preset and its assets.
+4. If the plugin [declares resources](#snapshot-dependencies) during PARSE, save a [full snapshot](../reference/python-api#restore-parse) and resume rendering in a fresh process. Compare the result with a direct build to catch dependencies on state held in memory by the first process.

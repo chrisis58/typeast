@@ -17,7 +17,7 @@ This is a new typesetting of a [JOSS paper](https://doi.org/10.21105/joss.07110)
 
 <!-- @include: @/.vitepress/article.inc#versions -->
 
-The [workspace configuration][project] loads `articlekit::Plugin` through `[[tool.typeast.plugins]]`. [`Plugin.install`][register] registers the parser, hooks and [renderer rules](../extending/renderer). Both manuscripts share the hook order in [`defaults.yml`][defaults]. You can compare their outputs without building locally.
+Download both documents to see how the same plugin formats a journal article and a short math note.
 
 | Feature | Journal article | Math note |
 | --- | --- | --- |
@@ -26,62 +26,6 @@ The [workspace configuration][project] loads `articlekit::Plugin` through `[[too
 | Page setup | [`issue.yml`][issue] supplies the journal sidebar and wider left margin | Standard margins, no sidebar |
 | Output | [DOCX][paper-docx] · [Six-page PDF][paper-pdf] | [DOCX][brief-docx] · [One-page PDF][brief-pdf] |
 | Build summary | [MocoExtendProblem][pipeline] | [GridPaths][brief-pipeline] |
-
-## Compose the manuscript
-
-The [article entry][sections] puts each `.compose` link in its own paragraph. The `composable-markdown` parser inserts the linked content at that position. Move a link to reorder a whole section.
-
-<!-- @include: @/.vitepress/article.inc#sections -->
-
-For example, [`summary.md`][summary] declares `classes: [article-heading]` and `heading: Summary`. The `transform::article-heading` rule inserts a heading inside `Div.article-heading` and keeps the `#summary` bookmark on the container. All four headings share one Word section.
-
-The [implementation section][image] assigns `#fig_files` to a figure. The [showcases section][equation] links to it with `[](#fig_files)` and refers to `[](#eq_bos)` before defining that equation.
-
-<!-- @include: @/.vitepress/article.inc#equation -->
-
-After composition, [`cross-references`][content] indexes targets across the AST, then fills empty links in a second pass. Reordering the sections recalculates the numbers. The plugin uses `fig_`, `tab_` and `eq_` to identify targets and checks their structure. For new projects that use arbitrary IDs, the built-in [`numbered-references`](/builtins/numbered-references) hook can handle numbering by structure instead.
-
-The entry sets `bibliography: paper.bib`, `csl: ../apa.csl` and `link-citations: true`. Pandoc citeproc formats the `[@key]` citations and places 11 references in the `#refs` Div below the References heading.
-
-## Turn CSV into a Word table
-
-The [math note][brief] uses `[Small grid counts](counts.md){.compose}` to insert [this table template][table].
-
-<!-- @include: @/.vitepress/article.inc#table -->
-
-The first line of [`counts.csv`][counts] supplies the column names. The remaining four lines are data.
-
-<!-- @include: @/.vitepress/article.inc#counts -->
-
-1. **Parse the data.** [`csv-table`][parser] reads the CSV beside the template, parses the caption as Markdown and returns a Pandoc `Table`. It registers the CSV with `ctx.resources.add(source, field="source")`. A [full parse snapshot](../reference/python-api#restore-parse) records its SHA-256. If the file changes, restoring the snapshot warns and keeps the parsed rows. Parse again to use the new values.
-2. **Set column widths.** [`transform::data-table`][content] matches `Div.data-table` and sets column proportions on the enclosed `Table`. The note uses equal widths. The [journal template][costs] supplies five weights and asks the parser to treat the first column as math with `math-columns: [1]`.
-3. **Format the Word table.** After Pandoc creates the native table, [`write::article-table`][write] receives it as `ctx.native`. The rule draws three horizontal lines and repeats the header on subsequent pages.
-
-<!-- @include: @/.vitepress/article.inc#write -->
-
-The CSV table matches both selectors in this rule. Typeast runs the rule once for that table. The ordinary Markdown table matches only `Div.article Table` and gets the same formatting. The [note’s build summary][brief-pipeline] shows two calls, one per table. The reported row counts include the headers.
-
-## Follow the article build
-
-Both entries declare `classes: [article]`. [`transform::article`][content] matches `Div.article` and passes the title, authors and affiliations to the Word section with `ctx.section.export("article", data)`. [`layout::article-page`][layout] matches `:root`, reads `ctx.exports` and uses `ctx.meta.inject` for page settings and publication details. Only the journal entry includes `issue.yml`.
-
-The [article build summary][pipeline] records the work at each stage.
-
-| Stage | What ran |
-| --- | --- |
-| PARSE | `author-index` maps four authors to two affiliations. `composable-markdown` and `csv-table` assemble the article. `cross-references` resolves seven links. [`article-resources`][register] records the artwork and fonts used by this build. |
-| Pre-render and Transform | `local-images` checks two images and sizes one. Transform rules export article data, add four headings and set column widths. `transform::running-title` records the default title for the build. |
-| Write and Layout | `write::figure-alt` preserves alternative text for two figures. `write::article-table` formats one table. `layout::article-page` places the byline and sidebar, the journal logo in the header and `short-title` in the footer. |
-| Post-render | `print-styles` formats prose, code, equations and references. `embed-fonts` embeds six font faces. |
-| PUBLISH | [`check-links`][release] validates 20 internal links. After publication, `build-notes` verifies the saved DOCX and writes a `.pipeline.md` summary with its SHA-256. |
-
-The plugin’s Markdown summary omits local paths. The standard [`.build.json` report](../reference/build-report) records renderer executions under `renderer.transform`, `renderer.write` and `renderer.layout`.
-
-### Which files does a restored snapshot need?
-
-During `post-parse`, `article-resources` finds articles with `ctx.view.select("Div.article")` and records the journal logo, link icon and ORCID icon when the layout uses them. It records the six font files only when the post-render queue includes `embed-fonts`. The `draft` profile and `--skip-hook embed-fonts` both omit the fonts.
-
-To restore a [full snapshot](../reference/python-api#restore-parse) in another directory, install the plugin and copy `pyproject.toml` and the listed resources, keeping their relative paths. The snapshot already contains the text and table data, so you can leave the Markdown files behind. If a logo or font changes, Typeast warns and renders with the current file.
 
 ## Build locally
 
@@ -123,6 +67,64 @@ On Windows with desktop Word, install the optional `word` dependencies and use t
 ```sh
 uv run --locked --extra word typeast publish manuscript/paper/index.md --profile pdf
 ```
+
+## Compose the manuscript
+
+The [article entry][sections] puts each `.compose` link in its own paragraph. The `composable-markdown` parser inserts the linked content at that position. Move a link to reorder a whole section.
+
+<!-- @include: @/.vitepress/article.inc#sections -->
+
+For example, [`summary.md`][summary] declares `classes: [article-heading]` and `heading: Summary`. The `transform::article-heading` rule inserts a heading inside `Div.article-heading` and keeps the `#summary` bookmark on the container. All four headings share one Word section.
+
+The [implementation section][image] assigns `#fig_files` to a figure. The [showcases section][equation] links to it with `[](#fig_files)` and refers to `[](#eq_bos)` before defining that equation.
+
+<!-- @include: @/.vitepress/article.inc#equation -->
+
+After composition, [`cross-references`][content] indexes targets across the AST, then fills empty links in a second pass. Reordering the sections recalculates the numbers. The plugin uses `fig_`, `tab_` and `eq_` to identify targets and checks their structure. For new projects that use arbitrary IDs, the built-in [`numbered-references`](/builtins/numbered-references) hook can handle numbering by structure instead.
+
+The entry sets `bibliography: paper.bib`, `csl: ../apa.csl` and `link-citations: true`. Pandoc citeproc formats the `[@key]` citations and places 11 references in the `#refs` Div below the References heading.
+
+## Turn CSV into a Word table
+
+The [math note][brief] uses `[Small grid counts](counts.md){.compose}` to insert [this table template][table].
+
+<!-- @include: @/.vitepress/article.inc#table -->
+
+The first line of [`counts.csv`][counts] supplies the column names. The remaining four lines are data.
+
+<!-- @include: @/.vitepress/article.inc#counts -->
+
+1. **Parse the data.** [`csv-table`][parser] reads the CSV beside the template, parses the caption as Markdown and returns a Pandoc `Table`. It registers the CSV with `ctx.resources.add(source, field="source")`. A [full parse snapshot](../reference/python-api#restore-parse) records its SHA-256. If the file changes, restoring the snapshot warns and keeps the parsed rows. Parse again to use the new values.
+2. **Set column widths.** [`transform::data-table`][content] matches `Div.data-table` and sets column proportions on the enclosed `Table`. The note uses equal widths. The [journal template][costs] supplies five weights and asks the parser to treat the first column as math with `math-columns: [1]`.
+3. **Format the Word table.** After Pandoc creates the native table, [`write::article-table`][write] receives it as `ctx.native`. The rule draws three horizontal lines and repeats the header on subsequent pages.
+
+<!-- @include: @/.vitepress/article.inc#write -->
+
+The CSV table matches both selectors in this rule. Typeast runs the rule once for that table. The ordinary Markdown table matches only `Div.article Table` and gets the same formatting. The [note’s build summary][brief-pipeline] shows two calls, one per table. The reported row counts include the headers.
+
+## Follow the article build
+
+The [workspace configuration][project] loads `articlekit::Plugin` through `[[tool.typeast.plugins]]`. [`Plugin.install`][register] registers the parser, hooks and [renderer rules](../extending/renderer). Both manuscripts share the hook order in [`defaults.yml`][defaults].
+
+Both entries declare `classes: [article]`. [`transform::article`][content] matches `Div.article` and passes the title, authors and affiliations to the Word section with `ctx.section.export("article", data)`. [`layout::article-page`][layout] matches `:root`, reads `ctx.exports` and uses `ctx.meta.inject` for page settings and publication details. Only the journal entry includes `issue.yml`.
+
+The [article build summary][pipeline] records the work at each stage.
+
+| Stage | What ran |
+| --- | --- |
+| PARSE | `author-index` maps four authors to two affiliations. `composable-markdown` and `csv-table` assemble the article. `cross-references` resolves seven links. [`article-resources`][register] records the artwork and fonts used by this build. |
+| Pre-render and Transform | `local-images` checks two images and sizes one. Transform rules export article data, add four headings and set column widths. `transform::running-title` records the default title for the build. |
+| Write and Layout | `write::figure-alt` preserves alternative text for two figures. `write::article-table` formats one table. `layout::article-page` places the byline and sidebar, the journal logo in the header and `short-title` in the footer. |
+| Post-render | `print-styles` formats prose, code, equations and references. `embed-fonts` embeds six font faces. |
+| PUBLISH | [`check-links`][release] validates 20 internal links. After publication, `build-notes` verifies the saved DOCX and writes a `.pipeline.md` summary with its SHA-256. |
+
+The plugin’s Markdown summary omits local paths. The standard [`.build.json` report](../reference/build-report) records renderer executions under `renderer.transform`, `renderer.write` and `renderer.layout`.
+
+### Which files does a restored snapshot need?
+
+During `post-parse`, `article-resources` finds articles with `ctx.view.select("Div.article")` and records the journal logo, link icon and ORCID icon when the layout uses them. It records the six font files only when the post-render queue includes `embed-fonts`. The `draft` profile and `--skip-hook embed-fonts` both omit the fonts.
+
+To restore a [full snapshot](../reference/python-api#restore-parse) in another directory, install the plugin and copy `pyproject.toml` and the listed resources, keeping their relative paths. The snapshot already contains the text and table data, so you can leave the Markdown files behind. If a logo or font changes, Typeast warns and renders with the current file.
 
 ## Extend the example
 

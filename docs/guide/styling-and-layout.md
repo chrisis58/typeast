@@ -115,6 +115,8 @@ docx:
 
 Precedence: document `docx.header-style` < enclosing layout `header.style` < chapter `docx.header-style`. Use `docx.initial-header-style` for the initial default header of standalone documents.
 
-## Custom section layouts & plugin styles
+## Reuse a layout
 
-Plugins can bundle styles in a `StyleSet` and mark chapter breaks with `ctx.section.mark(page_break="before")` in a Transform. See [Renderer](/extending/renderer), [Style sets](/extending/lifecycle-and-hooks), and [Layout scopes](/builtins/layout).
+Suppose each newsletter issue has a different header but uses the same paper size, margins and page numbering. Keep the shared settings in a [YAML preset](./workspace-and-config#package-presets) and set the header in each issue’s [`.page-layout`](/builtins/layout).
+
+To distribute styles and custom formatting rules to other workspaces, see [Style sets](../extending/lifecycle-and-hooks#style-sets) and [Renderer](../extending/renderer).

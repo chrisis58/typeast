@@ -69,6 +69,11 @@ const SECTIONS = [
       'reference/python-api',
     ],
   },
+  {
+    en: 'Contributing',
+    zh: '参与贡献',
+    pages: ['contributing/design-principles'],
+  },
 ]
 
 const KNOWN_PAGES = new Set(SECTIONS.flatMap((section) => section.pages))
@@ -120,7 +125,9 @@ function htmlUrl(page, localePrefix) {
 }
 
 function resolveDocLink(target, currentPage, localePrefix, isImage) {
-  if (/^(?:https?:|mailto:|#)/.test(target)) return target
+  if (/^(?:https?:|mailto:)/.test(target)) return target
+  // Plain Markdown drops VitePress heading IDs. Link to the rendered section for fragments.
+  if (target.startsWith('#')) return htmlUrl(currentPage, localePrefix) + target
   const [rawPath, hash] = target.split('#')
   const suffix = hash ? `#${hash}` : ''
 
@@ -140,11 +147,9 @@ function resolveDocLink(target, currentPage, localePrefix, isImage) {
   const withoutMd = normalized.replace(/\.md$/, '').replace(/\/$/, '')
   const candidateLocale = withoutMd.startsWith('zh-CN/') ? 'zh-CN/' : ''
   const candidatePage = candidateLocale ? withoutMd.slice('zh-CN/'.length) : withoutMd
-  if (KNOWN_PAGES.has(candidatePage)) {
-    return `${siteUrl}${candidateLocale}${candidatePage}.md${suffix}`
-  }
-  if (KNOWN_PAGES.has(`${candidatePage}/index`)) {
-    return `${siteUrl}${candidateLocale}${candidatePage}/index.md${suffix}`
+  const page = KNOWN_PAGES.has(candidatePage) ? candidatePage : `${candidatePage}/index`
+  if (KNOWN_PAGES.has(page)) {
+    return hash ? htmlUrl(page, candidateLocale) + suffix : mdUrl(page, candidateLocale)
   }
   return `${siteUrl}${normalized}${suffix}`
 }
@@ -273,7 +278,8 @@ function extractTitleAndSummary(cleaned, fallbackTitle) {
 
 function verifyAllPagesCovered(localeDir) {
   const found = []
-  for (const dir of ['guide', 'builtins', 'extending', 'reference']) {
+  const dirs = new Set([...KNOWN_PAGES].map((page) => posix.dirname(page)))
+  for (const dir of dirs) {
     const fullDir = join(localeDir, dir)
     for (const file of readdirSync(fullDir)) {
       if (!file.endsWith('.md')) continue
@@ -304,7 +310,7 @@ function buildLocale({ localePrefix, localeDir, isZh }) {
       `- 先读[协作指南](${siteUrl}zh-CN/guide/working-with-agents.md)，了解如何检查工作区、选择命令、排查诊断并核对交付结果。`,
       '- 用 `typeast inspect --builtins --json` 查看已安装的内置扩展。在可信工作区中，`typeast inspect --json` 还会加载工作区插件。按名查询的示例为 `typeast inspect renderer transform::section --lang zh-CN --json`。',
       '- 从 `pyproject.toml` 或 `--config` 指定文件的 `[tool.typeast]` 读取配置。用实际入口替换示例中的路径。`typeast parse manuscript/main.md --json` 检查组合后的原稿，`typeast inspect pipeline manuscript/main.md --json` 还会预览匹配。加 `--final` 会执行至 `defer`。',
-      '- CLI JSON 的 `schema_version` 为 2。按实际发布路径查找同名 `.build.json`（版本 1），核对 `status`、`warnings`、`word_toc_update`、`word_navigation` 和 `post_publish`。清理 `output-dir` 前先运行 `typeast clean --dry-run`。',
+      `- 先对照[格式与版本](${siteUrl}zh-CN/reference/build-report.md)区分 CLI 输出与构建报告。按实际发布路径查找同名 \`.build.json\`，核对 \`status\`、\`warnings\`、\`word_toc_update\`、\`word_navigation\` 和 \`post_publish\`。清理前先运行 \`typeast clean --dry-run\`。`,
       `- 各章节链接指向纯 Markdown 文件。可通过 [llms-full.txt](${siteUrl}zh-CN/llms-full.txt) 一次读取完整中文文档。`,
       '',
     )
@@ -324,7 +330,7 @@ function buildLocale({ localePrefix, localeDir, isZh }) {
       `- Start with [Working with AI Agents](${siteUrl}guide/working-with-agents.md) to inspect the workspace, choose commands, diagnose failures and verify the result.`,
       '- Use `typeast inspect --builtins --json` for installed built-ins. In a trusted workspace, `typeast inspect --json` also loads workspace plugins. For named help, try `typeast inspect renderer transform::section --json`.',
       '- Read `[tool.typeast]` in `pyproject.toml` or the file selected by `--config`. Use the actual entry path in these commands. `typeast parse manuscript/main.md --json` checks the assembled manuscript. `typeast inspect pipeline manuscript/main.md --json` also previews matches. Adding `--final` executes through `defer`.',
-      '- CLI JSON uses `schema_version: 2`. Find the matching `.build.json` (version 1) beside the published file. Check `status`, `warnings`, `word_toc_update`, `word_navigation` and `post_publish`. Preview cleanup with `typeast clean --dry-run`.',
+      `- Check the [format and version](${siteUrl}reference/build-report.md) for CLI output and build reports separately. Find the matching \`.build.json\` beside the published file. Check \`status\`, \`warnings\`, \`word_toc_update\`, \`word_navigation\` and \`post_publish\`. Preview cleanup with \`typeast clean --dry-run\`.`,
       `- Section links point to plain Markdown files. Read [llms-full.txt](${siteUrl}llms-full.txt) for the entire English documentation in one file.`,
       '',
     )
@@ -364,7 +370,7 @@ function buildLocale({ localePrefix, localeDir, isZh }) {
     indexLines.push(
       '## 可选资源',
       '',
-      `- [完整纯 Markdown 文档包](${siteUrl}zh-CN/llms-full.txt): 全部指南、内置扩展与参考手册的单文件合并版`,
+      `- [完整纯 Markdown 文档包](${siteUrl}zh-CN/llms-full.txt): 包含使用指南、内置扩展、扩展开发、参考手册和贡献者文档`,
       `- [English llms.txt](${siteUrl}llms.txt): 英文精简索引与完整文档入口`,
       '- [GitHub 仓库](https://github.com/chrisis58/typeast): 源码、Issue 与发布记录',
       '- [示例工作区仓库](https://github.com/chrisis58/typeast-examples): 六页期刊论文与数学短稿完整示例',
@@ -375,7 +381,7 @@ function buildLocale({ localePrefix, localeDir, isZh }) {
     indexLines.push(
       '## Optional',
       '',
-      `- [Complete plain-Markdown bundle](${siteUrl}llms-full.txt): All guides, built-in extension docs, and references in a single file`,
+      `- [Complete plain-Markdown bundle](${siteUrl}llms-full.txt): Guides, built-ins, extension development, reference and contributor documentation`,
       `- [简体中文 llms.txt](${siteUrl}zh-CN/llms.txt): Simplified Chinese index and full bundle`,
       '- [GitHub repository](https://github.com/chrisis58/typeast): Source code, issues, and releases',
       '- [Examples repository](https://github.com/chrisis58/typeast-examples): Reproducible six-page journal article and math note workspace',

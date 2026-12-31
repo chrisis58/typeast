@@ -125,7 +125,7 @@ Keep this heading and explanation together on the same page.
 
 ## Select content with classes
 
-Attach classes to fenced Divs so plugins can match them (e.g. `Div.callout` or `.callout Para`):
+If your project defines a style for `.callout`, mark a reminder with a fenced Div like this one. The block has an ID, `#tip`, and two classes, `.note` and `.callout`.
 
 ````markdown
 ::: {#tip .note .callout level="warning"}
@@ -140,4 +140,4 @@ Check cross-references before publishing.
 :::
 ````
 
-Use Div attributes for strings and a leading `{.yaml .typeast-params}` block for typed values (booleans, numbers, lists, mappings). Unmatched classes pass through cleanly. See [Composable Markdown](/builtins/composable-markdown) and [Renderer](../extending/renderer).
+Put strings such as `level="warning"` in Div attributes. Put booleans, numbers, lists and mappings in the opening `{.yaml .typeast-params}` block. Unmatched classes stay in the document structure. See [Composable Markdown](/builtins/composable-markdown) for the syntax and [Renderer](../extending/renderer) to define formatting for a class.

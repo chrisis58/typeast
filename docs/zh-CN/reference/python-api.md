@@ -13,7 +13,7 @@
 | 加载项目配置或发布文稿 | `from typeast.workspace import WorkspaceEngine, publish` |
 | [保存解析结果并恢复渲染](#restore-parse) | `from typeast.workspace import ParsedDocument, parse, render_bytes` |
 
-导入 `typeast` 即可使用扩展契约，此时无需加载默认扩展、工作区或 DOCX Writer。调用方如何选择具体实现，见[子包分层](../extending/architecture#package-architecture)。
+导入 `typeast` 即可使用扩展契约，此时无需加载默认扩展、工作区或 DOCX Writer。需要加载项目配置或自行注册扩展时，参见[如何选择管线](../extending/architecture#package-architecture)。
 
 ## 工作区 API（`typeast.workspace`）
 
@@ -177,7 +177,7 @@ data = render_bytes(restored)
 
 **升级后重新生成快照**
 
-如果 `ParsedDocument.from_json()` 拒绝旧快照，`typeast.schema_version` 对应的 `invalid_parsed_document` 诊断会列出所需版本和实际版本。请[从源文件重新生成快照](../guide/what-is-typeast#snapshot-lifecycle)。用原来的源文件版本和构建参数调用 `parse()`。若曾在内存中修改 AST，请重新应用这些改动，再将 `doc.to_json()` 返回的字符串以 UTF-8 编码保存。仅修改版本号无法补齐缺失的字段或资源指纹。
+如果 `ParsedDocument.from_json()` 拒绝旧快照，`typeast.schema_version` 对应的 `invalid_parsed_document` 诊断会列出所需版本和实际版本。请[从源文件重新生成快照](../contributing/design-principles#snapshot-lifecycle)。用原来的源文件版本和构建参数调用 `parse()`。若曾在内存中修改 AST，请重新应用这些改动，再将 `doc.to_json()` 返回的字符串以 UTF-8 编码保存。仅修改版本号无法补齐缺失的字段或资源指纹。
 
 **编辑解析结果**
 
@@ -215,7 +215,7 @@ Typeast 先去掉本地图片地址和 `file:` URI 的查询参数与片段，�
 
 在新工作区恢复本地快照时，DOCX Writer 以迁移后的入口位置解析相对路径。假设入口是 `manuscript/main.md`，图片引用为 `../assets/plot.png`，只要所需配置、插件和 `assets/plot.png` 可用，`render_bytes(doc)` 就能在没有 `manuscript/` 目录的情况下渲染。Pandoc 在独立的临时目录中运行，Writer 不会创建缺失的原稿目录。`pre-render` 仍可用 `typeast.builtins.parse_markdown(text, ctx.resource_base)` 解析内存中的 Markdown 和 HTML 片段。
 
-[临时资源](../guide/what-is-typeast#temporary-resources)由插件管理。解析后要保留的引用宜使用相对路径。插件若在 `pre-render` 生成新文件，需让它保留到 Writer 读取完毕。
+[临时资源](../contributing/design-principles#temporary-resources)由插件管理。解析后要保留的引用宜使用相对路径。插件若在 `pre-render` 生成新文件，需让它保留到 Writer 读取完毕。
 
 **恢复构建时的约定**
 
@@ -225,7 +225,7 @@ Typeast 先去掉本地图片地址和 `file:` URI 的查询参数与片段，�
 - 恢复时，输入标识变化会报 `input_mismatch`，再次指定加载选项会报 `invalid_parsed_options`。请先用 `ParsedDocument.from_json()` 恢复对象，再渲染。直接传入普通字典或向 `publish` 传入解析结果会报 `invalid_parsed_document`。
 - 只恢复可信数据。解析结果可能包含私有参数和本地资源引用，宿主配置由接收方指定。对不支持的快照版本或无法用 JSON 无损表示的值，Typeast 会给出结构化诊断。仅有标准 Pandoc 文件无法恢复构建。
 
-参见[插件跨阶段数据传递原则](../guide/what-is-typeast#phase-data)与 [Hook 示例](../extending/lifecycle-and-hooks#phase-example)。
+参见[插件跨阶段数据传递原则](../contributing/design-principles#phase-data)与 [Hook 示例](../extending/lifecycle-and-hooks#phase-example)。
 
 ### 使用工作区配置解析入口 {#workspace-parse}
 

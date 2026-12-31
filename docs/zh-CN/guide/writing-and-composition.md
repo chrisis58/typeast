@@ -126,7 +126,7 @@ link-citations: true
 
 ## 用类名选择内容
 
-为围栏 Div 添加类名，供插件用选择器匹配（如 `Div.callout` 或 `.callout Para`）：
+如果项目为 `.callout` 定义了提示框样式，就可以用下面的围栏 Div 标记一段提醒。`#tip` 是这段内容的标识，`.note` 和 `.callout` 是类名。
 
 ````markdown
 ::: {#tip .note .callout level="warning"}
@@ -141,4 +141,4 @@ collapsible: true
 :::
 ````
 
-简单字符串直接写在 Div 属性上，布尔值、数字、列表和映射写入开头的 `{.yaml .typeast-params}` 代码块；未匹配的类名会原样保留。详见 [Composable Markdown](/zh-CN/builtins/composable-markdown) 与[渲染器](../extending/renderer)。
+把简单字符串写在 Div 属性上，例如 `level="warning"`。布尔值、数字、列表和映射写入开头的 `{.yaml .typeast-params}` 代码块。未匹配的类名会保留在文档结构中。详见 [Composable Markdown](/zh-CN/builtins/composable-markdown)。要为类名定义排版规则，参见[渲染器](../extending/renderer)。

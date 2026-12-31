@@ -8,11 +8,11 @@ Typeast takes **Markdown** through a **Pandoc abstract syntax tree (AST)** to an
 
 The unboxed symbols represent data. Solid borders mark the pipeline stages. The dashed boxes group [lifecycle hooks](./lifecycle-and-hooks) by input. Rule selectors determine where each callback runs. The entry’s `build` settings schedule hooks.
 
-[One build lifecycle](../guide/what-is-typeast#single-build-lifecycle) serves all three commands. Select the last phase you need. Each invocation runs the earlier phases once with the same configuration and diagnostics.
+[One build lifecycle](../contributing/design-principles#single-build-lifecycle) serves all three commands. Select the last phase you need. Each invocation runs the earlier phases once with the same configuration and diagnostics.
 
 | Stage | Work | Stopping point |
 | --- | --- | --- |
-| **INIT** | The [host workspace](../guide/what-is-typeast#workspace-inputs) opens the input using its [providers](./metadata-and-cli#input-providers), defaulting to `filesystem`. It locates the entry, checks Pandoc and loads rendering extensions using host code and the selected configuration. | All three commands continue. |
+| **INIT** | The [host workspace](../contributing/design-principles#workspace-inputs) opens the input using its [providers](./metadata-and-cli#input-providers), defaulting to `filesystem`. It locates the entry, checks Pandoc and loads rendering extensions using host code and the selected configuration. | All three commands continue. |
 | **LOAD** | Merge workspace defaults, YAML includes, front matter, profile and overrides. Resolve output settings and check queue names and phases. | All three commands continue. |
 | **PARSE** | Run `pre-parse`, parse the entry and its children, then run `post-parse` on the combined tree. Check AST structure and source parameters. | `typeast parse` stops before rule matching. It writes a [Pandoc JSON file](../reference/cli#parse-output) only with `-o`. |
 | **RENDER** | Run `pre-render`, check changed parameters, execute Transform and deferred callbacks. Match Write and Layout on the final AST. Pandoc processes citations and generates the DOCX. Apply styles, run Write, establish sections, run Layout, then `post-render`. | `typeast render` writes an intermediate DOCX. |
@@ -77,7 +77,7 @@ print(tree["blocks"])
 
 ### From PARSE to RENDER {#parse-to-render}
 
-The workspace passes a [`ParsedDocument`](../reference/python-api#restore-parse) from PARSE to RENDER, carrying the finished `post-parse` AST, source scopes, and a frozen LOAD plan (`typeast.plan`). Resuming from a saved JSON snapshot skips LOAD, parsing, and `post-parse`, then runs the same `pre-render → Transform → Writer → post-render` path in the host workspace. See [cross-phase data](../guide/what-is-typeast#phase-data).
+The workspace passes a [`ParsedDocument`](../reference/python-api#restore-parse) from PARSE to RENDER, carrying the finished `post-parse` AST, source scopes, and a frozen LOAD plan (`typeast.plan`). Resuming from a saved JSON snapshot skips LOAD, parsing, and `post-parse`, then runs the same `pre-render → Transform → Writer → post-render` path in the host workspace. See [cross-phase data](../contributing/design-principles#phase-data).
 
 ### Choose a DOCX API
 
@@ -85,11 +85,10 @@ The workspace passes a [`ParsedDocument`](../reference/python-api#restore-parse)
 - **`typeast.workspace.render_bytes(source)`** — workspace DOCX bytes through `post-render` (accepts a path or `ParsedDocument`; skips publication queues).
 - **`typeast.workspace.render(source)`** — writes a new intermediate DOCX through `post-render` (accepts a path or `ParsedDocument`). Only `publish` runs publication hooks and writes `.build.json`.
 
-## Package architecture {#package-architecture}
+## Choose a pipeline {#package-architecture}
 
-Choose the [public import path](../reference/python-api#public-imports) by role:
+- **Use a project’s settings.** Build with the `typeast.workspace` functions or `WorkspaceEngine` to use workspace defaults and the plugins declared in `pyproject.toml`.
+- **Use standard extensions in a Python script.** Create a `RenderEngine` and add your own rules, as in the [reading card](#reading-card).
+- **Choose every extension yourself.** Register just the parser and rules you need on a `RenderPipeline`. For example, test a custom transform with only the Markdown parser and that transform installed.
 
-- **`typeast`** — common plugin API (`renderer`, `hook`, `toolkit`, `pandoc`, contexts, `RenderPipeline`, `RenderEngine`, `render_docx`).
-- **`typeast.engine`** — core pipeline, selector dispatch, section planning, and DOCX writer (zero imports from root API, builtins, or workspace).
-- **`typeast.builtins`** — built-in parser, rules, and hooks registered through the public API (`composable_markdown`, `parse_markdown`, `assemble`, `compare_docx`).
-- **`typeast.workspace`** — workspace config, plugin discovery, input providers, publication hooks, locking, and build reports.
+See the [public imports](../reference/python-api#public-imports) and [pipeline examples](../reference/python-api#pipeline-defaults) in the Python API reference.

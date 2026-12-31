@@ -8,11 +8,11 @@ Typeast 将 **Markdown** 解析成 **Pandoc 抽象语法树（AST）**，再生�
 
 无边框图元表示数据，实线框表示构建阶段，虚线框按输入类型归纳[生命周期 Hook](./lifecycle-and-hooks)。选择器决定规则作用于哪些节点，入口的 `build` 配置决定调用哪些 Hook。
 
-三个命令共用[单一构建生命周期](../guide/what-is-typeast#single-build-lifecycle)。选择所需的终止阶段即可。每次调用只执行一次前面的阶段，配置和诊断规则保持一致。
+三个命令共用[单一构建生命周期](../contributing/design-principles#single-build-lifecycle)。选择所需的终止阶段即可。每次调用只执行一次前面的阶段，配置和诊断规则保持一致。
 
 | 阶段 | 处理过程 | 命令边界 |
 | --- | --- | --- |
-| **INIT** | [宿主工作区](../guide/what-is-typeast#workspace-inputs)用自己的[输入提供器](./metadata-and-cli#input-providers)打开输入，默认使用 `filesystem`。定位入口、检查 Pandoc，按所选配置加载宿主提供的渲染扩展。 | 三个命令均继续。 |
+| **INIT** | [宿主工作区](../contributing/design-principles#workspace-inputs)用自己的[输入提供器](./metadata-and-cli#input-providers)打开输入，默认使用 `filesystem`。定位入口、检查 Pandoc，按所选配置加载宿主提供的渲染扩展。 | 三个命令均继续。 |
 | **LOAD** | 合并工作区默认配置、YAML 引用、前置元数据、profile 和覆盖值。确定输出设置，核对队列中 Hook 的名称和所属阶段。 | 三个命令均继续。 |
 | **PARSE** | 执行 `pre-parse`，解析入口及其子文稿，对完整 AST 执行 `post-parse`，检查 AST 结构并校验来源参数。 | `typeast parse` 在匹配规则前结束。仅在指定 `-o` 时写出 [Pandoc JSON 文件](../reference/cli#parse-output)。 |
 | **RENDER** | 执行 `pre-render`、校验变更的参数，执行 Transform 和延迟回调。根据最终 AST 匹配 Write 与 Layout。Pandoc 处理引文并生成 DOCX。应用样式、执行 Write、建立物理节、执行 Layout，最后调用 `post-render`。 | `typeast render` 写出中间 DOCX。 |
@@ -77,7 +77,7 @@ print(tree["blocks"])
 
 ### 从 PARSE 到 RENDER {#parse-to-render}
 
-工作区将 [`ParsedDocument`](../reference/python-api#restore-parse) 从 PARSE 交给 RENDER，其中保留 `post-parse` 后的 AST、来源作用域以及 LOAD 冻结的计划（`typeast.plan`）。从 JSON 快照恢复渲染时跳过 LOAD、Parser 与 `post-parse`，在宿主工作区中沿同一条 `pre-render → Transform → Writer → post-render` 路径继续执行。详见[跨阶段数据传递原则](../guide/what-is-typeast#phase-data)。
+工作区将 [`ParsedDocument`](../reference/python-api#restore-parse) 从 PARSE 交给 RENDER，其中保留 `post-parse` 后的 AST、来源作用域以及 LOAD 冻结的计划（`typeast.plan`）。从 JSON 快照恢复渲染时跳过 LOAD、Parser 与 `post-parse`，在宿主工作区中沿同一条 `pre-render → Transform → Writer → post-render` 路径继续执行。详见[跨阶段数据传递原则](../contributing/design-principles#phase-data)。
 
 ### 如何选择 DOCX 接口
 
@@ -85,11 +85,10 @@ print(tree["blocks"])
 - **`typeast.workspace.render_bytes(source)`**：工作区执行至 `post-render` 并返回字节（接受路径或 `ParsedDocument`，跳过发布队列）。
 - **`typeast.workspace.render(source)`**：执行至 `post-render` 并写出新的中间文件（接受路径或 `ParsedDocument`）。只有 `publish` 执行发布 Hook 并写出 `.build.json`。
 
-## 子包分层 {#package-architecture}
+## 如何选择管线 {#package-architecture}
 
-按职责选择[公开导入路径](../reference/python-api#public-imports)：
+- **沿用项目配置**。在工作区中通过 `typeast.workspace` 的函数或 `WorkspaceEngine` 构建，复用 `pyproject.toml` 声明的插件和工作区默认值。
+- **在 Python 脚本中使用标准扩展**。像上面的[读书卡片](#reading-card)一样创建 `RenderEngine`，按需传入自己的规则。
+- **自己决定加载哪些扩展**。用 `RenderPipeline` 注册所需的解析器和规则。例如，只注册 Markdown 解析器就能单独测试自定义转换。
 
-- **`typeast`**：通用插件 API（`renderer`、`hook`、`toolkit`、`pandoc`、上下文类型、`RenderPipeline`、`RenderEngine`、`render_docx`）。
-- **`typeast.engine`**：核心管线、选择器调度、分节规划与 DOCX 写出（不依赖根包 API、内置扩展或工作区）。
-- **`typeast.builtins`**：通过公开接口注册的内置扩展及辅助函数（`composable_markdown`、`parse_markdown`、`assemble`、`compare_docx`）。
-- **`typeast.workspace`**：工作区配置、插件发现、输入提供器、发布 Hook、输出锁与构建报告。
+[Python API](../reference/python-api#public-imports) 列出了公开导入路径和[管线配置示例](../reference/python-api#pipeline-defaults)。

@@ -114,7 +114,7 @@ factory = "typeast_my_report_plugin::Plugin"
 path = "src"
 ```
 
-`path` 必须位于工作区内，包内使用相对导入（如 `from .renderer import add_label`）；加载已安装的包时省略 `path`。针对同一规则键且选择器优先级相同时，后加载的插件覆盖先加载的插件。
+`path` 必须位于工作区内。使用已安装的插件时，省略 `path`。如果几个插件为同一个键提供了优先级相同的规则，后加载的插件优先。要编写自己的插件，参见[插件教程](../extending/plugin-tutorial)。
 
 ### 指定目标模板 {#template-path}
 
@@ -245,4 +245,4 @@ profiles:
         ink: gray
 ```
 
-  扩展通过 `ctx.meta.inject("theme.ink", default="black")` 读取；父级与兄弟作用域彼此隔离，映射递归合并，显式的 `false`、`0`、`""`、`[]` 与 `null` 均按有效值保留。
+  使用 `theme.ink` 的插件默认得到 `black`，加上 `--profile draft` 后得到 `gray`。在某一章中覆盖颜色只影响该章及其子章节。映射递归合并，显式设置的 `false`、`0`、`""`、`[]` 与 `null` 都会保留。

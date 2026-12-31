@@ -25,13 +25,13 @@ features:
   - title: Reusable Styles & Section Layouts
     details: Centralize paper size, fonts, three-line tables, running headers, and Roman/Arabic page numbering in YAML presets—update one style to restyle every chapter.
   - title: Multi-File Composition & Profiles
-    details: Arrange chapters with .compose links. Define profiles for drafts and review copies, then select one with --profile.
+    details: Reorder chapters with .compose links. Switch profiles to produce a draft and a review copy from the same manuscript.
   - title: Built for Git & AI Agents
-    details: Check edits with parse --json, preview rule matches with inspect pipeline and review changes in Word with the git-review hook.
+    details: Have an agent check a chapter edit. Review the source changes line by line in Git or read a marked copy in Word.
   - title: Cross-Platform Core, Optional Word Automation
     details: Generate DOCX files with bundled Pandoc. Use Windows desktop Word to refresh fields, check pagination or export a PDF.
   - title: Extensible Python Pipeline
-    details: Select Pandoc nodes with CSS-style selectors. Transform the AST, edit native Word objects and lay out sections with Python.
+    details: Use a Python plugin to turn CSV data into a formatted Word table or apply a journal’s header and page numbering rules across manuscripts.
 ---
 
 ## A six-page journal article
