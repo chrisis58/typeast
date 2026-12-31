@@ -6,10 +6,11 @@ from pathlib import Path
 from stat import S_ISREG
 import warnings
 
-from typeast.engine.inputs import BuildInput
 from typeast.engine.pandoc_io import nodes
 from typeast.engine.resources import CITATION_FILES, local_resource_path
 from typeast.engine.sources import source_name
+
+from ._contracts import BuildInput
 
 
 def _paths(tree, pandoc):

@@ -2,7 +2,6 @@
 from typeast import RenderPipeline
 
 from . import composable_markdown
-from .filesystem import filesystem as DEFAULT_INPUT
 from .hooks.blank_compact import blank_compact
 from .hooks.numbered_references import numbered_references
 from .hooks.svg_rasterize import svg_rasterize
@@ -17,6 +16,11 @@ def register_render_extensions(engine: RenderPipeline) -> None:
     engine.register_parameter_check(validate_page_defaults, root_layout=page_defaults)
 
 
+def default_input():
+    from .filesystem import filesystem
+    return filesystem
+
+
 def workspace_extensions():
     """Only a workspace needs input providers and publication actions."""
     from .git_input import git_input
@@ -24,5 +28,5 @@ def workspace_extensions():
     from .hooks.post_publish import export_pdf, open_published_output
     from .hooks.pre_publish import close_published_output, word_update
 
-    return (DEFAULT_INPUT, git_input, git_review, word_update, close_published_output,
+    return (default_input(), git_input, git_review, word_update, close_published_output,
             export_pdf, open_published_output)

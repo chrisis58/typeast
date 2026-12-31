@@ -29,7 +29,9 @@ Declare a plugin factory in `[[tool.typeast.plugins]]` and call `engine.register
 
 ## When to implement an input provider
 
-`@input_provider` is an advanced workspace interface. Working files and Git revisions work out of the box. Implement a provider when the same entry needs a different source for the entire set of files, including configuration and resources. The workspace finds the provider in the host configuration before loading the selected configuration. By `pre-parse` the profile, output settings and hook queues are already fixed.
+`@input_provider` is an advanced workspace interface. Working files and Git revisions work out of the box. Implement a provider when the same entry needs a different source for the entire set of files, including configuration and resources. The host workspace registers providers and selects the input. `RenderEngine` and `RenderPipeline` only receive the selected files. By `pre-parse` the profile, output settings and hook queues are already fixed.
+
+You can register a provider alongside a hook in `Plugin.install(engine)`. A `pre-publish` hook that calls `ctx.render_bytes(input="edition::approved")` uses the same host registry even when the outer document uses an archived configuration. The host supplies the provider options. Each document keeps its own rendering options. Release resources in `finally`. A provider cannot suppress a build error, and any cleanup diagnostic follows the original diagnostic.
 
 Suppose you want to turn a CSV file from the current commit into a Word table. The `git` provider selects the files at that commit, the parser reads CSV into a Pandoc `Table` and a Write rule can style its header. To add CSV syntax alone, implement a parser.
 

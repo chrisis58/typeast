@@ -11,6 +11,7 @@
 - **[格式版本与兼容策略](docs/zh-CN/guide/what-is-typeast.md#schema-versioning)**　分别评估 CLI JSON、构建报告和完整解析快照的兼容性。只递增发生不兼容变更的格式版本，正式发布时不重置。验证旧快照不受支持时的诊断和[从源文件重新生成快照](docs/zh-CN/guide/what-is-typeast.md#snapshot-lifecycle)的步骤。
 - **测试隔离**　测试在各自的临时目录中创建所需的配置、原稿和输出。测试工作区生成时调用 `init_workspace(".", output_dir=...)` 或 `typeast init .`。
 - **子包隔离**（受 `tests/test_package_boundaries.py` 约束）：
+  - 遵循[由工作区选择构建输入](docs/zh-CN/guide/what-is-typeast.md#workspace-inputs)。改动输入提供器时，验证宿主和历史版本的插件列表或选项不同时，嵌套渲染仍使用宿主提供器。
   - `src/typeast/engine/` 只依赖核心内部模块和通用库，**不得导入根包 API、`typeast.builtins` 或 `typeast.workspace`**。自定义 Parser 及已有 AST 的静态查询不加载默认扩展和 Writer。
   - `src/typeast/builtins/` 中的内置扩展必须通过公开的 `engine.register(...)` 注册；注册不等于调度执行。
   - 遵循[公开 API 与依赖方向](docs/zh-CN/guide/what-is-typeast.md#public-api)的四条原则。通用插件接口从 `typeast` 导出，专用能力分别从 `typeast.builtins` 和 `typeast.workspace` 导出。用 `__all__` 声明公开名称，文档、离线帮助和模板中每个名称只使用一条导入路径。

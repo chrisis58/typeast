@@ -54,6 +54,10 @@ Every build follows one path—`INIT → LOAD → PARSE → RENDER → PUBLISH`�
 
 For plugin development, see [Choosing a plugin extension point](/builtins/extension-points).
 
+### Let the workspace select the input {#workspace-inputs}
+
+The workspace prepares the build environment and selects the files to render. The rendering engine works with the resulting document and resources, independently of how they were obtained. A build and its nested renders share the host workspace's [input providers](../extending/metadata-and-cli#input-providers). Each render has its own document, settings and execution state.
+
 ### Pass data explicitly between phases {#phase-data}
 
 A fresh process must be able to continue from the phase result with the same plugins and referenced resources available. Store cross-phase data in JSON-compatible AST nodes, metadata, or scoped parameters—never in plugin instance fields, globals, or closures (use `ctx.local` / `ctx.state` only within one `RENDER` run). Verify with [restoring a parsed document](../reference/python-api#restore-parse).

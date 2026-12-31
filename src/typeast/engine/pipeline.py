@@ -154,7 +154,6 @@ class RenderPipeline:
         self._progress = progress
         self.parsers: dict[str, Callable[[ParserContext], dict]] = {}
         self._hooks: dict[str, Hook] = {}
-        self.input_providers: dict[str, Callable[..., Any]] = {}
         self.skip_hooks = ()
         self._styles = StyleRegistry()
         self._parameter_checks: list[tuple[_ParameterCheck, str | None]] = []
@@ -209,7 +208,7 @@ class RenderPipeline:
                  styles: Iterable[StyleSpec | StyleSet] = ()) -> None:
         """Atomically add declarations. Re-registering the same rule is idempotent."""
         parsers, hooks = self.parsers.copy(), self._hooks.copy()
-        inputs, rules, registry = self.input_providers.copy(), list(self.rules), self._styles.copy()
+        rules, registry = list(self.rules), self._styles.copy()
         # Parameters are addressed by stage and name, independent of plugin and selector.
         owners = {r.identifier: r.source for r in rules}
         registry.add(styles)
@@ -233,12 +232,6 @@ class RenderPipeline:
                 registry.add(declaration.styles, (rule.identifier,))
                 rules.append(rule)
                 continue
-            provider = getattr(handler, '__typeast_input__', None)
-            if provider is not None:
-                if provider.name in inputs:
-                    raise ValueError(f'duplicate input provider {provider.name!r}')
-                inputs[provider.name] = handler
-                continue
             declaration = getattr(handler, '__typeast_parser__', None)
             if declaration is not None:
                 if declaration.name in parsers:
@@ -247,7 +240,7 @@ class RenderPipeline:
                 continue
             step = hook_registration(handler)
             if step is None:
-                raise ValueError(f'{handler!r}: expected a parser, rule, input provider, style set or hook')
+                raise ValueError(f'{handler!r}: expected a parser, rule, style set or hook')
             previous = hooks.get(step.name)
             if previous is not None:
                 raise ValueError(f'duplicate lifecycle hook {step.name!r} in {previous.stage} and {step.stage}')
@@ -255,7 +248,7 @@ class RenderPipeline:
         docx_keys = frozenset(key for rule in rules for key in rule.declaration.docx_keys)
         self.cli_options = bind_options(parsers, rules, hooks)
         self._docx_keys = docx_keys
-        self.input_providers, self.parsers, self._hooks = inputs, parsers, hooks
+        self.parsers, self._hooks = parsers, hooks
         self.rules, self._styles = tuple(rules), registry
         self._index = RuleIndex(rules)
 

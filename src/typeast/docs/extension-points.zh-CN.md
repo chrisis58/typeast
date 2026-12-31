@@ -29,7 +29,9 @@
 
 ## 何时需要输入提供器
 
-`@input_provider` 是工作区的高级接口。读取工作树或 Git 提交时直接使用现有功能即可。若同一入口需要从其他来源读取整套原稿、配置和资源，可以实现自己的提供器。工作区先从宿主配置找到提供器，再加载选定版本的配置。到 `pre-parse` 时，profile、输出设置和 Hook 队列已经确定。
+`@input_provider` 是工作区的高级接口。读取工作树或 Git 提交时直接使用现有功能即可。若同一入口需要从其他来源读取整套原稿、配置和资源，可以实现自己的提供器。宿主工作区注册提供器并选择输入。`RenderEngine` 和 `RenderPipeline` 只接收选定的文件。到 `pre-parse` 时，profile、输出设置和 Hook 队列已经确定。
+
+在 `Plugin.install(engine)` 中可以一起注册提供器和 Hook。即使外层文档使用归档配置，`pre-publish` Hook 调用 `ctx.render_bytes(input="edition::approved")` 仍会复用宿主注册表。提供器的选项来自宿主，各文档保留各自的渲染选项。请在 `finally` 中释放资源。提供器无法抑制构建错误，若清理也出错，清理诊断排在原始诊断之后。
 
 假设要把当前提交里的 CSV 转成 Word 表格。`git` 提供器选择该提交的文件，Parser 把 CSV 解析成 Pandoc `Table`，Write 规则再调整表头边框。只新增 CSV 语法时，写一个 Parser 即可。
 

@@ -177,7 +177,7 @@ Only the `pandoc` member goes to Pandoc. Keep both members together for Typeast.
 
 **Regenerating a snapshot after an upgrade**
 
-If `ParsedDocument.from_json()` reports `invalid_parsed_document` for `typeast.schema_version`, [rebuild the snapshot from source](../guide/what-is-typeast#snapshot-lifecycle). Run `parse()` with the original source revision and build options. Reapply any in-memory AST edits, then save the string returned by `doc.to_json()` as UTF-8. Editing the version number alone cannot recreate missing fields or resource fingerprints.
+If `ParsedDocument.from_json()` rejects an older snapshot, the `invalid_parsed_document` diagnostic for `typeast.schema_version` shows the expected and received versions. [Rebuild the snapshot from source](../guide/what-is-typeast#snapshot-lifecycle). Run `parse()` with the original source revision and build options. Reapply any in-memory AST edits, then save the string returned by `doc.to_json()` as UTF-8. Editing the version number alone cannot recreate missing fields or resource fingerprints.
 
 **Editing a parsed document**
 
@@ -434,7 +434,10 @@ Import `renderer` and `hook` from `typeast`. Both are stateless objects that gro
 | Run before or after parsing | `@hook.pre_parse`, `@hook.post_parse` |
 | Run before or after rendering | `@hook.pre_render`, `@hook.post_render` |
 | Run before or after publication | `@hook.pre_publish`, `@hook.post_publish` |
-| Read a source or provide a build input | `@parser`, `@input_provider` |
+| Parse the selected source into a Pandoc AST | `@parser` |
+| Open a set of files for a workspace build | [`@input_provider`](../extending/metadata-and-cli#input-providers) |
+
+Import `BuildInput`, `input_provider` and `PrePublishContext` from `typeast`. Only `WorkspaceEngine` accepts input providers. For standalone rendering, pass the selected source directly to `RenderEngine` or `RenderPipeline`.
 
 The rule below counts paragraphs in each note. The hook measures the complete DOCX once per queued invocation.
 

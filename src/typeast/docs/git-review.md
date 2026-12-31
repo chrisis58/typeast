@@ -111,6 +111,6 @@ If both SHAs match and no earlier writer could have changed the document, the ho
 
 Both revisions must contain the entry and a TOML file with `[tool.typeast]` at the same repository-relative paths. Each revision uses its own settings from `pyproject.toml` or the file selected with `--config`. A missing file, missing table or invalid configuration stops review.
 
-Both revisions use the current engine and plugin code with their own plugin `options`. Every historical `factory` and optional `path` must match a plugin enabled in the current workspace. Typeast never imports Python code from the snapshot.
+The target and baseline share the host workspace’s input providers and provider options. Each revision uses its own rendering `options` with the current engine and plugin code. Every historical `factory` and optional `path` must match a plugin enabled in the current workspace. Typeast never imports Python code from the snapshot.
 
 Working trees and Git snapshots follow the same template and hook rules. Only the entry's effective queue can schedule steps such as `svg-rasterize`. Invalid rendering settings fail both automatic and explicit reviews.

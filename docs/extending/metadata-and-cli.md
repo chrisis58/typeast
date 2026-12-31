@@ -158,7 +158,11 @@ Run `typeast render manuscript/main.md --input edition::approved` to render the 
 
 ### Input lifetime and identity
 
-- Relocated trees supply content, config, and plugin options, while plugin code and output paths always stay anchored to the trusted host workspace (`ctx.input.original`).
+A plugin can pass an input provider and a hook to the same `engine.register(...)` call, as in the example above. `WorkspaceEngine` registers providers using the host plugin options. Standalone `RenderEngine` and `RenderPipeline` accept rendering extensions only. Use `typeast inspect inputs` to check the host's providers without opening an input.
+
+- The host (`ctx.input.original`) supplies plugin code and the base for output paths. Each selected tree supplies its own manuscript, resources, build settings and rendering plugin options.
+- A build and its nested renders share one host provider registry. For example, `ctx.render_bytes(input="edition::approved")` uses the host's `edition` even if the version being published omits that provider or configures a different archive. Each call opens and closes its own input.
+- Release temporary resources in `finally`. The workspace preserves build failures even if the provider catches them. If cleanup also fails, the original build diagnostic comes first and the cleanup diagnostic follows.
 - During `pre-publish`, `ctx.render_bytes(...)` runs an isolated render through `post-render` (inheriting overrides and skipped hooks, writing no files or reports). Omitting `input` reads the host files even when the outer build uses a relocated directory. Pass a `role` such as `"baseline"` to identify the nested input in diagnostics.
 - A full snapshot saves the provider and its reopen selector. Only `pin` declares a version to verify. On [resume](../reference/python-api#restore-parse), the workspace reopens the input and reports `input_mismatch` if the pinned version differs.
 

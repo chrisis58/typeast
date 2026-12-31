@@ -5,9 +5,11 @@ import os
 from pathlib import Path
 import warnings
 
-from typeast import BuildInput, DiagnosticError
+from typeast import DiagnosticError
 from typeast.engine.diagnostics import extension_boundary
 from typeast.engine.extensions import extension_name
+
+from ._contracts import BuildInput
 from .config import WorkspaceConfig, resolve_workspace
 
 
@@ -160,10 +162,21 @@ def _provider_input(host, provider):
             selected = manager.__enter__()
 
             @stack.push
-            def close(*exc):
+            def close(exc_type, error, traceback):
                 path = selected.source if isinstance(selected, BuildInput) else host.source
-                with extension_boundary('input', name, path):
-                    return manager.__exit__(*exc)
+                try:
+                    with extension_boundary('input', name, path):
+                        # A provider may release resources, but cannot suppress a build failure.
+                        manager.__exit__(exc_type, error, traceback)
+                except DiagnosticError as cleanup:
+                    if error is None or cleanup is error:
+                        raise
+                    if not isinstance(error, DiagnosticError):
+                        raise error.with_traceback(traceback) from cleanup
+                    # A nested failure already carries its own input. Attribute this
+                    # cleanup to the provider whose context is actually being closed.
+                    describe_input_error(cleanup, selected if isinstance(selected, BuildInput) else host)
+                    error.related += (cleanup,)
 
             if not isinstance(selected, BuildInput) or selected.original != host or selected.provider != name:
                 raise DiagnosticError('invalid_input', f'{name} must yield a BuildInput for this request', field='input')
@@ -187,47 +200,62 @@ def _request(selector, default):
     return name, value if separator else None
 
 
-@contextmanager
-def open_input(source, config, selector=None, *, providers=None, resume=None):
-    """Open an entry or reopen the input recorded by PARSE to use its resources."""
-    from typeast.builtins._defaults import DEFAULT_INPUT
+class WorkspaceInputs:
+    """One host configuration and provider registry for a build and its nested renders."""
 
-    project = config if isinstance(config, WorkspaceConfig) else resolve_workspace(source, config)
-    default = DEFAULT_INPUT.__typeast_input__.name
-    name, value = _request(selector, default) if resume is None else (resume.provider, resume.selector)
-    host = BuildInput(Path(source).resolve(), project.path, name, value)
-    selected = None
-    try:
-        if providers is None:
-            # The default declaration is already known. Avoid installing host plugins
-            # a second time just to discover it on every ordinary build.
-            if name == default:
-                providers = {default: DEFAULT_INPUT}
-            else:
-                from .pipeline import WorkspaceEngine
-                registry = WorkspaceEngine(host.root, None, project.settings, config_path=project.path)
-                providers = registry.input_providers
-        if name not in providers:
-            raise DiagnosticError('unknown_input', f'Unknown input provider: {name}', field='input')
-        with _provider_input(host, providers[name]) as selected:
-            if resume is not None and resume.identity is not None and selected.identity != resume.identity:
-                raise DiagnosticError('input_mismatch', 'The provider did not restore the parsed input identity',
-                                      path=selected.source, field='input', hint='Parse the selected input again.')
-            with extension_boundary('input', name, selected.config):
-                if resume is None and not selected.source.is_file():
-                    raise DiagnosticError('missing_source', 'Selected input is missing the entry',
-                                          path=selected.source, field='input')
-                if selected.is_relocated:
-                    project = _content_project(selected, project)
-            yield selected, project
-    except DiagnosticError as error:
-        request = {'provider': name, 'selector': value} if selected is None else None
-        describe_input_error(error, selected or host, request=request)
-        raise
-    except (ValueError, OSError, RuntimeError, ImportError) as cause:
-        if selected is None or not selected.is_relocated:
+    def __init__(self, source, config):
+        self.source = Path(source).resolve()
+        self.project = config if isinstance(config, WorkspaceConfig) else resolve_workspace(source, config)
+        self.providers = None
+
+    def _discover(self):
+        from .pipeline import WorkspaceEngine
+
+        project = self.project
+        registry = WorkspaceEngine(project.path.parent, None, project.settings, config_path=project.path)
+        self.providers = registry.input_providers
+
+    @contextmanager
+    def open(self, selector=None, *, resume=None):
+        """Open an entry or reopen the input recorded by PARSE to use its resources."""
+        from typeast.builtins._defaults import default_input
+
+        default = default_input()
+        default_name = default.__typeast_input__.name
+        name, value = (_request(selector, default_name) if resume is None
+                       else (resume.provider, resume.selector))
+        project = self.project
+        host = BuildInput(self.source, project.path, name, value)
+        selected = None
+        try:
+            # The default is known before discovery. An in-place build can collect
+            # its host declarations during normal initialization, in a single pass.
+            if self.providers is None and name != default_name:
+                self._discover()
+            provider = default if self.providers is None else self.providers.get(name)
+            if provider is None:
+                raise DiagnosticError('unknown_input', f'Unknown input provider: {name}', field='input')
+            with _provider_input(host, provider) as selected:
+                if resume is not None and resume.identity is not None and selected.identity != resume.identity:
+                    raise DiagnosticError('input_mismatch', 'The provider did not restore the parsed input identity',
+                                          path=selected.source, field='input', hint='Parse the selected input again.')
+                with extension_boundary('input', name, selected.config):
+                    if resume is None and not selected.source.is_file():
+                        raise DiagnosticError('missing_source', 'Selected input is missing the entry',
+                                              path=selected.source, field='input')
+                    if selected.is_relocated:
+                        project = _content_project(selected, project)
+                if selected.is_relocated and self.providers is None:
+                    self._discover()
+                yield selected, project
+        except DiagnosticError as error:
+            request = {'provider': name, 'selector': value} if selected is None else None
+            describe_input_error(error, selected or host, request=request)
             raise
-        code = 'io_error' if isinstance(cause, OSError) else 'validation_error'
-        diagnostic = DiagnosticError(code, str(cause), path=getattr(cause, 'filename', None) or selected.source)
-        describe_input_error(diagnostic, selected)
-        raise diagnostic from cause
+        except (ValueError, OSError, RuntimeError, ImportError) as cause:
+            if selected is None or not selected.is_relocated:
+                raise
+            code = 'io_error' if isinstance(cause, OSError) else 'validation_error'
+            diagnostic = DiagnosticError(code, str(cause), path=getattr(cause, 'filename', None) or selected.source)
+            describe_input_error(diagnostic, selected)
+            raise diagnostic from cause

@@ -12,7 +12,7 @@ Typeast 将 **Markdown** 解析成 **Pandoc 抽象语法树（AST）**，再生�
 
 | 阶段 | 处理过程 | 命令边界 |
 | --- | --- | --- |
-| **INIT** | 读取 `[tool.typeast]`，通过[输入提供器](./metadata-and-cli#input-providers)打开内容，默认使用 `filesystem`。定位入口、检查 Pandoc，并从宿主加载扩展代码。 | 三个命令均继续。 |
+| **INIT** | [宿主工作区](../guide/what-is-typeast#workspace-inputs)用自己的[输入提供器](./metadata-and-cli#input-providers)打开输入，默认使用 `filesystem`。定位入口、检查 Pandoc，按所选配置加载宿主提供的渲染扩展。 | 三个命令均继续。 |
 | **LOAD** | 合并工作区默认配置、YAML 引用、前置元数据、profile 和覆盖值。确定输出设置，核对队列中 Hook 的名称和所属阶段。 | 三个命令均继续。 |
 | **PARSE** | 执行 `pre-parse`，解析入口及其子文稿，对完整 AST 执行 `post-parse`，检查 AST 结构并校验来源参数。 | `typeast parse` 在匹配规则前结束。仅在指定 `-o` 时写出 [Pandoc JSON 文件](../reference/cli#parse-output)。 |
 | **RENDER** | 执行 `pre-render`、校验变更的参数，执行 Transform 和延迟回调。根据最终 AST 匹配 Write 与 Layout。Pandoc 处理引文并生成 DOCX。应用样式、执行 Write、建立物理节、执行 Layout，最后调用 `post-render`。 | `typeast render` 写出中间 DOCX。 |

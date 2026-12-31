@@ -11,7 +11,7 @@ from typeast.engine.diagnostics import match_trail
 from typeast.engine.extensions import HOOK_KINDS
 from typeast.engine.selectors import compile_selector
 from .config import resolve_workspace
-from .inputs import describe_input_error, input_origin, open_input, original_path
+from .inputs import WorkspaceInputs, describe_input_error, input_origin, original_path
 from .pipeline import WorkspaceEngine, initialize_workspace
 
 
@@ -385,8 +385,9 @@ def _pipeline_plan(source, *, explain=None, final=False, config, profile, output
                    skip_hooks=(), overrides=None):
     """Collect per-hook Word requirements in the same pass, outside the public plan."""
     query = compile_selector(explain) if explain is not None else None
-    with open_input(source, config, input) as (selected, project):
-        engine, source_root, version = initialize_workspace(selected, project, profile=profile,
+    inputs = WorkspaceInputs(source, config)
+    with inputs.open(input) as (selected, project):
+        engine, source_root, version = initialize_workspace(inputs, selected, project, profile=profile,
                                                             engine_type=_PlanEngine)
         try:
             engine.skip_hooks = skip_hooks

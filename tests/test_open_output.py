@@ -13,7 +13,7 @@ from unittest.mock import patch
 from typeast import hook
 from typeast.workspace import open_output
 from typeast.workspace.cli import main
-from typeast.workspace.inputs import open_input
+from typeast.workspace.inputs import WorkspaceInputs
 from typeast.workspace.pipeline import initialize_workspace
 
 
@@ -63,8 +63,9 @@ class OutputActionTests(unittest.TestCase):
             with patch('typeast.workspace.pipeline.load_callable', return_value=lambda root, options: plugin), \
                     patch.object(open_output, 'close_open', side_effect=close), \
                     patch.object(open_output, 'open_path', side_effect=open_published):
-                with open_input(source, None) as (selected, project):
-                    engine, _, _ = initialize_workspace(selected, project, profile='edition')
+                inputs = WorkspaceInputs(source, None)
+                with inputs.open() as (selected, project):
+                    engine, _, _ = initialize_workspace(inputs, selected, project, profile='edition')
                     template = engine._load(source)
                 self.assertEqual(template.params['classes'], ['example'])
                 self.assertEqual(events, [])

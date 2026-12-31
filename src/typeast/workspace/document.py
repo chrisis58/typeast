@@ -21,7 +21,7 @@ from typeast.engine.validation import validate_document, validate_native_meta
 from ._resources import absolute_resource_id, resource_fingerprints, resource_paths
 from ._versions import PARSED_DOCUMENT_SCHEMA_VERSION, typeast_version
 from .config import PROJECT_FILE, build_options, queue_names
-from .inputs import open_input, original_path
+from .inputs import WorkspaceInputs, original_path
 
 
 def _invalid(field, reason) -> NoReturn:
@@ -238,7 +238,7 @@ class ParsedDocument(ParsedTree):
         # reduced inputs does not execute plugins, reload sources or touch files.
         if all(p in self._resources for p in paths):
             return {p: self._resources[p] for p in paths}
-        with open_input(self.entry, self.config, resume=self) as (selected, _):
+        with WorkspaceInputs(self.entry, self.config).open(resume=self) as (selected, _):
             return resource_fingerprints(paths, selected.root, previous=self._resources)
 
     def _working_copy(self, selected):
@@ -328,7 +328,14 @@ class ParsedDocument(ParsedTree):
         state = _mapping(result['typeast'], 'typeast')
         version = state.get('schema_version')
         if type(version) is not int or version != PARSED_DOCUMENT_SCHEMA_VERSION:
-            _invalid('typeast.schema_version', 'Unsupported parsed document schema')
+            actual = repr(version) if type(version) is int else 'missing or invalid version'
+            raise DiagnosticError(
+                'invalid_parsed_document',
+                f'Unsupported parsed document schema: expected {PARSED_DOCUMENT_SCHEMA_VERSION}, got {actual}',
+                field='typeast.schema_version',
+                hint='Regenerate the snapshot from the original source with typeast.workspace.parse(entry).to_json() '
+                     'using the same input and build options.',
+            )
         _mapping(state, 'typeast', ['schema_version', 'typeast_version', 'entry', 'path', 'source', 'plan',
                                     'parser', 'input', 'dependencies', 'resources', 'absolute_resources', 'parameters',
                                     'meta_order', 'native_meta', 'scopes', 'extra'])

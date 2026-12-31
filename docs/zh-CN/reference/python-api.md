@@ -177,7 +177,7 @@ data = render_bytes(restored)
 
 **升级后重新生成快照**
 
-如果 `ParsedDocument.from_json()` 针对 `typeast.schema_version` 报告 `invalid_parsed_document`，请[从源文件重新生成快照](../guide/what-is-typeast#snapshot-lifecycle)。用原来的源文件版本和构建参数调用 `parse()`。若曾在内存中修改 AST，请重新应用这些改动，再将 `doc.to_json()` 返回的字符串以 UTF-8 编码保存。仅修改版本号无法补齐缺失的字段或资源指纹。
+如果 `ParsedDocument.from_json()` 拒绝旧快照，`typeast.schema_version` 对应的 `invalid_parsed_document` 诊断会列出所需版本和实际版本。请[从源文件重新生成快照](../guide/what-is-typeast#snapshot-lifecycle)。用原来的源文件版本和构建参数调用 `parse()`。若曾在内存中修改 AST，请重新应用这些改动，再将 `doc.to_json()` 返回的字符串以 UTF-8 编码保存。仅修改版本号无法补齐缺失的字段或资源指纹。
 
 **编辑解析结果**
 
@@ -434,7 +434,10 @@ payloads = list(nodes(tree, "Header"))
 | 在解析前后执行 | `@hook.pre_parse`、`@hook.post_parse` |
 | 在渲染前后执行 | `@hook.pre_render`、`@hook.post_render` |
 | 在发布前后执行 | `@hook.pre_publish`、`@hook.post_publish` |
-| 解析源文件或提供构建输入 | `@parser`、`@input_provider` |
+| 将选定的源文件解析为 Pandoc AST | `@parser` |
+| 为工作区构建打开一组文件 | [`@input_provider`](../extending/metadata-and-cli#input-providers) |
+
+从 `typeast` 导入 `BuildInput`、`input_provider` 和 `PrePublishContext`。只有 `WorkspaceEngine` 接收输入提供器。独立渲染时，直接把选定的源文件交给 `RenderEngine` 或 `RenderPipeline`。
 
 下面的规则分别统计每个笔记块的段落数。Hook 每次执行时统计整份 DOCX 的字节数。
 

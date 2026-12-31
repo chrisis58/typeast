@@ -178,7 +178,7 @@ class InspectionTests(unittest.TestCase):
                 detail = inspect_extensions('inputs', name='filesystem', builtins=True, lang=lang)['detail']
                 for text in ('--input filesystem --json', '"provider":"filesystem","identity":null',
                              'ctx.input.is_relocated', 'selector: null', 'relocate(root)', 'pin(identity,',
-                             'git::HEAD', 'git-review'):
+                             'git::HEAD', 'git-review', 'invalid_parsed_document', 'typeast.workspace.parse(entry)'):
                     self.assertIn(text, detail['documentation'])
 
     def test_git_help_distinguishes_targets_from_baselines_in_both_languages(self):

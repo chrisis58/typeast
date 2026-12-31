@@ -12,7 +12,7 @@ The unboxed symbols represent data. Solid borders mark the pipeline stages. The 
 
 | Stage | Work | Stopping point |
 | --- | --- | --- |
-| **INIT** | Read `[tool.typeast]` and open the [input provider](./metadata-and-cli#input-providers), which defaults to `filesystem`. Locate the entry, check Pandoc and register extensions using host code. | All three commands continue. |
+| **INIT** | The [host workspace](../guide/what-is-typeast#workspace-inputs) opens the input using its [providers](./metadata-and-cli#input-providers), defaulting to `filesystem`. It locates the entry, checks Pandoc and loads rendering extensions using host code and the selected configuration. | All three commands continue. |
 | **LOAD** | Merge workspace defaults, YAML includes, front matter, profile and overrides. Resolve output settings and check queue names and phases. | All three commands continue. |
 | **PARSE** | Run `pre-parse`, parse the entry and its children, then run `post-parse` on the combined tree. Check AST structure and source parameters. | `typeast parse` stops before rule matching. It writes a [Pandoc JSON file](../reference/cli#parse-output) only with `-o`. |
 | **RENDER** | Run `pre-render`, check changed parameters, execute Transform and deferred callbacks. Match Write and Layout on the final AST. Pandoc processes citations and generates the DOCX. Apply styles, run Write, establish sections, run Layout, then `post-render`. | `typeast render` writes an intermediate DOCX. |

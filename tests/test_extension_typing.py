@@ -59,16 +59,37 @@ class ExtensionTypingTests(unittest.TestCase):
         # --strict includes --warn-unused-ignores. Each suppression must be needed,
         # so silently widening an option or a decorated handler to Any fails this test.
         plugin = """
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from docx.table import Table
 from typeast import (
     CliOption, LayoutContext, LayoutTarget, ParserContext, PostParseContext, PostRenderContext,
-    PreParseContext, PreRenderContext, Template,
+    BuildInput, PreParseContext, PrePublishContext, PreRenderContext, Template, input_provider,
     RenderEngine, RenderPipeline, SourceMatch, SourceView, StyleSet, StyleSpec, TransformContext, WriteContext,
     hook, nodes, pandoc, parser, renderer, toolkit,
 )
 from typeast.builtins import assemble, compare_docx, composable_markdown, parse_markdown
-from typeast.workspace import AppliedWordLayout
+from typeast.workspace import AppliedWordLayout, WorkspaceEngine
+
+
+@input_provider("edition")
+@contextmanager
+def edition(host: BuildInput, selector: str | None) -> Iterator[BuildInput]:
+    yield host.relocate(host.root / (selector or "draft"))
+
+
+@hook.pre_publish("compare")
+def compare(ctx: PrePublishContext) -> bytes:
+    host: BuildInput = ctx.input.original
+    host.pin(1234)  # type: ignore[arg-type]
+    return ctx.render_bytes(input="edition::previous")
+
+
+def install(engine: WorkspaceEngine) -> None:
+    engine.register(edition, compare)
+    engine.register(42)  # type: ignore[arg-type]
+
 
 layout_bytes: bytes = AppliedWordLayout(b"data").data
 heading = StyleSpec("heading", kind="paragraph")

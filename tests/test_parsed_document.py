@@ -539,6 +539,21 @@ sys.stdout.buffer.write(render_bytes(tree))
             with self.assertRaises(DiagnosticError):
                 render_bytes(ordinary)
 
+    def test_old_snapshot_explains_versions_and_how_to_regenerate(self):
+        entry = self.write('main.md', '# Same source')
+        data = json.loads(parse(entry).to_json())
+        expected = data['typeast']['schema_version']
+        data['typeast']['schema_version'] = expected - 1
+        with self.assertRaises(DiagnosticError) as caught:
+            self.restore(json.dumps(data))
+        error = caught.exception
+        self.assertEqual((error.code, error.field), ('invalid_parsed_document', 'typeast.schema_version'))
+        self.assertIn(f'expected {expected}', error.message)
+        self.assertIn(f'got {expected - 1}', error.message)
+        self.assertIn('parse(', error.hint)
+        self.assertIn('to_json()', error.hint)
+        self.assertEqual(self.restore(parse(entry).to_json())['blocks'][0]['t'], 'Header')
+
     def test_edited_live_ast_is_validated_before_reading_output_settings(self):
         doc = parse(self.write('main.md', 'Text'))
         del doc['meta']

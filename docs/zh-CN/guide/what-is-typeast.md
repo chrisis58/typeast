@@ -54,6 +54,10 @@ Typeast 尤其适合**学位论文与研究报告**、**技术规格书**、**�
 
 插件开发参见[如何选择插件接入点](/zh-CN/builtins/extension-points)。
 
+### 由工作区选择构建输入 {#workspace-inputs}
+
+工作区负责准备构建环境、选择输入来源。渲染引擎处理已经选定的文档与资源，无需了解文件来自哪种存储或版本管理系统。一次构建及其嵌套渲染共用宿主工作区的[输入提供器](../extending/metadata-and-cli#input-providers)，各次渲染独立管理文档、配置和执行状态。
+
 ### 显式传递跨阶段数据 {#phase-data}
 
 在相同插件和引用资源可用的前提下，新进程应能从已保存的阶段结果继续构建。跨阶段数据通过 JSON 兼容的 AST 节点、元数据或作用域参数传递，不依赖插件实例字段、全局变量或闭包（`ctx.local` 与 `ctx.state` 仅限同一次 `RENDER` 使用）。可通过[恢复解析结果](../reference/python-api#restore-parse)验证。

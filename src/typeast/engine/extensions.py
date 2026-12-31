@@ -1,4 +1,4 @@
-"""Declare parsers, selector rules, input providers and lifecycle hooks."""
+"""Declare parsers, selector rules and lifecycle hooks."""
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from enum import Enum
@@ -57,9 +57,9 @@ def _style_dependencies(name, styles):
     return tuple(groups.values())
 
 
-def _declared(handler):
-    return any(hasattr(handler, key) for key in ('__typeast_parser__', '__typeast_rule__',
-                                                        '__typeast_hook__', '__typeast_input__'))
+def declared(handler):
+    """Enforce a single declaration even for extensions registered outside this engine."""
+    return hasattr(handler, '__typeast_extension__')
 
 
 class LayoutTarget(str, Enum):
@@ -119,13 +119,13 @@ def _rule(stage, selector, *, name, key, summary, docs, cli, styles, when=None, 
         raise ValueError(f'Invalid rule key: {key!r}')
 
     def declare(handler):
-        if not isfunction(handler) or _declared(handler):
+        if not isfunction(handler) or declared(handler):
             raise ValueError(f'{stage} expects an undecorated function or method')
         short_name = handler.__name__ if name is None else name
         extension_name(short_name, stage)
         # A str enum can format as "Kind.NOTE" while JSON writes its value "note".
         short_name = str.__str__(short_name)
-        handler.__typeast_rule__ = Rule(
+        handler.__typeast_rule__ = handler.__typeast_extension__ = Rule(
             short_name, stage, selector, key, when, _style_dependencies(short_name, styles),
             summary=summary, docs=docs, cli=cli, **options)
         return handler
@@ -172,9 +172,9 @@ def parser(name: str, *, summary: str = '', docs: str | None = None,
     declaration = Extension(name, summary=summary, docs=docs, cli=cli)
 
     def declare(handler):
-        if not isfunction(handler) or _declared(handler):
+        if not isfunction(handler) or declared(handler):
             raise ValueError(f'Parser {name!r}: expected an undecorated function or method')
-        handler.__typeast_parser__ = declaration
+        handler.__typeast_parser__ = handler.__typeast_extension__ = declaration
         return handler
 
     return declare
@@ -211,10 +211,10 @@ def _declare_hook(name, stage, *, summary, docs, cli, requires_word=False, layou
     def declare(handler):
         if not callable(handler):
             raise ValueError(f"Hook {name!r}: expected a callable")
-        if _declared(handler):
+        if declared(handler):
             raise ValueError(f"Hook {name!r}: callable already has an extension declaration")
-        handler.__typeast_hook__ = Hook(name, stage, handler, requires_word, layout, read_only,
-                                         summary=summary, docs=docs, cli=cli)
+        handler.__typeast_hook__ = handler.__typeast_extension__ = Hook(
+            name, stage, handler, requires_word, layout, read_only, summary=summary, docs=docs, cli=cli)
         return handler
 
     return declare
@@ -265,17 +265,3 @@ def post_publish(name: str, *, summary: str = '', docs: str | None = None, cli: 
                  requires_word: bool = False) -> Callable[[_Handler], _Handler]:
     """Declare a PostPublishContext callback. Word dependencies are for inspection only."""
     return _declare_hook(name, 'post-publish', summary=summary, docs=docs, cli=cli, requires_word=requires_word)
-
-
-def input_provider(name: str, *, summary: str = '', docs: str | None = None) -> Callable[[_Handler], _Handler]:
-    """Declare a context manager (original: BuildInput, selector: str | None) yielding a BuildInput."""
-    extension_name(name, 'input provider')
-    declaration = Extension(name, summary=summary, docs=docs)
-
-    def declare(handler):
-        if not callable(handler) or _declared(handler):
-            raise ValueError(f'Input provider {name!r}: expected an undecorated callable')
-        handler.__typeast_input__ = declaration
-        return handler
-
-    return declare

@@ -427,7 +427,7 @@ profiles: {proof: {provide: {theme: {ink: purple}}}}
             yield original
             events.append('closed')
 
-        with patch('typeast.builtins._defaults.DEFAULT_INPUT', in_place):
+        with patch('typeast.builtins._defaults.default_input', return_value=in_place):
             doc = parse(self.entry)
             self.assertEqual(doc.provider, 'in-place')
             self.assertEqual(Document(BytesIO(render_bytes(doc))).paragraphs[0].text, 'Text.')
@@ -463,6 +463,111 @@ profiles: {proof: {provide: {theme: {ink: purple}}}}
         self.assertEqual(Document(output).paragraphs[-1].text, 'Draft')
         self.assertEqual(json.loads(output.with_suffix('.build.json').read_bytes())['input'],
                          {'provider': 'draft', 'identity': None})
+
+    def test_nested_input_uses_host_providers_even_when_the_target_plugin_set_changes(self):
+        # The target still supplies its own render options and pre-publish hook.
+        opened, compared, rendered, registries = [], [], [], []
+
+        def factory(root, options):
+            label = options.pop('label')
+
+            @input_provider('edition')
+            @contextmanager
+            def edition(original, selector):
+                opened.append((root, label, selector))
+                yield original.relocate(root / selector)
+
+            @hook.pre_render('observe')
+            def observe(ctx):
+                rendered.append(label)
+
+            @hook.pre_publish('compare')
+            def compare(ctx):
+                data = ctx.render_bytes(input='edition::approved', role='reference')
+                compared.append(Document(BytesIO(data)).paragraphs[0].text)
+                return ctx.data
+
+            def install(engine):
+                handlers = [observe, compare]
+                if options.get('provides', True):
+                    handlers.append(edition)
+                engine.register(*handlers)
+                registries.append(engine.input_providers)
+
+            return SimpleNamespace(install=install)
+
+        def configure(prefix, label, provides):
+            self.write(prefix + 'pyproject.toml', '[tool.typeast]\n[[tool.typeast.plugins]]\n'
+                       'factory = "sample::Plugin"\n'
+                       f'options = {{label = "{label}", provides = {str(provides).lower()}}}\n')
+
+        self.loader.return_value = factory
+        configure('', 'host', True)
+        configure('approved/', 'baseline', False)
+        self.write('approved/entry.md', '---\nbuild: {pre-render: [observe]}\n---\nApproved')
+        self.write('target/entry.md', '---\nbuild: {pre-render: [observe], pre-publish: [compare]}\n---\nDraft')
+        self.write('target/approved/entry.md', 'Wrong baseline')
+        self.write('target/approved/pyproject.toml', '[tool.typeast]\n')
+        for provides in (False, True):
+            with self.subTest(target_registers_provider=provides):
+                opened.clear()
+                compared.clear()
+                rendered.clear()
+                registries.clear()
+                configure('target/', 'selected', provides)
+                output = publish(self.entry, input='edition::target', output=self.root / f'{provides}.docx')
+                self.assertEqual(opened, [(self.root, 'host', 'target'), (self.root, 'host', 'approved')])
+                self.assertEqual(rendered, ['selected', 'baseline'])
+                host, target, baseline = registries
+                self.assertIs(target, host)
+                self.assertIs(baseline, host)
+                self.assertEqual(compared, ['Approved'])
+                self.assertEqual(Document(output).paragraphs[0].text, 'Draft')
+
+    def test_provider_exit_cannot_suppress_build_or_preview_diagnostics(self):
+        failures = []
+
+        @input_provider('catch')
+        @contextmanager
+        def catch(host, selector):
+            try:
+                yield host
+            except DiagnosticError as error:
+                failures.append(error)
+                # Returning here requests suppression under the context manager protocol.
+
+        self.handlers.append(catch)
+        self.write('entry.md', '---\nbuild: {post-parse: [missing]}\n---\nText')
+        for command in (parse, inspect_pipeline):
+            with self.subTest(command=command):
+                with self.assertRaises(DiagnosticError) as caught:
+                    command(self.entry, input='catch')
+                self.assertIs(caught.exception, failures[-1])
+                self.assertEqual(caught.exception.code, 'unknown_hook')
+                self.assertEqual(caught.exception.input, {'provider': 'catch', 'identity': None})
+        for command in (('parse',), ('inspect', 'pipeline')):
+            text, _ = self.cli(*command, self.entry, '--input', 'catch', '--json', status=1)
+            self.assertEqual(json.loads(text)['diagnostics'][0]['code'], 'unknown_hook')
+
+    def test_provider_cleanup_failure_preserves_the_build_error(self):
+        @input_provider('failing-close')
+        @contextmanager
+        def failing_close(host, selector):
+            try:
+                yield host
+            finally:
+                raise OSError('Cannot close input')
+
+        self.handlers.append(failing_close)
+        self.write('entry.md', '---\nbuild: {post-parse: [missing]}\n---\nText')
+        with self.assertRaises(DiagnosticError) as caught:
+            parse(self.entry, input='failing-close')
+        self.assertEqual(caught.exception.code, 'unknown_hook')
+        cleanup, = caught.exception.related
+        self.assertEqual((cleanup.code, cleanup.stage, cleanup.extension), ('io_error', 'input', 'failing-close'))
+        self.assertEqual(cleanup.input, caught.exception.input)
+        text, _ = self.cli('parse', self.entry, '--input', 'failing-close', '--json', status=1)
+        self.assertEqual([item['code'] for item in json.loads(text)['diagnostics']], ['unknown_hook', 'io_error'])
 
     def test_input_selector_validation_distinguishes_bad_requests_and_provider_errors(self):
         for value, code, stage in (

@@ -28,6 +28,7 @@ class PackageBoundaryTests(unittest.TestCase):
         self.assertIn("typeast/py.typed", files)
         self.assertNotIn("typeast/build/pipeline.py", files)
         self.assertNotIn("typeast/engine.py", files)
+        self.assertNotIn("typeast/engine/inputs.py", files)
         self.assertNotIn("typeast/engine/markdown.py", files)
         for name in ('markdown_reader', 'html_blocks', 'html_images'):
             self.assertNotIn(f'typeast/engine/{name}.py', files)
@@ -37,7 +38,7 @@ class PackageBoundaryTests(unittest.TestCase):
         self.assertNotIn("typeast/workspace/verification.py", files)
         self.assertNotIn("typeast/engine/cli.py", files)
         self.assertNotIn("typeast/engine/__main__.py", files)
-        for module in ("engine/parameters", "engine/options", "engine/arguments", "engine/inputs",
+        for module in ("engine/parameters", "engine/options", "engine/arguments", "workspace/_contracts",
                        "workspace/inputs", "builtins/filesystem", "builtins/git_input"):
             self.assertIn(f"typeast/{module}.py", files)
         self.assertNotIn("typeast/builtins/parsers/markdown.py", files)
@@ -102,6 +103,43 @@ class PackageBoundaryTests(unittest.TestCase):
         self.assertTrue(all(r.source == 'typeast.builtins' for r in default.rules))
         self.assertNotIn("git-review", default._hooks)
         self.assertIn("git-review", workspace.WorkspaceEngine(ROOT, None, config={})._hooks)
+
+    def test_only_workspace_registers_input_providers_and_mixed_batches_are_atomic(self):
+        from contextlib import contextmanager
+        from typeast import RenderEngine, RenderPipeline, hook, input_provider
+        from typeast.workspace import WorkspaceEngine
+
+        @input_provider('edition')
+        @contextmanager
+        def edition(original, selector):
+            yield original
+
+        @hook.pre_render('inspect-opts')
+        def observe(ctx):
+            pass
+
+        for pipeline in (RenderPipeline(), RenderEngine()):
+            self.assertFalse(hasattr(pipeline, 'input_providers'))
+            with self.assertRaises(ValueError):
+                pipeline.register(observe, edition)
+            self.assertNotIn('inspect-opts', pipeline._hooks)
+        engine = WorkspaceEngine(ROOT, None, config={})
+        with self.assertRaises(ValueError):
+            engine.register(edition, observe, observe)
+        self.assertNotIn('edition', engine.input_providers)
+        self.assertNotIn('inspect-opts', engine._hooks)
+        with self.assertRaisesRegex(ValueError, 'duplicate input provider'):
+            engine.register(edition, observe, edition)
+        self.assertNotIn('inspect-opts', engine._hooks)
+        engine.register(edition, observe)
+        with self.assertRaises(TypeError):
+            engine.input_providers['other'] = edition
+        self.assertIs(engine.input_providers['edition'], edition)
+        self.assertIn('inspect-opts', engine._hooks)
+        with self.assertRaises(ValueError):
+            hook.pre_parse('second-use')(edition)
+        with self.assertRaises(ValueError):
+            input_provider('second-use')(observe)
 
     def test_toolkit_is_a_stateless_namespace_with_one_public_import(self):
         from types import ModuleType
@@ -187,7 +225,9 @@ class PackageBoundaryTests(unittest.TestCase):
                     with self.assertRaises(ImportError):
                         exec(f'from typeast import {name}', {})
         self.assertIs(typeast.parser, extensions.parser)
-        self.assertIs(typeast.input_provider, extensions.input_provider)
+        self.assertFalse(hasattr(extensions, 'input_provider'))
+        for interface in (typeast.input_provider, typeast.BuildInput, typeast.PrePublishContext):
+            self.assertTrue(interface.__module__.startswith('typeast.workspace.'))
 
         @renderer.transform('Div.note')
         def label(ctx):
@@ -339,9 +379,13 @@ assert not {'lxml', 'PIL', 'docx', 'resvg_py', 'pypandoc'} & sys.modules.keys()
         script = (
             "import sys, typeast\n"
             "assert 'typeast.builtins' not in sys.modules\n"
+            "assert set(typeast.__all__) <= set(dir(typeast))\n"
             "engine = typeast.RenderEngine()\n"
             "assert 'running-title' in [r.declaration.name for r in engine.rules] and set(engine.parsers) == {'composable-markdown'} and 'expand' not in engine._hooks\n"
             "assert 'git-review' not in engine._hooks\n"
+            "assert not hasattr(engine, 'input_providers')\n"
+            "assert 'typeast.builtins.filesystem' not in sys.modules\n"
+            "assert 'typeast.builtins.git_input' not in sys.modules\n"
             "assert 'typeast.workspace' not in sys.modules\n"
             "assert not {'typeast.builtins.hooks.git_review', 'typeast.engine.docx_writer', 'lxml', 'docx', "
             "'PIL', 'resvg_py', 'pypandoc'} & sys.modules.keys()\n"

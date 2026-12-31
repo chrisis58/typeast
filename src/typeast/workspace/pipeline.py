@@ -1,4 +1,5 @@
 """Build any Markdown entry using a declarative workspace and optional plugins."""
+from collections.abc import Callable, Iterable, Mapping
 from contextlib import contextmanager, nullcontext
 from copy import deepcopy
 from dataclasses import replace
@@ -14,10 +15,12 @@ import stat
 import warnings
 from tempfile import NamedTemporaryFile
 from time import perf_counter
+from types import MappingProxyType
+from typing import Any
 
 from typeast import (
     DiagnosticError, ParameterLoader, PostPublishContext, PostPublishResult, PostRenderContext,
-    PrePublishContext, RenderEngine,
+    RenderEngine, StyleSet, StyleSpec,
 )
 from typeast.engine.diagnostics import extension_boundary
 from typeast.engine.docx_validation import validate_docx
@@ -25,11 +28,12 @@ from typeast.engine.execution import emit_progress
 from typeast.engine.options import OptionValues
 from typeast.engine.pandoc_io import pandoc_executable
 
+from ._contracts import PrePublishContext
 from ._resources import declared_resources, resource_fingerprints, resource_paths, verify_resources
 from ._versions import BUILD_REPORT_SCHEMA_VERSION, typeast_version
 from .document import ParsedDocument
 from .inputs import (
-    InputProgress, NestedProgress, describe_input_error, input_diagnostic, input_origin, open_input,
+    InputProgress, NestedProgress, WorkspaceInputs, describe_input_error, input_diagnostic, input_origin,
 )
 from .locking import publish_lock, writing_outputs
 from .config import (
@@ -79,7 +83,8 @@ def _plugin_step(spec, path, index, *, initialize=False, directory=None, namespa
 class WorkspaceEngine(RenderEngine):
     _tree_type = ParsedDocument
 
-    def __init__(self, root, entry, config=None, *, progress=None, config_path=None, plugin_root=None):
+    def __init__(self, root, entry, config=None, *, progress=None, config_path=None, plugin_root=None,
+                 _host_providers=None):
         from typeast.builtins._defaults import workspace_extensions
 
         self.root = Path(root).resolve()
@@ -92,6 +97,9 @@ class WorkspaceEngine(RenderEngine):
         packages = {}
         defaults = self.root / config['defaults'] if self.entry and config.get('defaults') else None
         loader = ParameterLoader(defaults=defaults, entry=self.entry, packages=packages)
+        self._register_inputs = _host_providers is None
+        self.input_providers: Mapping[str, Callable[..., Any]] = (
+            MappingProxyType({}) if _host_providers is None else _host_providers)
         super().__init__(progress=progress, parameter_loader=loader)
         self.output_subdir = None
         self.output_filename = None
@@ -129,13 +137,33 @@ class WorkspaceEngine(RenderEngine):
                     if packages.setdefault(name, module) is not module:
                         packages[name] = None
             with _plugin_step(spec, self.config_path, index, initialize=True, namespace=namespace):
-                plugin = factory(self.root, declaration.get('options', {}))
+                # A second render can reuse the host configuration. Keep plugin edits local.
+                plugin = factory(self.root, deepcopy(declaration.get('options', {})))
                 install = getattr(plugin, 'install', None)
                 if install is not None:
                     with self.plugin(spec, index + 1):
                         install(self)
             self.plugins.append(plugin)
         self._validate_extensions()
+
+    def register(self, *handlers: Callable[..., Any] | StyleSet,
+                 styles: Iterable[StyleSpec | StyleSet] = ()) -> None:
+        """Commit a mixed batch only after all input and rendering declarations validate."""
+        providers = {}
+        rendering = []
+        for handler in handlers:
+            declaration = getattr(handler, '__typeast_input__', None)
+            if declaration is None:
+                rendering.append(handler)
+            elif self._register_inputs:
+                # Plugins in the selected tree can configure rendering, never the host registry.
+                name = declaration.name
+                if name in self.input_providers or name in providers:
+                    raise ValueError(f'duplicate input provider {name!r}')
+                providers[name] = handler
+        super().register(*rendering, styles=styles)
+        if providers:
+            self.input_providers = MappingProxyType({**self.input_providers, **providers})
 
     def _reset_execution(self):
         super()._reset_execution()
@@ -475,16 +503,19 @@ def publish_document(path, data, *, workspace=None, read_only=False, write_repor
         number += 1
 
 
-def initialize_workspace(selected, project, *, profile=None, progress=None, measure=None, engine_type=None):
+def initialize_workspace(inputs, selected, project, *, profile=None, progress=None, measure=None, engine_type=None):
     """Register extensions using the selected content and host plugin directory."""
     if progress is not None:
         progress('Read workspace configuration')
     root, settings = project.path.parent, project.settings
-    # open_input checks the file for a fresh parse. A saved AST needs only its logical location.
+    # WorkspaceInputs checks the file for a fresh parse. A saved AST needs only its logical location.
     source_path, source_root = resolve_source(root, selected.source, settings, require_file=False)
     version = configure_pandoc() if measure is None else measure('Check Pandoc', configure_pandoc)
     engine = (engine_type or WorkspaceEngine)(root, source_path, settings, progress=progress,
-                                               config_path=project.path, plugin_root=project.plugin_root)
+                                               config_path=project.path, plugin_root=project.plugin_root,
+                                               _host_providers=inputs.providers)
+    if inputs.providers is None:
+        inputs.providers = engine.input_providers
     engine.build_profile = profile
     engine.input = selected
     return engine, source_root, version
@@ -658,7 +689,7 @@ class _BuildStages:
 
 
 def _build(source, *, until: _Phase, output=None, config=None, progress=None, profile=None, overrides=None,
-           input=None, skip_hooks=(), keep_intermediate=False, in_memory=False, capture_resources=False, _providers=None):
+           input=None, skip_hooks=(), keep_intermediate=False, in_memory=False, capture_resources=False, _inputs=None):
     if until not in (_Phase.PARSE, _Phase.RENDER, _Phase.PUBLISH):
         raise ValueError('A build must end at PARSE, RENDER or PUBLISH')
     document = source if isinstance(source, ParsedDocument) else None
@@ -674,19 +705,20 @@ def _build(source, *, until: _Phase, output=None, config=None, progress=None, pr
     stages = _BuildStages(progress)
     status = 'failed'
     try:
-        with (open_input(source, config, input, providers=_providers, resume=document) as (selected, project),
+        inputs = _inputs if _inputs is not None else WorkspaceInputs(source, config)
+        with (inputs.open(input, resume=document) as (selected, project),
               writing_outputs(selected.original.root) if writes_files else nullcontext()):
-            result = _build_document(selected, project, stages=stages, output=output, profile=profile, document=document,
-                                     overrides=overrides, skip_hooks=skip_hooks, until=until,
+            result = _build_document(inputs, selected, project, stages=stages, output=output, profile=profile,
+                                     document=document, overrides=overrides, skip_hooks=skip_hooks, until=until,
                                      keep_intermediate=keep_intermediate, in_memory=in_memory,
-                                     capture_resources=capture_resources, nested=_providers is not None)
+                                     capture_resources=capture_resources, nested=_inputs is not None)
         status = 'completed'
         return result
     finally:
         stages.finish(status)
 
 
-def _build_document(selected, project, *, stages, output, profile, overrides, skip_hooks, document,
+def _build_document(inputs, selected, project, *, stages, output, profile, overrides, skip_hooks, document,
                     until, keep_intermediate, in_memory, capture_resources, nested):
     progress = stages.progress
     if selected.is_relocated or progress is not None:
@@ -714,7 +746,7 @@ def _build_document(selected, project, *, stages, output, profile, overrides, sk
         if until is _Phase.RENDER and destination.exists():
             raise ValueError(f'render output already exists: {destination}')
     engine, source_root, pandoc_version = initialize_workspace(
-        selected, project, profile=profile, progress=progress, measure=measure)
+        inputs, selected, project, profile=profile, progress=progress, measure=measure)
     root, source_path = engine.root, engine.entry
     engine.skip_hooks = skip_hooks
     engine._nested = nested
@@ -787,10 +819,10 @@ def _build_document(selected, project, *, stages, output, profile, overrides, sk
         if role is not None and (not isinstance(role, str) or not role.strip()):
             raise ValueError('Input role must be a nonempty string')
         try:
-            return _build(selected.original.source, config=selected.original.config, input=input,
+            return _build(inputs.source, input=input,
                           profile=profile, overrides=overrides, skip_hooks=engine.skip_hooks,
                           until=_Phase.RENDER, in_memory=True, progress=NestedProgress(engine.trace, role),
-                          _providers=engine.input_providers)
+                          _inputs=inputs)
         except DiagnosticError as error:
             for item in (error, *error.related):
                 if role and item.input:
