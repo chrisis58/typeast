@@ -609,6 +609,35 @@ $\sqrt{x}$""", encoding='utf8')
             with self.assertWarnsRegex(UserWarning, 'resource_unreadable'):
                 render_bytes(self.restore(snap))
 
+    def test_post_render_sees_the_relative_bibliography_selected_by_pre_render(self):
+        self.entry.write_text('---\nbibliography: old.bib\n'
+                              'build: {pre-render: [choose-library], post-render: [check-properties]}\n'
+                              '---\nSee [@sample].', encoding='utf8')
+        self.entry.with_name('old.bib').write_bytes(b'@book{sample,title={Initial},author={Writer},year={2025}}')
+        self.part.with_name('new.bib').write_bytes(b'@book{sample,title={Selected},author={Writer},year={2026}}')
+        seen = []
+
+        @hook.pre_render('choose-library')
+        def choose(ctx):
+            ctx.ast['meta']['bibliography'] = './chapters/new.bib'
+
+        @hook.post_render('check-properties')
+        def check(ctx):
+            with ZipFile(BytesIO(ctx.data)) as package:
+                seen.append(package.read('docProps/custom.xml'))
+            return ctx.data
+
+        with self.plugin(choose, check):
+            saved = parse(self.entry).to_json()
+            restored = self.restore(saved)
+            data = render_bytes(restored)
+        self.assertEqual(restored.to_json(), saved)
+        props, = seen
+        self.assertIn(b'>./chapters/new.bib<', props)
+        with ZipFile(BytesIO(data)) as package:
+            self.assertIn(b'Selected', package.read('word/document.xml'))
+            self.assertEqual(package.read('docProps/custom.xml'), props)
+
     def test_local_citeproc_inputs_are_fingerprinted_and_reused_by_pandoc(self):
         folder = self.entry.parent
         resources = {
@@ -629,6 +658,7 @@ $\sqrt{x}$""", encoding='utf8')
             docx = render_bytes(self.restore(snap))
         with ZipFile(BytesIO(docx)) as package:
             self.assertIn(b'Revised', package.read('word/document.xml'))
+            self.assertNotIn(self.root.name.encode(), package.read('docProps/custom.xml'))
 
     def test_only_known_local_inputs_are_scanned_and_root_paths_can_be_relocated(self):
         self.entry.write_text('---\nbibliography: notes.bib\ncsl: https://example.invalid/style.csl\n'
@@ -896,6 +926,11 @@ sys.stdout.buffer.write(render_bytes(doc))
         with ZipFile(BytesIO(data)) as z:
             self.assertIn(files['plot%20A.png'], [z.read(k) for k in z.namelist() if k.startswith('word/media/')])
             self.assertIn(b'../notes.md', z.read('word/_rels/document.xml.rels'))
+            props = z.read('docProps/custom.xml')
+            self.assertIn(b'>file:../assets/style.csl<', props)
+            self.assertIn(b'>../assets/abbr.json<', props)
+            self.assertNotIn(host.name.encode(), props)
+            self.assertNotIn(self.root.name.encode(), props)
         self.assertEqual(restored.to_json(), saved)
         self.assertFalse(restored.entry.parent.exists())
 

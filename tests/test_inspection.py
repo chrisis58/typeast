@@ -120,6 +120,7 @@ class InspectionTests(unittest.TestCase):
                                                      'toolkit.resource_path(ctx.path,',
                                                      'assets/plot%231.png?v=2#detail', 'assets/plot#1.png',
                                                      'file:data%20set.bib', 'file:data%2520set.bib',
+                                                     'docProps/custom.xml', '../refs/paper.bib',
                                                      'resource_changed', 'resource_missing', 'error.related', '`--quiet`',
                                                      'bibliography', 'citation-abbreviations', 'plain+tex_math_dollars',
                                                      'resource_unreadable', 'pandoc_conversion_failed', 'pandoc_event',

@@ -711,6 +711,18 @@ class Plugin:
             image, = read_source(self.source, tree).select('Image')
             self.assertEqual(image.path, (self.root / 'manuscripts/body.md').resolve())
 
+    def test_published_citation_property_keeps_the_git_entry_relative_path(self):
+        self.write('manuscripts/layout.md', '---\nbibliography: ../refs.bib\n---\nCite [@sample].')
+        self.write('refs.bib', '@book{sample,title={Committed},author={Writer},year={2025}}')
+        self.commit()
+        self.write('refs.bib', '@book{sample,title={Uncommitted},author={Writer},year={2025}}')
+        output = publish(self.source, input='git::HEAD', skip_hooks={'git-review'})
+        with ZipFile(output) as package:
+            self.assertIn(b'Committed', package.read('word/document.xml'))
+            props = package.read('docProps/custom.xml')
+            self.assertIn(b'>../refs.bib<', props)
+            self.assertNotIn(b'typeast-git-', props)
+
     def test_edited_snapshot_adds_resources_only_from_the_pinned_git_input(self):
         from hashlib import sha256
         from PIL import Image

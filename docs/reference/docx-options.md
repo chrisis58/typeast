@@ -41,6 +41,16 @@ The DOCX Writer resolves relative image targets in the AST and the metadata path
 
 The snapshot fingerprints the file the DOCX writer reads. Typeast escapes literal percent signs only when passing filenames to Pandoc. The metadata in `parse -o` and the snapshot’s `pandoc` object keeps its original spelling.
 
+### Citation files in Word properties {#citation-properties}
+
+Pandoc needs a resolved filename to read a local citation file. It can also copy that filename into a Word custom property. Before Write, Layout and `post-render` run, the DOCX Writer checks `docProps/custom.xml` for `bibliography`, `csl` and `citation-abbreviations`. It changes a property only when its name and value match the file passed to Pandoc.
+
+- Relative paths and relative `file:` URIs keep their spelling from the final AST. For example, `../refs/paper.bib` stays relative even when rendering a Git revision or restoring a snapshot in a new workspace.
+- An explicit absolute local path or absolute local `file:` URI still works for citation processing. The Writer omits the corresponding property from the DOCX.
+- A bibliography list still supplies all its files to Pandoc. The Writer preserves any empty property Pandoc generates for the list and leaves unrelated properties untouched.
+
+This applies to newly rendered documents. Rebuild an existing DOCX from source to update its properties. Review any absolute paths you supplied before sharing an AST or snapshot.
+
 ## Embedded picture descriptions
 
 The core DOCX writer keeps the author's alternative text and title on `wp:docPr`. For example, `![Network diagram](figures/network.png)` keeps “Network diagram” as alt text. Pandoc may also copy the image source into `pic:cNvPr/@descr`. When that value exactly matches an image target in the final AST, Typeast removes the redundant attribute before layout and `post-render`. This covers local paths, temporary Git snapshot paths and data URIs from SVG rasterization. No configuration is required.

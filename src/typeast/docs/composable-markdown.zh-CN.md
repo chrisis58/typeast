@@ -386,6 +386,8 @@ for hit in view.select("Image, Link"):
 
 `docx.reference-doc`、`bibliography`、`csl` 和 `citation-abbreviations` 中的普通路径按字面读取。`data%20set.bib` 和 `file:data%2520set.bib` 都指向文件名含有 `%20` 的 `data%20set.bib`。`file:data%20set.bib` 则指向带空格的 `data set.bib`。快照采集指纹和 DOCX 渲染使用同一个文件。
 
+对于 `bibliography`、`csl` 和 `citation-abbreviations`，DOCX Writer 在 Word 自定义属性（`docProps/custom.xml`）中保留相对路径或相对 `file:` URI 的原始写法，例如 `../refs/paper.bib`。如果你指定本机绝对路径或绝对 `file:` URI，Pandoc 仍会读取文件，Writer 会省略对应属性。`parse -o` 和完整快照保留输入的元数据。
+
 ## 在插件中复用 Markdown 解析能力
 
 根据手头的输入和需要的输出选择入口。

@@ -15,7 +15,7 @@ from PIL.PngImagePlugin import PngInfo
 
 from typeast import RenderEngine, render_docx
 import typeast.engine.docx_pictures as docx_pictures
-from typeast.engine.docx_writer import _normalize_pictures
+from typeast.engine.docx_writer import _normalize_docx
 from typeast.workspace import init_workspace, publish
 from typeast.workspace.cli import main
 
@@ -66,7 +66,7 @@ class ImageValidationTests(unittest.TestCase):
         with ZipFile(stream, 'a') as package:
             package.writestr('word/media/unused.png', b'')
         data = stream.getvalue()
-        self.assertIs(_normalize_pictures(data), data)
+        self.assertIs(_normalize_docx(data), data)
 
     def test_other_supported_raster_formats_are_detected_from_content(self):
         for fmt in ('GIF', 'BMP', 'TIFF', 'WEBP'):

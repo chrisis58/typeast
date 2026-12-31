@@ -69,6 +69,22 @@ class DocumentPackageTests(TestCase):
                     validate_docx(item)
                 self.assertEqual(caught.exception.code, 'invalid_docx')
 
+    def test_citation_properties_are_optional_but_must_be_readable_when_present(self):
+        part = 'docProps/custom.xml'
+        with TemporaryDirectory() as temp:
+            entry = Path(temp).resolve() / 'body.md'
+            entry.write_text('---\nbibliography: refs.bib\n---\nBody', encoding='utf8')
+            with patch('typeast.engine.docx_writer.pandoc_docx', return_value=self.good):
+                self.assertIs(render_docx(entry), self.good)
+            for xml in (b'<broken>', b'<!DOCTYPE Properties><Properties/>'):
+                with self.subTest(xml=xml):
+                    docx = self.pack({part: xml})
+                    with (patch('typeast.engine.docx_writer.pandoc_docx', return_value=docx),
+                          self.assertRaises(DiagnosticError) as caught):
+                        render_docx(entry)
+                    error = caught.exception
+                    self.assertEqual((error.code, error.field, error.path), ('invalid_docx', part, str(entry)))
+
     def test_standalone_docx_writer_checks_its_own_output(self):
         with TemporaryDirectory() as temp:
             entry = Path(temp).resolve() / 'body.md'

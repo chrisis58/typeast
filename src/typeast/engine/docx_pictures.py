@@ -8,6 +8,7 @@ from docx.oxml.ns import qn
 from lxml import etree
 
 from .diagnostics import DiagnosticError
+from .docx_validation import read_xml_part
 
 
 _FOOTNOTES = 'word/footnotes.xml'
@@ -24,21 +25,8 @@ def _invalid(part, reason):
                            hint='Check the embedded picture ID, its internal image relationship and the media part.')
 
 
-def _xml(archive, part, *, large=False):
-    parser = etree.XMLParser(resolve_entities=False, no_network=True, huge_tree=large)
-    try:
-        root = etree.fromstring(archive.read(part), parser)
-    except KeyError as exc:
-        raise _invalid(part, 'missing part') from exc
-    except etree.XMLSyntaxError as exc:
-        raise _invalid(part, str(exc)) from exc
-    if root.getroottree().docinfo.doctype:
-        raise _invalid(part, 'unexpected document type declaration')
-    return root
-
-
 def _relationships(archive, part, ids):
-    root = _xml(archive, part)
+    root = read_xml_part(archive, part)
     if root.tag != f'{{{_RELS}}}Relationships':
         raise _invalid(part, 'expected a relationships part')
     selected = {}
@@ -102,7 +90,7 @@ def _image_problem(data, name, mime):
 
 
 def _image_types(archive):
-    types = _xml(archive, '[Content_Types].xml')
+    types = read_xml_part(archive, '[Content_Types].xml')
     overrides = {item.get('PartName'): item.get('ContentType') for item in types.findall(_TYPES + 'Override')}
     defaults = {item.get('Extension', '').lower(): item.get('ContentType')
                 for item in types.findall(_TYPES + 'Default')}
@@ -187,7 +175,7 @@ def picture_updates(archive, sources):
     for part in (*stories, *headers):
         if part not in names:
             continue
-        root = _xml(archive, part, large=large)
+        root = read_xml_part(archive, part, large=large)
         refs = dict.fromkeys(node.get(_EMBED) for node in root.iter(*_BLIPS) if _EMBED in node.attrib)
         if not refs:
             continue

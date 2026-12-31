@@ -11,7 +11,7 @@ from lxml import etree as ET
 from PIL import Image
 
 from typeast import DiagnosticError, render_docx
-from typeast.engine.docx_writer import _normalize_pictures
+from typeast.engine.docx_writer import _normalize_docx
 from typeast.workspace import init_workspace, publish
 
 
@@ -93,19 +93,19 @@ class FootnotePictureTests(unittest.TestCase):
 
     def test_create_missing_part_once_and_preserve_other_parts(self):
         parts, image = self.fixture()
-        repaired = _normalize_pictures(package(parts))
+        repaired = _normalize_docx(package(parts))
         with ZipFile(BytesIO(repaired)) as archive:
             self.assertEqual([dict(r.attrib) for r in ET.fromstring(archive.read(LOCAL))], [image])
             for name, blob in parts.items():
                 self.assertEqual(archive.read(name), blob)
-        self.assertIs(_normalize_pictures(repaired), repaired)
+        self.assertIs(_normalize_docx(repaired), repaired)
 
     def test_existing_footnote_binding_takes_precedence_over_same_id_in_body(self):
         parts, image = self.fixture()
         parts[LOCAL] = relationships(dict(image, Target='/word/media/local.png'))
         parts['word/media/local.png'] = parts.pop('word/media/one.png')
         data = package(parts)
-        self.assertIs(_normalize_pictures(data), data)
+        self.assertIs(_normalize_docx(data), data)
 
     def test_linked_images_are_not_converted_to_embedded_images(self):
         parts, _ = self.fixture()
@@ -114,7 +114,7 @@ class FootnotePictureTests(unittest.TestCase):
             blip.set(qn('r:link'), blip.attrib.pop(qn('r:embed')))
         parts[NOTES] = ET.tostring(notes)
         data = package(parts)
-        self.assertIs(_normalize_pictures(data), data)
+        self.assertIs(_normalize_docx(data), data)
 
     def test_unsafe_relationships_stop_the_writer_with_source_part_and_id(self):
         parts, image = self.fixture()

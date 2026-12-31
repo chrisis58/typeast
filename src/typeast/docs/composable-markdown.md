@@ -385,6 +385,8 @@ For example, `assets/plot%231.png?v=2#detail` refers to the local file `assets/p
 
 For `docx.reference-doc`, `bibliography`, `csl` and `citation-abbreviations`, plain paths are literal. Both `data%20set.bib` and `file:data%2520set.bib` select the file named `data%20set.bib`. Use `file:data%20set.bib` for `data set.bib` with a space. The snapshot and the DOCX writer use the same file.
 
+For `bibliography`, `csl` and `citation-abbreviations`, the DOCX Writer keeps the original relative path or relative `file:` URI in Word custom properties (`docProps/custom.xml`). For example, `../refs/paper.bib` stays relative. If you supply an absolute local path or an absolute local `file:` URI, Pandoc still reads the file and the Writer omits that property. `parse -o` and full snapshots keep the input metadata.
+
 ## Reuse Markdown in a plugin
 
 Choose the entry point by how much of the document you have.

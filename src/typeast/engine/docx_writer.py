@@ -839,13 +839,45 @@ def _replace_parts(source, updates, *, transient=False):
     return result.getvalue()
 
 
-def _normalize_pictures(data, sources=(), *, path=None, transient=False, trace=None, conversion_warnings=()):
-    """Check embedded media, repair footnote references and remove redundant descriptions."""
+def _restore_citation_properties(archive, paths, updates):
+    """Undo only the paths passed to citeproc that Pandoc copied into Word properties."""
+    from lxml import etree
+
+    from .docx_validation import read_xml_part
+
+    part = 'docProps/custom.xml'
+    if part not in archive.namelist():
+        return
+    root = read_xml_part(archive, part)
+    changed = False
+    for prop in root.findall('{http://schemas.openxmlformats.org/officeDocument/2006/custom-properties}property'):
+        value = prop.find('{http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes}lpwstr')
+        if value is None:
+            continue
+        key = (prop.get('name'), value.text)
+        if key not in paths:
+            continue
+        original = paths[key]
+        if original is None:
+            # An explicit absolute input has no portable spelling to restore.
+            root.remove(prop)
+        else:
+            value.text = original
+        changed = True
+    if changed:
+        updates[part] = etree.tostring(root, encoding='UTF-8', xml_declaration=True, standalone=True)
+
+
+def _normalize_docx(data, sources=(), *, citation_paths=None, path=None, transient=False, trace=None,
+                    conversion_warnings=()):
+    """Normalize Pandoc's properties and embedded pictures in one package pass."""
     from .docx_pictures import picture_updates
 
     try:
         with ZipFile(BytesIO(data)) as source:
             updates, issues = picture_updates(source, sources)
+            if citation_paths:
+                _restore_citation_properties(source, citation_paths, updates)
             if trace is not None:
                 for field, message in issues.items():
                     trace.warn('invalid_image', message, path=path, field=field,
@@ -871,6 +903,7 @@ def _writer_resources(tree, resource_base):
             target[0] = image_target(Path(os.path.abspath(resource_base / name)))
         sources.add(target[0])
     meta = tree['meta']
+    citation_paths = {}
     # Plain metadata paths are literal. Decode local file: URIs once before escaping for Pandoc.
     for key in CITATION_FILES:
         node = meta.get(key)
@@ -881,8 +914,10 @@ def _writer_resources(tree, resource_base):
             path = local_resource_path(name)
             if path:
                 filename = _pandoc_filename(os.path.abspath(resource_base / path))
+                # Keep the spelling before normalization, including ./, file: and literal % escapes.
+                citation_paths[key, filename] = None if Path(path).anchor else name
                 value.update(t='MetaString', c=filename)
-    return sources
+    return sources, citation_paths
 
 
 def _render_docx_from_ast(parsed, *, engine, output_dir, link_base=None):
@@ -908,7 +943,7 @@ def _render_docx_from_ast(parsed, *, engine, output_dir, link_base=None):
         rebase_resources(tree, link_base or source.parent, Path(output_dir).resolve(), kinds=("Link",))
 
     tree = tracking.encode(tree)
-    sources = _writer_resources(tree, source.parent)
+    sources, citation_paths = _writer_resources(tree, source.parent)
     conversion_warnings = []
 
     def generate(reference):
@@ -936,8 +971,8 @@ def _render_docx_from_ast(parsed, *, engine, output_dir, link_base=None):
         raise _writer_error(str(error), path=source) from error
 
     needs_layout = bool(config or plan.initial.scopes or tracking.boundaries or tracking.selected)
-    data = _normalize_pictures(data, sources, path=source, transient=needs_layout,
-                               trace=engine.trace, conversion_warnings=conversion_warnings)
+    data = _normalize_docx(data, sources, citation_paths=citation_paths, path=source, transient=needs_layout,
+                           trace=engine.trace, conversion_warnings=conversion_warnings)
     if not needs_layout:
         return data
     engine.notify("Apply document styles and establish Word sections")

@@ -41,6 +41,16 @@ DOCX Writer 以入口文件所在目录为基准，解析 AST 中的相对图片
 
 快照采集指纹和 DOCX Writer 渲染时读取同一个文件。Typeast 只在把文件名传给 Pandoc 时转义字面上的百分号。`parse -o` 和快照的 `pandoc` 对象中保留元数据的原始写法。
 
+### Word 自定义属性中的文献路径 {#citation-properties}
+
+Pandoc 需要用解析后的路径读取本地文献资源，也可能把这个路径写入 Word 自定义属性。DOCX Writer 在执行 Write、Layout 和 `post-render` 前检查 `docProps/custom.xml` 中的 `bibliography`、`csl` 和 `citation-abbreviations`。只有属性名和属性值都与传给 Pandoc 的文件信息一致时，Writer 才会处理该属性。
+
+- 相对路径和相对 `file:` URI 保留最终 AST 中的原始写法。从 Git 历史版本构建或在新工作区恢复快照时，`../refs/paper.bib` 仍保留相对写法，不会带上临时目录或宿主目录。
+- 显式指定本机绝对路径或绝对 `file:` URI 时，Pandoc 仍会读取文件，Writer 在 DOCX 中省略对应属性。
+- `bibliography` 列表中的文件全部交给 Pandoc 读取。如果 Pandoc 为列表生成空属性，Writer 会保留空值。其他自定义属性保持原值。
+
+这项处理在生成 DOCX 时生效。已有文档需要从源稿重新构建。分享 AST 或快照前，请检查其中由你显式指定的绝对路径。
+
 ## 内嵌图片的描述
 
 核心 DOCX Writer 在 `wp:docPr` 中保留作者的替代文字和标题。例如，`![网络结构图](figures/network.png)` 的替代文字仍是“网络结构图”。Pandoc 有时还会将图片来源复制到 `pic:cNvPr/@descr`。当该值与最终 AST 中的图片目标完全一致时，Typeast 会在应用版式和执行 `post-render` 前移除这个冗余属性。这项处理默认生效，覆盖本地路径、Git 快照临时路径和 SVG 栅格化产生的数据 URI。
