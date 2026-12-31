@@ -67,6 +67,72 @@ class ParserTests(unittest.TestCase):
             tree = RenderEngine(data).parse(path)
         self.assertEqual(list(nodes(tree['blocks'], 'Str')), ['Row', 'Row'])
 
+    def test_document_reuses_validated_child_version_in_parent_and_sibling(self):
+        versions = []
+
+        @parser('parent')
+        def parent(ctx):
+            child = ctx.parse(ctx.load_template('child.md'))
+            versions.append(child['pandoc-api-version'].copy())
+            child['pandoc-api-version'].clear()
+            sibling = ctx.parse(ctx.load_template('sibling.md'))
+            versions.append(sibling['pandoc-api-version'])
+            return ctx.document(child['blocks'])
+
+        @parser('sibling')
+        def sibling(ctx):
+            return ctx.document()
+
+        self.write('child.md', 'Ordinary Markdown')
+        self.write('sibling.md', '---\nparser: sibling\n---\n')
+        path = self.write('book.md', '---\nparser: parent\n---\n')
+        with patch('typeast.engine.pipeline.pandoc', side_effect=AssertionError('extra probe')):
+            result = RenderEngine(parent, sibling).parse(path)
+        self.assertEqual(versions, [result['pandoc-api-version']] * 2)
+        self.assertEqual(toolkit.plain(result['blocks']), 'Ordinary Markdown')
+
+    def test_document_accepts_lazy_blocks_from_a_custom_child_without_probing(self):
+        from typeast import RenderPipeline
+
+        @parser('parent')
+        def parent(ctx):
+            def blocks():
+                tree = ctx.parse(ctx.load_template('child.txt'))
+                yield from tree['blocks']
+
+            return ctx.document(blocks())
+
+        @parser('child')
+        def child(ctx):
+            return {'pandoc-api-version': [1, 23], 'meta': {}, 'blocks': [{'t': 'HorizontalRule'}]}
+
+        path = self.write('book.txt', '---\nparser: parent\n---\n')
+        self.write('child.txt', '---\nparser: child\n---\n')
+        with patch('typeast.engine.pipeline.pandoc', side_effect=AssertionError('extra probe')):
+            result = RenderPipeline(parent, child).parse(path)
+        self.assertEqual(result['pandoc-api-version'], [1, 23])
+        self.assertEqual(result['blocks'], [{'t': 'HorizontalRule'}])
+
+    def test_document_version_is_shared_only_during_one_parse(self):
+        from typeast import RenderPipeline
+
+        @parser('native')
+        def native(ctx):
+            if ctx.template.body.strip():
+                child = ctx.parse(ctx.load_template('child.txt'))
+                child['pandoc-api-version'].append(999)
+            return ctx.document()
+
+        self.write('child.txt', '')
+        path = self.write('book.txt', 'parent')
+        engine = RenderPipeline(native)
+        versions = [[1, 23], [1, 24]]
+        results = [json.dumps({'pandoc-api-version': v, 'blocks': [], 'meta': {}}).encode() for v in versions]
+        with patch('typeast.engine.pipeline.pandoc', side_effect=results) as probe:
+            actual = [engine.parse(path)['pandoc-api-version'] for _ in versions]
+        self.assertEqual(actual, versions)
+        self.assertEqual(probe.call_count, 2)
+
     def test_document_keeps_parser_validation_and_diagnostics(self):
         @parser('broken')
         def broken(ctx):

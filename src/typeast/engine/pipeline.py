@@ -42,13 +42,31 @@ class PreParseContext(_SourceContext):
 
 
 @dataclass
+class _ParseSession:
+    """State shared by readers and child parsers for one entry only."""
+
+    reference_dirs: dict[int, Path] = field(default_factory=dict)
+    _version: tuple[int, ...] | None = None
+
+    def observe(self, tree: Mapping[str, Any]) -> None:
+        # Keep the first version independent of later edits to the returned AST.
+        if self._version is None:
+            self._version = tuple(tree['pandoc-api-version'])
+
+    def api_version(self) -> list[int]:
+        if self._version is None:
+            empty = pandoc(('-f', 'native', '-t', 'json'), Path.cwd(), b'[]')
+            self._version = tuple(json.loads(empty)['pandoc-api-version'])
+        return list(self._version)
+
+
+@dataclass
 class ParserContext(_SourceContext):
     """One parser invocation. Child sources inherit the entry profile and lexical providers."""
     profile: str | None
     _load: Callable = field(repr=False)
     _parse: Callable = field(repr=False)
-    _reference_dirs: dict = field(repr=False)
-    _document_version: list[int] = field(default_factory=list, kw_only=True, repr=False, compare=False)
+    _session: _ParseSession = field(repr=False, compare=False)
     _source_path: Path | None = field(default=None, kw_only=True, repr=False, compare=False)
 
     def document(self, blocks: Iterable[dict[str, Any]] = (), *,
@@ -58,13 +76,10 @@ class ParserContext(_SourceContext):
         Each call returns fresh containers. Nodes are used as supplied and checked
         by the same parser boundary as a hand-built document.
         """
-        if not self._document_version:
-            # A standalone data parser has no joint reader. Probe the active
-            # Pandoc once per parse, even for a tree of nested data sources.
-            empty = pandoc(('-f', 'native', '-t', 'json'), Path.cwd(), b'[]')
-            self._document_version.extend(json.loads(empty)['pandoc-api-version'])
-        return {'pandoc-api-version': self._document_version.copy(),
-                'meta': {} if meta is None else dict(meta), 'blocks': list(blocks)}
+        # A lazy block source may itself parse a child and supply the version.
+        content = list(blocks)
+        return {'pandoc-api-version': self._session.api_version(),
+                'meta': {} if meta is None else dict(meta), 'blocks': content}
 
     def load_template(self, source: str | Path | Template, *, relative_to: Path | None = None) -> Template:
         """Load a relative path or copy a generated Template without running its build."""
@@ -208,8 +223,7 @@ class RenderPipeline:
         self.state = {}
         self.scopes = self.layout_plan = None
         self.parts = []
-        self._reference_dirs = {}
-        self._document_version = []
+        self._parse_session = _ParseSession()
         self._resource_dependencies = {}
         self.effective_profile = None
         self._entry_build = {}
@@ -504,7 +518,7 @@ class RenderPipeline:
             for frame in plan.frames.values():
                 if frame.kind in ('Image', 'Link'):
                     target = frame.node['c'][2]
-                    origin = self._reference_dirs.get(id(target), frame.path.parent)
+                    origin = self._parse_session.reference_dirs.get(id(target), frame.path.parent)
                     target[0] = relative_target(target[0], origin, tree.path.parent)
         return plan
 
@@ -623,7 +637,7 @@ class RenderPipeline:
                 return parsed
 
             ctx = ParserContext(template, self.effective_profile, self._load_input, parse_child,
-                                self._reference_dirs, _document_version=self._document_version,
+                                self._parse_session,
                                 _source_path=None if parents else self._source,
                                 resources=ResourceDeclarations(path, self._resource_dependencies),
                                 meta=meta, log=run.log, report=run.report)
@@ -636,6 +650,7 @@ class RenderPipeline:
             self._check_entry_config(template.params, path, 'parser', name, child=bool(parents))
             validate_document(tree, native=True)
             retained = merge_parser_meta(template.params, tree['meta'])
+            self._parse_session.observe(tree)
             return tree, retained
 
     def _queue_steps(self, stage, queue):
@@ -735,7 +750,7 @@ class RenderPipeline:
             attr = ['', names, []]
             tree['blocks'] = [dict(t='Div', c=[attr, tree['blocks']])]
         scopes = self._scan(tree, resolve_resources=True)
-        self._reference_dirs.clear()
+        self._parse_session.reference_dirs.clear()
         self.trace.ast_steps.append('parse')
         return tree, scopes
 

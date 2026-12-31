@@ -71,8 +71,8 @@ These interfaces attach to plugin registration or an existing stage. They requir
 
 ### Create a document from existing nodes
 
-A parser can create an empty Pandoc document with `ctx.document()` or return `ctx.document(blocks=[table], meta=metadata)`. Supply a native Pandoc block and tagged metadata values. Typeast reuses the joint reader’s version or probes once on demand during this parse. Use `ctx.parse(child)` to invoke a child parser.
+Use `ctx.document()` for an empty document or `ctx.document(blocks=[table], meta=metadata)` for native Pandoc blocks and tagged metadata. Each entry parse reuses the first available Pandoc API version. A joint read or a validated `ctx.parse(child)` result supplies it to the parent and later children. The pipeline probes once on demand if the version is still unknown.
 
 ### Table styles and row heights
 
-For a table styled in Write, the Writer applies `body-row-min-height-cm` from its final style after Layout. Repeating headers and explicit row heights are preserved.
+After Write and Layout, the Writer applies `body-row-min-height-cm` from the final table style. It preserves repeating headers, explicit heights and explicit automatic sizing. Set both `row.height` and `row.height_rule` to `None` to restore the style default.

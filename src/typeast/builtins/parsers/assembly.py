@@ -82,10 +82,12 @@ class Assembly:
             inner = re.findall(r"^[ \t]*(:{3,})", text, re.M)
             fence = ":" * max(3, 1 + max(map(len, inner), default=0))
             sections.append(f"{prefix}{fence} {{#{identifier}}}\n\n{text}\n\n{fence}")
-        tree = (read_parts(sections, sources, self.base, self.ctx._reference_dirs)
-                if sections else self.ctx.document())
-        # Child data parsers can reuse the version returned by the joint reader.
-        self.ctx._document_version[:] = tree['pandoc-api-version']
+        if sections:
+            tree = read_parts(sections, sources, self.base, self.ctx._session.reference_dirs)
+            # This reader has a document before its child parsers run.
+            self.ctx._session.observe(tree)
+        else:
+            tree = self.ctx.document()
         self._local_metadata(tree, entry, sections, sources)
         # Include independently parsed blocks in the same anchor and link pass.
         origins = {}

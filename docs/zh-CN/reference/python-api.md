@@ -315,7 +315,9 @@ def literal_lines(ctx: ParserContext) -> dict[str, object]:
 
 `ctx.document()` 返回空文档。每次调用都会新建版本列表、`blocks` 列表和 `meta` 字典，保留传入的节点对象。重复使用一段内容时，请为每个位置创建独立节点。元数据使用 Pandoc 的带类型标签格式，遵循[解析器元数据合并规则](../extending/lifecycle-and-hooks#parser-metadata)。返回值仍由引擎统一校验。
 
-引擎优先沿用本次联合解析取得的 `pandoc-api-version`。若尚未取得版本，首次调用会让当前 Pandoc 读取空的原生块列表，同一次解析的各个子模板共用该版本。该接口不会把正文当作 Markdown 解析，也不会运行子模板。需要解析子模板时使用 `ctx.parse(child)`。自行返回完整有效的 Pandoc JSON 仍可省去版本探测。
+每次解析入口时，管线独立管理 `pandoc-api-version`。联合读取的文档和已通过校验的子模板结果都能提供版本。管线保留首次取得的版本，父模板和后续子模板共用它。修改返回文档的版本列表不会影响其他文档。下次解析入口时重新开始。
+
+`ctx.document()` 先收集 `blocks`，因此生成器中调用的 `ctx.parse(child)` 也能提供版本。若此时仍未知，管线只探测一次，让当前 Pandoc 读取空的原生块列表。直接返回完整 Pandoc JSON 无需探测。`ctx.document()` 本身不会解析 Markdown。
 
 ### 在插件中调用 Pandoc {#pandoc}
 

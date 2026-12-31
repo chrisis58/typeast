@@ -315,7 +315,9 @@ def literal_lines(ctx: ParserContext) -> dict[str, object]:
 
 `ctx.document()` returns an empty document. Each call creates a fresh version list, block list and metadata dictionary. The supplied nodes keep their identity, so create separate nodes for repeated content. Use tagged Pandoc metadata. The normal [metadata merge rules](../extending/lifecycle-and-hooks#parser-metadata) and parser result validation still apply.
 
-The helper reuses the joint reader’s `pandoc-api-version` when available. Otherwise the first call asks the active Pandoc to read an empty native block list. Child templates share the version for that parse. The helper neither parses Markdown nor runs child templates. Use `ctx.parse(child)` for a child parser. Returning complete Pandoc JSON directly still avoids the version probe.
+The pipeline keeps the first `pandoc-api-version` available during each entry parse. It can come from a joint read or a validated child document. The parent and later children reuse that version. Editing the version list of a returned document has no effect on other documents. The next entry parse starts fresh.
+
+`ctx.document()` collects `blocks` first, so a generator that calls `ctx.parse(child)` can supply the version too. If the version is still unknown, the pipeline probes the active Pandoc once with an empty native block list. Returning complete Pandoc JSON directly needs no probe. The helper itself does not parse Markdown.
 
 ### Run Pandoc in a plugin {#pandoc}
 

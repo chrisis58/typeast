@@ -545,16 +545,17 @@ def table_row_min_heights(doc, config):
                 continue
             props = row.get_or_add_trPr()
             # Row-level formatting from the source or a renderer wins over style defaults.
-            if props.find(qn('w:trHeight')) is not None:
+            height = props.find(qn('w:trHeight'))
+            if height is None:
+                height = OxmlElement('w:trHeight')
+                props.insert_element_before(height, 'w:tblHeader', 'w:tblCellSpacing', 'w:jc', 'w:hidden',
+                                            'w:ins', 'w:del', 'w:trPrChange')
+            elif height.get(qn('w:val')) is not None or height.get(qn('w:hRule')) == 'auto':
                 continue
-            height = OxmlElement('w:trHeight')
+            # python-docx leaves an empty element after a reset. Only auto
+            # specifies a height policy without a numeric value.
             height.set(qn('w:val'), str(heights[styles[0]]))
             height.set(qn('w:hRule'), 'atLeast')
-            # Row height precedes repeating-header and cell-spacing properties.
-            following = next((child for child in props if child.tag in {
-                qn('w:tblHeader'), qn('w:tblCellSpacing'), qn('w:jc'), qn('w:hidden'),
-                qn('w:ins'), qn('w:del'), qn('w:trPrChange')}), None)
-            props.insert(list(props).index(following), height) if following is not None else props.append(height)
 
 
 def prepare_document(data, config):

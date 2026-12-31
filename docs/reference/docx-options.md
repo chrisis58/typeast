@@ -161,11 +161,13 @@ docx:
 ```
 
 - Reference a table style via Pandoc Table `custom-style`.
-- `alignment` accepts `left`, `center` or `right`. `vertical-alignment` accepts `top`, `center` or `bottom`. Use a nonnegative `cell-padding-pt` and a positive `body-row-min-height-cm`. Minimum height applies to data rows only. After Write and Layout, the Writer uses the final table style and skips repeating headers and rows with an explicit height.
+- `alignment` accepts `left`, `center` or `right`. `vertical-alignment` accepts `top`, `center` or `bottom`. Use a nonnegative `cell-padding-pt` and a positive `body-row-min-height-cm`. Minimum height applies to data rows only.
 - Table border widths, including `header-border-bottom-pt`, must be `0` or between `0.25` and `12` pt inclusive.
 - `borders` accepts `top`, `bottom`, `left`, `right`, `insideH`, and `insideV` in points (`0` means no border).
 - The [`write::table-header` rule](../builtins/table-header) uses `header-border-bottom-pt` to place the rule below the last repeated header row and draws group rules for split subcolumns in multi-row headers while skipping vertical merge continuations.
 - `allow-row-split: false` keeps table rows from splitting across pages.
+
+After Write and Layout, the Writer fills in missing data row heights using the final table style. It preserves repeating headers, explicit heights and explicit `WD_ROW_HEIGHT_RULE.AUTO`. Setting `row.height = None` restores the style minimum unless automatic sizing is selected. To clear an explicit automatic rule too, set `row.height_rule = None`.
 
 ::: tip Raw OpenXML style names
 Raw OpenXML blocks may reference style names in `w:pStyle` or `w:rStyle`; after writing, Typeast resolves names that are not already valid style IDs to the reference document's actual Word style IDs.

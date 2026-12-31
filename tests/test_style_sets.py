@@ -57,6 +57,49 @@ class StyleSetTests(unittest.TestCase):
         self.assertEqual(data.height_rule, WD_ROW_HEIGHT_RULE.AT_LEAST)
         self.assertAlmostEqual(data.height.cm, 0.7, places=2)
 
+    def test_cleared_row_heights_inherit_defaults_without_overriding_explicit_settings(self):
+        from docx.enum.table import WD_ROW_HEIGHT_RULE
+
+        group = StyleSet('demo.grid', (StyleSpec('DemoGrid', 'table', options={
+            'table': {'body-row-min-height-cm': 0.7},
+        }),))
+
+        @renderer.write('Table', styles=(group,))
+        def grid(ctx):
+            table = ctx.native
+            table.style = 'DemoGrid'
+            _, cleared, reset, auto, fixed, minimum, value, partial = table.rows
+            cleared.height = Pt(21)
+            cleared.height = None
+            reset.height = Pt(21)
+            reset.height_rule = WD_ROW_HEIGHT_RULE.EXACTLY
+            auto.height_rule = WD_ROW_HEIGHT_RULE.AUTO
+            fixed.height, fixed.height_rule = Pt(12), WD_ROW_HEIGHT_RULE.EXACTLY
+            minimum.height, minimum.height_rule = Pt(15), WD_ROW_HEIGHT_RULE.AT_LEAST
+            value.height = Pt(18)
+            partial.height = Pt(21)
+            partial.height_rule = WD_ROW_HEIGHT_RULE.EXACTLY
+            partial.height = None
+
+        @renderer.layout(':root')
+        def reset_height(ctx):
+            row = ctx.document.tables[0].rows[2]
+            row.height = None
+            row.height_rule = None
+
+        path = self.write('grid.md', '| A |\n|---|\n| B |\n| C |\n| D |\n| E |\n| F |\n| G |\n| H |\n')
+        doc = Document(BytesIO(render_docx(path, engine=RenderEngine(grid, reset_height))))
+        header, cleared, reset, auto, fixed, minimum, value, partial = doc.tables[0].rows
+        self.assertIsNone(header.height)
+        for row in (cleared, reset, partial):
+            self.assertEqual(len(row._tr.xpath('./w:trPr/w:trHeight')), 1)
+            self.assertEqual(row.height_rule, WD_ROW_HEIGHT_RULE.AT_LEAST)
+            self.assertAlmostEqual(row.height.cm, 0.7, places=2)
+        self.assertEqual((auto.height, auto.height_rule), (None, WD_ROW_HEIGHT_RULE.AUTO))
+        self.assertEqual((fixed.height.pt, fixed.height_rule), (12, WD_ROW_HEIGHT_RULE.EXACTLY))
+        self.assertEqual((minimum.height.pt, minimum.height_rule), (15, WD_ROW_HEIGHT_RULE.AT_LEAST))
+        self.assertEqual(value.height.pt, 18)
+
     def test_layout_can_override_the_row_height_before_defaults_are_applied(self):
         group = StyleSet('demo.grid', (StyleSpec('ReportGrid', 'table', options={
             'table': {'body-row-min-height-cm': 0.8},

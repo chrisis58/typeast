@@ -71,8 +71,8 @@ typeast render manuscript/main.md --input git::HEAD
 
 ### 用现有节点生成文档
 
-解析器可用 `ctx.document()` 创建空 Pandoc 文档，或直接返回 `ctx.document(blocks=[table], meta=metadata)`。`table` 是原生 Pandoc 块，`metadata` 的值必须是带类型标签的 Pandoc 元数据。引擎复用联合解析得到的版本，否则在本次解析中按需探测一次。`ctx.parse(child)` 仍用于调用子模板的解析器。
+解析器可用 `ctx.document()` 创建空文档，或通过 `ctx.document(blocks=[table], meta=metadata)` 传入原生 Pandoc 块和带类型标签的元数据。每次解析入口时，管线复用首次取得的 Pandoc API 版本。联合读取和通过校验的 `ctx.parse(child)` 结果都能提供版本，父模板和后续子模板无需重复探测。若尚无版本，管线按需探测一次。
 
 ### 表格样式与行高
 
-在 Write 中给表格指定样式后，Writer 会在 Layout 完成后根据最终样式补齐 `body-row-min-height-cm`。重复表头和已显式设置行高的行保持原样。
+Writer 在 Write 和 Layout 完成后按最终样式应用 `body-row-min-height-cm`。重复表头、显式高度和显式自动行高不受影响。将 `row.height` 和 `row.height_rule` 都设为 `None` 可恢复样式默认值。

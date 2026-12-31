@@ -161,11 +161,13 @@ docx:
 ```
 
 - 在 Pandoc Table 上通过 `custom-style` 引用表格样式。
-- `alignment` 可选 `left`、`center` 或 `right`，`vertical-alignment` 可选 `top`、`center` 或 `bottom`。`cell-padding-pt` 为非负数，`body-row-min-height-cm` 为正数，最小行高只作用于数据行。 Writer 在 Write 和 Layout 完成后按表格最终使用的样式补齐行高，跳过重复表头和已有显式行高的行。
+- `alignment` 可选 `left`、`center` 或 `right`，`vertical-alignment` 可选 `top`、`center` 或 `bottom`。`cell-padding-pt` 为非负数，`body-row-min-height-cm` 为正数，最小行高只作用于数据行。
 - 表格边框宽度（含 `header-border-bottom-pt`）只能为 `0` 或 `0.25` 到 `12` 磅之间的值，含两端。
 - `borders` 支持 `top`、`bottom`、`left`、`right`、`insideH`、`insideV`（磅，`0` 表示无边框）。
 - [`write::table-header` 规则](../builtins/table-header) 按 `header-border-bottom-pt` 将表头底线画在最后一行重复表头下方；多行表头中子列拆分位置会自动补齐同宽分组线，并跳过纵向合并延续单元格。
 - `allow-row-split: false` 禁止单行跨页断行。
+
+Write 和 Layout 完成后，Writer 根据表格最终使用的样式补齐数据行的最小行高。重复表头、显式行高和显式自动行高 `WD_ROW_HEIGHT_RULE.AUTO` 保持原样。插件将 `row.height` 设回 `None` 后，若未指定自动行高，该行会重新采用样式默认值。若此前指定了自动行高，可将 `row.height_rule` 也设回 `None`。
 
 ::: tip 原始 OpenXML 样式名解析
 在原始 OpenXML 块的 `w:pStyle` 或 `w:rStyle` 中可以直接写样式名；写出后 Typeast 会将尚不是有效 ID 的名称自动解析为参考文档中的真实样式 ID。

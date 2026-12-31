@@ -436,7 +436,7 @@ tree["meta"]["title"] = toolkit.to_meta(title)
 print(toolkit.from_meta(tree["meta"]["title"]))
 ```
 
-A custom parser with existing Pandoc blocks can `return ctx.document(blocks=blocks)`. Use `ctx.document()` for an empty document.
+A custom parser with existing Pandoc blocks can `return ctx.document(blocks=blocks)`. Use `ctx.document()` for an empty document. Both ordinary child templates and joint reads supply the Pandoc API version for later `ctx.document()` calls during the same parse.
 
 A custom `@parser` returns a complete Pandoc document with tagged metadata. Keep `build`, `parser`, `classes` and other control fields on the template. Use `typeast inspect renderer --builtins` to see which rules can consume the result. For table headers, run `typeast inspect renderer write::table-header`. You can omit the prefix for a unique name. If several types share the name, `ambiguous_rule` lists the full identifiers.
 
