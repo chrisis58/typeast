@@ -1,5 +1,5 @@
 // Update the bilingual walkthrough from a local clone, e.g. from docs/:
-// pnpm run sync:article ../../typeast-examples article-v0.2.0
+// pnpm run sync:article ../../typeast-examples article-v0.3.0
 // Publish the tag and update both READMEs. Keep the rendered files in typeast-examples/article/preview.
 // Commit the small include so normal builds need neither GitHub nor a second checkout.
 import { execFileSync } from 'node:child_process'

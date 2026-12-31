@@ -53,7 +53,7 @@ The first line of [`counts.csv`][counts] supplies the column names. The remainin
 
 <!-- @include: @/.vitepress/article.inc#counts -->
 
-1. **Parse the data.** [`csv-table`][parser] reads the CSV beside the template, parses the caption as Markdown and returns a Pandoc `Table`. It registers the CSV with `ctx.resources.add(source)`. A [full parse snapshot](../reference/python-api#restore-parse) records its SHA-256. If the file changes, restoring the snapshot warns and keeps the parsed rows. Parse again to use the new values.
+1. **Parse the data.** [`csv-table`][parser] reads the CSV beside the template, parses the caption as Markdown and returns a Pandoc `Table`. It registers the CSV with `ctx.resources.add(source, field="source")`. A [full parse snapshot](../reference/python-api#restore-parse) records its SHA-256. If the file changes, restoring the snapshot warns and keeps the parsed rows. Parse again to use the new values.
 2. **Set column widths.** [`transform::data-table`][content] matches `Div.data-table` and sets column proportions on the enclosed `Table`. The note uses equal widths. The [journal template][costs] supplies five weights and asks the parser to treat the first column as math with `math-columns: [1]`.
 3. **Format the Word table.** After Pandoc creates the native table, [`write::article-table`][write] receives it as `ctx.native`. The rule draws three horizontal lines and repeats the header on subsequent pages.
 
@@ -69,13 +69,19 @@ The [article build summary][pipeline] records the work at each stage.
 
 | Stage | What ran |
 | --- | --- |
-| PARSE | `author-index` maps four authors to two affiliations. `composable-markdown` and `csv-table` assemble the article. `cross-references` resolves seven links. |
+| PARSE | `author-index` maps four authors to two affiliations. `composable-markdown` and `csv-table` assemble the article. `cross-references` resolves seven links. [`article-resources`][register] records the artwork and fonts used by this build. |
 | Pre-render and Transform | `local-images` checks two images and sizes one. Transform rules export article data, add four headings and set column widths. `transform::running-title` records the default title for the build. |
 | Write and Layout | `write::figure-alt` preserves alternative text for two figures. `write::article-table` formats one table. `layout::article-page` places the byline and sidebar, the journal logo in the header and `short-title` in the footer. |
 | Post-render | `print-styles` formats prose, code, equations and references. `embed-fonts` embeds six font faces. |
 | PUBLISH | [`check-links`][release] validates 20 internal links. After publication, `build-notes` verifies the saved DOCX and writes a `.pipeline.md` summary with its SHA-256. |
 
 The plugin’s Markdown summary omits local paths. The standard [`.build.json` report](../reference/build-report) records renderer executions under `renderer.transform`, `renderer.write` and `renderer.layout`.
+
+### Which files does a restored snapshot need?
+
+During `post-parse`, `article-resources` finds articles with `ctx.view.select("Div.article")` and records the journal logo, link icon and ORCID icon when the layout uses them. It records the six font files only when the post-render queue includes `embed-fonts`. The `draft` profile and `--skip-hook embed-fonts` both omit the fonts.
+
+To restore a [full snapshot](../reference/python-api#restore-parse) in another directory, install the plugin and copy `pyproject.toml` and the listed resources, keeping their relative paths. The snapshot already contains the text and table data, so you can leave the Markdown files behind. If a logo or font changes, Typeast warns and renders with the current file.
 
 ## Build locally
 
@@ -124,6 +130,7 @@ Read the installed plugin’s help from the workspace.
 
 ```sh
 uv run --locked typeast inspect parsers csv-table
+uv run --locked typeast inspect hooks article-resources
 uv run --locked typeast inspect renderer transform::data-table
 uv run --locked typeast inspect renderer write::article-table
 uv run --locked typeast inspect renderer layout::article-page

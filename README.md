@@ -49,14 +49,14 @@ Open `output/main.docx`. Edit `manuscript/chapters/overview.md` and rerun the se
 This [six-page journal article](https://chrisis58.github.io/typeast/guide/article-example) combines Markdown sections, figures, BibTeX and CSV. Download the DOCX to edit its equations and results table in Word.
 
 <p align="center">
-  <a href="https://chrisis58.github.io/typeast/guide/article-example"><img width="31%" src="https://raw.githubusercontent.com/chrisis58/typeast-examples/article-v0.2.0/article/preview/pages/paper-1.png" alt="Title page and journal sidebar" /></a>
-  <a href="https://chrisis58.github.io/typeast/guide/article-example"><img width="31%" src="https://raw.githubusercontent.com/chrisis58/typeast-examples/article-v0.2.0/article/preview/pages/paper-4.png" alt="Three numbered equations" /></a>
-  <a href="https://chrisis58.github.io/typeast/guide/article-example"><img width="31%" src="https://raw.githubusercontent.com/chrisis58/typeast-examples/article-v0.2.0/article/preview/pages/paper-5.png" alt="Plot and results table" /></a>
+  <a href="https://chrisis58.github.io/typeast/guide/article-example"><img width="31%" src="https://raw.githubusercontent.com/chrisis58/typeast-examples/article-v0.3.0/article/preview/pages/paper-1.png" alt="Title page and journal sidebar" /></a>
+  <a href="https://chrisis58.github.io/typeast/guide/article-example"><img width="31%" src="https://raw.githubusercontent.com/chrisis58/typeast-examples/article-v0.3.0/article/preview/pages/paper-4.png" alt="Three numbered equations" /></a>
+  <a href="https://chrisis58.github.io/typeast/guide/article-example"><img width="31%" src="https://raw.githubusercontent.com/chrisis58/typeast-examples/article-v0.3.0/article/preview/pages/paper-5.png" alt="Plot and results table" /></a>
 </p>
 
-[Example workspace](https://github.com/chrisis58/typeast-examples/tree/article-v0.2.0/article) · [Download DOCX](https://raw.githubusercontent.com/chrisis58/typeast-examples/article-v0.2.0/article/preview/MocoExtendProblem.docx) · [Preview PDF](https://github.com/chrisis58/typeast-examples/blob/article-v0.2.0/article/preview/MocoExtendProblem.pdf) · [Build summary](https://github.com/chrisis58/typeast-examples/blob/article-v0.2.0/article/preview/MocoExtendProblem.pipeline.md)
+[Example workspace](https://github.com/chrisis58/typeast-examples/tree/article-v0.3.0/article) · [Download DOCX](https://raw.githubusercontent.com/chrisis58/typeast-examples/article-v0.3.0/article/preview/MocoExtendProblem.docx) · [Preview PDF](https://github.com/chrisis58/typeast-examples/blob/article-v0.3.0/article/preview/MocoExtendProblem.pdf) · [Build summary](https://github.com/chrisis58/typeast-examples/blob/article-v0.3.0/article/preview/MocoExtendProblem.pipeline.md)
 
-Adapted from a [JOSS paper](https://doi.org/10.21105/joss.07110) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). [Credits and changes](https://github.com/chrisis58/typeast-examples/blob/article-v0.2.0/article/NOTICE.md)
+Adapted from a [JOSS paper](https://doi.org/10.21105/joss.07110) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). [Credits and changes](https://github.com/chrisis58/typeast-examples/blob/article-v0.3.0/article/NOTICE.md)
 
 ## Guides
 

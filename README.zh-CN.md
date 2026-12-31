@@ -49,14 +49,14 @@ uv run typeast publish manuscript/main.md
 [六页期刊论文](https://chrisis58.github.io/typeast/zh-CN/guide/article-example)由 Markdown 章节、图片、BibTeX 和 CSV 生成。下载 DOCX 后，可以在 Word 里直接修改公式和结果表。
 
 <p align="center">
-  <a href="https://chrisis58.github.io/typeast/zh-CN/guide/article-example"><img width="31%" src="https://raw.githubusercontent.com/chrisis58/typeast-examples/article-v0.2.0/article/preview/pages/paper-1.png" alt="论文首页与期刊侧栏" /></a>
-  <a href="https://chrisis58.github.io/typeast/zh-CN/guide/article-example"><img width="31%" src="https://raw.githubusercontent.com/chrisis58/typeast-examples/article-v0.2.0/article/preview/pages/paper-4.png" alt="三个带编号的公式" /></a>
-  <a href="https://chrisis58.github.io/typeast/zh-CN/guide/article-example"><img width="31%" src="https://raw.githubusercontent.com/chrisis58/typeast-examples/article-v0.2.0/article/preview/pages/paper-5.png" alt="曲线图与结果表" /></a>
+  <a href="https://chrisis58.github.io/typeast/zh-CN/guide/article-example"><img width="31%" src="https://raw.githubusercontent.com/chrisis58/typeast-examples/article-v0.3.0/article/preview/pages/paper-1.png" alt="论文首页与期刊侧栏" /></a>
+  <a href="https://chrisis58.github.io/typeast/zh-CN/guide/article-example"><img width="31%" src="https://raw.githubusercontent.com/chrisis58/typeast-examples/article-v0.3.0/article/preview/pages/paper-4.png" alt="三个带编号的公式" /></a>
+  <a href="https://chrisis58.github.io/typeast/zh-CN/guide/article-example"><img width="31%" src="https://raw.githubusercontent.com/chrisis58/typeast-examples/article-v0.3.0/article/preview/pages/paper-5.png" alt="曲线图与结果表" /></a>
 </p>
 
-[示例工作区](https://github.com/chrisis58/typeast-examples/tree/article-v0.2.0/article) · [下载 DOCX](https://raw.githubusercontent.com/chrisis58/typeast-examples/article-v0.2.0/article/preview/MocoExtendProblem.docx) · [预览 PDF](https://github.com/chrisis58/typeast-examples/blob/article-v0.2.0/article/preview/MocoExtendProblem.pdf) · [构建摘要](https://github.com/chrisis58/typeast-examples/blob/article-v0.2.0/article/preview/MocoExtendProblem.pipeline.md)
+[示例工作区](https://github.com/chrisis58/typeast-examples/tree/article-v0.3.0/article) · [下载 DOCX](https://raw.githubusercontent.com/chrisis58/typeast-examples/article-v0.3.0/article/preview/MocoExtendProblem.docx) · [预览 PDF](https://github.com/chrisis58/typeast-examples/blob/article-v0.3.0/article/preview/MocoExtendProblem.pdf) · [构建摘要](https://github.com/chrisis58/typeast-examples/blob/article-v0.3.0/article/preview/MocoExtendProblem.pipeline.md)
 
-复排自 [JOSS 论文](https://doi.org/10.21105/joss.07110)，沿用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。[署名与改动说明](https://github.com/chrisis58/typeast-examples/blob/article-v0.2.0/article/NOTICE.md)
+复排自 [JOSS 论文](https://doi.org/10.21105/joss.07110)，沿用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。[署名与改动说明](https://github.com/chrisis58/typeast-examples/blob/article-v0.3.0/article/NOTICE.md)
 
 ## 相关指南
 

@@ -53,7 +53,7 @@ description: 预览六页可编辑的 Word 论文，跟踪 CSV 数据如何生�
 
 <!-- @include: @/.vitepress/article.inc#counts -->
 
-1. **解析数据。** [`csv-table`][parser] 读取模板旁的 CSV，按 Markdown 解析表题，生成 Pandoc `Table`。解析器用 `ctx.resources.add(source)` 登记 CSV，[完整解析快照](../reference/python-api#restore-parse)会记录它的 SHA-256。文件变化后，恢复快照时会发出警告，表格仍保留原先解析的行。要使用新数据，重新解析即可。
+1. **解析数据。** [`csv-table`][parser] 读取模板旁的 CSV，按 Markdown 解析表题，生成 Pandoc `Table`。解析器用 `ctx.resources.add(source, field="source")` 登记 CSV，[完整解析快照](../reference/python-api#restore-parse)会记录它的 SHA-256。文件变化后，恢复快照时会发出警告，表格仍保留原先解析的行。要使用新数据，重新解析即可。
 2. **分配列宽。** [`transform::data-table`][content] 匹配 `Div.data-table`，设置其中 `Table` 的列宽比例。短稿各列等宽。[论文的表格模板][costs]给五列分别设置权重，并通过 `math-columns: [1]` 让解析器把第一列作为公式处理。
 3. **设置 Word 表格样式。** Pandoc 生成原生表格后，[`write::article-table`][write] 用 `ctx.native` 取得表格，设置三线表边框和跨页重复表头。
 
@@ -69,13 +69,19 @@ CSV 表同时命中这条规则的两个选择器，Typeast 对这张表只执�
 
 | 阶段 | 执行内容 |
 | --- | --- |
-| PARSE | `author-index` 为四位作者匹配两家单位。`composable-markdown` 和 `csv-table` 组合原稿，`cross-references` 解析七处交叉引用。 |
+| PARSE | `author-index` 为四位作者匹配两家单位。`composable-markdown` 和 `csv-table` 组合原稿，`cross-references` 解析七处交叉引用。[`article-resources`][register] 登记本次排版需要的图片和字体。 |
 | Pre-render 与 Transform | `local-images` 检查两幅图，为其中一幅补充尺寸。Transform 规则导出文章信息、插入四个标题并设置列宽。`transform::running-title` 记录本次构建的默认标题。 |
 | Write 与 Layout | `write::figure-alt` 为两幅图保留替代文字，`write::article-table` 设置一张表的样式，`layout::article-page` 排版作者署名和侧栏，在页眉放置期刊标志，在页脚显示 `short-title`。 |
 | Post-render | `print-styles` 排版正文、代码、公式和参考文献。`embed-fonts` 嵌入六个字体文件。 |
 | PUBLISH | [`check-links`][release] 检查 20 个内部链接。发布后，`build-notes` 校验已保存的 DOCX，将其 SHA-256 写入 `.pipeline.md` 摘要。 |
 
 插件生成的 Markdown 摘要省去了本地路径。Typeast 的标准 [`.build.json` 报告](../reference/build-report)则在 `renderer.transform`、`renderer.write` 和 `renderer.layout` 下分别记录渲染规则的执行结果。
+
+### 恢复快照时需要哪些文件
+
+`article-resources` 在 `post-parse` 阶段用 `ctx.view.select("Div.article")` 查找文章，按需登记期刊标志、链接图标和 ORCID 图标。只有 `post-render` 队列包含 `embed-fonts` 时，才会登记六个字体文件。使用 `draft` 配置或传入 `--skip-hook embed-fonts` 时，快照会省去这些字体。
+
+在其他目录恢复[完整快照](../reference/python-api#restore-parse)时，安装插件，复制 `pyproject.toml` 和快照列出的资源，保留相对路径。正文和表格数据已保存在快照中，无需复制 Markdown 源稿。如果标志或字体发生变化，Typeast 会发出警告，并用当前文件渲染。
 
 ## 在本地构建
 
@@ -124,6 +130,7 @@ uv run --locked --extra word typeast publish manuscript/paper/index.md --profile
 
 ```sh
 uv run --locked typeast inspect parsers csv-table --lang zh-CN
+uv run --locked typeast inspect hooks article-resources --lang zh-CN
 uv run --locked typeast inspect renderer transform::data-table --lang zh-CN
 uv run --locked typeast inspect renderer write::article-table --lang zh-CN
 uv run --locked typeast inspect renderer layout::article-page --lang zh-CN
