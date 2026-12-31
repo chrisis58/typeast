@@ -54,7 +54,8 @@ class Template:
         header = FRONT_MATTER.match(text)
         declared = {}
         if header and _is_frontmatter(header['yaml']):
-            declared = yaml_mapping(header['yaml'], path)
+            offset = text.count('\n', 0, header.start('yaml'))
+            declared = yaml_mapping(header['yaml'], path, line_offset=offset)
             text = text[header.end():]
         return cls._from_declared(path, declared, text, packages)
 

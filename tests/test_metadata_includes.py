@@ -29,6 +29,23 @@ class MetadataIncludeTests(unittest.TestCase):
         path.write_text(text, encoding='utf-8')
         return path
 
+    def test_alias_locations_cover_defaults_frontmatter_and_included_yaml(self):
+        from typeast import DiagnosticError, ParameterLoader
+
+        raw = 'a: &item one\nb: *item\n'
+        source = self.write('chapter.md', '\n  \n---\n' + raw + '---\nChapter')
+        defaults = self.write('defaults.yml', raw)
+        plain = self.write('plain.md', 'Document')
+        included = self.write('included.md', '---\ninclude: defaults.yml\n---\nBody')
+        for path, settings, owner, line in [(plain, defaults, defaults, 2), (source, None, source, 5),
+                                             (included, None, defaults, 2)]:
+            with self.subTest(path=path), self.assertRaises(DiagnosticError) as caught:
+                ParameterLoader(defaults=settings).load(path)
+            error = caught.exception
+            self.assertEqual((error.code, error.path), ('invalid_template', str(owner.resolve())))
+            self.assertEqual((error.line, error.column, error.field), (line, 4, 'b'))
+            self.assertIn('include', error.hint)
+
     def load(self, header):
         path = self.write('entry.md', '---\n' + header + '\n---\nBody text\n')
         return Template.load(path)

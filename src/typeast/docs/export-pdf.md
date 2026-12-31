@@ -15,9 +15,9 @@ profiles:
 
 Before publishing, run `typeast inspect pipeline layout.md --profile pdf --json`. Look for `export-pdf` in `queues.post-publish`. `requires_word: true` describes the selected steps. Inspection does not check whether Word is installed.
 
-Use `post-publish: [export-pdf, open-output]` to open the DOCX after export. This replaces the previous list. Schedule field, table of contents or pagination updates in `pre-publish`, for example with [`word-update`](word-update.md).
+Use `post-publish: [export-pdf, open-output]` to open the DOCX after export. This replaces the previous list. To save changes to fields, the table of contents or pagination, schedule updates in `pre-publish`, for example with [`word-update`](word-update.md).
 
-The hook opens the published DOCX read-only in a separate Word instance, exports and closes without saving. Only `publish` runs this action. Neither `parse` nor `render` exports a PDF.
+The hook opens the published DOCX read-only in a separate Word instance, repaginates the document to resolve list numbering across page breaks, then exports the PDF and closes without saving. Only `publish` runs this action. Neither `parse` nor `render` exports a PDF.
 
 - The PDF follows the actual DOCX path. For example, `layout-1.docx` produces `layout-1.pdf`. A successful export atomically replaces a PDF of that name. Move any copy you want to keep outside `output-dir`.
 - Check `post_publish[].outputs` for the PDF path. If export or replacement fails, the published DOCX and previous PDF remain intact. The report records the failure and later actions stop. Close any program locking the PDF and publish again.
@@ -25,4 +25,4 @@ The hook opens the published DOCX read-only in a separate Word instance, exports
 
 ## Diagnose a slow or failed export
 
-The final `elapsed_seconds` includes the export. Find `Post-publish: export-pdf` in `timings_seconds` for its total duration. In `hooks.post-publish`, `export-pdf.report.timings_seconds` separates Word startup, opening the DOCX, PDF export, closing the file, quitting Word and releasing COM resources (`release_com`). A failed COM call leaves its timing and a `post_publish` diagnostic with a field such as `word.open` or `word.export_pdf`. Check for a hidden Word dialog, writable temporary folders and space in the output folder.
+The final `elapsed_seconds` includes the export. Find `Post-publish: export-pdf` in `timings_seconds` for its total duration. In `hooks.post-publish`, `export-pdf.report.timings_seconds` separates Word startup, opening the DOCX, repagination (`repaginate`), PDF export, closing the file, quitting Word and releasing COM resources (`release_com`). A failed COM call leaves its timing and a `post_publish` diagnostic with a field such as `word.repaginate` or `word.export_pdf`. Check for a hidden Word dialog, writable temporary folders and space in the output folder.

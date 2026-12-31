@@ -297,6 +297,8 @@ def export_pdf_with_word(source, output, *, progress=None, report=None):
     with ExitStack() as stack:
         session.start(stack)
         session.open(source, read_only=True, ConfirmConversions=False, Visible=False)
+        # Opening a long document can leave list counters stale across page breaks.
+        session.paginate()
         with session.step('export_pdf', 'export the PDF'):
             session.document.ExportAsFixedFormat(str(output), 17)  # wdExportFormatPDF
 

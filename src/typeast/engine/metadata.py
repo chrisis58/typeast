@@ -239,6 +239,13 @@ def resolve_profile(params, where, requested: str | ProfileSelector | None = Non
     return effective, selected
 
 
+class _AliasError(ValueError):
+    def __init__(self, event, index):
+        self.mark = event.start_mark
+        self.field = index.value if isinstance(index, yaml.ScalarNode) else None
+        super().__init__(f'YAML aliases are not supported in local parameters (*{event.anchor})')
+
+
 class _ParamsLoader(yaml.SafeLoader):
     """Keep YAML parameter trees unambiguous before converting them to Pandoc."""
 
@@ -252,7 +259,7 @@ class _ParamsLoader(yaml.SafeLoader):
 
     def compose_node(self, parent, index):
         if self.check_event(yaml.AliasEvent):
-            raise ValueError('YAML aliases are not supported in local parameters')
+            raise _AliasError(self.peek_event(), index)
         return super().compose_node(parent, index)
 
     def construct_mapping(self, node, deep=False):
@@ -296,11 +303,19 @@ def parse_overrides(options):
     return result
 
 
-def yaml_mapping(text, owner):
+def yaml_mapping(text, owner, *, line_offset=0):
     try:
         value = yaml.load(text, Loader=_ParamsLoader)
         if value is None and yaml.compose(text, Loader=_ParamsLoader) is None:
             return {}
+    except _AliasError as error:
+        line, column = error.mark.line + (line_offset or 0) + 1, error.mark.column + 1
+        location = 'block line' if line_offset is None else 'line'
+        message = f'invalid YAML at {location} {line}, column {column}: {error}'
+        raise DiagnosticError('invalid_template', message, path=owner, field=error.field,
+                              line=line if line_offset is not None else None,
+                              column=column if line_offset is not None else None,
+                              hint='Use include for shared YAML or repeat the value directly.') from error
     except (yaml.YAMLError, ValueError, RecursionError, KeyError, TypeError, OverflowError) as error:
         raise ValueError(f'{owner}: invalid YAML: {error}') from error
     return metadata_mapping(value, f'{owner}: YAML parameters')

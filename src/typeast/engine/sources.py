@@ -117,7 +117,8 @@ def div_parameters(block, path, profile, *, read_fence=True):
         if len(fields) != len(attrs):
             raise ValueError('duplicate Div attributes')
         if fence:
-            values = yaml_mapping(body[0]['c'][1], 'typeast-params')
+            # Pandoc does not supply the line where this block starts.
+            values = yaml_mapping(body[0]['c'][1], 'typeast-params', line_offset=None)
             duplicate = fields.keys() & values.keys()
             if duplicate:
                 raise ValueError(f'duplicate parameter {sorted(duplicate)[0]!r}')
@@ -133,7 +134,7 @@ def div_parameters(block, path, profile, *, read_fence=True):
             raise
         code = 'invalid_params' if error.code == 'invalid_template' else error.code
         raise DiagnosticError(code, f'typeast-params: {error.message}', path=path,
-                              field=error.field, hint=error.hint) from error
+                              field=error.field or 'typeast-params', hint=error.hint) from error
     except ValueError as error:
         raise DiagnosticError('invalid_params', f'typeast-params: {error}',
                               path=path, field='typeast-params') from error

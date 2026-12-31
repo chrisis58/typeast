@@ -49,6 +49,8 @@ Pandoc needs a resolved filename to read a local citation file. It can also copy
 - An explicit absolute local path or absolute local `file:` URI still works for citation processing. The Writer omits the corresponding property from the DOCX.
 - A bibliography list still supplies all its files to Pandoc. The Writer preserves any empty property Pandoc generates for the list and leaves unrelated properties untouched.
 
+Pandoc can also create an empty text property for a top-level mapping such as `build`. The Writer removes these placeholders. It keeps scalar values, including explicitly empty strings, and leaves the mapping available to Pandoc and plugins.
+
 This applies to newly rendered documents. Rebuild an existing DOCX from source to update its properties. Review any absolute paths you supplied before sharing an AST or snapshot.
 
 ## Embedded picture descriptions
@@ -107,7 +109,7 @@ When merging `docx.styles`, a later `font` clears earlier `font-latin` and `font
 | --- | --- | --- |
 | `font` | String | Sets both Western and East Asian fonts |
 | `font-latin`, `font-east-asian` | String | Overrides Western or East Asian font independently |
-| `size-pt` | Positive number | Font size in points |
+| `size-pt` | Positive number | Font size in points for both regular (`w:sz`) and complex scripts (`w:szCs`). Omit to keep the style’s existing sizes. |
 | `bold` | Boolean | Bold text |
 | `font-color` | Quoted 6-digit hex RGB (optional `#`) | Fixed text color overriding reference-doc color and theme tint/shade (e.g. `'000000'`) |
 | `kerning-pt` | Nonnegative number | Minimum font size in points for kerning |

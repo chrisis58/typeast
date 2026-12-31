@@ -29,6 +29,16 @@ class StyleSetTests(unittest.TestCase):
         path.write_text(text, encoding='utf8')
         return path
 
+    def test_explicit_size_replaces_both_word_script_sizes(self):
+        source = self.write('guide.md', '---\ndocx:\n  styles:\n'
+                            '    Heading 1: {size-pt: 17}\n    Heading 2: {size-pt: 13.5}\n'
+                            '    Local: {type: character, size-pt: 9.5}\n---\n# Top\n\n## Sub\n')
+        styles = Document(BytesIO(render_docx(source))).styles
+        for name, value in [('Heading 1', '34'), ('Heading 2', '27'), ('Local', '19')]:
+            props = styles[name].element
+            for attr in ('sz', 'szCs'):
+                self.assertEqual(props.xpath(f'w:rPr/w:{attr}/@w:val'), [value], name)
+
     def test_minimum_row_height_uses_final_style_and_respects_native_rows(self):
         from docx.enum.table import WD_ROW_HEIGHT_RULE
         from docx.oxml import OxmlElement

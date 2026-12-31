@@ -137,6 +137,7 @@ Add `--final` to run `pre-render`, Transform and deferred callbacks. Plugins can
 
 - Open with `---` on the first nonblank line. Close with `---` or `...`. Put each delimiter on its own unindented line.
 - The first line of data after blanks and comments should start a YAML mapping, such as `title: Field notes` or `{title: Field notes}`. Consecutive delimiters give an empty header. Once a header is recognized, malformed YAML and duplicate keys are errors.
+- Share parameters with `include`. For a rejected YAML alias, check the one-based line and column in the source file. Inside a `typeast-params` fence the message counts lines from the start of the block content.
 - If the closing delimiter is missing or the block starts with ordinary text, the parser receives the whole source. A time like `12:30` or a URL alone does not declare a key.
 
 Here the Markdown parser produces two `HorizontalRule` blocks with a `Para` between them.

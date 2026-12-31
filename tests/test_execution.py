@@ -532,6 +532,10 @@ typeast: {context: {source: more/file.md}}
                         self.assertEqual(error.exception.code, 'invalid_params')
                         self.assertEqual(error.exception.field, 'typeast-params')
                         self.assertEqual(error.exception.path, str(source))
+                        if '*self' in yaml:
+                            self.assertIn('block line 1, column 14', error.exception.message)
+                            self.assertIsNone(error.exception.line)
+                            self.assertIsNone(error.exception.column)
 
     def test_div_rule_preserves_attributes_and_typed_params(self):
         source = self.write('source.md', '::: {#note .card kind="tip"}\n\n```{.yaml .typeast-params}\nimportant: true\n```\n\nBody\n:::\n')

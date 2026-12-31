@@ -422,6 +422,15 @@ def style_document(doc, config):
             kern.set(qn('w:val'), str(round(2 * size)))
         if "size-pt" in options:
             style.font.size = Pt(positive(options["size-pt"], where + ".size-pt"))
+            # python-docx writes only w:sz. Override any stale complex-script
+            # size as well, using the same half-point rounding as w:sz.
+            props = style.element.get_or_add_rPr()
+            size = props.find(qn("w:sz"))
+            complex_size = props.find(qn("w:szCs"))
+            if complex_size is None:
+                complex_size = OxmlElement("w:szCs")
+                size.addnext(complex_size)
+            complex_size.set(qn("w:val"), size.get(qn("w:val")))
         if "bold" in options:
             if options["bold"]["t"] != "MetaBool":
                 raise ValueError(f"{where}.bold must be true or false")
@@ -855,8 +864,8 @@ def _replace_parts(source, updates, *, transient=False):
     return result.getvalue()
 
 
-def _restore_citation_properties(archive, paths, updates):
-    """Undo only the paths passed to citeproc that Pandoc copied into Word properties."""
+def _normalize_properties(archive, paths, mappings, updates):
+    """Remove empty mapping placeholders and restore the author's citation paths."""
     from lxml import etree
 
     from .docx_validation import read_xml_part
@@ -870,7 +879,12 @@ def _restore_citation_properties(archive, paths, updates):
         value = prop.find('{http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes}lpwstr')
         if value is None:
             continue
-        key = (prop.get('name'), value.text)
+        name = prop.get('name')
+        if name in mappings and not value.text:
+            root.remove(prop)
+            changed = True
+            continue
+        key = (name, value.text)
         if key not in paths:
             continue
         original = paths[key]
@@ -884,16 +898,16 @@ def _restore_citation_properties(archive, paths, updates):
         updates[part] = etree.tostring(root, encoding='UTF-8', xml_declaration=True, standalone=True)
 
 
-def _normalize_docx(data, sources=(), *, citation_paths=None, path=None, transient=False, trace=None,
-                    conversion_warnings=()):
+def _normalize_docx(data, sources=(), *, citation_paths=None, mappings=(), path=None, transient=False,
+                    trace=None, conversion_warnings=()):
     """Normalize Pandoc's properties and embedded pictures in one package pass."""
     from .docx_pictures import picture_updates
 
     try:
         with ZipFile(BytesIO(data)) as source:
             updates, issues = picture_updates(source, sources)
-            if citation_paths:
-                _restore_citation_properties(source, citation_paths, updates)
+            if citation_paths or mappings:
+                _normalize_properties(source, citation_paths or {}, mappings, updates)
             if trace is not None:
                 for field, message in issues.items():
                     trace.warn('invalid_image', message, path=path, field=field,
@@ -958,6 +972,8 @@ def _render_docx_from_ast(parsed, *, engine, output_dir, link_base=None):
         # Images are embedded from source.parent; hyperlinks live in the output package.
         rebase_resources(tree, link_base or source.parent, Path(output_dir).resolve(), kinds=("Link",))
 
+    # Keep mappings available to Pandoc (notably citeproc) and to extensions.
+    mappings = {name for name, node in meta.items() if node['t'] == 'MetaMap'}
     tree = tracking.encode(tree)
     sources, citation_paths = _writer_resources(tree, source.parent)
     conversion_warnings = []
@@ -987,8 +1003,8 @@ def _render_docx_from_ast(parsed, *, engine, output_dir, link_base=None):
         raise _writer_error(str(error), path=source) from error
 
     needs_layout = bool(config or plan.initial.scopes or tracking.boundaries or tracking.selected)
-    data = _normalize_docx(data, sources, citation_paths=citation_paths, path=source, transient=needs_layout,
-                           trace=engine.trace, conversion_warnings=conversion_warnings)
+    data = _normalize_docx(data, sources, citation_paths=citation_paths, mappings=mappings, path=source,
+                           transient=needs_layout, trace=engine.trace, conversion_warnings=conversion_warnings)
     if not needs_layout:
         return data
     engine.notify("Apply document styles and establish Word sections")

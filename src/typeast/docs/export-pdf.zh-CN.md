@@ -15,9 +15,9 @@ profiles:
 
 发布前可以运行 `typeast inspect pipeline layout.md --profile pdf --json`，检查 `queues.post-publish` 是否包含 `export-pdf`。`requires_word: true` 说明所选步骤需要 Word，检查过程不会验证本机是否已安装 Word。
 
-要在导出后打开 DOCX，使用 `post-publish: [export-pdf, open-output]`。该列表会替换原发布后队列。需要更新目录、域或分页时，在 `pre-publish` 中配置相应步骤，例如 [`word-update`](word-update.zh-CN.md)。
+要在导出后打开 DOCX，使用 `post-publish: [export-pdf, open-output]`。该列表会替换原发布后队列。需要把目录、域或分页更新保存到 DOCX 时，在 `pre-publish` 中配置相应步骤，例如 [`word-update`](word-update.zh-CN.md)。
 
-Hook 在独立 Word 实例中只读打开本次发布的 DOCX，直接导出 PDF 并关闭文档，不保存更改。`render`、`parse` 和 `inspect` 不执行导出。
+Hook 在独立 Word 实例中只读打开本次发布的 DOCX，先重新分页，确保跨页列表连续编号，再导出 PDF 并关闭文档，不保存更改。`render`、`parse` 和 `inspect` 不执行导出。
 
 - PDF 与实际 DOCX 同目录、同名。例如发布另存为 `layout-1.docx` 时生成 `layout-1.pdf`。成功后原子替换同名 PDF，请将需要保留的副本另存到 `output-dir` 之外。
 - 构建报告的 `post_publish[].outputs` 记录 PDF 路径。若导出或替换失败，已发布的 DOCX 和原有 PDF 保留，报告记录失败，后续动作停止。关闭占用 PDF 的程序后重新发布。
@@ -25,4 +25,4 @@ Hook 在独立 Word 实例中只读打开本次发布的 DOCX，直接导出 PDF
 
 ## 排查导出缓慢或失败
 
-最终报告的 `elapsed_seconds` 包含 PDF 导出。`timings_seconds` 中的 `Post-publish: export-pdf` 记录导出总用时。`hooks.post-publish` 中的 `export-pdf.report.timings_seconds` 分别记录 Word 启动、打开 DOCX、导出 PDF、关闭文件、退出 Word 和释放 COM 资源（`release_com`）的耗时。COM 调用失败时会保留对应耗时，在 `post_publish` 的诊断中可查看 `word.open` 或 `word.export_pdf` 等字段。请检查被遮挡的 Word 对话框、临时目录的写入权限以及输出目录的可用空间。
+最终报告的 `elapsed_seconds` 包含 PDF 导出。`timings_seconds` 中的 `Post-publish: export-pdf` 记录导出总用时。`hooks.post-publish` 中的 `export-pdf.report.timings_seconds` 分别记录 Word 启动、打开 DOCX、重新分页（`repaginate`）、导出 PDF、关闭文件、退出 Word 和释放 COM 资源（`release_com`）的耗时。COM 调用失败时会保留对应耗时，在 `post_publish` 的诊断中可查看 `word.repaginate` 或 `word.export_pdf` 等字段。请检查被遮挡的 Word 对话框、临时目录的写入权限以及输出目录的可用空间。

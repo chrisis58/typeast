@@ -125,6 +125,8 @@ typeast publish manuscript/main.md
 typeast publish manuscript/chapters/next-steps.md
 ```
 
+每次构建都要传入源文件路径。即使已经指定路径，`[tool.typeast]` 中的 `entry` 也会触发 `invalid_workspace`，请移除该键。
+
 默认从入口目录向上查找最近的含 `[tool.typeast]` 的 `pyproject.toml`，也可用 `--config file.toml` 显式指定。
 
 ## 配置合并优先级
@@ -160,7 +162,7 @@ Typeast 统一使用 `::` 定位资源内部成员：YAML 子树（`file.yml::a.
 - **插件预设**：用 `包名::presets/文件名.yml` 引用任意已启用插件的预设（本地 `path = "src"` 与已安装 wheel 写法一致）。详见[随包分发预设](../extending/plugin-tutorial#ship-a-preset)。
 - **子树导入**：追加 `::a.b` 只导入指定分支并保留父级键。
 
-请使用 UTF-8 编码、键名唯一且为字符串的 YAML。字面文本 `"true"` / `"false"` 需加引号；拒绝 YAML 别名与循环引用。
+请使用 UTF-8 编码、键名唯一且为字符串的 YAML。字面文本 `"true"` / `"false"` 需加引号；拒绝 YAML 别名与循环引用。使用 `*heading` 这样的别名会触发 `invalid_template`，诊断会指出文件、行号和列号。请用 `include` 复用配置。
 
 ## 构建队列与 profile（`--profile`） {#build-profiles}
 

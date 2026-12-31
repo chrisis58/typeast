@@ -241,6 +241,27 @@ class WordExportTests(unittest.TestCase):
             update_with_word(fixture())
         self.assertEqual((caught.exception.code, caught.exception.field), ('word_verification_failed', 'word.verify_reopen'))
 
+    def test_pdf_repaginates_the_read_only_document_before_export(self):
+        from unittest.mock import call
+
+        report = {}
+        with private_word() as (word, doc, _, _):
+            export_pdf_with_word('source.docx', 'target.pdf', report=report)
+        self.assertTrue(word.Documents.Open.call_args.kwargs['ReadOnly'])
+        self.assertEqual(doc.method_calls, [call.Repaginate(), call.ExportAsFixedFormat('target.pdf', 17),
+                                            call.Close(False)])
+        self.assertIn('repaginate', report['timings_seconds'])
+
+    def test_pdf_pagination_error_stops_export_and_releases_word(self):
+        with private_word() as (word, doc, _, _):
+            doc.Repaginate.side_effect = RuntimeError('pagination failed')
+            with self.assertRaises(DiagnosticError) as caught:
+                export_pdf_with_word('source.docx', 'target.pdf')
+        self.assertEqual(caught.exception.field, 'word.repaginate')
+        doc.ExportAsFixedFormat.assert_not_called()
+        doc.Close.assert_called_once_with(False)
+        word.Quit.assert_called_once_with(0)
+
     def test_failed_pdf_operation_is_diagnosed_in_the_final_build_report(self):
         entry = self.publication_entry()
         path = entry.with_suffix('.docx')
@@ -258,7 +279,7 @@ class WordExportTests(unittest.TestCase):
         self.assertEqual(report['status'], 'failed')
         self.assertEqual(report['post_publish'][0]['diagnostic'], caught.exception.as_dict())
         timings = report['hooks']['post-publish'][0]['export-pdf']['report']['timings_seconds']
-        self.assertEqual(set(timings), {'start', 'open', 'export_pdf', 'close', 'quit', 'release_com'})
+        self.assertEqual(set(timings), {'start', 'open', 'repaginate', 'export_pdf', 'close', 'quit', 'release_com'})
         word.Quit.assert_called_once_with(0)
         doc.Close.assert_called_once_with(False)
 

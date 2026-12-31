@@ -42,6 +42,17 @@ class ConfigurableWorkspaceTests(unittest.TestCase):
                 command(config=config)
         self.assertFalse((self.root / 'output').exists())
 
+    def test_removed_entry_is_rejected_with_an_explicit_source(self):
+        from typeast import DiagnosticError
+
+        config = self.write('pyproject.toml', '[tool.typeast]\nentry = "other.md"\n')
+        entry = self.write('draft.md', 'Text')
+        with self.assertRaises(DiagnosticError) as caught:
+            parse(entry, config=config)
+        error = caught.exception
+        self.assertEqual((error.code, error.field, error.path), ('invalid_workspace', 'entry', str(config)))
+        self.assertIn('source', error.hint)
+
     def test_explicit_template_uses_selected_project_even_inside_another_workspace(self):
         config = self.write('custom.toml', '[tool.typeast]\nsource-root = "pages"\noutput-dir = "results"\n')
         self.write('pages/pyproject.toml', '[tool.typeast]\nsource-root = "different"\n')

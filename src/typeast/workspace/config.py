@@ -48,6 +48,10 @@ def validate_workspace(data, path):
         except ValueError:
             invalid(field, 'module::callable')
 
+    if 'entry' in data:
+        raise DiagnosticError('invalid_workspace', '[tool.typeast].entry has been removed',
+                              path=path, field='entry',
+                              hint='Remove entry and pass the source path to the command or Python API.')
     if 'validator' in data:
         raise DiagnosticError('invalid_workspace', '[tool.typeast].validator has been removed',
                               path=path, field='validator',

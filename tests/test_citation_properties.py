@@ -46,6 +46,19 @@ class CitationPropertyTests(TestCase):
                     self.assertEqual(properties(package), fields)
                     self.assertNotIn(self.root.name.encode(), package.read(CUSTOM))
 
+    def test_empty_map_placeholders_are_not_exported_as_word_properties(self):
+        self.entry.write_text('---\nbuild: {read-only: false}\nextra: {kind: sample}\n'
+                              'edition: Draft\nempty: ""\n---\nText', encoding='utf8')
+        with ZipFile(BytesIO(render_docx(self.entry))) as package:
+            self.assertEqual(properties(package), {'edition': 'Draft', 'empty': None})
+
+    def test_preserve_nonempty_property_even_if_a_map_has_the_same_name(self):
+        self.entry.write_text('---\nextra: retained\n---\nText', encoding='utf8')
+        data = render_docx(self.entry)
+        self.entry.write_text('---\nextra: {kind: sample}\n---\nText', encoding='utf8')
+        with patch('typeast.engine.docx_writer.pandoc_docx', return_value=data):
+            self.assertIs(render_docx(self.entry), data)
+
     def test_property_name_and_pandoc_value_must_both_match(self):
         # Simulate a template with a different bibliography property and an unrelated
         # field whose text happens to match the resolved filename.

@@ -502,6 +502,7 @@ Inner
             ('provide: {bad.key: true}', 'invalid_params', 'typeast-params'),
             ('params: {write: {bad: []}}', 'invalid_params', 'params.write.bad'),
             ('bad: [', 'invalid_params', 'typeast-params'),
+            ('a: &v 1\nb: *v', 'invalid_params', 'b'),
             ('typeast: {context: {source: false}}', 'invalid_source', 'typeast.context.source'),
             ('typeast: {context: []}', 'invalid_source', 'typeast.context'),
             (r'typeast: {context: {source: "invalid\0name"}}', 'invalid_source', 'typeast.context.source'),

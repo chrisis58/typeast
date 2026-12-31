@@ -125,6 +125,8 @@ typeast publish manuscript/main.md
 typeast publish manuscript/chapters/next-steps.md
 ```
 
+Pass the source path on each invocation. Typeast rejects `entry` in `[tool.typeast]` with `invalid_workspace`, even when a path is supplied.
+
 Typeast searches upward from the entry for the nearest `pyproject.toml` containing `[tool.typeast]`, unless you pass `--config file.toml`.
 
 ## Configuration precedence
@@ -160,7 +162,7 @@ Typeast uses `::` consistently to address resource members—YAML subtrees (`fil
 - **Plugin presets**: Reference `pkg::presets/name.yml` for any enabled plugin (works identically with `path = "src"` and installed wheels). See [Ship a YAML preset](../extending/plugin-tutorial#ship-a-preset).
 - **Subtrees**: Append `::a.b` to import one branch while retaining its parent keys.
 
-Use UTF-8 YAML with unique string keys. Quote `"true"` / `"false"` for literal text; YAML aliases and circular includes are rejected.
+Use UTF-8 YAML with unique string keys. Quote `"true"` / `"false"` for literal text; YAML aliases and circular includes are rejected. An alias such as `*heading` triggers `invalid_template` with the file, line and column. Use `include` to share settings.
 
 ## Build queues & profiles (`--profile`) {#build-profiles}
 

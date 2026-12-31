@@ -669,6 +669,7 @@ class Plugin:
         self.write('workspace.yml', 'source-root: manuscripts\ndefaults: defaults.yml\n')
         for text, reason in [('[tool.typeast\n', 'Invalid TOML'),
                              ('[tool.typeast]\nsource-root = false\n', 'source-root'),
+                             ('[tool.typeast]\nentry = "body.md"\n', 'entry has been removed'),
                              ('[tool.typeast]\nvalidator = "demo::accept"\n', 'validator has been removed'),
                              ('[[tool.typeast.plugins]]\nfactory = "demo:plugin"\n', 'module::callable')]:
             with self.subTest(text=text):
@@ -825,17 +826,6 @@ class Plugin:
         self.assertEqual(len(list((self.root / '.typeast' / 'locks').glob('*.lock'))), 1)
         rels = parts(output.read_bytes())['word/_rels/document.xml.rels']
         self.assertIn('../manuscripts/manual.txt', [r.get('Target') for r in rels])
-
-    def test_review_uses_explicit_source_even_when_snapshot_has_an_entry_setting(self):
-        project = self.root / 'pyproject.toml'
-        current = project.read_text(encoding='utf-8')
-        self.write('pyproject.toml', current + 'entry = "manuscripts/body.md"\n')
-        self.write('manuscripts/body.md', 'Revised text\n')
-        target = self.commit()
-        self.write('pyproject.toml', current)
-        result = publish(self.source, config=project, overrides=review_params(base=self.base), input='git::' + target)
-        self.assertEqual(result, self.root / 'output/layout.docx')
-        self.assertIn('Revised text', [p.text for p in Document(result).paragraphs])
 
     def test_two_commits_ignore_later_working_edits_and_cli_works(self):
         self.write('manuscripts/body.md', '# 比较样例\n\n方法采用新模型。\n')
