@@ -47,11 +47,35 @@ class _ParseSession:
 
     reference_dirs: dict[int, Path] = field(default_factory=dict)
     _version: tuple[int, ...] | None = None
+    _version_source: tuple[str, Path] | None = None
 
-    def observe(self, tree: Mapping[str, Any]) -> None:
-        # Keep the first version independent of later edits to the returned AST.
+    def observe(self, tree: Mapping[str, Any], *, source: tuple[str, Path] | None = None) -> None:
+        """Check API versions within one entry. Only direct Pandoc reads omit the parser source."""
+        version = tuple(tree['pandoc-api-version'])
         if self._version is None:
-            self._version = tuple(tree['pandoc-api-version'])
+            self._version, self._version_source = version, source
+            return
+        # Pandoc compares the first two components when reading JSON.
+        if version[:2] == self._version[:2]:
+            return
+
+        expected = self._version
+        context = ''
+        if self._version_source is not None:
+            if source is None:
+                # The reader ran second. Point back to the incompatible parser.
+                source = self._version_source
+                version, expected = expected, version
+            else:
+                # With only custom results, either parser could need updating.
+                first, origin = self._version_source
+                context = f' from parser {first} ({origin})'
+        name, path = source or (None, None)
+        raise DiagnosticError(
+            'invalid_parser_result',
+            f'Pandoc API version {list(version)} is incompatible with {list(expected)}{context}.',
+            extension=name, path=path, field='pandoc-api-version',
+            hint='Use the same Pandoc API major and minor versions. Use ctx.document() for native blocks.')
 
     def api_version(self) -> list[int]:
         if self._version is None:
@@ -650,7 +674,7 @@ class RenderPipeline:
             self._check_entry_config(template.params, path, 'parser', name, child=bool(parents))
             validate_document(tree, native=True)
             retained = merge_parser_meta(template.params, tree['meta'])
-            self._parse_session.observe(tree)
+            self._parse_session.observe(tree, source=(name, path))
             return tree, retained
 
     def _queue_steps(self, stage, queue):

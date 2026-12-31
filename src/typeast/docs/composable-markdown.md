@@ -448,6 +448,7 @@ When reporting a Pandoc error, Typeast reads each line as UTF-8 and falls back t
 | Symptom | What to check |
 | --- | --- |
 | Parameter loading fails | Check the file or package YAML in `path`. For a missing target, look at the referring `include` or `include[i]`. Profile errors identify fields such as `profiles.<name>.build.<key>`. |
+| `invalid_parser_result` on `pandoc-api-version` | Check the parser and file in the diagnostic. A composed child must match the first two API version numbers of the joint read. Use `ctx.document()` for native blocks and regenerate incompatible inputs. |
 | A chapter stays a link | Use `[Title](chapter.md){.compose}`. The label helps readers of the source. Put the heading in the child. |
 | A composition is rejected | Put the link alone in a paragraph at document level or inside a Div. Leave blank lines around the link. Lists, quotes and table cells cannot host a composition. |
 | An invalid path or attribute is reported | Use a relative `.md` path without a scheme, query or fragment. Put the optional instance ID inside the braces. Only `.compose` and an optional `#id` belong there. |

@@ -132,7 +132,7 @@ Set `NO_COLOR` to keep the layout without colors. Redirected `inspect` output us
 }
 ```
 
-`invalid_parser_result` identifies a malformed parser document. A malformed Transform replacement fails AST validation. Use `--final` on `inspect pipeline` to exercise AST callbacks. Run `render` or `publish` for DOCX callbacks. See [extension boundaries](../extending/lifecycle-and-hooks#ast-validation).
+`invalid_parser_result` identifies a malformed document or [incompatible Pandoc API versions](./python-api#parser-document). A malformed Transform replacement fails AST validation. Use `--final` on `inspect pipeline` to exercise AST callbacks. Run `render` or `publish` for DOCX callbacks. See [extension boundaries](../extending/lifecycle-and-hooks#ast-validation).
 
 For a rule or deferred callback failure, [`origin`](./build-report#rule-origin) identifies the rule match. `path` points to the file reported by the plugin or defaults to the source of that match.
 

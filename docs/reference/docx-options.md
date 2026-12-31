@@ -169,7 +169,9 @@ docx:
 - The [`write::table-header` rule](../builtins/table-header) uses `header-border-bottom-pt` to place the rule below the last repeated header row and draws group rules for split subcolumns in multi-row headers while skipping vertical merge continuations.
 - `allow-row-split: false` keeps table rows from splitting across pages.
 
-After Write and Layout, the Writer fills in missing data row heights using the final table style. It preserves repeating headers, explicit heights and explicit `WD_ROW_HEIGHT_RULE.AUTO`. Setting `row.height = None` restores the style minimum unless automatic sizing is selected. To clear an explicit automatic rule too, set `row.height_rule = None`.
+The Writer records `body-row-min-height-cm` under the Word table style’s `style_id` before Write. After Write and Layout, it uses each table’s final style ID to fill in missing data row heights, including on newly added rows. Renaming a style keeps its minimum. Another style with a different ID can reuse the old name without inheriting that minimum. The Writer skips IDs that no longer exist.
+
+The Writer preserves repeating headers, explicit heights and explicit `WD_ROW_HEIGHT_RULE.AUTO`. Setting `row.height = None` restores the style minimum unless automatic sizing is selected. To clear an explicit automatic rule too, set `row.height_rule = None`.
 
 ::: tip Raw OpenXML style names
 Raw OpenXML blocks may reference style names in `w:pStyle` or `w:rStyle`; after writing, Typeast resolves names that are not already valid style IDs to the reference document's actual Word style IDs.

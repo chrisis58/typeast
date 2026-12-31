@@ -315,9 +315,11 @@ def literal_lines(ctx: ParserContext) -> dict[str, object]:
 
 `ctx.document()` 返回空文档。每次调用都会新建版本列表、`blocks` 列表和 `meta` 字典，保留传入的节点对象。重复使用一段内容时，请为每个位置创建独立节点。元数据使用 Pandoc 的带类型标签格式，遵循[解析器元数据合并规则](../extending/lifecycle-and-hooks#parser-metadata)。返回值仍由引擎统一校验。
 
-每次解析入口时，管线独立管理 `pandoc-api-version`。联合读取的文档和已通过校验的子模板结果都能提供版本。管线保留首次取得的版本，父模板和后续子模板共用它。修改返回文档的版本列表不会影响其他文档。下次解析入口时重新开始。
+同一次入口解析中，`ctx.document()` 复用读取器或已通过校验的解析器结果提供的首个 `pandoc-api-version`。管线独立保存这份版本信息。修改返回文档的版本列表不会影响它。下次解析入口时重新开始。
 
-`ctx.document()` 先收集 `blocks`，因此生成器中调用的 `ctx.parse(child)` 也能提供版本。若此时仍未知，管线只探测一次，让当前 Pandoc 读取空的原生块列表。直接返回完整 Pandoc JSON 无需探测。`ctx.document()` 本身不会解析 Markdown。
+解析器返回的版本号前两项必须相同。例如，`[1, 23]` 与 `[1, 23, 1]` 兼容。任一版本与 `[1, 22, 2, 1]` 混用都会在 PARSE 阶段触发 `invalid_parser_result`。诊断标明解析器、源文件、`pandoc-api-version` 字段和双方的版本。Markdown 读取结果与自定义解析器冲突时，无论读取顺序如何，诊断都指向自定义解析器的结果。Typeast 保留兼容的原始版本号，不转换旧版 AST。
+
+`ctx.document()` 先收集 `blocks`，因此生成器中调用的 `ctx.parse(child)` 也能提供版本。若此时仍未知，管线只探测一次，让当前 Pandoc 读取空的原生块列表。`ctx.document()` 本身不会解析 Markdown。若所有解析器都直接返回完整的 Pandoc JSON，管线只比较这些结果之间的版本，不额外启动 Pandoc 核对本机版本。
 
 ### 在插件中调用 Pandoc {#pandoc}
 

@@ -315,9 +315,11 @@ def literal_lines(ctx: ParserContext) -> dict[str, object]:
 
 `ctx.document()` returns an empty document. Each call creates a fresh version list, block list and metadata dictionary. The supplied nodes keep their identity, so create separate nodes for repeated content. Use tagged Pandoc metadata. The normal [metadata merge rules](../extending/lifecycle-and-hooks#parser-metadata) and parser result validation still apply.
 
-The pipeline keeps the first `pandoc-api-version` available during each entry parse. It can come from a joint read or a validated child document. The parent and later children reuse that version. Editing the version list of a returned document has no effect on other documents. The next entry parse starts fresh.
+During one entry parse, `ctx.document()` reuses the first `pandoc-api-version` supplied by a reader or a validated parser result. The pipeline keeps an independent copy. Editing a returned version list cannot change it. The next entry parse starts fresh.
 
-`ctx.document()` collects `blocks` first, so a generator that calls `ctx.parse(child)` can supply the version too. If the version is still unknown, the pipeline probes the active Pandoc once with an empty native block list. Returning complete Pandoc JSON directly needs no probe. The helper itself does not parse Markdown.
+Parser results must agree on the first two version numbers. For example, `[1, 23]` and `[1, 23, 1]` are compatible. Combining either with `[1, 22, 2, 1]` stops PARSE with `invalid_parser_result`. The diagnostic identifies the parser, source path, `pandoc-api-version` field and both versions. When a Markdown read reveals a conflict with a custom parser, the diagnostic points to the custom result regardless of read order. Typeast preserves compatible versions and does not convert older ASTs.
+
+`ctx.document()` collects `blocks` first, so a generator that calls `ctx.parse(child)` can supply the version too. If the version is still unknown, the pipeline probes the active Pandoc once with an empty native block list. The helper itself does not parse Markdown. When every parser returns complete Pandoc JSON directly, Typeast checks those versions against each other without launching Pandoc to check the local installation.
 
 ### Run Pandoc in a plugin {#pandoc}
 

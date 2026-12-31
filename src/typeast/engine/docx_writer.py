@@ -82,8 +82,8 @@ def apply_style_display_names(doc, config, style_ids):
         style_ids[label.casefold()] = style.style_id
 
 
-def table_style_properties(style, node, where):
-    """Configure native Word table styles, independent of any document template."""
+def table_style_properties(style, node, where) -> int | None:
+    """Configure the table style and return its optional data-row minimum in twips."""
     from docx.oxml import OxmlElement
     from docx.oxml.ns import qn
 
@@ -134,8 +134,6 @@ def table_style_properties(style, node, where):
             style.element.remove(row_props)
             style.element.insert(list(style.element).index(cells), row_props)
         child(row_props, 'cantSplit').set(qn('w:val'), '0' if value['c'] else '1')
-    if 'body-row-min-height-cm' in options:
-        numeric(options['body-row-min-height-cm'], where + '.body-row-min-height-cm')
     if 'vertical-alignment' in options:
         value = text_value(options['vertical-alignment'], where + '.vertical-alignment')
         if value not in {'top', 'center', 'bottom'}:
@@ -156,6 +154,10 @@ def table_style_properties(style, node, where):
     rank = {qn('w:' + name): index for index, name in enumerate(order)}
     for item in sorted(list(props), key=lambda node: rank.get(node.tag, len(order))):
         props.append(item)
+    if 'body-row-min-height-cm' in options:
+        height = numeric(options['body-row-min-height-cm'], where + '.body-row-min-height-cm')
+        return round(height * 1440 / 2.54)
+    return None
 
 
 def apply_typography(doc, node):
@@ -314,7 +316,7 @@ def _page_layout(doc, config):
                 grid.set(qn('w:linePitch'), str(pitch))
 
 
-def style_document(doc, config):
+def style_document(doc, config) -> dict[str, int]:
     from docx.enum.style import WD_STYLE_TYPE
     from docx.enum.text import WD_PARAGRAPH_ALIGNMENT
     from docx.oxml import OxmlElement
@@ -323,7 +325,8 @@ def style_document(doc, config):
 
     _page_layout(doc, config)
     if "styles" not in config:
-        return
+        return {}
+    row_minimums = {}
     styles = mapping(config["styles"], "docx.styles")
     font_options = {"kerning-pt", "font", "font-latin", "font-east-asian", "font-color", "size-pt", "bold"}
     paragraph_options = {"line-spacing", "line-spacing-pt", "alignment", "space-before-pt", "space-after-pt",
@@ -370,7 +373,9 @@ def style_document(doc, config):
         if 'table' in options:
             if style.type != WD_STYLE_TYPE.TABLE:
                 raise ValueError(where + '.table requires a table style')
-            table_style_properties(style, options['table'], where + '.table')
+            minimum = table_style_properties(style, options['table'], where + '.table')
+            if minimum is not None:
+                row_minimums[style.style_id] = minimum
         if 'outline-level' in options:
             raw = text_value(options['outline-level'], where + '.outline-level')
             if raw == 'body':
@@ -528,25 +533,21 @@ def style_document(doc, config):
                 if options[key]['t'] != 'MetaBool':
                     raise ValueError(f'{where}.{key} must be true or false')
                 setattr(style.paragraph_format, attr, options[key]['c'])
+    return row_minimums
 
 
-def table_row_min_heights(doc, config):
+def table_row_min_heights(doc, heights: dict[str, int]):
     """Set a configurable minimum on data rows; repeating headers remain automatic."""
     from docx.oxml import OxmlElement
     from docx.oxml.ns import qn
 
-    heights = {}
-    for name, declaration in config.get('styles', {}).get('c', {}).items():
-        options = declaration.get('c', {}).get('table', {}).get('c', {})
-        if 'body-row-min-height-cm' in options:
-            height = numeric(options['body-row-min-height-cm'],
-                             'docx.styles.' + name + '.table.body-row-min-height-cm')
-            heights[doc.styles[name].style_id] = round(height * 1440 / 2.54)
     if not heights:
         return
+    # Rules may rename or delete styles. A table can still refer to a deleted ID.
+    active_ids = heights.keys() & doc.styles.element.xpath('./w:style[@w:type="table"]/@w:styleId')
     for table in doc._element.body.xpath('.//w:tbl'):
-        styles = table.xpath('./w:tblPr/w:tblStyle/@w:val')
-        if not styles or styles[0] not in heights:
+        style_id = table.xpath('string(./w:tblPr/w:tblStyle/@w:val)')
+        if style_id not in active_ids:
             continue
         for row in table.xpath('./w:tr'):
             header = row.xpath('./w:trPr/w:tblHeader')
@@ -563,7 +564,7 @@ def table_row_min_heights(doc, config):
                 continue
             # python-docx leaves an empty element after a reset. Only auto
             # specifies a height policy without a numeric value.
-            height.set(qn('w:val'), str(heights[styles[0]]))
+            height.set(qn('w:val'), str(heights[style_id]))
             height.set(qn('w:hRule'), 'atLeast')
 
 
@@ -575,7 +576,7 @@ def prepare_document(data, config):
     from docx.oxml.ns import qn
 
     doc = Document(BytesIO(data))
-    style_document(doc, config)
+    row_minimums = style_document(doc, config)
     # Raw OpenXML blocks may name styles instead of relying on reference-specific
     # IDs. Resolve only values that are not already valid style identifiers.
     style_ids = {style.style_id for style in doc.styles}
@@ -584,7 +585,7 @@ def prepare_document(data, config):
         value = node.get(qn('w:val'))
         if value not in style_ids and value in style_names:
             node.set(qn('w:val'), style_names[value])
-    return doc
+    return doc, row_minimums
 
 
 def _split_before(element, section, new_page):
@@ -688,8 +689,6 @@ def build_sections(doc, tracking):
 
 
 def finish_document(doc, config, display_style_ids):
-    # Write and Layout may change a table's style, row count or repeating headers.
-    table_row_min_heights(doc, config)
     if "typography" in config:
         apply_typography(doc, config["typography"])
     apply_style_display_names(doc, config, {} if display_style_ids is None else display_style_ids)
@@ -1008,9 +1007,10 @@ def _render_docx_from_ast(parsed, *, engine, output_dir, link_base=None):
     if not needs_layout:
         return data
     engine.notify("Apply document styles and establish Word sections")
-    doc = prepare_document(data, config)
+    doc, row_minimums = prepare_document(data, config)
     tracking.apply(doc)
     sections = build_sections(doc, tracking)
     engine.notify("Apply layouts")
     dispatch_layouts(doc, sections, plan)
+    table_row_min_heights(doc, row_minimums)
     return finish_document(doc, config, engine.display_style_ids)

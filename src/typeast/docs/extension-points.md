@@ -73,6 +73,8 @@ These interfaces attach to plugin registration or an existing stage. They requir
 
 Use `ctx.document()` for an empty document or `ctx.document(blocks=[table], meta=metadata)` for native Pandoc blocks and tagged metadata. Each entry parse reuses the first available Pandoc API version. A joint read or a validated `ctx.parse(child)` result supplies it to the parent and later children. The pipeline probes once on demand if the version is still unknown.
 
+Within one parse the first two numbers of `pandoc-api-version` must match. Patch differences are allowed. On a conflict, `invalid_parser_result` identifies the parser, file and both versions. Use compatible readers to regenerate the blocks.
+
 ### Table styles and row heights
 
-After Write and Layout, the Writer applies `body-row-min-height-cm` from the final table style. It preserves repeating headers, explicit heights and explicit automatic sizing. Set both `row.height` and `row.height_rule` to `None` to restore the style default.
+Before Write, the Writer records `body-row-min-height-cm` by Word `style_id`. After Layout, it uses each table’s final style ID. A rename keeps the minimum. Reusing a name with a different ID does not transfer it. The Writer skips deleted IDs. It preserves repeating headers, explicit heights and explicit automatic sizing. Set both `row.height` and `row.height_rule` to `None` to restore the style default.

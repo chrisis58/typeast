@@ -132,7 +132,7 @@ typeast parse manuscript/main.md --json
 }
 ```
 
-`invalid_parser_result` 表示解析器返回的文档结构有误。Transform 替换的节点也会经过 AST 校验。用 `inspect pipeline` 的 `--final` 检查 AST 回调，运行 `render` 或 `publish` 验证 DOCX 回调，详见[扩展执行边界](../extending/lifecycle-and-hooks#ast-validation)。
+`invalid_parser_result` 表示解析器返回的文档结构有误，或 [Pandoc API 版本不兼容](./python-api#parser-document)。Transform 替换的节点也会经过 AST 校验。用 `inspect pipeline` 的 `--final` 检查 AST 回调，运行 `render` 或 `publish` 验证 DOCX 回调，详见[扩展执行边界](../extending/lifecycle-and-hooks#ast-validation)。
 
 规则或延迟回调失败时，[`origin`](./build-report#rule-origin) 标明对应的规则匹配。`path` 优先指向插件报告的文件，默认取该次匹配的来源路径。
 

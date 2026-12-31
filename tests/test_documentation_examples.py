@@ -306,7 +306,8 @@ class DocumentationTests(unittest.TestCase):
                 guide = docs.joinpath(topic).read_text(encoding='utf8')
                 self.assertCountEqual(re.findall(r'^\| `@([a-z_.]+)` \|', guide, re.M), points)
                 for api in ('engine.register_parameter_check(', 'engine.register_styles(', 'CliOption',
-                            'ctx.document(', 'ctx.resources.add(', 'ctx.defer(', 'ctx.section.mark(', 'ctx.section.export(',
+                            'ctx.document(', 'pandoc-api-version', 'invalid_parser_result', 'style_id',
+                            'body-row-min-height-cm', 'ctx.resources.add(', 'ctx.defer(', 'ctx.section.mark(', 'ctx.section.export(',
                             'ctx.render_bytes(', '--input filesystem', '--input git::HEAD', '--diff-base'):
                     self.assertIn(api, guide)
                 for link in re.findall(r'\]\(([^)#]+\.md)\)', guide):

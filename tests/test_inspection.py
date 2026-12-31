@@ -673,6 +673,23 @@ class InspectionTests(unittest.TestCase):
             self.assertFalse(custom.exists())
             self.assertFalse((self.root / 'output').exists())
 
+    def test_incompatible_compose_child_fails_at_parse_before_export_or_render(self):
+        @parser('foreign')
+        def foreign(ctx):
+            return {'pandoc-api-version': [0, 0], 'meta': {}, 'blocks': []}
+
+        self.child.write_text('---\nparser: foreign\n---\n', encoding='utf8')
+        plugin = SimpleNamespace(install=lambda engine: engine.register(foreign))
+        output = self.root / 'result.json'
+        with patch('typeast.workspace.pipeline.load_callable', return_value=lambda *_: plugin):
+            for args in [('parse', self.source, '-o', output), ('inspect', 'pipeline', self.source)]:
+                error = self.query(*args, ok=False)
+                self.assertEqual((error['code'], error['stage'], error['extension']),
+                                 ('invalid_parser_result', 'parser', 'foreign'))
+                self.assertEqual((error['field'], error['path']), ('pandoc-api-version', str(self.child)))
+                self.assertIn('[0, 0]', error['message'])
+            self.assertFalse(output.exists())
+
     def test_parse_has_actionable_nested_diagnostics(self):
         self.config.write_text('[tool.typeast]\n', encoding='utf-8')
         self.query('parse', self.source)

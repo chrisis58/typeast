@@ -169,7 +169,9 @@ docx:
 - [`write::table-header` 规则](../builtins/table-header) 按 `header-border-bottom-pt` 将表头底线画在最后一行重复表头下方；多行表头中子列拆分位置会自动补齐同宽分组线，并跳过纵向合并延续单元格。
 - `allow-row-split: false` 禁止单行跨页断行。
 
-Write 和 Layout 完成后，Writer 根据表格最终使用的样式补齐数据行的最小行高。重复表头、显式行高和显式自动行高 `WD_ROW_HEIGHT_RULE.AUTO` 保持原样。插件将 `row.height` 设回 `None` 后，若未指定自动行高，该行会重新采用样式默认值。若此前指定了自动行高，可将 `row.height_rule` 也设回 `None`。
+在 Write 开始前，Writer 按 Word 表格样式的 `style_id` 记录 `body-row-min-height-cm`。Write 和 Layout 完成后，Writer 按每张表最终使用的样式 ID 补齐数据行的最小行高，新增行也适用。样式改名后仍保留原来的最小行高。其他 ID 的样式即使复用了旧名称，也不会继承这个值。Writer 跳过已不存在的样式 ID。
+
+重复表头、显式行高和显式自动行高 `WD_ROW_HEIGHT_RULE.AUTO` 保持原样。插件将 `row.height` 设回 `None` 后，若未指定自动行高，该行会重新采用样式默认值。若此前指定了自动行高，可将 `row.height_rule` 也设回 `None`。
 
 ::: tip 原始 OpenXML 样式名解析
 在原始 OpenXML 块的 `w:pStyle` 或 `w:rStyle` 中可以直接写样式名；写出后 Typeast 会将尚不是有效 ID 的名称自动解析为参考文档中的真实样式 ID。

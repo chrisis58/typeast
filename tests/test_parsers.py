@@ -113,6 +113,84 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(result['pandoc-api-version'], [1, 23])
         self.assertEqual(result['blocks'], [{'t': 'HorizontalRule'}])
 
+    def test_mixed_api_versions_identify_the_incompatible_child_in_either_order(self):
+        current = parse_markdown('', self.root)['pandoc-api-version']
+        other = [current[0], current[1] + 1]
+
+        @parser('foreign')
+        def foreign(ctx):
+            return {'pandoc-api-version': other, 'blocks': [{'t': 'HorizontalRule'}], 'meta': {}}
+
+        @parser('parent')
+        def parent(ctx):
+            blocks = []
+            for name in ctx.template.body.split():
+                blocks.extend(ctx.parse(ctx.load_template(name))['blocks'])
+            return ctx.document(blocks)
+
+        child = self.write('foreign.txt', '---\nparser: foreign\n---\n')
+        self.write('chapter.md', 'Text')
+        engine = RenderEngine(parent, foreign)
+        self.write('literal.md', 'Here is a literal `.compose`.')
+        for order in ('foreign.txt chapter.md', 'chapter.md foreign.txt', 'foreign.txt literal.md'):
+            path = self.write('book.md', '---\nparser: parent\n---\n' + order)
+            with self.subTest(order=order), patch('typeast.engine.pipeline.pandoc') as probe:
+                with self.assertRaises(DiagnosticError) as caught:
+                    engine.parse(path)
+                error = caught.exception
+                self.assertEqual((error.code, error.stage, error.extension),
+                                 ('invalid_parser_result', 'parser', 'foreign'))
+                self.assertEqual((error.path, error.field), (str(child), 'pandoc-api-version'))
+                probe.assert_not_called()
+                for version in (other, current):
+                    self.assertIn(str(version), error.message)
+                self.assertIn('ctx.document', error.hint)
+
+    def test_custom_parsers_compare_major_and_minor_without_probing_or_rewriting(self):
+        from typeast import RenderPipeline
+
+        @parser('child')
+        def child(ctx):
+            return {'pandoc-api-version': [1, 23, 1], 'meta': {}, 'blocks': []}
+
+        @parser('parent')
+        def parent(ctx):
+            ctx.parse(ctx.load_template('child.txt'))
+            return {'pandoc-api-version': version, 'meta': {}, 'blocks': []}
+
+        self.write('child.txt', '---\nparser: child\n---\n')
+        path = self.write('book.txt', '---\nparser: parent\n---\n')
+        pipeline = RenderPipeline(parent, child)
+        with patch('typeast.engine.pipeline.pandoc', side_effect=AssertionError('extra probe')):
+            for version in ([2, 23, 1], [1, 22], [1, 23, 9, 5], [1, 23]):
+                with self.subTest(version=version):
+                    if version[:2] == [1, 23]:
+                        self.assertEqual(pipeline.parse(path)['pandoc-api-version'], version)
+                        continue
+                    with self.assertRaises(DiagnosticError) as caught:
+                        pipeline.parse(path)
+                    error = caught.exception
+                    self.assertEqual((error.extension, error.path, error.field),
+                                     ('parent', str(path), 'pandoc-api-version'))
+                    self.assertIn(str(version), error.message)
+                    self.assertIn('[1, 23, 1]', error.message)
+                    self.assertIn('child.txt', error.message)
+
+    def test_parser_cannot_replace_the_probed_api_with_an_incompatible_version(self):
+        @parser('custom')
+        def custom(ctx):
+            tree = ctx.document()
+            tree['pandoc-api-version'][0] += 1
+            return tree
+
+        source = self.write('entry.md', '---\nparser: custom\n---\n')
+        with patch('typeast.engine.pipeline.pandoc', wraps=pandoc) as probe:
+            with self.assertRaises(DiagnosticError) as caught:
+                RenderEngine(custom).parse(source)
+        self.assertEqual(probe.call_count, 1)
+        self.assertEqual((caught.exception.code, caught.exception.extension, caught.exception.field),
+                         ('invalid_parser_result', 'custom', 'pandoc-api-version'))
+
     def test_document_version_is_shared_only_during_one_parse(self):
         from typeast import RenderPipeline
 

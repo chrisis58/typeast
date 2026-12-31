@@ -287,7 +287,8 @@ Pandoc 转换失败时，`DiagnosticError` 提供 `code: pandoc_conversion_faile
 | `documentation_error` | 包名、`docs` 资源路径及 UTF-8 编码 |
 | `unknown_style_set` | 用 `typeast inspect styles` 核对已注册的样式集名称 |
 | `validation_error`、`extension_failed`、`io_error` | 按 `stage`、`extension` 与 `path` 定位失败回调或文件 I/O 错误 |
-| `invalid_ast`、`invalid_parser_result`、`invalid_transform_result` | 根据 `field` 和 `stage` 定位格式错误的节点。 |
+| `invalid_ast`、`invalid_transform_result` | 根据 `field` 和 `stage` 定位格式错误的节点。 |
+| `invalid_parser_result` | 按 `extension` 和 `path` 定位解析器与源文件。若 `field` 为 `pandoc-api-version`，检查版本数组和[解析器之间的版本兼容性](./python-api#parser-document)。 |
 | `ambiguous_node` | 同一个内容节点出现在两个位置。检查诊断中的来源，保存或渲染前用 `copy.deepcopy` 为重复插入的内容创建独立副本。 |
 | `unsupported_write_target`、`docx_mapping_invalid`、`invalid_write_result` | 核对目标类型、Word 对象范围和 Write 回调返回值 |
 | `invalid_docx`、`read_only_violation` | [DOCX 包校验](../extending/word-and-postprocess#docx-integrity)（含脚注图片关系）或 `read_only=True` Hook 返回了改动后的字节 |

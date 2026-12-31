@@ -73,6 +73,8 @@ typeast render manuscript/main.md --input git::HEAD
 
 解析器可用 `ctx.document()` 创建空文档，或通过 `ctx.document(blocks=[table], meta=metadata)` 传入原生 Pandoc 块和带类型标签的元数据。每次解析入口时，管线复用首次取得的 Pandoc API 版本。联合读取和通过校验的 `ctx.parse(child)` 结果都能提供版本，父模板和后续子模板无需重复探测。若尚无版本，管线按需探测一次。
 
+同一次解析中，`pandoc-api-version` 的前两项必须一致，补丁版本可以不同。遇到冲突时，`invalid_parser_result` 会标明解析器、文件和双方的版本。请用兼容的读取器重新生成节点。
+
 ### 表格样式与行高
 
-Writer 在 Write 和 Layout 完成后按最终样式应用 `body-row-min-height-cm`。重复表头、显式高度和显式自动行高不受影响。将 `row.height` 和 `row.height_rule` 都设为 `None` 可恢复样式默认值。
+Writer 在 Write 前按 Word 样式的 `style_id` 记录 `body-row-min-height-cm`，在 Layout 后按表格最终的样式 ID 应用默认值。样式改名后仍保留原值，其他 ID 的样式复用旧名时不会继承该值。Writer 跳过已删除的样式 ID。重复表头、显式高度和显式自动行高不受影响。将 `row.height` 和 `row.height_rule` 都设为 `None` 可恢复样式默认值。

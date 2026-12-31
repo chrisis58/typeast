@@ -438,7 +438,7 @@ tree["meta"]["title"] = toolkit.to_meta(title)
 print(toolkit.from_meta(tree["meta"]["title"]))
 ```
 
-自定义解析器已有 Pandoc 块时，可以直接 `return ctx.document(blocks=blocks)`。创建空文档使用 `ctx.document()`。 本次解析中，普通子模板和联合读取都能为后续的 `ctx.document()` 调用提供 Pandoc API 版本。
+自定义解析器已有 Pandoc 块时，可以直接 `return ctx.document(blocks=blocks)`。创建空文档使用 `ctx.document()`。本次解析中，普通子模板和联合读取都能为后续的 `ctx.document()` 调用提供 Pandoc API 版本。
 
 自定义 `@parser` 应返回完整的 Pandoc 文档，元数据使用带类型标记的 Pandoc 节点。`build`、`parser`、`classes` 等控制字段保留在模板上。运行 `typeast inspect renderer --builtins` 可以查看可用的内置规则。使用 `typeast inspect renderer write::table-header --lang zh-CN` 查询表头规则。名称唯一时可省略类型，跨类型重名时 `ambiguous_rule` 会列出完整标识。
 
@@ -449,6 +449,7 @@ Typeast 按行读取 Pandoc 错误消息，优先使用 UTF-8，只有解码失�
 | 现象 | 检查方法 |
 | --- | --- |
 | 参数加载失败 | 查看 `path` 指向的文件或包内 YAML。若找不到目标，检查声明该引用的 `include` 或 `include[i]`。profile 内的选项错误会给出 `profiles.<name>.build.<key>` 等字段路径。 |
+| `invalid_parser_result` 指向 `pandoc-api-version` | 查看诊断中的解析器和文件。组合子模板与联合读取结果的 API 版本号前两项必须相同。已有原生块时用 `ctx.document()`，输入不兼容时请重新生成。 |
 | 章节仍是一个链接 | 使用 `[标题](chapter.md){.compose}`。链接文字方便阅读原稿，实际标题写在子模板中。 |
 | 组合位置不合法 | 链接应独立成段，前后留空行，可放在文档顶层或 Div 内。列表、引用块和表格单元格中不能放组合链接。 |
 | 路径或属性不合法 | 使用不含协议、查询参数和片段的相对 `.md` 路径。花括号中只写 `.compose` 和可选的实例 `#id`。 |

@@ -67,6 +67,68 @@ class StyleSetTests(unittest.TestCase):
         self.assertEqual(data.height_rule, WD_ROW_HEIGHT_RULE.AT_LEAST)
         self.assertAlmostEqual(data.height.cm, 0.7, places=2)
 
+    def test_minimum_height_follows_the_style_id_through_layout_edits(self):
+        group = StyleSet('demo.grid', (
+            StyleSpec('Data Grid', 'table', options={'table': {'body-row-min-height-cm': 0.9}}),
+            StyleSpec('Other Grid', 'table'),
+        ))
+
+        @renderer.write('Table', styles=(group,))
+        def grid(ctx):
+            ctx.native.style = 'Data Grid'
+
+        @renderer.layout(':root')
+        def arrange(ctx):
+            doc = ctx.document
+            original, other = doc.styles['Data Grid'], doc.styles['Other Grid']
+            if action == 'delete':
+                original.delete()
+            else:
+                original.name = 'Final Grid'
+            if action == 'reuse':
+                other.name = 'Data Grid'
+                doc.add_table(rows=1, cols=1).style = other
+
+        path = self.write('grid.md', '| A |\n|---|\n| B |\n')
+        for action in ('rename', 'reuse', 'delete'):
+            with self.subTest(action=action):
+                doc = Document(BytesIO(render_docx(path, engine=RenderEngine(grid, arrange))))
+                first = doc.tables[0]
+                if action == 'delete':
+                    self.assertIsNone(first.rows[1].height)
+                    continue
+                self.assertEqual(first.style.name, 'Final Grid')
+                self.assertAlmostEqual(first.rows[1].height.cm, 0.9, places=2)
+                if action == 'reuse':
+                    self.assertEqual(doc.tables[1].style.name, 'Data Grid')
+                    self.assertIsNone(doc.tables[1].rows[0].height)
+
+    def test_layout_can_switch_to_a_renamed_style_and_add_rows(self):
+        path = self.write('grid.md', '---\ndocx:\n  styles:\n'
+                          '    Original Grid: {type: table, table: {body-row-min-height-cm: 0.5}}\n'
+                          '    Final Grid: {type: table, table: {body-row-min-height-cm: 0.8}}\n'
+                          '---\n| A |\n|---|\n| B |\n')
+
+        @renderer.write('Table')
+        def grid(ctx):
+            ctx.native.style = 'Final Grid'
+            ctx.native.style.name = 'Renamed Grid'
+            ctx.native.style = 'Original Grid'
+
+        @renderer.layout(':root')
+        def arrange(ctx):
+            doc = ctx.document
+            table, = doc.tables
+            table.style = 'Renamed Grid'
+            doc.styles['Original Grid'].delete()
+            table.add_row()
+
+        doc = Document(BytesIO(render_docx(path, engine=RenderEngine(grid, arrange))))
+        header, data, added = doc.tables[0].rows
+        self.assertIsNone(header.height)
+        for row in (data, added):
+            self.assertAlmostEqual(row.height.cm, 0.8, places=2)
+
     def test_cleared_row_heights_inherit_defaults_without_overriding_explicit_settings(self):
         from docx.enum.table import WD_ROW_HEIGHT_RULE
 

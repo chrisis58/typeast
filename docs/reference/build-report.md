@@ -287,7 +287,8 @@ The planner can report `rule_conflict` and `layout_conflict` as warnings on the 
 | `documentation_error` | Package name, `docs` resource path, and UTF-8 encoding |
 | `unknown_style_set` | Choose a registered name from `typeast inspect styles` |
 | `validation_error`, `extension_failed`, `io_error` | Follow `stage`, `extension`, and `path` to locate the failing callback or I/O error |
-| `invalid_ast`, `invalid_parser_result`, `invalid_transform_result` | Use `field` and `stage` to locate the malformed node. |
+| `invalid_ast`, `invalid_transform_result` | Use `field` and `stage` to locate the malformed node. |
+| `invalid_parser_result` | Check the parser named by `extension` and the source in `path`. For `pandoc-api-version`, check the version array and [compatibility across parsers](./python-api#parser-document). |
 | `ambiguous_node` | A content node occupies two positions. Check the reported source and use `copy.deepcopy` for each additional occurrence before saving or rendering. |
 | `unsupported_write_target`, `docx_mapping_invalid`, `invalid_write_result` | Check the target type, mapped Word range and Write callback return value |
 | `invalid_docx`, `read_only_violation` | [DOCX package check](../extending/word-and-postprocess#docx-integrity) (including footnote picture relationships) or modified bytes from a `read_only=True` hook |
