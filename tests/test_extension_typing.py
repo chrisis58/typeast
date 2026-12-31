@@ -150,6 +150,8 @@ def before(ctx: PreParseContext) -> Template:
 def parse_one(ctx: ParserContext) -> dict[str, object]:
     ctx.resources.add(Path("data.csv"), relative_to=ctx.template.path)
     ctx.resources.add(1)  # type: ignore[arg-type]
+    ctx.document(blocks=[], meta={"title": {"t": "MetaString", "c": "Example"}})
+    ctx.document(blocks=42)  # type: ignore[arg-type]
     return ctx.parse(ctx.load_template("part.md"))
 
 

@@ -17,13 +17,16 @@ const SECTIONS = [
     pages: [
       'guide/what-is-typeast',
       'guide/getting-started',
-      'guide/article-example',
-      'guide/tender-example',
       'guide/workspace-and-config',
       'guide/writing-and-composition',
       'guide/styling-and-layout',
       'guide/working-with-agents',
     ],
+  },
+  {
+    en: 'Examples',
+    zh: '使用案例',
+    pages: ['examples/index', 'examples/article', 'examples/tender'],
   },
   {
     en: 'Built-in Extensions',
@@ -359,6 +362,18 @@ function buildLocale({ localePrefix, localeDir, isZh }) {
       const pageOutPath = join(outDir, `${page}.md`)
       mkdirSync(dirname(pageOutPath), { recursive: true })
       writeFileSync(pageOutPath, `${cleaned.body}\n`, 'utf-8')
+
+      // Existing guide links are public. Keep both web bookmarks and raw Markdown URLs usable.
+      if (page === 'examples/article' || page === 'examples/tender') {
+        const legacy = join(outDir, 'guide', `${page.split('/')[1]}-example`)
+        const target = `../${page}`
+        writeFileSync(`${legacy}.md`, `${cleaned.body}\n`)
+        writeFileSync(`${legacy}.html`, `<!doctype html><html lang="${isZh ? 'zh-CN' : 'en'}">
+<meta charset="utf-8"><title>${title}</title>
+<script>location.replace('${target}' + location.search + location.hash)</script>
+<noscript><meta http-equiv="refresh" content="0;url=${target}"></noscript>
+<a href="${target}">${title}</a></html>\n`)
+      }
 
       indexLines.push(summary ? `- [${title}](${rawUrl}): ${summary}` : `- [${title}](${rawUrl})`)
       fullChunks.push(`\n---\n\nSource: ${rawUrl} (HTML: ${webUrl})\n\n${cleaned.body}`)

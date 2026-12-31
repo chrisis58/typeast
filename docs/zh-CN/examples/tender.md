@@ -19,7 +19,7 @@ description: 从共享的 Markdown 章节和两份 CSV 生成合订本、商务�
 | 商务报价册 | [commercial.md][commercial] | [Library-Price.docx][Price-docx] | [7 页][Price-pdf] |
 | 技术响应册 | [technical.md][technical] | [Library-Technical.docx][Technical-docx] | [21 页][Technical-pdf] |
 
-合订本通过 [`.compose` 链接](./writing-and-composition)依次引入四部分内容。
+合订本通过 [`.compose` 链接](../guide/writing-and-composition)依次引入四部分内容。
 
 <!-- @include: @/.vitepress/tender.inc#combined -->
 
@@ -67,6 +67,6 @@ uv run --locked typeast parse manuscript/technical.md
 
 合订本通过[工作区渲染规则][bid-format]使用了 [25 个 Word 命名样式][bid-styles]。`transform::bid-volume` 为各部分标记分节，`write::bid-table` 让跨页表格重复显示表头，`layout::bid-page` 将响应矩阵设为横向并保持页码连续。
 
-[跨馆归还时序图][transfer]和[故障恢复时间轴][recovery]均可直接编辑 SVG 源文件。[SVG 栅格化钩子](../builtins/svg-rasterize)将两图转为 PNG 嵌入 Word。`write::bid-figure` 让插图与图题保持同页。另一种图表排版方式见[期刊论文示例](./article-example)。
+[跨馆归还时序图][transfer]和[故障恢复时间轴][recovery]均可直接编辑 SVG 源文件。[SVG 栅格化钩子](../builtins/svg-rasterize)将两图转为 PNG 嵌入 Word。`write::bid-figure` 让插图与图题保持同页。另一种图表排版方式见[期刊论文示例](./article)。
 
 <!-- @include: @/.vitepress/tender.inc#links -->

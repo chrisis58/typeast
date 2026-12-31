@@ -61,6 +61,7 @@ def chapter_list(ctx: ParserContext) -> dict[str, object]:
 ```
 
 - 入口可用 `parser: chapter-list` 选择解析器。`ParserContext` 提供 `template`、`profile`、`resources`、`log`、`report`、`load_template(source, relative_to=...)` 和 `parse(child, providers=...)`。请返回 Pandoc JSON 文档。
+- 已有表格、代码块等原生节点时，用 [`ctx.document(blocks=...)`](../reference/python-api#parser-document) 构造 Pandoc 文档。此时无需解析空 Markdown。
 - 单独为章节分节时，使用 [`.section`](/zh-CN/builtins/section) 或在 Transform 中调用 `ctx.section.mark()`。Writer 完成分节后，再由 [Layout](/zh-CN/builtins/layout) 处理完整的节。
 
 ### 解析器元数据 {#parser-metadata}

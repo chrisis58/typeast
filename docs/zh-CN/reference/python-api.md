@@ -297,6 +297,26 @@ with output.open("xb") as stream:
 
 省略 `engine` 时，`render_docx()` 创建一个 `RenderEngine`。显式传入 `RenderPipeline` 时，直接使用该管线及其解析器和规则。Writer 接收已解析的文稿和调用方选定的管线，不会额外注册默认扩展。
 
+### 从原生节点构造文档 {#parser-document}
+
+在 `@parser` 回调中调用 `ctx.document(blocks=(), *, meta=None)`，可以从已有的 Pandoc 块直接生成文档。例如，把每个非空行当作一段原样显示的代码。
+
+```python
+from typeast import ParserContext, parser
+
+@parser("literal-lines")
+def literal_lines(ctx: ParserContext) -> dict[str, object]:
+    blocks = [
+        {"t": "CodeBlock", "c": [["", [], []], line]}
+        for line in ctx.template.body.splitlines() if line.strip()
+    ]
+    return ctx.document(blocks=blocks, meta={"title": {"t": "MetaString", "c": "Log"}})
+```
+
+`ctx.document()` 返回空文档。每次调用都会新建版本列表、`blocks` 列表和 `meta` 字典，保留传入的节点对象。重复使用一段内容时，请为每个位置创建独立节点。元数据使用 Pandoc 的带类型标签格式，遵循[解析器元数据合并规则](../extending/lifecycle-and-hooks#parser-metadata)。返回值仍由引擎统一校验。
+
+引擎优先沿用本次联合解析取得的 `pandoc-api-version`。若尚未取得版本，首次调用会让当前 Pandoc 读取空的原生块列表，同一次解析的各个子模板共用该版本。该接口不会把正文当作 Markdown 解析，也不会运行子模板。需要解析子模板时使用 `ctx.parse(child)`。自行返回完整有效的 Pandoc JSON 仍可省去版本探测。
+
 ### 在插件中调用 Pandoc {#pandoc}
 
 `pandoc(args, source_dir, data=None, *, fail_on_warnings=True) -> bytes` 使用引擎选定的 Pandoc。逐项传入选项和文件路径。`source_dir` 是子进程的工作目录，`data` 是传给标准输入的可选字节串。返回值是标准输出的原始字节。下例将一条 BibLaTeX 文献转成 CSL JSON。

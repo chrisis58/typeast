@@ -13,8 +13,8 @@ hero:
       text: 快速开始
       link: /zh-CN/guide/getting-started
     - theme: alt
-      text: 查看期刊论文案例
-      link: /zh-CN/guide/article-example
+      text: 浏览使用案例
+      link: /zh-CN/examples/
     - theme: alt
       text: 开发插件
       link: /zh-CN/extending/plugin-tutorial
@@ -40,7 +40,7 @@ features:
 
 <!-- @include: @/.vitepress/article.inc#preview -->
 
-[完整案例](./guide/article-example) · [DOCX][paper-docx] · [PDF][paper-pdf] · [全部示例][examples]
+[完整案例](./examples/article) · [DOCX][paper-docx] · [PDF][paper-pdf] · [全部示例](./examples/)
 
 复排自 [JOSS 论文](https://doi.org/10.21105/joss.07110)，沿用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。[署名与改动][notice]
 
@@ -52,7 +52,7 @@ features:
 
 <!-- @include: @/.vitepress/tender.inc#preview -->
 
-[构建三份文件](./guide/tender-example) · [合订本 DOCX][Bid-docx] · [合订本 PDF][Bid-pdf] · [逐项响应表][matrix]
+[构建三份文件](./examples/tender) · [合订本 DOCX][Bid-docx] · [合订本 PDF][Bid-pdf] · [逐项响应表][matrix]
 
 项目、机构和报价均为虚构。原稿、插图和代码采用 [MIT 许可证][tender-license]。
 

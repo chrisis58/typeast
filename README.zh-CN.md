@@ -44,16 +44,16 @@ uv run typeast publish manuscript/main.md
 
 [Conda、venv 和 Poetry 用法](https://chrisis58.github.io/typeast/zh-CN/guide/getting-started) · [选择工作区模板](https://chrisis58.github.io/typeast/zh-CN/guide/workspace-and-config#starters)
 
-## 文档示例
+## [使用案例](https://chrisis58.github.io/typeast/zh-CN/examples/)
 
 ### 期刊论文
 
-[六页期刊论文](https://chrisis58.github.io/typeast/zh-CN/guide/article-example)由 Markdown 章节、图片、BibTeX 和 CSV 生成。下载 DOCX 后，可以在 Word 里直接修改公式和结果表。
+[六页期刊论文](https://chrisis58.github.io/typeast/zh-CN/examples/article)由 Markdown 章节、图片、BibTeX 和 CSV 生成。下载 DOCX 后，可以在 Word 里直接修改公式和结果表。
 
 <p align="center">
-  <a href="https://chrisis58.github.io/typeast/zh-CN/guide/article-example"><img width="31%" src="https://raw.githubusercontent.com/chrisis58/typeast-examples/article-v0.3.0/article/preview/pages/paper-1.png" alt="论文首页与期刊侧栏" /></a>
-  <a href="https://chrisis58.github.io/typeast/zh-CN/guide/article-example"><img width="31%" src="https://raw.githubusercontent.com/chrisis58/typeast-examples/article-v0.3.0/article/preview/pages/paper-4.png" alt="三个带编号的公式" /></a>
-  <a href="https://chrisis58.github.io/typeast/zh-CN/guide/article-example"><img width="31%" src="https://raw.githubusercontent.com/chrisis58/typeast-examples/article-v0.3.0/article/preview/pages/paper-5.png" alt="曲线图与结果表" /></a>
+  <a href="https://chrisis58.github.io/typeast/zh-CN/examples/article"><img width="31%" src="https://raw.githubusercontent.com/chrisis58/typeast-examples/article-v0.3.0/article/preview/pages/paper-1.png" alt="论文首页与期刊侧栏" /></a>
+  <a href="https://chrisis58.github.io/typeast/zh-CN/examples/article"><img width="31%" src="https://raw.githubusercontent.com/chrisis58/typeast-examples/article-v0.3.0/article/preview/pages/paper-4.png" alt="三个带编号的公式" /></a>
+  <a href="https://chrisis58.github.io/typeast/zh-CN/examples/article"><img width="31%" src="https://raw.githubusercontent.com/chrisis58/typeast-examples/article-v0.3.0/article/preview/pages/paper-5.png" alt="曲线图与结果表" /></a>
 </p>
 
 [示例工作区](https://github.com/chrisis58/typeast-examples/tree/article-v0.3.0/article) · [下载 DOCX](https://raw.githubusercontent.com/chrisis58/typeast-examples/article-v0.3.0/article/preview/MocoExtendProblem.docx) · [预览 PDF](https://github.com/chrisis58/typeast-examples/blob/article-v0.3.0/article/preview/MocoExtendProblem.pdf) · [构建摘要](https://github.com/chrisis58/typeast-examples/blob/article-v0.3.0/article/preview/MocoExtendProblem.pipeline.md)
@@ -62,7 +62,7 @@ uv run typeast publish manuscript/main.md
 
 ### 社区图书馆投标文件
 
-[投标文件示例](https://chrisis58.github.io/typeast/zh-CN/guide/tender-example)从同一套稿件生成 26 页合订本、商务报价册和不含报价的技术响应册。试改一项培训单价，核对三处总价如何同步更新。
+[投标文件示例](https://chrisis58.github.io/typeast/zh-CN/examples/tender)从同一套稿件生成 26 页合订本、商务报价册和不含报价的技术响应册。试改一项培训单价，核对三处总价如何同步更新。
 
 [示例工作区](https://github.com/chrisis58/typeast-examples/tree/aa413726e82bd6e0fdca66a8ccca14ee9da2e213/tender) · [下载 DOCX](https://raw.githubusercontent.com/chrisis58/typeast-examples/aa413726e82bd6e0fdca66a8ccca14ee9da2e213/tender/preview/docx/Library-Bid.docx) · [预览 PDF](https://github.com/chrisis58/typeast-examples/blob/aa413726e82bd6e0fdca66a8ccca14ee9da2e213/tender/preview/Library-Bid.pdf) · [查看逐项响应表](https://raw.githubusercontent.com/chrisis58/typeast-examples/aa413726e82bd6e0fdca66a8ccca14ee9da2e213/tender/preview/pages/matrix.png)
 

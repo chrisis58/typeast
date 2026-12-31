@@ -4,6 +4,8 @@
 
 The built-in `transform::section` Transform matches `Div.section`. Use `::: section` to give a chapter or a group of blocks its own Word section. By default the Writer places continuous section breaks at the edges.
 
+When a section opens with a bookmarked heading or container, the Writer puts the new break before its opening bookmarks. Links and `PAGEREF` fields can target the original ID without moving bookmarks in Write.
+
 ```markdown
 ::: section
 

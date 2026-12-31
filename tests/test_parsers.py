@@ -29,6 +29,56 @@ class ParserTests(unittest.TestCase):
         path.write_text(text, encoding='utf-8')
         return path
 
+    def test_document_has_fresh_containers_and_a_native_pandoc_version(self):
+        from typeast import RenderPipeline
+        from typeast.engine import pipeline
+
+        expected = parse_markdown('A', self.root)['pandoc-api-version']
+
+        @parser('data')
+        def data(ctx):
+            empty = ctx.document()
+            self.assertEqual(empty, {'pandoc-api-version': expected, 'blocks': [], 'meta': {}})
+            empty['pandoc-api-version'].clear()
+            empty['blocks'].append(None)
+            empty['meta']['dirty'] = True
+            return ctx.document(blocks=[{'t': 'Para', 'c': [{'t': 'Str', 'c': 'OK'}]}],
+                                meta={'title': {'t': 'MetaString', 'c': 'Sample'}})
+
+        path = self.write('records.txt', '---\ntitle: Source\n---\nData')
+        engine = RenderPipeline(data)
+        with patch.object(pipeline, 'pandoc', wraps=pandoc) as probe:
+            tree = engine.parse(path)
+        self.assertEqual(probe.call_count, 1)
+        self.assertEqual(tree['pandoc-api-version'], expected)
+        self.assertEqual(toolkit.plain(tree['meta']['title']), 'Source')
+        self.assertNotIn('dirty', tree['meta'])
+        self.assertEqual(pandoc(['-f', 'json', '-t', 'plain'], self.root,
+                                json.dumps(tree).encode()).strip(), b'OK')
+
+    def test_document_reuses_joint_reader_for_nested_parsers(self):
+        @parser('data')
+        def data(ctx):
+            return ctx.document([{'t': 'Plain', 'c': [{'t': 'Str', 'c': 'Row'}]}])
+
+        self.write('records.md', '---\nparser: data\n---\n')
+        path = self.write('book.md', '[a](records.md){.compose}\n\n[b](records.md){.compose}')
+        with patch('typeast.engine.pipeline.pandoc', side_effect=AssertionError('extra probe')):
+            tree = RenderEngine(data).parse(path)
+        self.assertEqual(list(nodes(tree['blocks'], 'Str')), ['Row', 'Row'])
+
+    def test_document_keeps_parser_validation_and_diagnostics(self):
+        @parser('broken')
+        def broken(ctx):
+            return ctx.document(meta={'title': 'untagged'})
+
+        path = self.write('data.md', '---\nparser: broken\n---')
+        with self.assertRaises(DiagnosticError) as caught:
+            RenderEngine(broken).parse(path)
+        error = caught.exception
+        self.assertEqual((error.code, error.stage, error.extension), ('invalid_parser_result', 'parser', 'broken'))
+        self.assertEqual(Path(error.path), path)
+
     def test_public_pandoc_accepts_paths_and_bytes_for_citeproc(self):
         self.write('sample.bib', '@article{sample, title={A sample}, author={Sample, Writer}, date={2020}}')
         result = pandoc(['-f', 'biblatex', '-t', 'csljson', Path('sample.bib')], self.root)

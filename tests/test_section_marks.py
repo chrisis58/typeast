@@ -31,6 +31,38 @@ class SectionMarkTests(unittest.TestCase):
     def doc(self, text, *handlers):
         return Document(BytesIO(render_docx(self.source(text), engine=RenderEngine(*handlers))))
 
+    def test_leading_bookmarks_follow_their_section_not_the_previous_paragraph(self):
+        @renderer.write('Header')
+        def observe(ctx):
+            self.assertEqual(ctx.native.text, 'Next')
+
+        for mode in ('before', 'none'):
+            with self.subTest(mode=mode):
+                doc = self.doc('[Go](#next)\n\n::: {#part .section page-break="' + mode +
+                               '"}\n\n# Next {#next}\n\nText\n\n:::', observe)
+                body = doc._element.body
+                self.assertEqual(len(doc.sections), 2)
+                split, = body.xpath('./w:p[w:pPr/w:sectPr]')
+                heading, = body.xpath('./w:p[.//w:t="Next"]')
+                for name in ('part', 'next'):
+                    mark, = body.xpath(f'./w:bookmarkStart[@w:name="{name}"]')
+                    self.assertLess(body.index(split), body.index(mark))
+                    self.assertLess(body.index(mark), body.index(heading))
+                self.assertEqual(body.xpath('.//w:hyperlink/@w:anchor'), ['next'])
+
+    def test_bookmarks_already_open_or_closed_at_a_boundary_stay_in_place(self):
+        before = '```{=openxml}\n<w:bookmarkStart w:name="outer" w:id="810"/>\n```\n\nBefore'
+        inner = ('```{=openxml}\n<w:bookmarkStart w:name="empty" w:id="811"/>'
+                 '<w:bookmarkEnd w:id="811"/><w:bookmarkStart w:name="span" w:id="812"/>\n```')
+        end = '```{=openxml}\n<w:bookmarkEnd w:id="812"/><w:bookmarkEnd w:id="810"/>\n```'
+        body = self.doc(f'{before}\n\n::: section\n\n{inner}\n\nFirst\n\nLast\n\n{end}\n\n:::')._element.body
+        split, = body.xpath('./w:p[w:pPr/w:sectPr]')
+        outer, empty, span = body.xpath('./w:bookmarkStart')
+        self.assertLess(body.index(outer), body.index(split))
+        self.assertLess(body.index(empty), body.index(split))
+        self.assertLess(body.index(split), body.index(span))
+        self.assertEqual(body.xpath('./w:bookmarkEnd/@w:id'), ['811', '812', '810'])
+
     def test_only_section_divs_request_breaks(self):
         text = ('# Ordinary heading {.section}\n\nText with [a span]{.section}.\n\n'
                 '::: section\nInside\n:::\n\nAfter')

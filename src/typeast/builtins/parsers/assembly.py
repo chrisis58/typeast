@@ -18,7 +18,7 @@ from typeast.engine.validation import validate_native_meta
 
 from .composition import COMPOSABLE_MARKDOWN, directives
 from .html_blocks import normalize_col_tags
-from .markdown_reader import PANDOC_FORMAT, decode_markdown, parse_markdown, read_metadata
+from .markdown_reader import PANDOC_FORMAT, decode_markdown, read_metadata
 
 
 # A generated Div would turn a leading Pandoc title block into body text.
@@ -83,7 +83,9 @@ class Assembly:
             fence = ":" * max(3, 1 + max(map(len, inner), default=0))
             sections.append(f"{prefix}{fence} {{#{identifier}}}\n\n{text}\n\n{fence}")
         tree = (read_parts(sections, sources, self.base, self.ctx._reference_dirs)
-                if sections else parse_markdown("", self.base))
+                if sections else self.ctx.document())
+        # Child data parsers can reuse the version returned by the joint reader.
+        self.ctx._document_version[:] = tree['pandoc-api-version']
         self._local_metadata(tree, entry, sections, sources)
         # Include independently parsed blocks in the same anchor and link pass.
         origins = {}

@@ -73,6 +73,7 @@ export default defineConfig({
       themeConfig: {
         nav: [
           { text: 'Guide', link: '/guide/what-is-typeast', activeMatch: '/guide/' },
+          { text: 'Examples', link: '/examples/', activeMatch: '/examples/' },
           { text: 'Built-ins', link: '/builtins/', activeMatch: '/builtins/' },
           { text: 'Extending', link: '/extending/architecture', activeMatch: '/extending/' },
           { text: 'Reference', link: '/reference/cli', activeMatch: '/reference/' },
@@ -84,8 +85,6 @@ export default defineConfig({
               items: [
                 { text: 'What is Typeast?', link: '/guide/what-is-typeast' },
                 { text: 'Quick Start', link: '/guide/getting-started' },
-                { text: 'Journal Article Example', link: '/guide/article-example' },
-                { text: 'Tender Example', link: '/guide/tender-example' },
                 { text: 'Workspace & Configuration', link: '/guide/workspace-and-config' },
               ],
             },
@@ -95,6 +94,16 @@ export default defineConfig({
                 { text: 'Writing & Composition', link: '/guide/writing-and-composition' },
                 { text: 'Styling & Page Layout', link: '/guide/styling-and-layout' },
                 { text: 'Working with AI Agents', link: '/guide/working-with-agents' },
+              ],
+            },
+          ],
+          '/examples/': [
+            {
+              text: 'Examples',
+              items: [
+                { text: 'Overview', link: '/examples/' },
+                { text: 'Journal Article', link: '/examples/article' },
+                { text: 'Tender Document', link: '/examples/tender' },
               ],
             },
           ],
@@ -189,6 +198,7 @@ export default defineConfig({
       themeConfig: {
         nav: [
           { text: '使用指南', link: '/zh-CN/guide/what-is-typeast', activeMatch: '/zh-CN/guide/' },
+          { text: '使用案例', link: '/zh-CN/examples/', activeMatch: '/zh-CN/examples/' },
           { text: '内置扩展', link: '/zh-CN/builtins/', activeMatch: '/zh-CN/builtins/' },
           { text: '扩展开发', link: '/zh-CN/extending/architecture', activeMatch: '/zh-CN/extending/' },
           { text: '参考手册', link: '/zh-CN/reference/cli', activeMatch: '/zh-CN/reference/' },
@@ -200,8 +210,6 @@ export default defineConfig({
               items: [
                 { text: '什么是 Typeast', link: '/zh-CN/guide/what-is-typeast' },
                 { text: '快速开始', link: '/zh-CN/guide/getting-started' },
-                { text: '期刊论文示例', link: '/zh-CN/guide/article-example' },
-                { text: '投标文件示例', link: '/zh-CN/guide/tender-example' },
                 { text: '工作区与配置体系', link: '/zh-CN/guide/workspace-and-config' },
               ],
             },
@@ -211,6 +219,16 @@ export default defineConfig({
                 { text: '正文写作与多文件组合', link: '/zh-CN/guide/writing-and-composition' },
                 { text: '样式定义与页面布局', link: '/zh-CN/guide/styling-and-layout' },
                 { text: 'AI Agent 协作指南', link: '/zh-CN/guide/working-with-agents' },
+              ],
+            },
+          ],
+          '/zh-CN/examples/': [
+            {
+              text: '使用案例',
+              items: [
+                { text: '案例总览', link: '/zh-CN/examples/' },
+                { text: '期刊论文', link: '/zh-CN/examples/article' },
+                { text: '投标文件', link: '/zh-CN/examples/tender' },
               ],
             },
           ],

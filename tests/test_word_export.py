@@ -305,6 +305,27 @@ class WordExportTests(unittest.TestCase):
         self.assertEqual(report['word_actions'], 2)
 
     @unittest.skipUnless(os.environ.get('TYPEAST_TEST_WORD') == '1', 'Requires Windows desktop Word')
+    def test_desktop_word_resolves_pageref_after_section_break(self):
+        from contextlib import ExitStack
+        from typeast import render_docx
+        from typeast.workspace.word import _WordSession
+
+        entry = self.publication_entry()
+        entry.write_text('```{=openxml}\n<w:p><w:fldSimple w:instr=" PAGEREF chapter ">'
+                         '<w:r><w:t>?</w:t></w:r></w:fldSimple></w:p>\n```\n\n'
+                         '[Go](#chapter)\n\n::: {#part .section page-break="before"}\n\n'
+                         '# Chapter {#chapter}\n\nContent.\n\n:::\n', encoding='utf8')
+        path = entry.with_suffix('.docx')
+        path.write_bytes(render_docx(entry))
+        with ExitStack() as stack:
+            session = _WordSession(None)
+            session.start(stack)
+            session.open(path)
+            session.document.Repaginate()
+            session.document.Fields.Update()
+            self.assertEqual(session.document.Paragraphs(1).Range.Text.strip(), '2')
+
+    @unittest.skipUnless(os.environ.get('TYPEAST_TEST_WORD') == '1', 'Requires Windows desktop Word')
     def test_desktop_word_refreshes_directories_and_keeps_navigation_unchecked(self):
         entry = self.publication_entry()
         entry.write_text(r'''```{=openxml}

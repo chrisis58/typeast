@@ -161,7 +161,7 @@ docx:
 ```
 
 - 在 Pandoc Table 上通过 `custom-style` 引用表格样式。
-- `alignment` 可选 `left`、`center` 或 `right`，`vertical-alignment` 可选 `top`、`center` 或 `bottom`。`cell-padding-pt` 为非负数，`body-row-min-height-cm` 为正数，最小行高只作用于数据行。
+- `alignment` 可选 `left`、`center` 或 `right`，`vertical-alignment` 可选 `top`、`center` 或 `bottom`。`cell-padding-pt` 为非负数，`body-row-min-height-cm` 为正数，最小行高只作用于数据行。 Writer 在 Write 和 Layout 完成后按表格最终使用的样式补齐行高，跳过重复表头和已有显式行高的行。
 - 表格边框宽度（含 `header-border-bottom-pt`）只能为 `0` 或 `0.25` 到 `12` 磅之间的值，含两端。
 - `borders` 支持 `top`、`bottom`、`left`、`right`、`insideH`、`insideV`（磅，`0` 表示无边框）。
 - [`write::table-header` 规则](../builtins/table-header) 按 `header-border-bottom-pt` 将表头底线画在最后一行重复表头下方；多行表头中子列拆分位置会自动补齐同宽分组线，并跳过纵向合并延续单元格。

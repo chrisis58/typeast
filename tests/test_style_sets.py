@@ -29,6 +29,55 @@ class StyleSetTests(unittest.TestCase):
         path.write_text(text, encoding='utf8')
         return path
 
+    def test_minimum_row_height_uses_final_style_and_respects_native_rows(self):
+        from docx.enum.table import WD_ROW_HEIGHT_RULE
+        from docx.oxml import OxmlElement
+
+        group = StyleSet('demo.grid', (StyleSpec('DemoGrid', 'table', 'Demo Grid', {
+            'table': {'body-row-min-height-cm': 0.7},
+        }),))
+
+        @renderer.write('Table', styles=(group,))
+        def grid(ctx):
+            table = ctx.native
+            table.style = 'DemoGrid'
+            table.rows[1]._tr.get_or_add_trPr().append(OxmlElement('w:tblHeader'))
+            table.rows[2].height = Pt(12)
+            table.rows[2].height_rule = WD_ROW_HEIGHT_RULE.EXACTLY
+
+        path = self.write('grid.md', '| A |\n|---|\n| B |\n| C |\n| D |\n')
+        doc = Document(BytesIO(render_docx(path, engine=RenderEngine(grid))))
+        table, = doc.tables
+        self.assertEqual(table.style.name, 'Demo Grid')
+        first, second, fixed, data = table.rows
+        self.assertIsNone(first.height)
+        self.assertIsNone(second.height)
+        self.assertEqual(fixed.height.pt, 12)
+        self.assertEqual(fixed.height_rule, WD_ROW_HEIGHT_RULE.EXACTLY)
+        self.assertEqual(data.height_rule, WD_ROW_HEIGHT_RULE.AT_LEAST)
+        self.assertAlmostEqual(data.height.cm, 0.7, places=2)
+
+    def test_layout_can_override_the_row_height_before_defaults_are_applied(self):
+        group = StyleSet('demo.grid', (StyleSpec('ReportGrid', 'table', options={
+            'table': {'body-row-min-height-cm': 0.8},
+        }),))
+
+        @renderer.write('Table', styles=(group,))
+        def grid(ctx):
+            ctx.native.style = 'ReportGrid'
+
+        @renderer.layout(':root')
+        def adjust(ctx):
+            table, = ctx.document.tables
+            self.assertIsNone(table.rows[1].height)
+            table.rows[1].height = Pt(25)
+
+        path = self.write('grid.md', '| A |\n|---|\n| B |\n| C |\n')
+        doc = Document(BytesIO(render_docx(path, engine=RenderEngine(grid, adjust))))
+        _, adjusted, default = doc.tables[0].rows
+        self.assertEqual(adjusted.height.pt, 25)
+        self.assertAlmostEqual(default.height.cm, 0.8, places=2)
+
     def test_declarations_are_immutable_and_require_objects(self):
         source = [self.note]
         group = StyleSet('demo.alt-name', source)

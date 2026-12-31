@@ -68,3 +68,11 @@ These interfaces attach to plugin registration or an existing stage. They requir
 | Coordinate Renderer rules | Use the same `key=` for competing rules. During one render, keep node state in `ctx.local` and share data across rules with `ctx.state`. |
 | Pass chapter data to Layout | In Transform use `ctx.section.mark()` to mark a section and `ctx.section.export(...)` to pass a title. Layout reads `ctx.exports`. Use `validate=`, `writes=`, `style_keys=` and `docx_keys=` to declare checks, write targets, styles and options. |
 | Choose how to prepare a publication | Byte checks can declare `read_only=True`. Use `requires_word=True` for desktop Word and add `layout=True` for a pagination callback. In `pre-publish`, `ctx.render_bytes(...)` can render a separate input through `post-render`. |
+
+### Create a document from existing nodes
+
+A parser can create an empty Pandoc document with `ctx.document()` or return `ctx.document(blocks=[table], meta=metadata)`. Supply a native Pandoc block and tagged metadata values. Typeast reuses the joint reader’s version or probes once on demand during this parse. Use `ctx.parse(child)` to invoke a child parser.
+
+### Table styles and row heights
+
+For a table styled in Write, the Writer applies `body-row-min-height-cm` from its final style after Layout. Repeating headers and explicit row heights are preserved.

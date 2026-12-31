@@ -144,6 +144,44 @@ class HelpExampleTests(unittest.TestCase):
 
 @unittest.skipUnless((DOCS / 'extending').is_dir(), 'Site source is outside the source distribution')
 class DocumentationTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which('node'), 'Node.js is required for the documentation sync')
+    def test_examples_are_indexed_once_and_old_links_survive(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            site = root / 'docs'
+            shutil.copytree(DOCS, site, ignore=shutil.ignore_patterns('node_modules', 'dist', 'cache', 'public'))
+            shutil.copytree(DOCS.parent / 'src/typeast/docs', root / 'src/typeast/docs')
+            for script in ('sync-builtins.mjs', 'generate-llms.mjs'):
+                subprocess.run(['node', str(site / 'scripts' / script)], cwd=root, check=True,
+                               stdout=subprocess.PIPE)
+            for lang, heading in (('', 'Examples'), ('zh-CN', '使用案例')):
+                output = site / 'public' / lang
+                index = (output / 'llms.txt').read_text(encoding='utf8')
+                group = index.split(f'## {heading}\n', 1)[1].split('\n## ', 1)[0]
+                self.assertIn('/examples/index.md', group)
+                for name in ('article', 'tender'):
+                    self.assertEqual(index.count(f'/examples/{name}.md'), 1)
+                    self.assertIn(f'/examples/{name}.md', group)
+                    old = output / 'guide' / f'{name}-example.html'
+                    self.assertIn(f'../examples/{name}', old.read_text(encoding='utf8'))
+                    self.assertEqual(old.with_suffix('.md').read_bytes(),
+                                     (output / 'examples' / f'{name}.md').read_bytes())
+
+    def test_parser_document_example_in_both_languages(self):
+        from typeast import RenderPipeline
+
+        for lang in ('', 'zh-CN'):
+            with self.subTest(lang=lang), TemporaryDirectory() as temp:
+                page = (DOCS / lang / 'reference/python-api.md').read_text(encoding='utf8')
+                example, = snippets(page.split('{#parser-document}')[1].split('\n### ')[0], 'python')
+                namespace = {}
+                exec(example, namespace)
+                entry = Path(temp, 'lines.txt')
+                entry.write_text('A\n\n**B**', encoding='utf8')
+                tree = RenderPipeline(namespace['literal_lines']).parse(entry)
+                self.assertEqual([c[1] for c in nodes(tree, 'CodeBlock')], ['A', '**B**'])
+                self.assertEqual(toolkit.plain(tree['meta']['title']), 'Log')
+
     def test_introduction_publishes_the_default_manuscript(self):
         for lang in ('', 'zh-CN'):
             with self.subTest(lang=lang), TemporaryDirectory() as temp:
@@ -268,7 +306,7 @@ class DocumentationTests(unittest.TestCase):
                 guide = docs.joinpath(topic).read_text(encoding='utf8')
                 self.assertCountEqual(re.findall(r'^\| `@([a-z_.]+)` \|', guide, re.M), points)
                 for api in ('engine.register_parameter_check(', 'engine.register_styles(', 'CliOption',
-                            'ctx.resources.add(', 'ctx.defer(', 'ctx.section.mark(', 'ctx.section.export(',
+                            'ctx.document(', 'ctx.resources.add(', 'ctx.defer(', 'ctx.section.mark(', 'ctx.section.export(',
                             'ctx.render_bytes(', '--input filesystem', '--input git::HEAD', '--diff-base'):
                     self.assertIn(api, guide)
                 for link in re.findall(r'\]\(([^)#]+\.md)\)', guide):

@@ -4,6 +4,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
+import json
 import os
 from pathlib import Path
 from typing import Any, TypeAlias
@@ -13,7 +14,7 @@ from .diagnostics import DiagnosticError, extension_boundary
 from .docx_options import check_docx_option, check_keys as check_docx_keys
 from .execution import Execution, ExecutionTrace, emit_progress, extension_logger
 from .extensions import HOOK_KINDS, Hook, hook_registration
-from .pandoc_io import nodes
+from .pandoc_io import nodes, pandoc
 from .plan import BuildPlan, check_entry_config
 from .template import Template
 from .source_parameters import LoadedSource, ParameterLoader, SourceView
@@ -47,7 +48,23 @@ class ParserContext(_SourceContext):
     _load: Callable = field(repr=False)
     _parse: Callable = field(repr=False)
     _reference_dirs: dict = field(repr=False)
+    _document_version: list[int] = field(default_factory=list, kw_only=True, repr=False, compare=False)
     _source_path: Path | None = field(default=None, kw_only=True, repr=False, compare=False)
+
+    def document(self, blocks: Iterable[dict[str, Any]] = (), *,
+                 meta: Mapping[str, Any] | None = None) -> dict[str, Any]:
+        """Build Pandoc JSON from native blocks and tagged metadata, without parsing Markdown.
+
+        Each call returns fresh containers. Nodes are used as supplied and checked
+        by the same parser boundary as a hand-built document.
+        """
+        if not self._document_version:
+            # A standalone data parser has no joint reader. Probe the active
+            # Pandoc once per parse, even for a tree of nested data sources.
+            empty = pandoc(('-f', 'native', '-t', 'json'), Path.cwd(), b'[]')
+            self._document_version.extend(json.loads(empty)['pandoc-api-version'])
+        return {'pandoc-api-version': self._document_version.copy(),
+                'meta': {} if meta is None else dict(meta), 'blocks': list(blocks)}
 
     def load_template(self, source: str | Path | Template, *, relative_to: Path | None = None) -> Template:
         """Load a relative path or copy a generated Template without running its build."""
@@ -192,6 +209,7 @@ class RenderPipeline:
         self.scopes = self.layout_plan = None
         self.parts = []
         self._reference_dirs = {}
+        self._document_version = []
         self._resource_dependencies = {}
         self.effective_profile = None
         self._entry_build = {}
@@ -605,7 +623,8 @@ class RenderPipeline:
                 return parsed
 
             ctx = ParserContext(template, self.effective_profile, self._load_input, parse_child,
-                                self._reference_dirs, _source_path=None if parents else self._source,
+                                self._reference_dirs, _document_version=self._document_version,
+                                _source_path=None if parents else self._source,
                                 resources=ResourceDeclarations(path, self._resource_dependencies),
                                 meta=meta, log=run.log, report=run.report)
             structural = {'parser': name, 'path': template.path}

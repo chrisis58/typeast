@@ -4,6 +4,8 @@
 
 内置 Transform 规则 `transform::section` 只匹配 `Div.section`。用 `::: section` 包住一个章节或一组正文，即可让它独占一个 Word 节。Writer 默认在两侧连续分节。
 
+当节首标题或容器带有书签时，Writer 将新分节符放在这些起始书签之前。目录链接和 `PAGEREF` 域可直接引用原 ID，无需在 Write 中移动书签。
+
 ```markdown
 ::: section
 

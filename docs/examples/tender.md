@@ -19,7 +19,7 @@ The [buyer's brief][tender-brief], organizations and prices are fictional. The d
 | Commercial offer | [commercial.md][commercial] | [Library-Price.docx][Price-docx] | [7 pages][Price-pdf] |
 | Technical response | [technical.md][technical] | [Library-Technical.docx][Technical-docx] | [21 pages][Technical-pdf] |
 
-The combined entry assembles four parts with [`.compose` links](./writing-and-composition).
+The combined entry assembles four parts with [`.compose` links](../guide/writing-and-composition).
 
 <!-- @include: @/.vitepress/tender.inc#combined -->
 
@@ -67,6 +67,6 @@ The hook checks responses against [requirements.csv][requirements] before Word r
 
 The [workspace renderers][bid-format] apply [25 named Word styles][bid-styles] across the combined bid. `transform::bid-volume` marks a section for each volume. `write::bid-table` repeats column headings across pages. `layout::bid-page` turns the response matrix to landscape and retains continuous page numbering.
 
-The [book transfer diagram][transfer] and [recovery timeline][recovery] are editable SVGs. The [SVG hook](../builtins/svg-rasterize) renders them as PNGs for Word. `write::bid-figure` keeps each image with its caption. For a different treatment of figures and tables, see the [journal article](./article-example).
+The [book transfer diagram][transfer] and [recovery timeline][recovery] are editable SVGs. The [SVG hook](../builtins/svg-rasterize) renders them as PNGs for Word. `write::bid-figure` keeps each image with its caption. For a different treatment of figures and tables, see the [journal article](./article).
 
 <!-- @include: @/.vitepress/tender.inc#links -->

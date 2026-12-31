@@ -12,7 +12,7 @@ const pages = computed(() => props.pages.map(([number, file, en, cn, featured], 
   title: zh.value ? cn : en,
   label: zh.value ? `第 ${number} 页 · ${cn}` : `Page ${number} · ${en}`,
 })))
-const thumbnails = computed(() => frontmatter.value.layout === 'home'
+const thumbnails = computed(() => frontmatter.value.layout === 'home' || frontmatter.value.featuredOnly
   ? pages.value.filter(page => page.featured) : pages.value)
 const viewer = ref<HTMLDialogElement>()
 const current = ref(0)

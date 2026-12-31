@@ -68,3 +68,11 @@ typeast render manuscript/main.md --input git::HEAD
 | 协调多条渲染规则 | 对同一操作使用相同的 `key=`。在本次渲染中用 `ctx.local` 保留节点状态，用 `ctx.state` 跨规则共享数据。 |
 | 让 Layout 使用章节信息 | Transform 用 `ctx.section.mark()` 标记节，用 `ctx.section.export(...)` 传递标题。Layout 通过 `ctx.exports` 读取，按需用 `validate=`、`writes=`、`style_keys=` 和 `docx_keys=` 声明校验、写入目标、样式和选项。 |
 | 选择发布前的处理方式 | 字节检查可声明 `read_only=True`。操作桌面 Word 用 `requires_word=True`，需要分页回调时再加 `layout=True`。在 `pre-publish` 中可用 `ctx.render_bytes(...)` 将另一份输入独立渲染到 `post-render`。 |
+
+### 用现有节点生成文档
+
+解析器可用 `ctx.document()` 创建空 Pandoc 文档，或直接返回 `ctx.document(blocks=[table], meta=metadata)`。`table` 是原生 Pandoc 块，`metadata` 的值必须是带类型标签的 Pandoc 元数据。引擎复用联合解析得到的版本，否则在本次解析中按需探测一次。`ctx.parse(child)` 仍用于调用子模板的解析器。
+
+### 表格样式与行高
+
+在 Write 中给表格指定样式后，Writer 会在 Layout 完成后根据最终样式补齐 `body-row-min-height-cm`。重复表头和已显式设置行高的行保持原样。

@@ -533,6 +533,8 @@ def table_row_min_heights(doc, config):
             height = numeric(options['body-row-min-height-cm'],
                              'docx.styles.' + name + '.table.body-row-min-height-cm')
             heights[doc.styles[name].style_id] = round(height * 1440 / 2.54)
+    if not heights:
+        return
     for table in doc._element.body.xpath('.//w:tbl'):
         styles = table.xpath('./w:tblPr/w:tblStyle/@w:val')
         if not styles or styles[0] not in heights:
@@ -542,8 +544,9 @@ def table_row_min_heights(doc, config):
             if header and header[0].get(qn('w:val')) not in {'0', 'false', 'off'}:
                 continue
             props = row.get_or_add_trPr()
-            for old in props.findall(qn('w:trHeight')):
-                props.remove(old)
+            # Row-level formatting from the source or a renderer wins over style defaults.
+            if props.find(qn('w:trHeight')) is not None:
+                continue
             height = OxmlElement('w:trHeight')
             height.set(qn('w:val'), str(heights[styles[0]]))
             height.set(qn('w:hRule'), 'atLeast')
@@ -571,7 +574,6 @@ def prepare_document(data, config):
         value = node.get(qn('w:val'))
         if value not in style_ids and value in style_names:
             node.set(qn('w:val'), style_names[value])
-    table_row_min_heights(doc, config)
     return doc
 
 
@@ -629,6 +631,10 @@ def build_sections(doc, tracking):
     body = doc._element.body
     has_content = False
     target = None
+    # Pandoc can place several bookmark starts beside, rather than inside, the
+    # first paragraph/table. Only ranges opened after the pending boundary
+    # and still open at the first block belong on the new side of the break.
+    leading_bookmarks = {}
     for element in list(body):
         if element.tag == qn("w:p"):
             marker = "".join(element.xpath("./w:r/w:t/text()"))
@@ -640,6 +646,11 @@ def build_sections(doc, tracking):
                 body.remove(element)
                 continue
         if element.tag not in {qn("w:p"), qn("w:tbl"), qn("w:sdt")}:
+            if target is not None:
+                if element.tag == qn("w:bookmarkStart"):
+                    leading_bookmarks[element.get(qn("w:id"))] = element
+                elif element.tag == qn("w:bookmarkEnd"):
+                    leading_bookmarks.pop(element.get(qn("w:id")), None)
             continue
         native_break = element.tag == qn("w:p") and element.xpath("./w:pPr/w:sectPr")
         # A paragraph containing only section properties ends the preceding content.
@@ -647,9 +658,11 @@ def build_sections(doc, tracking):
         if target is not None and not (native_break and len(element) == 1):
             if has_content and tracking.plan.requires_break(current, target):
                 mapping.append((current, created))
-                _split_before(element, section, _new_page_between(current, target))
+                anchor = next(iter(leading_bookmarks.values()), element)
+                _split_before(anchor, section, _new_page_between(current, target))
                 created = True
             current, target = target, None
+        leading_bookmarks.clear()
         if native_break:
             mapping.append((current, created))
             section = next(sections)
@@ -665,6 +678,8 @@ def build_sections(doc, tracking):
 
 
 def finish_document(doc, config, display_style_ids):
+    # Write and Layout may change a table's style, row count or repeating headers.
+    table_row_min_heights(doc, config)
     if "typography" in config:
         apply_typography(doc, config["typography"])
     apply_style_display_names(doc, config, {} if display_style_ids is None else display_style_ids)

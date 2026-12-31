@@ -61,6 +61,7 @@ def chapter_list(ctx: ParserContext) -> dict[str, object]:
 ```
 
 - Set `parser: chapter-list` in the entry. `ParserContext` provides `template`, `profile`, `resources`, `log`, `report`, `load_template(source, relative_to=...)` and `parse(child, providers=...)`. Return a Pandoc JSON document.
+- To return native tables or code blocks, use [`ctx.document(blocks=...)`](../reference/python-api#parser-document). This avoids parsing empty Markdown.
 - To give a chapter its own section, add [`.section`](/builtins/section) or call `ctx.section.mark()` in a Transform. The Writer creates breaks before [Layout](/builtins/layout) formats the complete sections.
 
 ### Parser metadata {#parser-metadata}

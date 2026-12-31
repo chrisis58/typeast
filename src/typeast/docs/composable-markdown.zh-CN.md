@@ -437,6 +437,8 @@ tree["meta"]["title"] = toolkit.to_meta(title)
 print(toolkit.from_meta(tree["meta"]["title"]))
 ```
 
+自定义解析器已有 Pandoc 块时，可以直接 `return ctx.document(blocks=blocks)`。创建空文档使用 `ctx.document()`。
+
 自定义 `@parser` 应返回完整的 Pandoc 文档，元数据使用带类型标记的 Pandoc 节点。`build`、`parser`、`classes` 等控制字段保留在模板上。运行 `typeast inspect renderer --builtins` 可以查看可用的内置规则。使用 `typeast inspect renderer write::table-header --lang zh-CN` 查询表头规则。名称唯一时可省略类型，跨类型重名时 `ambiguous_rule` 会列出完整标识。
 
 ## 常见问题

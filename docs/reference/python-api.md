@@ -297,6 +297,26 @@ Workspace plugins are declared in [`pyproject.toml`](../guide/workspace-and-conf
 
 If you omit `engine`, `render_docx()` creates a `RenderEngine`. If you supply a `RenderPipeline`, it uses exactly that pipeline, including its parser and registered rules. The Writer receives the parsed document and that pipeline. It never installs defaults.
 
+### Create a document from native blocks {#parser-document}
+
+In a `@parser` callback, `ctx.document(blocks=(), *, meta=None)` creates a document from Pandoc blocks. This parser preserves each nonempty line as a literal code block.
+
+```python
+from typeast import ParserContext, parser
+
+@parser("literal-lines")
+def literal_lines(ctx: ParserContext) -> dict[str, object]:
+    blocks = [
+        {"t": "CodeBlock", "c": [["", [], []], line]}
+        for line in ctx.template.body.splitlines() if line.strip()
+    ]
+    return ctx.document(blocks=blocks, meta={"title": {"t": "MetaString", "c": "Log"}})
+```
+
+`ctx.document()` returns an empty document. Each call creates a fresh version list, block list and metadata dictionary. The supplied nodes keep their identity, so create separate nodes for repeated content. Use tagged Pandoc metadata. The normal [metadata merge rules](../extending/lifecycle-and-hooks#parser-metadata) and parser result validation still apply.
+
+The helper reuses the joint reader’s `pandoc-api-version` when available. Otherwise the first call asks the active Pandoc to read an empty native block list. Child templates share the version for that parse. The helper neither parses Markdown nor runs child templates. Use `ctx.parse(child)` for a child parser. Returning complete Pandoc JSON directly still avoids the version probe.
+
 ### Run Pandoc in a plugin {#pandoc}
 
 `pandoc(args, source_dir, data=None, *, fail_on_warnings=True) -> bytes` runs the same Pandoc executable as the engine. Pass each flag and file path as a separate argument. The process runs in `source_dir`, reads optional bytes from `data` on stdin and returns stdout as bytes. This example converts a BibLaTeX entry to CSL JSON.

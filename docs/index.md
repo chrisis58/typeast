@@ -13,8 +13,8 @@ hero:
       text: Quick Start
       link: /guide/getting-started
     - theme: alt
-      text: See Journal Example
-      link: /guide/article-example
+      text: Browse Examples
+      link: /examples/
     - theme: alt
       text: Build a Plugin
       link: /extending/plugin-tutorial
@@ -40,7 +40,7 @@ The same plugin builds this article and a [one-page math note][brief-pdf] from M
 
 <!-- @include: @/.vitepress/article.inc#preview -->
 
-[Full guide](./guide/article-example) · [DOCX][paper-docx] · [PDF][paper-pdf] · [All examples][examples]
+[Full guide](./examples/article) · [DOCX][paper-docx] · [PDF][paper-pdf] · [All examples](./examples/)
 
 Adapted from a [JOSS paper](https://doi.org/10.21105/joss.07110) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). [Credits and changes][notice]
 
@@ -52,7 +52,7 @@ One set of chapters produces a 26-page bid, a commercial offer and a technical r
 
 <!-- @include: @/.vitepress/tender.inc#preview -->
 
-[Build all three editions](./guide/tender-example) · [Combined DOCX][Bid-docx] · [Combined PDF][Bid-pdf] · [Response matrix][matrix]
+[Build all three editions](./examples/tender) · [Combined DOCX][Bid-docx] · [Combined PDF][Bid-pdf] · [Response matrix][matrix]
 
 The project, organizations and prices are fictional. The manuscript, diagrams and code use the [MIT License][tender-license].
 
