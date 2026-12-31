@@ -1,43 +1,41 @@
 ---
 title: Examples
-description: Choose a journal article, math note, multi-volume bid or software manual. Preview the Word output and try a small change in the source.
+description: See how Typeast keeps equations editable, updates links across editions and controls where captions fall in Word.
 featuredOnly: true
 ---
 
 # Examples
 
-Choose a document by what you want to try. Each guide links to the exact revision used for the previews, the editable DOCX files and a PDF exported by desktop Word.
-
-| Try this | Start here | First edit |
-| --- | --- | --- |
-| Number equations and cite sources | [Journal article](./article) | Change a section and rebuild the six-page paper. |
-| Build a table from CSV | [One-page math note](./article#change-one-row) | Add a row to the data and compare the two tables. |
-| Produce separate editions from shared chapters | [Community library bid](./tender) | Change one fee and check the total in three places. |
-| Keep illustrations with their captions | [PackBox Studio user manual](./manual) | Edit a caption and check the picture’s alternative text. |
+Typeast applies a workspace’s formatting rules each time it builds a Word document. The PDFs show the layout. The matching DOCX files let you edit the equations, tables and illustrations in Word.
 
 ## Journal article and math note
 
-Compare the [article PDF][paper-pdf] with the [math note PDF][brief-pdf]. The two manuscripts share a plugin. The article adds a journal sidebar and bibliography. The short note is a good place to try the table renderer.
+- **Centered equations, right-aligned numbers.** On [page 4 of the article][paper-pdf], three equations of different lengths are centered between the text margins. Their numbers line up at the right margin. Each equation is still editable in Word.
+- **One table style for CSV and Markdown.** In the [math note][brief-pdf], Table 1 comes from CSV and Table 2 from Markdown. One formatting rule draws the same three horizontal lines on both tables.
 
 <!-- @include: @/.vitepress/article.inc#preview -->
 
-[Build both documents](./article) · [Article DOCX][paper-docx] · [Math note DOCX][brief-docx] · [Source and attribution][notice]
+[How the layout works](./article) · [Article DOCX][paper-docx] · [Math note DOCX][brief-docx] · [Source and attribution][notice]
 
 ## Community library bid
 
-The [26-page bid][Bid-pdf] combines commercial and technical sections. See the [response matrix][matrix] on page 25 and follow its links in the PDF to find the corresponding clauses. The project and organizations are fictional.
+- **References follow the chapter order.** The same response appears as clause 6.1 in the [combined bid][Bid-pdf] and 1.1 in the [technical response][Technical-pdf]. The plugin recalculates the clause number for each edition. The link in row R01 of each response matrix leads to the same passage.
+- **Landscape tables, continuous page numbers.** The [response matrix][matrix] occupies its own Word section. Portrait page 24 flows into landscape pages 25–26, with continuous page numbers and a repeated header row.
 
 <!-- @include: @/.vitepress/tender.inc#preview -->
 
-[Build three editions](./tender) · [Combined DOCX][Bid-docx] · [Commercial PDF][Price-pdf] · [Technical PDF][Technical-pdf] · [MIT license][tender-license]
+[How the editions work](./tender) · [Combined DOCX][Bid-docx] · [Commercial PDF][Price-pdf] · [Technical PDF][Technical-pdf] · [MIT license][tender-license]
+
+The project and organizations are fictional.
 
 ## PackBox Studio user manual
 
-Follow 42 numbered steps through an illustrated guide. On page 8 of the [Word PDF][manual-pdf], the interface diagram has a caption you can edit separately from the picture’s alternative text. Compare the folding sequence on pages 21–22 with the [print PDF][manual-print].
+- **The caption follows the diagram.** The [Word edition][manual-pdf] splits them across pages 21 and 22. The [print edition][manual-print] changes the figure style so both fit on page 22. The Markdown stays the same.
+- **Numbering continues across sections.** The manual plugin shares a numbering sequence across lists. Typeast asks Word to repaginate before PDF export, preserving steps 1–42 in both editions.
 
 <!-- @include: @/.vitepress/manual.inc#preview -->
 
-[Build the manual](./manual) · [Editable DOCX][manual-docx] · [Word PDF][manual-pdf] · [Print PDF][manual-print] · [Source and MIT notices][manual-notice]
+[Compare the layouts](./manual) · [Editable DOCX][manual-docx] · [Word PDF][manual-pdf] · [Print PDF][manual-print] · [Source and MIT notices][manual-notice]
 
 <!-- @include: @/.vitepress/article.inc#links -->
 <!-- @include: @/.vitepress/tender.inc#links -->

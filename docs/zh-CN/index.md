@@ -36,11 +36,11 @@ features:
 
 ## 六页期刊论文示例
 
-同一个插件用 Markdown 和 CSV 排版这篇论文和一份[单页数学短稿][brief-pdf]。论文还用 BibTeX 管理文献。点开第 4 页看编号公式，第 5 页看曲线图和结果表。下载 DOCX 后，可在 Word 中直接编辑公式和表格。
+第 4 页的三个公式居中，编号沿右边界对齐。第 5 页的结果表和[数学短稿][brief-pdf]中的两张表共用一套三线表规则。公式和表格都能在 Word 里直接编辑。
 
 <!-- @include: @/.vitepress/article.inc#preview -->
 
-[完整案例](./examples/article) · [DOCX][paper-docx] · [PDF][paper-pdf] · [全部示例](./examples/)
+[公式与表格排版](./examples/article) · [DOCX][paper-docx] · [PDF][paper-pdf] · [全部示例](./examples/)
 
 复排自 [JOSS 论文](https://doi.org/10.21105/joss.07110)，沿用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。[署名与改动][notice]
 
@@ -48,11 +48,11 @@ features:
 
 ## 社区图书馆投标文件示例
 
-同一套稿件生成 26 页合订本、商务报价册和不含报价的技术响应册。点开第 5 页查看分项报价，第 10 页查看跨馆还书的交接流程。切换分册时，20 项需求的响应链接会随章号更新。
+同一套稿件生成 26 页合订本、商务报价册和不含报价的技术响应册。每册按实际收录的章节编号，逐项响应表中的 20 个链接都能跳回对应条款。
 
 <!-- @include: @/.vitepress/tender.inc#preview -->
 
-[构建三份文件](./examples/tender) · [合订本 DOCX][Bid-docx] · [合订本 PDF][Bid-pdf] · [逐项响应表][matrix]
+[分册与交叉引用](./examples/tender) · [合订本 DOCX][Bid-docx] · [合订本 PDF][Bid-pdf] · [逐项响应表][matrix]
 
 项目、机构和报价均为虚构。原稿、插图和代码采用 [MIT 许可证][tender-license]。
 
@@ -60,11 +60,11 @@ features:
 
 ## 软件使用手册示例
 
-PackBox Studio 使用手册包含九张带图注的插图和 16 张可编辑表格。对照两版 PDF 的第 22 页，看看印刷版如何让纸盒折叠图和图注排在同一页。
+PackBox Studio 使用手册有两种分页方式。Word 版第 21 页的折叠图与图注分居两页，印刷版让两者同在第 22 页。两版共用同一份 Markdown。
 
 <!-- @include: @/.vitepress/manual.inc#preview -->
 
-[构建手册](./examples/manual) · [DOCX][manual-docx] · [Word 版 PDF，30 页][manual-pdf] · [印刷版 PDF，31 页][manual-print]
+[图文分页与编号](./examples/manual) · [DOCX][manual-docx] · [Word 版 PDF，30 页][manual-pdf] · [印刷版 PDF，31 页][manual-print]
 
 原手册和插图由 sbarrak 创作。[来源与 MIT 许可][manual-notice]
 

@@ -48,7 +48,7 @@ uv run typeast publish manuscript/main.md
 
 ### 期刊论文
 
-[六页期刊论文](https://chrisis58.github.io/typeast/zh-CN/examples/article)由 Markdown 章节、图片、BibTeX 和 CSV 生成。下载 DOCX 后，可以在 Word 里直接修改公式和结果表。
+[六页期刊论文](https://chrisis58.github.io/typeast/zh-CN/examples/article)中的公式居中、编号靠右，CSV 数据排成三线表。交稿后，编辑仍可在 Word 里直接修改公式和单元格。
 
 <p align="center">
   <a href="https://chrisis58.github.io/typeast/zh-CN/examples/article"><img width="31%" src="https://raw.githubusercontent.com/chrisis58/typeast-examples/article-v0.3.0/article/preview/pages/paper-1.png" alt="论文首页与期刊侧栏" /></a>
@@ -62,13 +62,13 @@ uv run typeast publish manuscript/main.md
 
 ### 社区图书馆投标文件
 
-[投标文件示例](https://chrisis58.github.io/typeast/zh-CN/examples/tender)从同一套稿件生成 26 页合订本、商务报价册和不含报价的技术响应册。试改一项培训单价，核对三处总价如何同步更新。
+[投标文件](https://chrisis58.github.io/typeast/zh-CN/examples/tender)的合订本和技术册共用同一套章节。拆册后，第 6.1 条变成第 1.1 条，逐项响应表中的编号和链接随之更新。
 
 [示例工作区](https://github.com/chrisis58/typeast-examples/tree/aa413726e82bd6e0fdca66a8ccca14ee9da2e213/tender) · [下载 DOCX](https://raw.githubusercontent.com/chrisis58/typeast-examples/aa413726e82bd6e0fdca66a8ccca14ee9da2e213/tender/preview/docx/Library-Bid.docx) · [预览 PDF](https://github.com/chrisis58/typeast-examples/blob/aa413726e82bd6e0fdca66a8ccca14ee9da2e213/tender/preview/Library-Bid.pdf) · [查看逐项响应表](https://raw.githubusercontent.com/chrisis58/typeast-examples/aa413726e82bd6e0fdca66a8ccca14ee9da2e213/tender/preview/pages/matrix.png)
 
 ### PackBox Studio 使用手册
 
-[使用手册示例](https://chrisis58.github.io/typeast/zh-CN/examples/manual)从一份 Markdown 和九张插图生成两种版式。试着单独修改图注，保留图片的替代文字，再看印刷版如何让插图和图注同页。
+[使用手册](https://chrisis58.github.io/typeast/zh-CN/examples/manual)从同一份 Markdown 生成两种版式。切换到印刷版，纸盒折叠图和图注就会一起移到下一页，无需为这幅图手动插入分页符。
 
 [示例工作区](https://github.com/chrisis58/typeast-examples/tree/62f837e144bbbf3ebfada6f07647698ee0a864c0/manual) · [下载 DOCX](https://raw.githubusercontent.com/chrisis58/typeast-examples/62f837e144bbbf3ebfada6f07647698ee0a864c0/manual/preview/PackBox-Studio-User-Manual.docx) · [Word 版 PDF，30 页](https://raw.githubusercontent.com/chrisis58/typeast-examples/62f837e144bbbf3ebfada6f07647698ee0a864c0/manual/preview/PackBox-Studio-User-Manual.pdf) · [印刷版 PDF，31 页](https://raw.githubusercontent.com/chrisis58/typeast-examples/62f837e144bbbf3ebfada6f07647698ee0a864c0/manual/preview/PackBox-Studio-Print.pdf) · [来源与 MIT 许可](https://github.com/chrisis58/typeast-examples/blob/62f837e144bbbf3ebfada6f07647698ee0a864c0/manual/NOTICE.md)
 

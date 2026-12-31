@@ -1,11 +1,14 @@
 ---
-title: 用一套稿件生成三份投标文件
-description: 从共享的 Markdown 章节和两份 CSV 生成合订本、商务报价册和不含报价的技术响应册，核对金额与逐项响应。
+title: 投标文件的分册与交叉引用
+description: 社区图书馆投标文件用一套章节生成三份文件，分册时重排条款编号，宽表单独横排并延续页码。
 ---
 
-# 用一套稿件生成三份投标文件
+# 投标文件的分册与交叉引用
 
-打开[合订本][Bid-pdf]第 25 页，点击 R01 行末的“6.1”，可以跳到回答这项需求的条款。再打开[技术响应册][Technical-pdf]，同一行的链接变成了“1.1”。抽去前面的商务章节后，读者仍能找到同一段正文。
+同一段技术响应在[合订本][Bid-pdf]中是第 6.1 条，在[技术响应册][Technical-pdf]中是第 1.1 条。两份文件里的 R01 都能跳到这段正文。
+
+- **分册时自动更新引用。** 原稿用 [`req=R01`][answer] 标记响应。Typeast 先按入口组合章节，[投标插件][bid-review]再确定条款号，把响应原文、编号和跳转链接一起填入[逐项响应表][matrix]。
+- **宽表单独横排。** 合订本第 24 页是纵向正文。插件为响应表单独分节，第 25、26 页改为横向，页码连续。翻到第 26 页，六列的表头会再次出现。
 
 本例的[采购背景][tender-brief]、机构和报价均为虚构。原稿、插图、数据和插件均采用 [MIT 许可证][tender-license]。
 
@@ -24,6 +27,12 @@ description: 从共享的 Markdown 章节和两份 CSV 生成合订本、商务�
 <!-- @include: @/.vitepress/tender.inc#combined -->
 
 商务报价册只引入前两部分。技术响应册引入封面与目录、技术与交付、响应矩阵，即使缺少报价 CSV 也能单独构建。工作区插件按实际引入顺序编排章号、表号和图号。
+
+## 复用版式
+
+合订本使用 [25 个 Word 命名样式][bid-styles]。[工作区渲染规则][bid-format]分三步处理宽表。`transform::bid-volume` 标明节的范围，`write::bid-table` 把表头标为跨页重复，`layout::bid-page` 根据这一节的 `wide` 参数设置纸张方向。
+
+[跨馆归还时序图][transfer]和[故障恢复时间轴][recovery]均可直接编辑 SVG 源文件。[SVG 栅格化钩子](../builtins/svg-rasterize)将两图转为 PNG 嵌入 Word。`write::bid-figure` 让插图与图题保持同页。另一种图表排版方式见[期刊论文示例](./article)。
 
 ## 本地构建
 
@@ -62,11 +71,5 @@ uv run --locked typeast parse manuscript/technical.md
 ```
 
 钩子会在排版前对照[需求清单][requirements]核对逐项响应。重新发布前记得恢复标记。
-
-## 复用版式
-
-合订本通过[工作区渲染规则][bid-format]使用了 [25 个 Word 命名样式][bid-styles]。`transform::bid-volume` 为各部分标记分节，`write::bid-table` 让跨页表格重复显示表头，`layout::bid-page` 将响应矩阵设为横向并保持页码连续。
-
-[跨馆归还时序图][transfer]和[故障恢复时间轴][recovery]均可直接编辑 SVG 源文件。[SVG 栅格化钩子](../builtins/svg-rasterize)将两图转为 PNG 嵌入 Word。`write::bid-figure` 让插图与图题保持同页。另一种图表排版方式见[期刊论文示例](./article)。
 
 <!-- @include: @/.vitepress/tender.inc#links -->

@@ -1,13 +1,16 @@
 ---
-title: 从 Markdown 到期刊论文
-description: 预览六页可编辑的 Word 论文，跟踪 CSV 数据如何生成表格，再用同一个 Typeast 插件排版一页数学短稿。
+title: 期刊论文中的可编辑公式与三线表
+description: 论文中的公式居中、编号靠右，CSV 和 Markdown 表格共用三线表样式，交稿后仍可在 Word 中编辑。
 ---
 
-# 从 Markdown 到期刊论文
+# 期刊论文中的可编辑公式与三线表
 
-[下载 DOCX][paper-docx] · [下载 PDF][paper-pdf] · [查看示例源码][article-workspace]
+[六页论文 PDF][paper-pdf] · [可编辑 DOCX][paper-docx] · [单页短稿 PDF][brief-pdf] · [示例源码][article-workspace]
 
-先看第 4 页的三个编号公式，再看第 5 页的曲线图和结果表。下载 Word 文档后，可以直接编辑公式和表格单元格。点击任意一页可放大预览，用左右方向键翻页。
+论文第 4 页的三个公式和第 5 页的结果表都能直接在 Word 里修改。原稿只需写出公式和数据，位置与边框由工作区规则统一控制。
+
+- **公式居中，编号靠右。** Pandoc 写入 Word 原生公式。[论文插件][write]在正文中点设置居中制表位，在右边界设置右对齐制表位。公式长短不同，编号仍排在同一列。
+- **数据更新后沿用原来的表格样式。** Typeast 让同一条规则处理 CSV 和 Markdown 生成的 Word 表格。新增数据行后重新构建，三线表的底线会移到新的末行，表格跨页时自动重复表头。
 
 <!-- @include: @/.vitepress/article.inc#preview -->
 
@@ -15,9 +18,7 @@ description: 预览六页可编辑的 Word 论文，跟踪 CSV 数据如何生�
 
 ## 两篇稿件共用一个插件
 
-<!-- @include: @/.vitepress/article.inc#versions -->
-
-先下载两份成品，比较同一套规则在期刊论文和数学短稿中的排版效果。
+期刊论文在左侧留出一栏刊载出版信息，数学短稿则把版心的全部宽度留给正文。两篇稿件共用公式和表格规则，只有论文加载期刊的版面配置。
 
 | 对比项 | 期刊论文 | 数学短稿 |
 | --- | --- | --- |
@@ -26,47 +27,6 @@ description: 预览六页可编辑的 Word 论文，跟踪 CSV 数据如何生�
 | 页面 | [`issue.yml`][issue] 提供期刊侧栏信息，并加宽左页边距 | 使用默认页边距，无侧栏 |
 | 成品 | [DOCX][paper-docx] · [六页 PDF][paper-pdf] | [DOCX][brief-docx] · [单页 PDF][brief-pdf] |
 | 构建摘要 | [MocoExtendProblem][pipeline] | [GridPaths][brief-pipeline] |
-
-## 在本地构建
-
-使用 [uv](https://docs.astral.sh/uv/) 和 Python 3.10 或更高版本。以下命令用固定标签和锁文件复现示例环境。生成 DOCX 无需安装 Word。
-
-```sh
-<!-- @include: @/.vitepress/article.inc#clone -->
-uv sync --locked
-uv run --locked typeast publish manuscript/paper/index.md
-uv run --locked typeast publish manuscript/brief/index.md
-uv run --locked python tools/verify.py
-```
-
-打开 `output/paper/MocoExtendProblem.docx` 和 `output/brief/GridPaths.docx` 查看结果。`preview/` 中的成品保持原样。
-
-### 快速检查改动
-
-```sh
-uv run --locked typeast parse manuscript/paper/index.md
-uv run --locked typeast inspect pipeline manuscript/paper/index.md --final
-```
-
-`parse` 在解析、执行 post-parse Hook 和校验参数后结束。`inspect pipeline --final` 还会运行 pre-render Hook、Transform 和延迟回调，预览 Write 和 Layout 的匹配结果，不生成 DOCX。需要成品时可以直接运行 `publish`。
-
-### 改一行数据
-
-验收原稿后，在 `manuscript/brief/counts.csv` 末尾追加 `5,10,252`，单独渲染一份草稿。
-
-```sh
-uv run --locked typeast render manuscript/brief/index.md --profile draft -o output/brief/changed.docx
-```
-
-表 1 现在有五行数据，表 2 仍有两行，四个内部链接的目标保持不变。再次验收原稿前，删掉刚添加的那一行。
-
-### 导出 PDF
-
-在装有桌面版 Word 的 Windows 上，用 `word` 可选依赖和 `pdf` 配置运行 [`export-pdf`](../builtins/export-pdf)。
-
-```sh
-uv run --locked --extra word typeast publish manuscript/paper/index.md --profile pdf
-```
 
 ## 用 Markdown 组合章节
 
@@ -125,6 +85,49 @@ CSV 表同时命中这条规则的两个选择器，Typeast 对这张表只执�
 `article-resources` 在 `post-parse` 阶段用 `ctx.view.select("Div.article")` 查找文章，按需登记期刊标志、链接图标和 ORCID 图标。只有 `post-render` 队列包含 `embed-fonts` 时，才会登记六个字体文件。使用 `draft` 配置或传入 `--skip-hook embed-fonts` 时，快照会省去这些字体。
 
 在其他目录恢复[完整快照](../reference/python-api#restore-parse)时，安装插件，复制 `pyproject.toml` 和快照列出的资源，保留相对路径。正文和表格数据已保存在快照中，无需复制 Markdown 源稿。如果标志或字体发生变化，Typeast 会发出警告，并用当前文件渲染。
+
+## 在本地构建
+
+<!-- @include: @/.vitepress/article.inc#versions -->
+
+使用 [uv](https://docs.astral.sh/uv/) 和 Python 3.10 或更高版本。以下命令用固定标签和锁文件复现示例环境。生成 DOCX 无需安装 Word。
+
+```sh
+<!-- @include: @/.vitepress/article.inc#clone -->
+uv sync --locked
+uv run --locked typeast publish manuscript/paper/index.md
+uv run --locked typeast publish manuscript/brief/index.md
+uv run --locked python tools/verify.py
+```
+
+打开 `output/paper/MocoExtendProblem.docx` 和 `output/brief/GridPaths.docx` 查看结果。`preview/` 中的成品保持原样。
+
+### 快速检查改动
+
+```sh
+uv run --locked typeast parse manuscript/paper/index.md
+uv run --locked typeast inspect pipeline manuscript/paper/index.md --final
+```
+
+`parse` 在解析、执行 post-parse Hook 和校验参数后结束。`inspect pipeline --final` 还会运行 pre-render Hook、Transform 和延迟回调，预览 Write 和 Layout 的匹配结果，不生成 DOCX。需要成品时可以直接运行 `publish`。
+
+### 改一行数据
+
+验收原稿后，在 `manuscript/brief/counts.csv` 末尾追加 `5,10,252`，单独渲染一份草稿。
+
+```sh
+uv run --locked typeast render manuscript/brief/index.md --profile draft -o output/brief/changed.docx
+```
+
+表 1 现在有五行数据，表 2 仍有两行，四个内部链接的目标保持不变。再次验收原稿前，删掉刚添加的那一行。
+
+### 导出 PDF
+
+在装有桌面版 Word 的 Windows 上，用 `word` 可选依赖和 `pdf` 配置运行 [`export-pdf`](../builtins/export-pdf)。
+
+```sh
+uv run --locked --extra word typeast publish manuscript/paper/index.md --profile pdf
+```
 
 ## 扩展示例
 

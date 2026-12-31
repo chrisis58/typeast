@@ -48,7 +48,7 @@ Open `output/main.docx`. Edit `manuscript/chapters/overview.md` and rerun the se
 
 ### Journal article
 
-This [six-page journal article](https://chrisis58.github.io/typeast/examples/article) combines Markdown sections, figures, BibTeX and CSV. Download the DOCX to edit its equations and results table in Word.
+The [journal article](https://chrisis58.github.io/typeast/examples/article) centers equations, aligns their numbers at the right margin and formats CSV data as a table. Editors can still change the formulas and cells directly in Word.
 
 <p align="center">
   <a href="https://chrisis58.github.io/typeast/examples/article"><img width="31%" src="https://raw.githubusercontent.com/chrisis58/typeast-examples/article-v0.3.0/article/preview/pages/paper-1.png" alt="Title page and journal sidebar" /></a>
@@ -62,13 +62,13 @@ Adapted from a [JOSS paper](https://doi.org/10.21105/joss.07110) under [CC BY 4.
 
 ### Community library bid
 
-The [bid example](https://chrisis58.github.io/typeast/examples/tender) builds a 26-page combined bid, a commercial offer and a technical response without prices from one set of chapters. Change a training fee and check the updated total in three places.
+The [bid](https://chrisis58.github.io/typeast/examples/tender) reuses the same technical chapters in two editions. When clause 6.1 becomes clause 1.1 in the technical volume, the response matrix updates the number and links to the same passage.
 
 [Example workspace](https://github.com/chrisis58/typeast-examples/tree/aa413726e82bd6e0fdca66a8ccca14ee9da2e213/tender) · [Download DOCX](https://raw.githubusercontent.com/chrisis58/typeast-examples/aa413726e82bd6e0fdca66a8ccca14ee9da2e213/tender/preview/docx/Library-Bid.docx) · [Preview PDF](https://github.com/chrisis58/typeast-examples/blob/aa413726e82bd6e0fdca66a8ccca14ee9da2e213/tender/preview/Library-Bid.pdf) · [Response matrix](https://raw.githubusercontent.com/chrisis58/typeast-examples/aa413726e82bd6e0fdca66a8ccca14ee9da2e213/tender/preview/pages/matrix.png)
 
 ### PackBox Studio user manual
 
-The [manual example](https://chrisis58.github.io/typeast/examples/manual) builds two editions from one Markdown file and nine illustrations. Edit a figure caption without changing the alternative text, or check how the print layout keeps the illustration and caption on the same page.
+The [user manual](https://chrisis58.github.io/typeast/examples/manual) uses one Markdown file for two layouts. Switching to the print profile keeps a folding diagram and its caption on the same page without adding a page break to the manuscript.
 
 [Example workspace](https://github.com/chrisis58/typeast-examples/tree/62f837e144bbbf3ebfada6f07647698ee0a864c0/manual) · [Download DOCX](https://raw.githubusercontent.com/chrisis58/typeast-examples/62f837e144bbbf3ebfada6f07647698ee0a864c0/manual/preview/PackBox-Studio-User-Manual.docx) · [Word PDF, 30 pages](https://raw.githubusercontent.com/chrisis58/typeast-examples/62f837e144bbbf3ebfada6f07647698ee0a864c0/manual/preview/PackBox-Studio-User-Manual.pdf) · [Print PDF, 31 pages](https://raw.githubusercontent.com/chrisis58/typeast-examples/62f837e144bbbf3ebfada6f07647698ee0a864c0/manual/preview/PackBox-Studio-Print.pdf) · [Source and MIT notices](https://github.com/chrisis58/typeast-examples/blob/62f837e144bbbf3ebfada6f07647698ee0a864c0/manual/NOTICE.md)
 

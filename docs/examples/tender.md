@@ -1,11 +1,14 @@
 ---
-title: Build a bid in three editions
-description: Generate a combined bid, commercial offer and price-free technical response from shared Markdown chapters and two CSV files.
+title: Cross-references across bid editions
+description: A library bid keeps links accurate as chapters change, then gives the wide response matrix a landscape section with continuous page numbers.
 ---
 
-# Build a bid in three editions
+# Cross-references across bid editions
 
-Open the [combined bid][Bid-pdf] on page 25. Follow the link in the last column of row R01 to clause 6.1. In the [technical response][Technical-pdf], the same link leads to clause 1.1. The commercial chapters are gone, and the reader still lands on the right paragraph.
+The same passage appears as clause 6.1 in the [combined bid][Bid-pdf] and 1.1 in the [technical response][Technical-pdf]. In both documents, the R01 link opens that passage.
+
+- **References follow the clause.** The author marks the response with [`req=R01`][answer]. Typeast assembles the chapters for each edition. The [bid plugin][bid-review] then derives the clause number and inserts the response text, number and link into the [response matrix][matrix].
+- **Only the wide table uses landscape pages.** The combined bid switches from portrait on page 24 to landscape on pages 25 and 26. Page numbers continue across the section break, and all six column headings repeat on page 26.
 
 The [buyer's brief][tender-brief], organizations and prices are fictional. The documents are in Chinese. The original manuscript, diagrams, data and plugin are available under the [MIT License][tender-license].
 
@@ -24,6 +27,12 @@ The combined entry assembles four parts with [`.compose` links](../guide/writing
 <!-- @include: @/.vitepress/tender.inc#combined -->
 
 The commercial entry takes the first two parts. The technical entry takes the cover, technical chapters and response matrix. It can build even if the price CSV is absent. The local plugin numbers the included chapters, tables and figures in reading order.
+
+## Reuse the layout
+
+The bid uses [25 named Word styles][bid-styles]. Three [workspace rules][bid-format] handle the wide table. `transform::bid-volume` marks the section, `write::bid-table` sets the header row to repeat and `layout::bid-page` reads the section’s `wide` setting to choose its orientation.
+
+The [book transfer diagram][transfer] and [recovery timeline][recovery] are editable SVGs. The [SVG hook](../builtins/svg-rasterize) renders them as PNGs for Word. `write::bid-figure` keeps each image with its caption. For a different treatment of figures and tables, see the [journal article](./article).
 
 ## Build locally
 
@@ -62,11 +71,5 @@ uv run --locked typeast parse manuscript/technical.md
 ```
 
 The hook checks responses against [requirements.csv][requirements] before Word rendering. Restore the marker before publishing.
-
-## Reuse the layout
-
-The [workspace renderers][bid-format] apply [25 named Word styles][bid-styles] across the combined bid. `transform::bid-volume` marks a section for each volume. `write::bid-table` repeats column headings across pages. `layout::bid-page` turns the response matrix to landscape and retains continuous page numbering.
-
-The [book transfer diagram][transfer] and [recovery timeline][recovery] are editable SVGs. The [SVG hook](../builtins/svg-rasterize) renders them as PNGs for Word. `write::bid-figure` keeps each image with its caption. For a different treatment of figures and tables, see the [journal article](./article).
 
 <!-- @include: @/.vitepress/tender.inc#links -->

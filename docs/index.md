@@ -36,11 +36,11 @@ features:
 
 ## A six-page journal article
 
-The same plugin builds this article and a [one-page math note][brief-pdf] from Markdown and CSV. The article also uses BibTeX for citations. Open page 4 for the numbered equations and page 5 for the results table. Both are editable in Word.
+Three equations sit centered on page 4 with their numbers aligned at the right margin. The results table on page 5 shares its formatting rule with both tables in the [math note][brief-pdf]. The equations and tables remain editable in Word.
 
 <!-- @include: @/.vitepress/article.inc#preview -->
 
-[Full guide](./examples/article) · [DOCX][paper-docx] · [PDF][paper-pdf] · [All examples](./examples/)
+[Equation and table layout](./examples/article) · [DOCX][paper-docx] · [PDF][paper-pdf] · [All examples](./examples/)
 
 Adapted from a [JOSS paper](https://doi.org/10.21105/joss.07110) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). [Credits and changes][notice]
 
@@ -48,11 +48,11 @@ Adapted from a [JOSS paper](https://doi.org/10.21105/joss.07110) under [CC BY 4.
 
 ## A community library bid
 
-One set of chapters produces a 26-page bid, a commercial offer and a technical response without prices. Open page 5 for the itemized offer and page 10 for a book transfer between branches. Links for all 20 requirements follow the chapter numbers in each edition that includes the response matrix.
+One manuscript supplies a 26-page bid, a commercial offer and a technical response without prices. Each edition numbers the chapters it includes, so all 20 links in the response matrix lead to the right clauses.
 
 <!-- @include: @/.vitepress/tender.inc#preview -->
 
-[Build all three editions](./examples/tender) · [Combined DOCX][Bid-docx] · [Combined PDF][Bid-pdf] · [Response matrix][matrix]
+[Editions and references](./examples/tender) · [Combined DOCX][Bid-docx] · [Combined PDF][Bid-pdf] · [Response matrix][matrix]
 
 The project, organizations and prices are fictional. The manuscript, diagrams and code use the [MIT License][tender-license].
 
@@ -60,11 +60,11 @@ The project, organizations and prices are fictional. The manuscript, diagrams an
 
 ## A software user manual
 
-The PackBox Studio manual includes nine captioned illustrations and 16 editable tables. Compare page 22 in the two PDFs to see how the print layout keeps a folding diagram with its caption.
+In the PackBox Studio manual, a folding diagram and its caption span pages 21 and 22 of the Word edition. The print profile brings them together on page 22 using the same Markdown.
 
 <!-- @include: @/.vitepress/manual.inc#preview -->
 
-[Build the manual](./examples/manual) · [DOCX][manual-docx] · [Word PDF, 30 pages][manual-pdf] · [Print PDF, 31 pages][manual-print]
+[Pagination and numbering](./examples/manual) · [DOCX][manual-docx] · [Word PDF, 30 pages][manual-pdf] · [Print PDF, 31 pages][manual-print]
 
 The original manual and illustrations are by sbarrak. [Source and MIT notices][manual-notice]
 
