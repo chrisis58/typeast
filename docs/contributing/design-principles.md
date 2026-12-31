@@ -20,7 +20,7 @@ An agent should be able to discover workspace conventions in `AGENTS.md`, run a 
 
 ### Reuse familiar conventions {#reuse-conventions}
 
-Prefer Pandoc nodes and attributes, [YAML presets](../guide/workspace-and-config#package-presets) and existing [extension points](/builtins/extension-points). Keep institution and journal policies in plugins. Before adding a core abstraction, show a recurring need and explain where the current interfaces fall short.
+Prefer Pandoc nodes and attributes, [YAML presets](../guide/workspace-and-config#package-presets) and existing [extension points](/extending/extension-points). Keep institution and journal policies in plugins. Before adding a core abstraction, show a recurring need and explain where the current interfaces fall short.
 
 ### Keep the public API independent of the implementation {#public-api}
 

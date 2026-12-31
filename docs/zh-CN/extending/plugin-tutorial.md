@@ -2,7 +2,7 @@
 
 本教程从空目录搭建 Typeast 插件。先把 Markdown 提示块渲染成带蓝色粗体标题的 Word 段落，在发布前检查正文中是否至少有两条提示，再组合多份原稿并设置动态页眉。
 
-可以对照[插件接入点职责表](/zh-CN/builtins/extension-points)阅读示例。Transform 添加标题，Write 设置段落缩进，Layout 设置页眉，`pre-publish` 检查提示数量。
+可以对照[插件接入点职责表](/zh-CN/extending/extension-points)阅读示例。Transform 添加标题，Write 设置段落缩进，Layout 设置页眉，`pre-publish` 检查提示数量。
 
 全程只需 Python 3.10+ 和已安装的 Typeast，无需 Microsoft Word。
 

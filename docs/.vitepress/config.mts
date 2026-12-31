@@ -1,4 +1,4 @@
-import { defineConfig } from 'vitepress'
+import { defineConfig, type PageData } from 'vitepress'
 
 const repoUrl = 'https://github.com/chrisis58/typeast'
 
@@ -18,17 +18,9 @@ const contributingZh = {
   ],
 }
 
-function editLinkPattern({ filePath }: { filePath: string }): string {
-  const base = 'https://github.com/chrisis58/typeast'
-  const zhBuiltin = /^zh-CN\/builtins\/(?!index\.md$)([^/]+)\.md$/.exec(filePath)
-  if (zhBuiltin) {
-    return `${base}/edit/main/src/typeast/docs/${zhBuiltin[1]}.zh-CN.md`
-  }
-  const enBuiltin = /^builtins\/(?!index\.md$)([^/]+)\.md$/.exec(filePath)
-  if (enBuiltin) {
-    return `${base}/edit/main/src/typeast/docs/${enBuiltin[1]}.md`
-  }
-  return `${base}/edit/main/docs/${filePath}`
+function editLinkPattern({ filePath, frontmatter }: PageData): string {
+  const source = frontmatter.helpSource ?? `docs/${filePath}`
+  return `https://github.com/chrisis58/typeast/edit/main/${source}`
 }
 
 export default defineConfig({
@@ -110,7 +102,11 @@ export default defineConfig({
               text: 'Built-in Extensions',
               items: [
                 { text: 'Overview & Discovery', link: '/builtins/' },
-                { text: 'Choosing a plugin extension point', link: '/builtins/extension-points' },
+              ],
+            },
+            {
+              text: 'Input Providers',
+              items: [
                 { text: 'Workspace files', link: '/builtins/filesystem' },
                 { text: 'Git input and change review', link: '/builtins/git-review' },
               ],
@@ -149,8 +145,9 @@ export default defineConfig({
               text: 'Extension Development',
               items: [
                 { text: 'Rendering Pipeline & Architecture', link: '/extending/architecture' },
-                { text: 'Renderer', link: '/extending/renderer' },
+                { text: 'Choosing a plugin extension point', link: '/extending/extension-points' },
                 { text: 'Build a Plugin (Tutorial)', link: '/extending/plugin-tutorial' },
+                { text: 'Renderer', link: '/extending/renderer' },
                 { text: 'Metadata & CLI Options', link: '/extending/metadata-and-cli' },
                 { text: 'Lifecycle Hooks, Styles & Packaging', link: '/extending/lifecycle-and-hooks' },
                 { text: 'Postprocessing & Word Automation', link: '/extending/word-and-postprocess' },
@@ -220,7 +217,11 @@ export default defineConfig({
               text: '内置扩展',
               items: [
                 { text: '总览与离线查询', link: '/zh-CN/builtins/' },
-                { text: '如何选择插件接入点', link: '/zh-CN/builtins/extension-points' },
+              ],
+            },
+            {
+              text: '输入提供器',
+              items: [
                 { text: '工作区文件输入', link: '/zh-CN/builtins/filesystem' },
                 { text: 'Git 输入与差异审阅', link: '/zh-CN/builtins/git-review' },
               ],
@@ -259,8 +260,9 @@ export default defineConfig({
               text: '扩展开发',
               items: [
                 { text: '渲染管线与核心架构', link: '/zh-CN/extending/architecture' },
-                { text: '渲染器 Renderer', link: '/zh-CN/extending/renderer' },
+                { text: '如何选择插件接入点', link: '/zh-CN/extending/extension-points' },
                 { text: '从零开发插件', link: '/zh-CN/extending/plugin-tutorial' },
+                { text: '渲染器 Renderer', link: '/zh-CN/extending/renderer' },
                 { text: '元数据与命令行参数', link: '/zh-CN/extending/metadata-and-cli' },
                 { text: '生命周期 Hook、样式集与打包', link: '/zh-CN/extending/lifecycle-and-hooks' },
                 { text: '后处理与 Word 自动化', link: '/zh-CN/extending/word-and-postprocess' },

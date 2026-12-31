@@ -3,10 +3,10 @@
 Typeast 的 wheel 内含两种输入提供器、解析器、选择器规则、生命周期 Hook 和中英双语帮助。下列命令均可离线运行。
 
 ::: tip 查阅与安装版本一致的帮助
-本站和 `typeast inspect` 的扩展帮助均来自 `src/typeast/docs/`。若安装版本与网站版本不同，请用 CLI 查看随当前版本分发的帮助。
+如果安装的 Typeast 与本站版本不同，请用 `typeast inspect` 查看当前版本随包提供的帮助。
 :::
 
-先按任务查阅[插件接入点职责表](./extension-points)，判断有哪些内置扩展可以复用。[插图示例](../extending/lifecycle-and-hooks#choosing-an-extension)展示了三个内置扩展如何配合。
+[插图示例](../extending/lifecycle-and-hooks#choosing-an-extension)组合了三个内置扩展，分别负责自动编号、转换 SVG，以及让插图与说明尽量排在同一页。需要开发自己的插件时，参见[如何选择插件接入点](../extending/extension-points)。
 
 ## 命令行离线查询
 
@@ -21,12 +21,6 @@ typeast inspect renderer transform::section --lang zh-CN     # 独立分节与�
 typeast inspect renderer write::keep-together --lang zh-CN   # Word 同页组
 typeast inspect renderer layout::page-layout --lang zh-CN    # 页眉与页码
 typeast inspect hooks word-update --json                     # 获取 JSON 结构化详情
-```
-
-可离线打开已安装包中的 `typeast/docs/extension-points.zh-CN.md`，也可以用 Python 输出整份指南。
-
-```sh
-python -c "from importlib.resources import files; print(files('typeast').joinpath('docs', 'extension-points.zh-CN.md').read_text(encoding='utf-8'))"
 ```
 
 ## 输入提供器

@@ -24,9 +24,17 @@ The template loader reads opening YAML directly; the [built-in parser](/builtins
 
 ## Choose an extension point
 
-Use the [plugin extension point guide](/builtins/extension-points) to choose an interface by task. Follow [one figure through the pipeline](./lifecycle-and-hooks#choosing-an-extension) to see how reference labels, image conversion and pagination work together.
+Use [Choosing a plugin extension point](/extending/extension-points) to match a task to an interface. Follow [one figure through the pipeline](./lifecycle-and-hooks#choosing-an-extension) to see how reference labels, image conversion and pagination work together.
 
 See the [decorator reference](../reference/python-api#decorators) for signatures and [the plugin tutorial](./plugin-tutorial) for a complete implementation.
+
+::: details Read the extension point guide for your installed version offline
+Run this command in the Python environment where you installed Typeast to read the bundled guide.
+
+```sh
+python -c "from importlib.resources import files; print(files('typeast').joinpath('docs', 'extension-points.md').read_text(encoding='utf-8'))"
+```
+:::
 
 ## Make a reading card {#reading-card}
 

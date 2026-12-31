@@ -120,7 +120,7 @@ uv run --no-sync python -m unittest discover -s tests -v
 
 按读者要完成的任务选择页面。原稿编写与成品验收放在 `guide/`，插件开发放在 `extending/`，命令、配置和数据格式放在 `reference/`。维护者的设计取舍集中在[设计原则](docs/zh-CN/contributing/design-principles.md)，其他页面按需链接。
 
-- 在 `src/typeast/docs/` 维护内置扩展的双语帮助和 `pipeline*.svg`。保留各帮助页的标题和语言切换链接。站点中的两份 `builtins/index.md` 由手工维护，其余内置帮助页和 `docs/public/images/pipeline*.svg` 自动生成。
+- 在 `src/typeast/docs/` 维护双语离线帮助与 `pipeline*.svg`。保留帮助页的标题和语言切换链接。同步脚本将接入点指南放在各语言目录的 `extending/extension-points.md`，将内置帮助放在 `builtins/`，并把管线图复制到 `docs/public/images/`。两份 `builtins/index.md` 总览页直接在站点中维护。
 - 根目录 README、贡献指南、文档站与工作区模板均需同步更新中英文版本。各模板生成的 `AGENTS.md` 只描述对应工作区中实际存在的文件。
 - 本地预览与校验 VitePress 文档站（需要 Node.js 20+ 与 pnpm）：
 

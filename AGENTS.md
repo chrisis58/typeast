@@ -60,7 +60,7 @@ uv run --project ../typeast --no-sync typeast publish manuscript/main.md
 
 ## 3. 内置帮助与 VitePress 文档站（SSOT）
 
-- **`src/typeast/docs/` 是单一事实来源**：其中的 `*.md` / `*.zh-CN.md` 与 `pipeline*.svg` 同时供 wheel 内 `typeast inspect` 离线读取，并由 `docs/scripts/sync-builtins.mjs` 自动同步到 VitePress 文档站。**不要直接编辑**同步生成的 `docs/builtins/<topic>.md`、`docs/zh-CN/builtins/<topic>.md` 与 `docs/public/images/pipeline*.svg`。
+- **随包帮助以 `src/typeast/docs/` 为唯一来源**。`docs/scripts/sync-builtins.mjs` 将中英文接入点指南同步到各语言的 `extending/extension-points.md`，其余帮助同步到 `builtins/`，管线图同步到 `docs/public/images/pipeline*.svg`。在原文件中维护离线相对链接，脚本负责转换站内链接与编辑地址。两份 `builtins/index.md` 在站点中手工维护。不要直接编辑同步生成的页面和图件。
 - **内置扩展帮助契约**（受 `tests/test_inspection.py` 校验）：每个内置输入提供器、解析器、选择器规则和 Hook 都应声明 `summary` 和 `docs="typeast::docs/<topic>.md"`，并在同目录维护 `<topic>.zh-CN.md`，保留 `# 标题` 及顶部双语链接行。重建 wheel 后可用以下命令抽查：
 
 ```sh

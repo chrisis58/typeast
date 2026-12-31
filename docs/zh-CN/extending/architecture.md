@@ -24,9 +24,17 @@ Typeast 将 **Markdown** 解析成 **Pandoc 抽象语法树（AST）**，再生�
 
 ## 选择合适的扩展点
 
-先按任务查阅[插件接入点职责表](/zh-CN/builtins/extension-points)，再看[同一张插图的处理过程](./lifecycle-and-hooks#choosing-an-extension)，了解图号引用、图片转换和分页设置如何配合。
+在[如何选择插件接入点](/zh-CN/extending/extension-points)中按任务查找适合的接口。以[一张插图](./lifecycle-and-hooks#choosing-an-extension)为例，可以分别在解析后填入图号、渲染前转换图片、写入 Word 后调整分页。
 
 [装饰器参考](../reference/python-api#decorators)列出接口签名，[插件开发教程](./plugin-tutorial)提供完整实现。
+
+::: details 离线查阅当前版本的接入点指南
+在已安装 Typeast 的 Python 环境中运行以下命令，即可读取随包提供的中文指南。
+
+```sh
+python -c "from importlib.resources import files; print(files('typeast').joinpath('docs', 'extension-points.zh-CN.md').read_text(encoding='utf-8'))"
+```
+:::
 
 ## 制作读书卡片 {#reading-card}
 

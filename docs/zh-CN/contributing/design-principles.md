@@ -20,7 +20,7 @@ Agent 应当能从 `AGENTS.md` 找到工作区约定，执行与改动范围相�
 
 ### 优先复用社区惯例 {#reuse-conventions}
 
-优先使用 Pandoc 已有的节点与属性、[YAML 预设](../guide/workspace-and-config#package-presets)和现有的[插件接入点](/zh-CN/builtins/extension-points)。学校或期刊的专用规则留在插件中。在核心引入新抽象前，先举例说明哪些需求反复出现，现有接口在哪些地方难以表达。
+优先使用 Pandoc 已有的节点与属性、[YAML 预设](../guide/workspace-and-config#package-presets)和现有的[插件接入点](/zh-CN/extending/extension-points)。学校或期刊的专用规则留在插件中。在核心引入新抽象前，先举例说明哪些需求反复出现，现有接口在哪些地方难以表达。
 
 ### 公开 API 与依赖方向 {#public-api}
 

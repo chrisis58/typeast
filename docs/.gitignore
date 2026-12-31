@@ -9,6 +9,8 @@ builtins/*.md
 !builtins/index.md
 zh-CN/builtins/*.md
 !zh-CN/builtins/index.md
+extending/extension-points.md
+zh-CN/extending/extension-points.md
 
 # Generated for AI agents by scripts/generate-llms.mjs
 public/llms.txt

@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -272,11 +273,59 @@ class DocumentationTests(unittest.TestCase):
                     self.assertIn(api, guide)
                 for link in re.findall(r'\]\(([^)#]+\.md)\)', guide):
                     self.assertTrue(docs.joinpath(link).is_file(), link)
-                parser = docs.joinpath(f'composable-markdown{suffix}.md').read_text(encoding='utf8')
-                self.assertIn(f']({topic})', parser)
-                url = f'/{lang}/builtins/extension-points' if lang else '/builtins/extension-points'
-                for page in ('contributing/design-principles.md', 'extending/architecture.md'):
-                    self.assertIn(f']({url})', (DOCS / lang / page).read_text(encoding='utf8'))
+                for name in ('composable-markdown', 'filesystem', 'git-review'):
+                    help_text = docs.joinpath(f'{name}{suffix}.md').read_text(encoding='utf8')
+                    self.assertIn(f']({topic})', help_text)
+                url = f'/{lang}/extending/extension-points' if lang else '/extending/extension-points'
+                site = DOCS / lang
+                for page in ('contributing/design-principles.md', 'extending/architecture.md',
+                             'extending/plugin-tutorial.md', 'extending/renderer.md',
+                             'extending/lifecycle-and-hooks.md'):
+                    self.assertIn(f']({url})', (site / page).read_text(encoding='utf8'))
+                overview = (site / 'builtins/index.md').read_text(encoding='utf8')
+                self.assertIn('](../extending/extension-points)', overview)
+                architecture = (site / 'extending/architecture.md').read_text(encoding='utf8')
+                command, = (line for line in architecture.splitlines() if 'extension-points' in line
+                            and line.startswith('python -c '))
+                output = subprocess.check_output([sys.executable, '-I', '-X', 'utf8', *shlex.split(command)[1:]],
+                                                 encoding='utf8')
+                self.assertEqual(output.rstrip(), guide.rstrip())
+
+    @unittest.skipUnless(shutil.which('node'), 'Node.js is required for the documentation sync')
+    def test_site_sync_routes_help_across_sections_and_retires_only_generated_pages(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            site = root / 'docs'
+            script = site / 'scripts/sync-builtins.mjs'
+            script.parent.mkdir(parents=True)
+            shutil.copyfile(DOCS / 'scripts/sync-builtins.mjs', script)
+            shutil.copytree(DOCS.parent / 'src/typeast/docs', root / 'src/typeast/docs')
+
+            # An existing checkout can still contain the guide in the built-ins directory.
+            old = Path('builtins/extension-points.md')
+            (site / old).parent.mkdir()
+            (site / old).write_text('<!-- Auto-synced from src/typeast/docs/extension-points.md. -->\n',
+                                    encoding='utf8')
+            stale = site / 'public' / old
+            stale.parent.mkdir(parents=True)
+            stale.write_text('Old export', encoding='utf8')
+            tutorial = site / 'extending/plugin-tutorial.md'
+            tutorial.parent.mkdir()
+            tutorial.write_text('# Authored page\n', encoding='utf8')
+
+            for _ in range(2):
+                subprocess.run(['node', str(script)], cwd=root, check=True, stdout=subprocess.PIPE)
+                self.assertEqual(tutorial.read_text(encoding='utf8'), '# Authored page\n')
+                self.assertFalse(stale.exists())
+                for lang, suffix in (('', ''), ('zh-CN', '.zh-CN')):
+                    locale = site / lang
+                    self.assertFalse((locale / old).exists())
+                    guide = (locale / 'extending/extension-points.md').read_text(encoding='utf8')
+                    self.assertIn(f'helpSource: src/typeast/docs/extension-points{suffix}.md', guide)
+                    self.assertIn('](../builtins/composable-markdown)', guide)
+                    parser = (locale / 'builtins/composable-markdown.md').read_text(encoding='utf8')
+                    self.assertIn('](../extending/extension-points)', parser)
+                    self.assertRegex(parser, r'\]\(\./compose#[^)]+\)')
 
     def test_figure_example_separates_snapshot_content_resources_and_word_formatting(self):
         for lang, label in (('en', 'Figure 1'), ('zh-CN', '图 1')):

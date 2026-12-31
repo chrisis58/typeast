@@ -4,7 +4,7 @@ The Renderer organizes rendering into Transform, Write and Layout stages. A plug
 
 Use `from typeast import renderer` to declare rules. `@renderer.transform` operates on the AST, `@renderer.write` edits matching Word objects, and `@renderer.layout` configures complete sections.
 
-For example, [`transform::running-title`](/builtins/running-title) matches `:root` and chooses a running title when leaving the root. See [Choosing a plugin extension point](/builtins/extension-points) for when to use a hook.
+For example, [`transform::running-title`](/builtins/running-title) matches `:root` and chooses a running title when leaving the root. See [Choosing a plugin extension point](/extending/extension-points) for when to use a hook.
 
 ## Select the content
 

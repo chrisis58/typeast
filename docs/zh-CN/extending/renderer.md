@@ -4,7 +4,7 @@ Renderer 按 Transform、Write、Layout 三个阶段组织渲染。插件可以�
 
 用 `from typeast import renderer` 导入规则装饰器。`@renderer.transform` 操作 AST，`@renderer.write` 修改匹配的 Word 对象，`@renderer.layout` 设置完整节的版式。
 
-例如 [`transform::running-title`](/zh-CN/builtins/running-title) 匹配 `:root`，在离开根节点时为本次排版选取页眉标题。选择规则或 Hook 时可查阅[插件接入点职责表](/zh-CN/builtins/extension-points)。
+例如 [`transform::running-title`](/zh-CN/builtins/running-title) 匹配 `:root`，在离开根节点时为本次排版选取页眉标题。选择规则或 Hook 时可查阅[插件接入点职责表](/zh-CN/extending/extension-points)。
 
 ## 选择内容
 

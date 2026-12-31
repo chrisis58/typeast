@@ -29,7 +29,7 @@ See [](#flow) for the data flow.
 2. **Prepare resources for this render.** [`svg-rasterize`](/builtins/svg-rasterize) reads the current SVG during `pre-render` and replaces the image target in the working copy with PNG data. Resuming the same [full snapshot](../reference/python-api#restore-parse) preserves the label and regenerates the PNG.
 3. **Let Renderer rules handle presentation.** [`write::keep-together`](/builtins/keep-together) matches `Div.keep-together` and sets pagination properties on the corresponding paragraphs after Pandoc writes the DOCX. The selector activates the rule without a hook queue entry.
 
-For other tasks, see [Choosing a plugin extension point](/builtins/extension-points).
+For other tasks, see [Choosing a plugin extension point](/extending/extension-points).
 
 ## Registration basics
 

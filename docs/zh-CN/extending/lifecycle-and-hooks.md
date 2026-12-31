@@ -29,7 +29,7 @@ build:
 2. **渲染前准备资源。** [`svg-rasterize`](/zh-CN/builtins/svg-rasterize) 在 `pre-render` 读取当前 SVG，将工作副本中的图片目标换成 PNG 数据。恢复同一份[完整快照](../reference/python-api#restore-parse)时，已有的引用文字会保留，PNG 会重新生成。
 3. **由 Renderer 控制呈现。** [`write::keep-together`](/zh-CN/builtins/keep-together) 匹配 `Div.keep-together`，在 Pandoc 写出 DOCX 后调整对应段落的分页属性。规则由选择器触发，无需加入 Hook 队列。
 
-其他任务可查阅[插件接入点职责表](/zh-CN/builtins/extension-points)。
+其他任务可查阅[插件接入点职责表](/zh-CN/extending/extension-points)。
 
 ## 统一注册原则
 

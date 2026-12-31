@@ -3,10 +3,10 @@
 The Typeast wheel includes two input providers, a parser, selector rules, lifecycle hooks and bilingual help. Run any of these commands offline.
 
 ::: tip Match the installed version
-The website and `typeast inspect` use the same source files in `src/typeast/docs/`. If your installed version differs from the website, use the CLI to read the help bundled with that version.
+If you use a different version of Typeast from the one documented here, run `typeast inspect` to read the help shipped with your version.
 :::
 
-To decide whether a built-in meets your needs, start with [Choosing a plugin extension point](./extension-points). The [figure example](../extending/lifecycle-and-hooks#choosing-an-extension) combines three of the extensions below.
+The [figure example](../extending/lifecycle-and-hooks#choosing-an-extension) combines three built-ins to number a figure, convert its SVG and keep it on the same page as the description. To develop your own plugin, see [Choosing a plugin extension point](../extending/extension-points).
 
 ## Offline discovery via CLI
 
@@ -22,12 +22,6 @@ typeast inspect renderer write::keep-together                # Native Word parag
 typeast inspect renderer layout::page-layout                 # Running headers and page numbering
 typeast inspect parsers composable-markdown --lang zh-CN     # Simplified Chinese parser reference
 typeast inspect hooks word-update --json                     # Machine-readable detail
-```
-
-To read the complete plugin guide offline, open `typeast/docs/extension-points.md` in the installed package or print it with Python.
-
-```sh
-python -c "from importlib.resources import files; print(files('typeast').joinpath('docs', 'extension-points.md').read_text(encoding='utf-8'))"
 ```
 
 ## Input providers

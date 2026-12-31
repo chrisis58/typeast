@@ -120,7 +120,7 @@ To try the installed wheel, repeat the [uv workspace check](#test-a-generated-wo
 
 Choose a page by the reader’s task. Use `guide/` for writing and reviewing documents, `extending/` for plugin development and `reference/` for commands, settings and data formats. Record the reasons for project decisions in the [design principles](docs/contributing/design-principles.md) and link to them where needed.
 
-- Edit bilingual built-in help and `pipeline*.svg` in `src/typeast/docs/`. Keep each help page’s title and language links. The two `builtins/index.md` pages are authored in the site. All other built-in pages and `docs/public/images/pipeline*.svg` are generated.
+- Edit bilingual offline help and `pipeline*.svg` in `src/typeast/docs/`. Keep each help page’s title and language links. For each language, the sync script places the plugin guide at `extending/extension-points.md` and the built-in help in `builtins/`. It copies the diagrams to `docs/public/images/`. Edit the two `builtins/index.md` overview pages directly in the site.
 - Update both languages in the root README, contribution guide, site and workspace templates. Keep the instructions in generated `AGENTS.md` files specific to the selected starter.
 - Preview and validate the VitePress site locally (requires Node.js 20+ and pnpm):
 
