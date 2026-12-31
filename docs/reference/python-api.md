@@ -314,7 +314,7 @@ reference_meta = toolkit.to_meta(references)
 
 For citation processing on standard Pandoc JSON, put `reference_meta` in `meta["references"]` and pass the UTF-8 encoded JSON document to Pandoc with `["-f", "json", "-t", "json", "--citeproc"]`. In a Typeast `post-parse` hook, assign the Python list `references` directly to `ctx.ast["meta"]["references"]`. For a Markdown fragment, use `typeast.builtins.parse_markdown`.
 
-Pandoc warnings fail the command by default. Pass `fail_on_warnings=False` to allow warnings. A nonzero exit raises `ValueError` with Pandoc's stderr. A missing executable produces the `pandoc_unavailable` diagnostic.
+Pandoc warnings fail the command by default. Pass `fail_on_warnings=False` to allow warnings. A nonzero exit raises `ValueError` with Pandoc's stderr. Typeast decodes each line as UTF-8 first and uses the system encoding only if UTF-8 decoding fails. When the same bytes are valid in both encodings, UTF-8 takes precedence, so a filename written in a Windows code page may still appear incorrectly. A missing executable produces the `pandoc_unavailable` diagnostic.
 
 The DOCX Writer reports conversion failures as `DiagnosticError` with `code == "pandoc_conversion_failed"`, `stage == "writer"` and, when available, `pandoc_event`. `path` points to the chapter when known, otherwise to the entry. Additional failures appear in `error.related`. See [Writer diagnostics](./build-report#writer-events).
 

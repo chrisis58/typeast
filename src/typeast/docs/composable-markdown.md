@@ -440,6 +440,8 @@ A custom `@parser` returns a complete Pandoc document with tagged metadata. Keep
 
 ## Troubleshooting
 
+When reporting a Pandoc error, Typeast reads each line as UTF-8 and falls back to the system encoding for undecodable lines. UTF-8 takes precedence if both encodings are valid. This also applies to joint reads and DOCX conversion. The input and output of `pandoc()` remain bytes.
+
 | Symptom | What to check |
 | --- | --- |
 | Parameter loading fails | Check the file or package YAML in `path`. For a missing target, look at the referring `include` or `include[i]`. Profile errors identify fields such as `profiles.<name>.build.<key>`. |

@@ -152,13 +152,14 @@ class WriterDiagnosticTests(unittest.TestCase):
 
     def test_fatal_process_failure_does_not_require_a_log(self):
         self.child.write_text('Content', encoding='utf8')
-        failed = CompletedProcess([], 43, b'', b'Writer failed before setting up logging')
-        with patch('typeast.engine.docx_writer.run_pandoc', return_value=failed):
+        failed = CompletedProcess([], 43, b'', 'Writer failed: 样式.csl'.encode('cp936'))
+        with patch('typeast.engine.docx_writer.run_pandoc', return_value=failed), \
+             patch('typeast.engine.pandoc_io._stderr_encoding', return_value='cp936'):
             with self.assertRaises(DiagnosticError) as caught:
                 render_bytes(self.entry)
         error = caught.exception
         self.assertEqual(error.stage, 'writer')
         self.assertEqual(error.code, 'pandoc_conversion_failed')
         self.assertNotIn('pandoc_event', error.as_dict())
-        self.assertIn('Writer failed', error.message)
+        self.assertIn('Writer failed: 样式.csl', error.message)
         self.assertEqual(Path(error.path), self.entry)

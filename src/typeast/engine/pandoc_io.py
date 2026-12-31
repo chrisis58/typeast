@@ -1,8 +1,10 @@
 """Pandoc process access and JSON traversal shared by readers and writers."""
 from collections.abc import Iterable, Iterator
+import locale
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 from typing import Any
 
 from .diagnostics import DiagnosticError
@@ -20,6 +22,22 @@ def pandoc_executable() -> str:
     return str(Path(shutil.which(candidate) or candidate).resolve())
 
 
+def _stderr_encoding() -> str:
+    # On Windows the ANSI code page applies even when Python runs in UTF-8 mode.
+    return "mbcs" if sys.platform == "win32" else locale.getpreferredencoding(False)
+
+
+def pandoc_message(stderr: bytes) -> str:
+    """Pandoc can mix UTF-8 warnings and native filesystem errors in one stream."""
+    lines = []
+    for line in stderr.splitlines(keepends=True):
+        try:
+            lines.append(line.decode("utf-8"))
+        except UnicodeDecodeError:
+            lines.append(line.decode(_stderr_encoding(), errors="replace"))
+    return "".join(lines).strip()
+
+
 def run_pandoc(args, source_dir, data=None, *, fail_on_warnings=True, check=True):
     """Return the process so callers can inspect diagnostics or translate filenames."""
     flags = ["--fail-if-warnings"] if fail_on_warnings else []
@@ -28,7 +46,7 @@ def run_pandoc(args, source_dir, data=None, *, fail_on_warnings=True, check=True
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False,
     )
     if check and process.returncode:
-        raise ValueError(process.stderr.decode("utf-8", errors="replace").strip())
+        raise ValueError(pandoc_message(process.stderr))
     return process
 
 

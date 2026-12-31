@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 from urllib.parse import unquote
 from zipfile import ZIP_STORED, BadZipFile, ZipFile
 
-from .pandoc_io import nodes, pandoc, run_pandoc
+from .pandoc_io import nodes, pandoc, pandoc_message, run_pandoc
 from .pipeline import rebase_resources, relative_target
 from .resources import CITATION_FILES, image_target, local_resource_path
 from .diagnostics import DiagnosticError
@@ -740,7 +740,7 @@ def _pandoc_output(options, data, conversion_warnings, scopes):
         log = work / 'pandoc.json'
         result = run_pandoc([*options, f'--log={log}'], work, data, fail_on_warnings=False, check=False)
         if result.returncode:
-            message = result.stderr.decode('utf-8', errors='replace').strip()
+            message = pandoc_message(result.stderr)
             raise _writer_error(message or f'Pandoc exited with status {result.returncode}')
         try:
             records = json.loads(log.read_bytes())

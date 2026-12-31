@@ -9,7 +9,7 @@ from urllib.parse import unquote
 
 from typeast import DiagnosticError, Template, nodes
 from typeast.engine.metadata import merge_parser_meta
-from typeast.engine.pandoc_io import run_pandoc
+from typeast.engine.pandoc_io import pandoc_message, run_pandoc
 from typeast.engine.pipeline import relative_target
 from typeast.engine.providers import provided
 from typeast.engine.source_parameters import Fields, walk_parameters
@@ -292,7 +292,7 @@ def read_parts(sections, sources, base, reference_dirs, *, title_only=False):
         events = [] if result.returncode else json.loads((work / "reader.json").read_text(encoding="utf-8"))
         warnings = [e for e in events if e["verbosity"] == "WARNING" and e["type"] != "DuplicateIdentifier"]
         if result.returncode or (warnings and not title_only):
-            message = result.stderr.decode("utf-8", errors="replace").strip()
+            message = pandoc_message(result.stderr)
             # A warning can identify both the opening and closing locations.
             affected = {files[pos["source"]] for event in warnings
                         for pos in (event, event.get("openpos", {}), event.get("closepos", {}))

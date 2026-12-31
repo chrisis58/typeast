@@ -314,7 +314,7 @@ reference_meta = toolkit.to_meta(references)
 
 处理标准 Pandoc JSON 时，将 `reference_meta` 写入 `meta["references"]`，再用 `["-f", "json", "-t", "json", "--citeproc"]` 处理编码为 UTF-8 的 JSON。在 Typeast 的 `post-parse` Hook 中，直接把 Python 列表 `references` 赋给 `ctx.ast["meta"]["references"]`。解析 Markdown 片段请用 `typeast.builtins.parse_markdown`。
 
-默认情况下，Pandoc 警告会导致命令失败。传入 `fail_on_warnings=False` 可以接受警告。Pandoc 退出码非零时抛出带标准错误信息的 `ValueError`。找不到 Pandoc 时会收到诊断码 `pandoc_unavailable`。
+默认情况下，Pandoc 警告会导致命令失败。传入 `fail_on_warnings=False` 可以接受警告。Pandoc 退出码非零时抛出带标准错误信息的 `ValueError`。Typeast 按行优先使用 UTF-8 解码，只有解码失败的行才使用系统编码。如果同一串字节在两种编码下都有效，Typeast 仍按 UTF-8 解释，因此部分使用 Windows 本地编码输出的文件名仍可能显示有误。找不到 Pandoc 时会收到诊断码 `pandoc_unavailable`。
 
 DOCX Writer 将转换失败包装为 `DiagnosticError`。检查 `code == "pandoc_conversion_failed"`、`stage == "writer"`，以及可用时的 `pandoc_event`。`path` 指向可确定的章节，否则指向入口。其他转换错误保存在 `error.related`。参见[诊断码](./build-report#writer-events)。
 

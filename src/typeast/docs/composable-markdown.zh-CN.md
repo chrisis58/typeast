@@ -441,6 +441,8 @@ print(toolkit.from_meta(tree["meta"]["title"]))
 
 ## 常见问题
 
+Typeast 按行读取 Pandoc 错误消息，优先使用 UTF-8，只有解码失败的行才使用系统编码。两种编码都能解码时采用 UTF-8。组合解析和 DOCX 转换使用同一规则。`pandoc()` 的输入与返回值仍为字节串。
+
 | 现象 | 检查方法 |
 | --- | --- |
 | 参数加载失败 | 查看 `path` 指向的文件或包内 YAML。若找不到目标，检查声明该引用的 `include` 或 `include[i]`。profile 内的选项错误会给出 `profiles.<name>.build.<key>` 等字段路径。 |

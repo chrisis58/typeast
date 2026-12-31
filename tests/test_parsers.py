@@ -1,6 +1,8 @@
 """Parser selection, source transformations and composition boundaries."""
 import json
 from pathlib import Path
+from subprocess import CompletedProcess, check_output
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -48,6 +50,51 @@ class ParserTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'missing-example'):
             pandoc(command, self.root, b'[@missing-example]')
         self.assertIn(b'missing-example', pandoc(command, self.root, b'[@missing-example]', fail_on_warnings=False))
+
+    def test_pandoc_decodes_each_diagnostic_line_without_changing_binary_output(self):
+        warning = 'UTF-8 warning: 样式.csl'
+        error = 'Cannot read 章节.md'
+        stderr = warning.encode() + b'\r\n' + error.encode('cp936') + b'\r\n'
+        process = CompletedProcess([], 1, b'\xff\x00', stderr)
+        with patch('typeast.engine.pandoc_io.pandoc_executable', return_value='pandoc'), \
+             patch('typeast.engine.pandoc_io.subprocess.run', return_value=process), \
+             patch('typeast.engine.pandoc_io._stderr_encoding', return_value='cp936') as fallback:
+            with self.assertRaises(ValueError) as failed:
+                pandoc([], self.root)
+            self.assertEqual(str(failed.exception), warning + '\r\n' + error)
+            # The CP936 bytes for 图 are also a valid UTF-8 sequence.
+            process.stderr = '图.md'.encode('cp936')
+            with self.assertRaises(ValueError) as ambiguous:
+                pandoc([], self.root)
+            self.assertEqual(str(ambiguous.exception), '\u037c.md')
+            fallback.assert_called_once_with()
+            process.stderr = b'bad byte: \x81'
+            with self.assertRaisesRegex(ValueError, 'bad byte: \ufffd'):
+                pandoc([], self.root)
+            process.returncode = 0
+            self.assertEqual(pandoc([], self.root), b'\xff\x00')
+
+    @unittest.skipUnless(sys.platform == 'win32', 'Windows ANSI code page')
+    def test_windows_native_diagnostics_in_python_utf8_mode(self):
+        # Exercise the real platform choice even when Python's preferred encoding is UTF-8.
+        raw = '章节.md'.encode('cp936')
+        code = ('import json, sys\n'
+                'from typeast.engine.pandoc_io import pandoc_message\n'
+                'print(json.dumps(pandoc_message(sys.stdin.buffer.read())))')
+        output = check_output([sys.executable, '-X', 'utf8', '-c', code], input=raw)
+        self.assertEqual(json.loads(output), raw.decode('mbcs', errors='replace'))
+
+    def test_joint_read_maps_native_diagnostics_to_the_original_source(self):
+        part = self.write('子稿.md', 'Child')
+        entry = self.write('entry.md', '[Child](子稿.md){.compose}')
+        failed = CompletedProcess([], 1, b'', 'source1/part1.md: 缺少样式'.encode('cp936'))
+        with patch('typeast.builtins.parsers.assembly.run_pandoc', return_value=failed), \
+             patch('typeast.engine.pandoc_io._stderr_encoding', return_value='cp936'):
+            with self.assertRaises(DiagnosticError) as caught:
+                RenderEngine().parse(entry)
+        self.assertEqual(caught.exception.code, 'invalid_template')
+        self.assertEqual(Path(caught.exception.path), part)
+        self.assertIn(f'{part}: 缺少样式', caught.exception.message)
 
     def test_markdown_composes_in_place_with_nested_prose_and_layout(self):
         self.write('parts/inner.md', 'Before\n\n[Leaf](child%20file.md){.compose}\n\nAfter')
