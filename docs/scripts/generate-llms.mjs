@@ -18,6 +18,7 @@ const SECTIONS = [
       'guide/what-is-typeast',
       'guide/getting-started',
       'guide/article-example',
+      'guide/tender-example',
       'guide/workspace-and-config',
       'guide/writing-and-composition',
       'guide/styling-and-layout',
@@ -161,7 +162,7 @@ function cleanMarkdown(raw, currentPage, localePrefix) {
   let text = body.replace(/<!--\s*@include:\s*([^>\s]+)\s*-->/g, (_, spec) => readIncludeRegion(spec))
   // Strip auto-sync comments and Vue interactive components.
   text = text.replace(/^<!-- Auto-synced from [^>]+ -->\n+/m, '')
-  text = text.replace(/^<ArticlePreview\b[^>]*\/>\n?/gm, '')
+  text = text.replace(/^<DocumentPreview\b[^>]*\/>\n?/gm, '')
 
   const lines = text.split('\n')
   const out = []
@@ -373,7 +374,7 @@ function buildLocale({ localePrefix, localeDir, isZh }) {
       `- [完整纯 Markdown 文档包](${siteUrl}zh-CN/llms-full.txt): 包含使用指南、内置扩展、扩展开发、参考手册和贡献者文档`,
       `- [English llms.txt](${siteUrl}llms.txt): 英文精简索引与完整文档入口`,
       '- [GitHub 仓库](https://github.com/chrisis58/typeast): 源码、Issue 与发布记录',
-      '- [示例工作区仓库](https://github.com/chrisis58/typeast-examples): 六页期刊论文与数学短稿完整示例',
+      '- [示例工作区仓库](https://github.com/chrisis58/typeast-examples): 期刊论文、数学短稿和社区图书馆投标文件',
       '- [PyPI 发行包](https://pypi.org/project/typeast/): Python 发行包页面',
       '',
     )
@@ -384,7 +385,7 @@ function buildLocale({ localePrefix, localeDir, isZh }) {
       `- [Complete plain-Markdown bundle](${siteUrl}llms-full.txt): Guides, built-ins, extension development, reference and contributor documentation`,
       `- [简体中文 llms.txt](${siteUrl}zh-CN/llms.txt): Simplified Chinese index and full bundle`,
       '- [GitHub repository](https://github.com/chrisis58/typeast): Source code, issues, and releases',
-      '- [Examples repository](https://github.com/chrisis58/typeast-examples): Reproducible six-page journal article and math note workspace',
+      '- [Examples repository](https://github.com/chrisis58/typeast-examples): Journal article, math note and community library bid',
       '- [PyPI package](https://pypi.org/project/typeast/): Published Python distributions',
       '',
     )

@@ -2,17 +2,21 @@
 import { computed, ref } from 'vue'
 import { useData } from 'vitepress'
 
-const props = defineProps<{ base: string }>()
+type Page = [number, string, string, string, boolean?] // page, image stem, English, Chinese, featured
+const props = defineProps<{ base: string, pages: Page[] }>()
 const { lang, frontmatter } = useData()
 const zh = computed(() => lang.value === 'zh-CN')
-const pages = computed(() => frontmatter.value.layout === 'home' ? [1, 4, 5] : [1, 2, 3, 4, 5, 6])
-const labels = computed(() => zh.value
-  ? ['首页与摘要', '研究背景', '插图与代码', '编号公式', '图表与数据', '参考文献']
-  : ['Title page', 'Motivation', 'Figure and code', 'Equations', 'Plot and table', 'References'])
+const pages = computed(() => props.pages.map(([number, file, en, cn, featured], index) => ({
+  number, index, featured,
+  image: `${props.base}/${file}.png`,
+  title: zh.value ? cn : en,
+  label: zh.value ? `第 ${number} 页 · ${cn}` : `Page ${number} · ${en}`,
+})))
+const thumbnails = computed(() => frontmatter.value.layout === 'home'
+  ? pages.value.filter(page => page.featured) : pages.value)
 const viewer = ref<HTMLDialogElement>()
-const current = ref(1)
-const image = (page: number) => props.base + '/paper-' + page + '.png'
-const label = (page: number) => (zh.value ? '第 ' + page + ' 页' : 'Page ' + page) + ' · ' + labels.value[page - 1]
+const current = ref(0)
+const selected = computed(() => pages.value[current.value])
 
 function open(event: MouseEvent, page: number) {
   if (!viewer.value?.showModal || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
@@ -22,29 +26,29 @@ function open(event: MouseEvent, page: number) {
 }
 
 function step(delta: number) {
-  current.value = Math.min(labels.value.length, Math.max(1, current.value + delta))
+  current.value = Math.min(pages.value.length - 1, Math.max(0, current.value + delta))
 }
 </script>
 
 <template>
   <div class="paper-pages">
-    <a v-for="page in pages" :key="page" :href="image(page)" :aria-label="label(page)"
-       @click="open($event, page)">
-      <img :src="image(page)" alt="" width="849" height="1200" loading="lazy" />
-      <span><b>{{ String(page).padStart(2, '0') }}</b> {{ labels[page - 1] }}</span>
+    <a v-for="page in thumbnails" :key="page.number" :href="page.image" :aria-label="page.label"
+       @click="open($event, page.index)">
+      <img :src="page.image" alt="" width="849" height="1200" loading="lazy" />
+      <span><b>{{ String(page.number).padStart(2, '0') }}</b> {{ page.title }}</span>
     </a>
   </div>
-  <dialog ref="viewer" class="page-viewer" :aria-label="zh ? '论文预览' : 'Article preview'"
+  <dialog ref="viewer" class="page-viewer" :aria-label="zh ? '文档预览' : 'Document preview'"
           @keydown.left.prevent="step(-1)" @keydown.right.prevent="step(1)"
           @click.self="viewer?.close()">
     <div class="page-controls">
-      <button type="button" :aria-disabled="current === 1" :aria-label="zh ? '上一页' : 'Previous page'" @click="step(-1)">←</button>
-      <a :href="image(current)" aria-live="polite" target="_blank" rel="noopener"
-         :title="zh ? '查看原图' : 'Open full-size page'">{{ label(current) }} ↗</a>
-      <button type="button" :aria-disabled="current === labels.length" :aria-label="zh ? '下一页' : 'Next page'" @click="step(1)">→</button>
+      <button type="button" :aria-disabled="current === 0" :aria-label="zh ? '上一页' : 'Previous page'" @click="step(-1)">←</button>
+      <a :href="selected.image" aria-live="polite" target="_blank" rel="noopener"
+         :title="zh ? '查看原图' : 'Open full-size page'">{{ selected.label }} ↗</a>
+      <button type="button" :aria-disabled="current === pages.length - 1" :aria-label="zh ? '下一页' : 'Next page'" @click="step(1)">→</button>
       <button type="button" autofocus :aria-label="zh ? '关闭' : 'Close'" @click="viewer?.close()">×</button>
     </div>
-    <img :key="current" :src="image(current)" :alt="label(current)" loading="lazy" width="849" height="1200" />
+    <img :key="current" :src="selected.image" :alt="selected.label" loading="lazy" width="849" height="1200" />
   </dialog>
 </template>
 

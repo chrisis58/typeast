@@ -10,7 +10,7 @@ Typeast 把 Markdown 原稿排成可编辑的 Word 文档。写学位论文、�
 - **维护图表和公式引用**时，可以启用[自动编号](/zh-CN/builtins/numbered-references)。文献引用由 Pandoc 根据文献库排版。
 - **协作审稿**时，作者和 [AI Agent](./working-with-agents) 可以在 Git 中核对原稿改动。习惯使用 Word 的审阅者可以查看[带标记的差异稿](/zh-CN/builtins/git-review)。
 
-想先看成品，可以打开[六页期刊论文示例](./article-example)，查看可编辑的公式、结果表和参考文献。
+想先看成品，可以打开[六页期刊论文示例](./article-example)，查看可编辑的公式、结果表和参考文献。也可以打开[投标文件示例](./tender-example)，看看同一套章节如何生成合订本和两份分册。
 
 ## Typeast 如何工作？
 

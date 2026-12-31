@@ -5,7 +5,7 @@ description: Explore an editable six-page Word article, trace a CSV table throug
 
 # Build a journal article
 
-[Get DOCX][paper-docx] · [Get PDF][paper-pdf] · [View source][workspace]
+[Get DOCX][paper-docx] · [Get PDF][paper-pdf] · [View source][article-workspace]
 
 Open page 4 to see three numbered equations, then page 5 to see the plot and results table. In the Word document you can edit the equations and table cells directly. Select a page to enlarge it, then use the arrow keys to browse.
 
@@ -104,7 +104,7 @@ The CSV table matches both selectors in this rule. Typeast runs the rule once fo
 
 ## Follow the article build
 
-The [workspace configuration][project] loads `articlekit::Plugin` through `[[tool.typeast.plugins]]`. [`Plugin.install`][register] registers the parser, hooks and [renderer rules](../extending/renderer). Both manuscripts share the hook order in [`defaults.yml`][defaults].
+The [workspace configuration][article-project] loads `articlekit::Plugin` through `[[tool.typeast.plugins]]`. [`Plugin.install`][register] registers the parser, hooks and [renderer rules](../extending/renderer). Both manuscripts share the hook order in [`defaults.yml`][defaults].
 
 Both entries declare `classes: [article]`. [`transform::article`][content] matches `Div.article` and passes the title, authors and affiliations to the Word section with `ctx.section.export("article", data)`. [`layout::article-page`][layout] matches `:root`, reads `ctx.exports` and uses `ctx.meta.inject` for page settings and publication details. Only the journal entry includes `issue.yml`.
 

@@ -10,7 +10,7 @@ Suppose three people are writing a report. Each can work on a separate chapter. 
 - **Keep references up to date** with [automatic numbering](/builtins/numbered-references) for figures, tables and equations. Pandoc formats citations from a bibliography.
 - **Review changes together.** Authors and [AI agents](./working-with-agents) can compare Markdown revisions in Git. Reviewers who prefer Word can use a [marked copy](/builtins/git-review).
 
-See the [six-page journal article](./article-example) for an example with editable equations, a results table and references.
+See the [six-page journal article](./article-example) for an example with editable equations, a results table and references. The [community library bid](./tender-example) shows how shared chapters become a combined document and two separate volumes.
 
 ## How does it work?
 

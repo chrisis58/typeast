@@ -44,7 +44,9 @@ Open `output/main.docx`. Edit `manuscript/chapters/overview.md` and rerun the se
 
 [Conda, venv and Poetry instructions](https://chrisis58.github.io/typeast/guide/getting-started) · [Choose a workspace template](https://chrisis58.github.io/typeast/guide/workspace-and-config#starters)
 
-## Real-world example
+## Document examples
+
+### Journal article
 
 This [six-page journal article](https://chrisis58.github.io/typeast/guide/article-example) combines Markdown sections, figures, BibTeX and CSV. Download the DOCX to edit its equations and results table in Word.
 
@@ -57,6 +59,12 @@ This [six-page journal article](https://chrisis58.github.io/typeast/guide/articl
 [Example workspace](https://github.com/chrisis58/typeast-examples/tree/article-v0.3.0/article) · [Download DOCX](https://raw.githubusercontent.com/chrisis58/typeast-examples/article-v0.3.0/article/preview/MocoExtendProblem.docx) · [Preview PDF](https://github.com/chrisis58/typeast-examples/blob/article-v0.3.0/article/preview/MocoExtendProblem.pdf) · [Build summary](https://github.com/chrisis58/typeast-examples/blob/article-v0.3.0/article/preview/MocoExtendProblem.pipeline.md)
 
 Adapted from a [JOSS paper](https://doi.org/10.21105/joss.07110) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). [Credits and changes](https://github.com/chrisis58/typeast-examples/blob/article-v0.3.0/article/NOTICE.md)
+
+### Community library bid
+
+The [bid example](https://chrisis58.github.io/typeast/guide/tender-example) builds a 26-page combined bid, a commercial offer and a technical response without prices from one set of chapters. Change a training fee and check the updated total in three places.
+
+[Example workspace](https://github.com/chrisis58/typeast-examples/tree/aa413726e82bd6e0fdca66a8ccca14ee9da2e213/tender) · [Download DOCX](https://raw.githubusercontent.com/chrisis58/typeast-examples/aa413726e82bd6e0fdca66a8ccca14ee9da2e213/tender/preview/docx/Library-Bid.docx) · [Preview PDF](https://github.com/chrisis58/typeast-examples/blob/aa413726e82bd6e0fdca66a8ccca14ee9da2e213/tender/preview/Library-Bid.pdf) · [Response matrix](https://raw.githubusercontent.com/chrisis58/typeast-examples/aa413726e82bd6e0fdca66a8ccca14ee9da2e213/tender/preview/pages/matrix.png)
 
 ## Guides
 

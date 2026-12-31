@@ -5,7 +5,7 @@ description: 预览六页可编辑的 Word 论文，跟踪 CSV 数据如何生�
 
 # 从 Markdown 到期刊论文
 
-[下载 DOCX][paper-docx] · [下载 PDF][paper-pdf] · [查看示例源码][workspace]
+[下载 DOCX][paper-docx] · [下载 PDF][paper-pdf] · [查看示例源码][article-workspace]
 
 先看第 4 页的三个编号公式，再看第 5 页的曲线图和结果表。下载 Word 文档后，可以直接编辑公式和表格单元格。点击任意一页可放大预览，用左右方向键翻页。
 
@@ -104,7 +104,7 @@ CSV 表同时命中这条规则的两个选择器，Typeast 对这张表只执�
 
 ## 跟踪论文的构建过程
 
-[工作区配置][project]通过 `[[tool.typeast.plugins]]` 加载 `articlekit::Plugin`。[`Plugin.install`][register] 注册解析器、Hook 和[渲染规则](../extending/renderer)，两篇稿件都按 [`defaults.yml`][defaults] 中的顺序执行 Hook。
+[工作区配置][article-project]通过 `[[tool.typeast.plugins]]` 加载 `articlekit::Plugin`。[`Plugin.install`][register] 注册解析器、Hook 和[渲染规则](../extending/renderer)，两篇稿件都按 [`defaults.yml`][defaults] 中的顺序执行 Hook。
 
 两篇稿件的入口都声明了 `classes: [article]`。[`transform::article`][content] 匹配 `Div.article`，通过 `ctx.section.export("article", data)` 将标题、作者和单位信息交给当前节。[`layout::article-page`][layout] 匹配 `:root`，从 `ctx.exports` 读取这些信息，并通过 `ctx.meta.inject` 取得页面配置和出版信息。只有期刊论文引入了 `issue.yml`。
 

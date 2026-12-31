@@ -60,11 +60,11 @@ def article_table(ctx: WriteContext) -> None:
 <!-- #endregion write -->
 
 <!-- #region versions -->
-[article-v0.3.0][workspace] · [Typeast 0.2.0a11][project]
+[article-v0.3.0][article-workspace] · [Typeast 0.2.0a11][article-project]
 <!-- #endregion versions -->
 
 <!-- #region preview -->
-<ArticlePreview base="https://raw.githubusercontent.com/chrisis58/typeast-examples/article-v0.3.0/article/preview/pages" />
+<DocumentPreview base="https://raw.githubusercontent.com/chrisis58/typeast-examples/article-v0.3.0/article/preview/pages" :pages='[[1,"paper-1","Title page","首页与摘要",true],[2,"paper-2","Motivation","研究背景"],[3,"paper-3","Figure and code","插图与代码"],[4,"paper-4","Equations","编号公式",true],[5,"paper-5","Plot and table","图表与数据",true],[6,"paper-6","References","参考文献"]]' />
 <!-- #endregion preview -->
 
 <!-- #region clone -->
@@ -73,14 +73,14 @@ cd typeast-examples/article
 <!-- #endregion clone -->
 
 <!-- #region links -->
-[workspace]: https://github.com/chrisis58/typeast-examples/tree/article-v0.3.0/article
+[article-workspace]: https://github.com/chrisis58/typeast-examples/tree/article-v0.3.0/article
 [examples]: https://github.com/chrisis58/typeast-examples
 [sections]: https://github.com/chrisis58/typeast-examples/blob/article-v0.3.0/article/manuscript/paper/index.md
 [equation]: https://github.com/chrisis58/typeast-examples/blob/article-v0.3.0/article/manuscript/paper/sections/showcases.md
 [counts]: https://github.com/chrisis58/typeast-examples/blob/article-v0.3.0/article/manuscript/brief/counts.csv
 [table]: https://github.com/chrisis58/typeast-examples/blob/article-v0.3.0/article/manuscript/brief/counts.md
 [write]: https://github.com/chrisis58/typeast-examples/blob/article-v0.3.0/article/src/articlekit/body.py
-[project]: https://github.com/chrisis58/typeast-examples/blob/article-v0.3.0/article/pyproject.toml
+[article-project]: https://github.com/chrisis58/typeast-examples/blob/article-v0.3.0/article/pyproject.toml
 [summary]: https://github.com/chrisis58/typeast-examples/blob/article-v0.3.0/article/manuscript/paper/sections/summary.md
 [register]: https://github.com/chrisis58/typeast-examples/blob/article-v0.3.0/article/src/articlekit/__init__.py
 [image]: https://github.com/chrisis58/typeast-examples/blob/article-v0.3.0/article/manuscript/paper/sections/implementation.md

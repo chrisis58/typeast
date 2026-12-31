@@ -45,3 +45,15 @@ features:
 复排自 [JOSS 论文](https://doi.org/10.21105/joss.07110)，沿用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。[署名与改动][notice]
 
 <!-- @include: @/.vitepress/article.inc#links -->
+
+## 社区图书馆投标文件示例
+
+同一套稿件生成 26 页合订本、商务报价册和不含报价的技术响应册。点开第 5 页查看分项报价，第 10 页查看跨馆还书的交接流程。切换分册时，20 项需求的响应链接会随章号更新。
+
+<!-- @include: @/.vitepress/tender.inc#preview -->
+
+[构建三份文件](./guide/tender-example) · [合订本 DOCX][Bid-docx] · [合订本 PDF][Bid-pdf] · [逐项响应表][matrix]
+
+项目、机构和报价均为虚构。原稿、插图和代码采用 [MIT 许可证][tender-license]。
+
+<!-- @include: @/.vitepress/tender.inc#links -->

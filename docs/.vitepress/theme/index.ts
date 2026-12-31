@@ -1,7 +1,7 @@
 import { h } from 'vue'
 import { inBrowser, type Theme } from 'vitepress'
 import DefaultTheme from 'vitepress/theme'
-import ArticlePreview from './ArticlePreview.vue'
+import DocumentPreview from './DocumentPreview.vue'
 import CopyMarkdown from './CopyMarkdown.vue'
 import './custom.css'
 
@@ -13,7 +13,7 @@ export default {
     })
   },
   enhanceApp({ app, router }) {
-    app.component('ArticlePreview', ArticlePreview)
+    app.component('DocumentPreview', DocumentPreview)
 
     // VitePress handles clicks while the initial page module is still loading.
     // An early route change would hydrate the new page against the old HTML.

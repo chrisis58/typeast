@@ -45,3 +45,15 @@ The same plugin builds this article and a [one-page math note][brief-pdf] from M
 Adapted from a [JOSS paper](https://doi.org/10.21105/joss.07110) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). [Credits and changes][notice]
 
 <!-- @include: @/.vitepress/article.inc#links -->
+
+## A community library bid
+
+One set of chapters produces a 26-page bid, a commercial offer and a technical response without prices. Open page 5 for the itemized offer and page 10 for a book transfer between branches. Links for all 20 requirements follow the chapter numbers in each edition that includes the response matrix.
+
+<!-- @include: @/.vitepress/tender.inc#preview -->
+
+[Build all three editions](./guide/tender-example) · [Combined DOCX][Bid-docx] · [Combined PDF][Bid-pdf] · [Response matrix][matrix]
+
+The project, organizations and prices are fictional. The manuscript, diagrams and code use the [MIT License][tender-license].
+
+<!-- @include: @/.vitepress/tender.inc#links -->
