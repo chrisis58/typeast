@@ -1,15 +1,25 @@
 """Workspace plugin contracts exported from the public typeast namespace."""
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any, Literal, Protocol, TypeAlias, TypeVar
 
 from typeast.engine.diagnostics import DiagnosticError
 from typeast.engine.execution import Execution
-from typeast.engine.extensions import Extension, declared, extension_name
+from typeast.engine.extensions import Extension, declare_extension, extension_name
+from typeast.engine.metadata import ProfileSelector
 
 
 _Handler = TypeVar('_Handler', bound=Callable[..., Any])
+_Language: TypeAlias = Literal['en', 'zh-CN', 'zh']
+_Profile: TypeAlias = str | ProfileSelector | None
+_Overrides: TypeAlias = Mapping[str, Any] | None
+_Progress: TypeAlias = Callable[[str], object] | None
+
+
+class _RenderInput(Protocol):
+    def __call__(self, *, input: str | None = None, profile: _Profile = None,
+                 role: str | None = None) -> bytes: ...
 
 
 @dataclass(frozen=True)
@@ -59,10 +69,7 @@ def input_provider(name: str, *, summary: str = '', docs: str | None = None) -> 
     declaration = Extension(name, summary=summary, docs=docs)
 
     def declare(handler):
-        if not callable(handler) or declared(handler):
-            raise ValueError(f'Input provider {name!r}: expected an undecorated callable')
-        handler.__typeast_input__ = handler.__typeast_extension__ = declaration
-        return handler
+        return declare_extension(handler, 'input', declaration)
 
     return declare
 
@@ -74,7 +81,7 @@ class PrePublishContext(Execution):
     data: bytes = field(repr=False)
     entry: Path
     input: BuildInput
-    render_bytes: Callable[..., bytes] = field(repr=False)
+    render_bytes: _RenderInput = field(repr=False)
     state: dict = field(default_factory=dict, repr=False)
     profile: str | None = None
     destination: Path | None = None

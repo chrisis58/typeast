@@ -71,6 +71,20 @@ typeast render manuscript/main.md --input git::HEAD
 | 让 Layout 使用章节信息 | Transform 用 `ctx.section.mark()` 标记节，用 `ctx.section.export(...)` 传递标题。Layout 通过 `ctx.exports` 读取，按需用 `validate=`、`writes=`、`style_keys=` 和 `docx_keys=` 声明校验、写入目标、样式和选项。 |
 | 选择发布前的处理方式 | 字节检查可声明 `read_only=True`。操作桌面 Word 用 `requires_word=True`，需要分页回调时再加 `layout=True`。在 `pre-publish` 中可用 `ctx.render_bytes(...)` 将另一份输入独立渲染到 `post-render`。 |
 
+### 同步回调与报告 {#synchronous-callbacks}
+
+插件工厂、`install(engine)`、参数校验、Renderer、Hook、Parser 和 `ctx.defer()` 使用同步函数。回调把本应完成的工作作为协程或生成器返回时，Typeast 会停止并指出对应扩展。延迟回调失败时可看到注册它的 Transform。`writes=` 等布局参数仍可提供可迭代对象。输入提供器使用同步上下文管理器。
+
+`ctx.report` 每层对象都用字符串键。请写入 UTF-8 文本、有限数值和其他 JSON 值。记录文件名可写 `ctx.report["source"] = ctx.path.name`。Typeast 在替换成品前报告无效数据的来源和字段，例如 `report.rows[0].size`。选项候选值和样式中的数值也必须有限。
+
+安装的 wheel 提供类型标注。`workspace.publish()` 接收入口路径。使用 `workspace.render()` 或 `workspace.render_bytes()` 复用 `ParsedDocument` 时，在解析阶段选择 profile 和输入来源。
+
+### 使用编译后的插件
+
+`@parser`、`@renderer.*`、`@hook.*` 和 `@input_provider` 都可以直接装饰编译后的回调。回调必须可调用、允许写入声明属性，且只能声明一次。装饰器返回原对象。没有 `__name__` 的 Renderer 回调需显式指定 `name=`。例如用 Cython 编译插件类时，使用支持 Python 属性和方法绑定的 `def` 与 `binding=True`。
+
+将匹配当前 Python 和平台的 wheel 安装到运行 Typeast 的环境。在 `[[tool.typeast.plugins]]` 中设置 `factory = "demo_notes.plugin::Plugin"`，省略本地 `path`。插件仍在 `install(engine)` 中注册回调。要随包提供预设和离线帮助，需将 YAML 和 Markdown 文件打入 wheel。用 `typeast inspect renderer transform::guide-note --json` 核对注册信息。若运行时无法读取签名，`detail.signature` 为 `null`，仍可查看 `summary` 和 `docs`。
+
 ### 报告可继续处理的问题 {#callback-warnings}
 
 Parser、Renderer 和生命周期 Hook 在遇到问题但仍能继续时，可以调用 `ctx.warn(code, message, *, path=None, field=None, hint=None, line=None, column=None)`。例如，Transform 改用文档默认样式时可以调用 `ctx.warn("unknown_tone", "已采用文档默认样式", field="tone", hint="请选择 info 或 caution。")`。请提供稳定的警告码和可读的说明。行号与列号从 1 开始，未知时省略。
@@ -87,7 +101,7 @@ Typeast 自动补齐阶段、扩展和来源路径。规则命中的节点记录
 
 ### 版心宽度
 
-在转换前用 `docx.page-size` 和 `docx.margin-cm` 确定版心，使用 `docx.reference-doc` 时同样适用。双面装订可用 `{top: 2, bottom: 2.5, inside: 3, outside: 1.5}`，固定左右边距则将 `inside` 和 `outside` 换成 `left` 和 `right`。Writer 缩放图片时会计入参考文档的装订线。装订线对页眉和页码的影响见[区域排版](layout.zh-CN.md)。在 Layout 中事后调整节的边距不会改变已放置的图片尺寸。
+需要指定纸张和版心时，在转换前设置 `docx.page-size` 和 `docx.margin-cm`。Writer 先从 `docx.reference-doc` 首节读取缺失的尺寸，仍有缺项时使用[页面默认值](layout.zh-CN.md#paper-defaults)。双面装订可用 `{top: 2, bottom: 2.5, inside: 3, outside: 1.5}`，固定左右边距则将 `inside` 和 `outside` 换成 `left` 和 `right`。Writer 缩放图片时会计入参考文档的装订线。装订线对页眉和页码的影响见[区域排版](layout.zh-CN.md)。在 Layout 中事后调整节的边距不会改变已放置的图片尺寸。
 
 ### 为匹配的段落单独设置格式 {#native-formatting}
 
@@ -114,7 +128,18 @@ def part_number(ctx: WriteContext) -> None:
             run.font.no_proof = True
 ```
 
-用 `engine.register(part_number)` 注册规则。Pandoc 生成 DOCX 后，规则只修改选中段落里的文字片段。处理一组段落或表格时使用 `ctx.elements`。需要设置完整节时，可在 Layout 规则中访问 `ctx.document` 和 `ctx.section`。
+用 `engine.register(part_number)` 注册规则。Pandoc 生成 DOCX 后，Write 规则可以用 `ctx.native` 访问单个段落或表格，用 `ctx.elements` 访问一组对象。
+
+**一次修改会影响哪里？** 选择器决定哪些节点会触发规则，修改的 Word 对象决定格式会影响哪些内容。
+
+| 操作 | 影响范围 |
+| --- | --- |
+| `run.font.no_proof = True` | 只跳过当前文字片段的拼写和语法检查，其他片段保留原有设置。 |
+| `paragraph.paragraph_format.keep_together = True` | 只让当前段落内的各行保持在同一页。 |
+| `paragraph.style = "Parts"` | 只给当前段落应用已有的 Parts 样式。 |
+| `paragraph.style.font.no_proof = True` | 修改共用样式的定义。其他继承此设置的段落也会受到影响，包括选择器没有命中的段落。 |
+
+可复用的样式定义优先放在 `docx.styles` 或参考 DOCX 中。设置完整节时，在 `@renderer.layout` 中修改 `ctx.section`。该规则还可以用 `ctx.document` 访问整篇文档。
 
 ### 可编辑图表与共享样式
 

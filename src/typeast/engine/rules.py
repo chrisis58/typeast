@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .diagnostics import DiagnosticError, extension_boundary
-from .execution import Execution, emit_progress
+from .execution import Execution, emit_progress, sync_result
 from .extensions import Rule
 from .scopes import NodeScope
 from .sections import SectionWriter
@@ -41,6 +41,14 @@ class Registration:
     @cached_property
     def identifier(self):
         return f'{self.declaration.stage}::{self.declaration.name}'
+
+    def matches_callback(self, callback):
+        # Each lookup can create a fresh bound method. Never compare plugins by value.
+        if self.callback is callback:
+            return True
+        owner = getattr(self.callback, '__self__', None)
+        return (owner is not None and owner is getattr(callback, '__self__', None)
+                and getattr(self.callback, '__func__', self.callback) is getattr(callback, '__func__', callback))
 
     def describe(self):
         d = self.declaration
@@ -254,7 +262,7 @@ class TransformPass:
             with (self.engine.trace.deferred(record, len(callbacks)),
                   extension_boundary('defer', record['identifier'], path, rule=record)):
                 for callback in callbacks:
-                    callback()
+                    sync_result(callback(), 'Deferred callback')
         if self.pending:
             # A shared postcondition cannot be attributed to one of several matches.
             path, owner = self.pending[0][:2] if len(self.pending) == 1 else (root.path, None)
@@ -317,7 +325,7 @@ class TransformPass:
                         raise DiagnosticError('rule_conflict', 'An earlier rule already replaced this node',
                                               field='key', hint='Move the replacement last or share a key.')
                     try:
-                        value = rule.callback(ctx)
+                        value = sync_result(rule.callback(ctx))
                     finally:
                         ctx._callbacks = None
                         exports, mark = ctx.section._close()

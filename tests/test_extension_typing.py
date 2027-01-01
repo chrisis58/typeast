@@ -11,6 +11,7 @@ from typing import Literal, get_args, get_type_hints
 import unittest
 
 import typeast
+import typeast.workspace as workspace
 from typeast import DiagnosticError, TransformContext, hook, renderer
 from typeast.engine.extensions import Rule
 from typeast.engine.sections import SectionMark
@@ -54,6 +55,82 @@ class ExtensionTypingTests(unittest.TestCase):
                 self.assertIs(hints[first], str)
                 signature, result = get_args(hints['return'])
                 self.assertIs(signature[0], result)
+
+    def test_workspace_annotations_and_inspection_fields_match_runtime(self):
+        for name in workspace.__all__:
+            entry = getattr(workspace, name)
+            if inspect.isfunction(entry) or entry is workspace.WorkspaceEngine:
+                with self.subTest(name=name):
+                    function = entry.__init__ if inspect.isclass(entry) else entry
+                    hints = get_type_hints(function)
+                    self.assertEqual(set(hints), (set(inspect.signature(function).parameters) - {'self'}) | {'return'})
+
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / 'pyproject.toml').write_text('[tool.typeast]\n', encoding='utf-8')
+            source = root / 'main.md'
+            source.write_text('Body', encoding='utf-8')
+            schema = get_type_hints(workspace.inspect_pipeline)['return']
+            preview = workspace.inspect_pipeline(source)
+            final = workspace.inspect_pipeline(source, explain='Para', final=True)
+            self.assertEqual(schema.__required_keys__, preview.keys())
+            self.assertEqual(set(get_type_hints(schema)), final.keys())
+            registry = workspace.inspect_extensions(builtins=True)
+            detail = workspace.inspect_extensions('renderer', name='section', builtins=True)
+            schema = get_type_hints(workspace.inspect_extensions)['return']
+            self.assertEqual(set(get_type_hints(schema)), registry.keys() | detail.keys())
+
+    def test_workspace_calls_type_check_outside_the_checkout(self):
+        self.check_types({'workspace_api.py': """
+from pathlib import Path
+from typing import Literal
+from typeast import PrePublishContext
+from typeast.workspace import (
+    ParsedDocument, WorkspaceEngine, configure_pandoc, init_workspace, inspect_extensions,
+    inspect_pipeline, parse, publish, render, render_bytes,
+)
+
+def profile(names: frozenset[str]) -> str | None:
+    return "draft" if "draft" in names else None
+
+root: Path = init_workspace(".", output_dir=Path("."), lang="zh-CN", starter="combined")
+entry = root / "main.md"
+engine = WorkspaceEngine(root, entry, progress=print)
+version: str = configure_pandoc()
+tree: ParsedDocument = parse(entry, profile=profile, overrides={"draft": True}, input="filesystem")
+draft: Path = render(tree, output="draft.docx", progress=print)
+data: bytes = render_bytes(tree)
+render(entry, profile=profile, skip_hooks={"test"})
+render_bytes("main.md", config=root / "pyproject.toml", input="git::HEAD")
+out: Path = publish(entry, output=draft, progress=print, keep_intermediate=True)
+plan = inspect_pipeline(entry, explain="Para", final=True, profile=profile)
+steps: list[str] = plan["coverage"]["executed"]
+stage: Literal["post-parse", "final"] = plan["ast_stage"]
+extensions = inspect_extensions("renderer", name="section", lang="zh")
+config: str | None = extensions["config"]
+
+def review(ctx: PrePublishContext) -> bytes:
+    ctx.render_bytes(input=entry)  # type: ignore[arg-type]
+    ctx.render_bytes(role=5)  # type: ignore[arg-type]
+    return ctx.render_bytes(input="git::HEAD", profile=profile, role="baseline")
+
+init_workspace(".", starter="unknown")  # type: ignore[arg-type]
+WorkspaceEngine(root, 3)  # type: ignore[arg-type]
+publish(tree)  # type: ignore[arg-type]
+publish(entry, keep_intermediate="false")  # type: ignore[arg-type]
+publish(entry, output=42)  # type: ignore[arg-type]
+wrong: str = publish(entry)  # type: ignore[assignment]
+render(tree, profile="draft")  # type: ignore[call-overload]
+render_bytes(tree, input="git::HEAD")  # type: ignore[call-overload]
+parse(entry, overrides="title=x")  # type: ignore[arg-type]
+parse(entry, progress=1)  # type: ignore[arg-type]
+parse(entry, skip_hooks=[1])  # type: ignore[list-item]
+inspect_pipeline(entry, final="yes")  # type: ignore[arg-type]
+inspect_extensions("unknown")  # type: ignore[arg-type]
+inspect_extensions("hooks", lang="de")  # type: ignore[arg-type]
+plan["coverage"]["unknown"]  # type: ignore[typeddict-item]
+extensions["bad"]  # type: ignore[typeddict-item]
+"""})
 
     def test_plugin_type_checks_outside_the_checkout(self):
         # --strict includes --warn-unused-ignores. Each suppression must be needed,

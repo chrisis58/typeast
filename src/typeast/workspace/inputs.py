@@ -7,6 +7,7 @@ import warnings
 
 from typeast import DiagnosticError
 from typeast.engine.diagnostics import attach_diagnostic, attached_diagnostic, extension_boundary
+from typeast.engine.execution import sync_result
 from typeast.engine.extensions import extension_name
 
 from ._contracts import BuildInput
@@ -168,7 +169,7 @@ def _provider_input(host, provider):
     name = host.provider
     with ExitStack() as stack:
         with extension_boundary('input', name, host.source):
-            manager = provider(host, host.selector)
+            manager = sync_result(provider(host, host.selector), 'Input provider')
             selected = manager.__enter__()
 
             @stack.push
@@ -177,7 +178,7 @@ def _provider_input(host, provider):
                 try:
                     with extension_boundary('input', name, path):
                         # A provider may release resources, but cannot suppress a build failure.
-                        manager.__exit__(exc_type, error, traceback)
+                        sync_result(manager.__exit__(exc_type, error, traceback), 'Input cleanup')
                 except DiagnosticError as cleanup:
                     if error is None or cleanup is attached_diagnostic(error):
                         raise
@@ -194,6 +195,7 @@ def _provider_input(host, provider):
                         # Keep the cleanup visible to Python when there is no earlier explicit cause.
                         raise error.with_traceback(traceback) from cleanup
 
+            sync_result(selected, 'Input selection')
             if not isinstance(selected, BuildInput) or selected.original != host or selected.provider != name:
                 raise DiagnosticError('invalid_input', f'{name} must yield a BuildInput for this request', field='input')
         yield selected

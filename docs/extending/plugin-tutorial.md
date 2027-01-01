@@ -342,6 +342,8 @@ uv run typeast inspect pipeline manuscript/main.md --json
 uv run typeast publish manuscript/main.md
 ```
 
+To deliver this plugin to an offline workspace without shipping the Python sources, see [Ship a compiled plugin offline](./lifecycle-and-hooks#compiled-plugins).
+
 ## Where to store data in extensions
 
 | Need | Interface | Scope |

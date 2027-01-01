@@ -174,7 +174,7 @@ typeast publish manuscript/main.md --keep-intermediate --quiet --json
 
 `--json` reserves stdout for one [CLI result](./build-report#build-outputs), including when both streams are interactive. Progress stays on stderr. `--quiet` hides progress and leaves the JSON intact.
 
-Read `ok` and `diagnostics` first. Once the build starts, `stage` gives the last workspace stage reached. Check `warnings` even on success. Each `outputs` entry identifies a file by `name` and `path` in the order the build reported it. A failed build can have outputs. When `warnings` contains `output_renamed`, use the numbered paths from `outputs`. If a `post-publish` hook fails and the report cannot be updated, the hook error comes first. The report may still say `running`.
+Read `ok` and `diagnostics` first. Once the build starts, `stage` gives the last workspace stage reached. Check `warnings` even on success. Each `outputs` entry identifies a file by `name` and `path` in the order the build reported it. A failed build can have outputs. When `warnings` contains `output_renamed`, use the numbered paths from `outputs`. If `diagnostics` contains `output_rollback_failed`, check the paths in both diagnostics and the DOCX permissions even if `outputs` is empty. If a `post-publish` hook fails and the report cannot be updated, the hook error comes first. The report may still say `running`.
 
 ## Workspace scaffolding (`init`) {#init}
 

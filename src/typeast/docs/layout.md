@@ -54,13 +54,19 @@ When a Transform, Write or Layout callback calls `ctx.warn()` or fails, Typeast 
 
 ## Built-in page-layout
 
-Set `header.style` alone to format an existing header. To write content, choose one mode and optionally add a style. Set `text` for a fixed label, `heading` for a Word STYLEREF field at levels 1–9, or `left` and `right` for tab-aligned content. The last mode needs page width and side margins from `docx.page-size` and `docx.margin-cm` or a reference DOCX. Either side accepts `{title: true}`. The rule reads `ctx.exports["header-title"]` first and falls back to the [document title](running-title.md).
-
-The right header tab and the page number frame anchored to `bottom-margin` use the section’s printable width. A side gutter in `docx.reference-doc` reduces this width once, even with mirrored margins. A top gutter reduces printable height. Set the paper size and margins before conversion so that wide images fit too. If either dimension leaves no room for content, check `invalid_docx_option`.
+Set `header.style` alone to format an existing header. To write content, choose one mode and optionally add a style. Set `text` for a fixed label, `heading` for a Word STYLEREF field at levels 1–9, or `left` and `right` for tab-aligned content. The last mode uses the [printable width](#paper-defaults). Either side accepts `{title: true}`. The rule reads `ctx.exports["header-title"]` first and falls back to the [document title](running-title.md).
 
 For `page-numbering` use `decimal`, `upperRoman` or `lowerRoman` as `format`. A positive `start` applies on first entering the scope. Subsequent physical sections continue the count. The `layout::page-defaults` rule reads document defaults from `docx` on `:root`. Local `docx.header-style` and `docx.page-numbering` in composed sources can override the corresponding settings.
 
 A composed source can cover several marked sections. Its `docx.page-numbering.start` takes effect once per occurrence. If another chapter overrides the start, the rest of the group continues from that chapter. Composing the group a second time applies its start again.
+
+### Paper and margin defaults {#paper-defaults}
+
+The Writer resolves page dimensions before Pandoc sizes images when a Layout rule matches or you set `docx.page-size`, `docx.margin-cm` or `docx.reference-doc`. Explicit settings take priority. Missing values come from the first section of the reference DOCX. Any dimensions still missing use Letter paper (21.59 × 27.94 cm), 3.175 cm side margins and 2.54 cm top and bottom margins. For landscape pages, set both width and height in the template.
+
+Even without page settings, a Layout can call `ctx.document.add_table()` using the resolved width. If no Layout matches and all three settings are absent, Pandoc keeps its usual defaults.
+
+The right header tab and the page number frame anchored to `bottom-margin` use the section’s printable width. A side gutter reduces this width once, even with mirrored margins. A top gutter reduces printable height. If either dimension leaves no room for content, check `invalid_docx_option`.
 
 ## Write targets and conflicts
 

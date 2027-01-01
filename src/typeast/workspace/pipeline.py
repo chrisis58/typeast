@@ -14,8 +14,8 @@ import subprocess
 import stat
 from tempfile import NamedTemporaryFile
 from time import perf_counter
-from types import MappingProxyType
-from typing import Any
+from types import MappingProxyType, ModuleType
+from typing import Any, overload
 
 from typeast import (
     DiagnosticError, ParameterLoader, PostPublishContext, PostPublishResult, PostRenderContext,
@@ -23,11 +23,12 @@ from typeast import (
 )
 from typeast.engine.diagnostics import attach_diagnostic, attached_diagnostic, extension_boundary
 from typeast.engine.docx_validation import validate_docx
-from typeast.engine.execution import emit_progress
+from typeast.engine.execution import check_report, emit_progress, sync_result
+from typeast.engine.extensions import Hook
 from typeast.engine.options import OptionValues
 from typeast.engine.pandoc_io import pandoc_executable
 
-from ._contracts import PrePublishContext
+from ._contracts import PrePublishContext, _Overrides, _Profile, _Progress
 from ._resources import declared_resources, resource_fingerprints, resource_paths, verify_resources
 from ._versions import BUILD_REPORT_SCHEMA_VERSION, typeast_version
 from .document import ParsedDocument
@@ -41,7 +42,7 @@ from .config import (
 )
 
 
-def configure_pandoc():
+def configure_pandoc() -> str:
     executable = pandoc_executable()
     line = subprocess.check_output([str(executable), '--version'], text=True).splitlines()[0]
     version = tuple(int(v) for v in line.split()[1].split('.')[:2])
@@ -82,8 +83,9 @@ def _plugin_step(spec, path, index, *, initialize=False, directory=None, namespa
 class WorkspaceEngine(RenderEngine):
     _tree_type = ParsedDocument
 
-    def __init__(self, root, entry, config=None, *, progress=None, config_path=None, plugin_root=None,
-                 _host_providers=None):
+    def __init__(self, root: str | Path, entry: str | Path | None, config: Mapping[str, Any] | None = None, *,
+                 progress: _Progress = None, config_path: Path | None = None, plugin_root: Path | None = None,
+                 _host_providers: Mapping[str, Callable[..., Any]] | None = None) -> None:
         from typeast.builtins._defaults import workspace_extensions
 
         self.root = Path(root).resolve()
@@ -93,7 +95,7 @@ class WorkspaceEngine(RenderEngine):
             config = load_config(self.root, config_path)
         self.config_path = config_path
         self.config = config
-        packages = {}
+        packages: dict[str, ModuleType | None] = {}
         defaults = self.root / config['defaults'] if self.entry and config.get('defaults') else None
         loader = ParameterLoader(defaults=defaults, entry=self.entry, packages=packages)
         self._register_inputs = _host_providers is None
@@ -106,9 +108,9 @@ class WorkspaceEngine(RenderEngine):
         self.publish_destination = None
         self.plugins = []
         self.local_packages = {}
-        self.post_render = ()
-        self.pre_publish = ()
-        self.post_publish = ()
+        self.post_render: tuple[Hook, ...] = ()
+        self.pre_publish: tuple[Hook, ...] = ()
+        self.post_publish: tuple[Hook, ...] = ()
         self.input = None
         self.render_bytes = None
         self._nested = False
@@ -137,11 +139,12 @@ class WorkspaceEngine(RenderEngine):
                         packages[name] = None
             with _plugin_step(spec, self.config_path, index, initialize=True, namespace=namespace):
                 # A second render can reuse the host configuration. Keep plugin edits local.
-                plugin = factory(self.root, deepcopy(declaration.get('options', {})))
+                options = deepcopy(declaration.get('options', {}))
+                plugin = sync_result(factory(self.root, options), 'Plugin factory')
                 install = getattr(plugin, 'install', None)
                 if install is not None:
                     with self.plugin(spec, index + 1):
-                        install(self)
+                        sync_result(install(self), 'Plugin.install')
             self.plugins.append(plugin)
         self._validate_extensions()
 
@@ -152,7 +155,7 @@ class WorkspaceEngine(RenderEngine):
         rendering = []
         for handler in handlers:
             declaration = getattr(handler, '__typeast_input__', None)
-            if declaration is None:
+            if declaration is None or not callable(handler):
                 rendering.append(handler)
             elif self._register_inputs:
                 # Plugins in the selected tree can configure rendering, never the host registry.
@@ -222,7 +225,8 @@ class WorkspaceEngine(RenderEngine):
             options['post-publish'] = self._hook_queue(params, where, 'post-publish')
         return options
 
-    def output_path(self, relative, *, root=None, retained=False, intermediate=False):
+    def output_path(self, relative: Path, *, root: Path | None = None, retained: bool = False,
+                    intermediate: bool = False) -> Path:
         subdir = self.output_subdir
         if retained or (subdir is None and intermediate):
             subdir = 'intermediate'
@@ -239,7 +243,8 @@ class WorkspaceEngine(RenderEngine):
         self._published_meta = deepcopy(meta)
         return meta
 
-    def finish_docx(self, data, *, measure=None):
+    def finish_docx(self, data: bytes, *,
+                    measure: Callable[[str, Callable[[], bytes]], bytes] | None = None) -> bytes:
         """Run the entry's post-render queue, stopping at the render boundary."""
         validate_docx(data, path=self.entry)
         for step in self.post_render:
@@ -265,7 +270,7 @@ def _docx_context(step, data, engine, run, *, document=None):
 def _byte_step(step, data, engine):
     with (extension_boundary(step.stage, step.name, engine.entry),
           engine.trace.run(step.stage, step.name) as run):
-        changed = step.callback(_docx_context(step, data, engine, run))
+        changed = sync_result(step.callback(_docx_context(step, data, engine, run)))
         return _validate_bytes(step, data, changed)
 
 
@@ -299,7 +304,7 @@ def _checked_pagination(callback, step, entry):
 
     def apply(saved, document):
         with extension_boundary(step.stage, step.name, entry):
-            return _word_result(saved, callback(saved, document), pagination=True)
+            return _word_result(saved, sync_result(callback(saved, document)), pagination=True)
 
     for name in ('page_number_verification', 'accepts_loaded_docx', 'max_layout_changes'):
         if hasattr(callback, name):
@@ -321,7 +326,8 @@ def _run_pre_publish(data, engine, measure):
             engine.notify(f'Pre-publish in Word: {step.name}')
             with (extension_boundary(step.stage, step.name, engine.entry),
                   engine.trace.run(step.stage, step.name) as run):
-                result = step.callback(_docx_context(step, saved, engine, run, document=document))
+                ctx = _docx_context(step, saved, engine, run, document=document)
+                result = sync_result(step.callback(ctx))
                 return _word_result(saved, result)
         return apply
 
@@ -338,7 +344,7 @@ def _run_pre_publish(data, engine, measure):
             for step in group:
                 with (extension_boundary(step.stage, step.name, engine.entry),
                       engine.trace.run(step.stage, step.name) as run):
-                    pagination = step.callback(_docx_context(step, data, engine, run))
+                    pagination = sync_result(step.callback(_docx_context(step, data, engine, run)))
                     if pagination is not None:
                         pagination = _checked_pagination(pagination, step, engine.entry)
                     updated, result = measure(f'Pre-publish: {step.name}',
@@ -441,6 +447,26 @@ def _is_read_only_publication(path):
         return False
 
 
+@contextmanager
+def _guard_rollback(failure, document, *, report=None):
+    """Keep the original exception and report an unsuccessful rollback after it."""
+    try:
+        yield
+    except OSError as rollback:
+        if isinstance(failure, Exception):
+            primary = failure_diagnostic(failure, path=report or document)
+            primary.stage = 'publish'
+            primary.field = 'build_report' if report is not None else 'output'
+            message = ('Could not roll back the DOCX. The document and report may not match.'
+                       if report is not None else 'Could not restore the read-only attribute of the original DOCX.')
+            primary.related += (DiagnosticError(
+                'output_rollback_failed', f'{message} {rollback}', stage='publish', path=document, field='output',
+                hint='Check the DOCX, its permissions and the build report before publishing again.'),)
+        if failure.__cause__ is None:
+            raise failure from rollback
+        raise failure
+
+
 def _replace_published_docx(path, data, *, read_only):
     # On Windows our previously published read-only file needs its write bit
     # restored before it can be atomically replaced. Keep externally protected
@@ -454,9 +480,10 @@ def _replace_published_docx(path, data, *, read_only):
                 mode = previous
     try:
         _write_output(path, data, read_only=read_only)
-    except BaseException:
+    except BaseException as failure:
         if mode is not None:
-            path.chmod(mode)
+            with _guard_rollback(failure, path):
+                path.chmod(mode)
         raise
 
 
@@ -475,50 +502,64 @@ def _retain_intermediate(path, data, destination, *, read_only):
         return candidate
 
 
+def _rollback_document(path, previous, *, read_only):
+    if os.name == 'nt' and read_only:
+        path.chmod(stat.S_IREAD | stat.S_IWRITE)
+    if previous is None:
+        path.unlink()
+    else:
+        original, mode = previous
+        atomic_write(path, original)
+        path.chmod(mode)
+
+
 @contextmanager
 def publish_document(path, data, *, workspace=None, read_only=False, write_report=None):
     """Hold the actual output name through report writing and post-publish actions."""
     path = path.resolve()
-    number = 0
-    while True:
+    for number in count():
         candidate = path.with_stem(f'{path.stem}-{number}') if number else path
         with publish_lock(candidate, workspace=workspace) as acquired:
-            if acquired:
-                previous = None
-                try:
-                    if write_report is not None and not number and candidate.is_file():
+            if not acquired:
+                continue
+            report_path = candidate.with_suffix('.build.json')
+            if number and (_occupied(candidate) or _occupied(report_path)):
+                continue
+            previous = None
+            try:
+                if number:
+                    _write_output(candidate, data, replace=False, read_only=read_only)
+                else:
+                    if write_report is not None and candidate.is_file():
                         # Keep the previous bytes until the matching report is committed.
                         previous = candidate.read_bytes(), stat.S_IMODE(candidate.stat().st_mode)
-                    if number:
-                        _write_output(candidate, data, replace=False, read_only=read_only)
-                    else:
-                        _replace_published_docx(candidate, data, read_only=read_only)
-                except _ReadOnlyPreparationError:
+                    _replace_published_docx(candidate, data, read_only=read_only)
+            except _ReadOnlyPreparationError:
+                raise
+            except FileExistsError:
+                if not number or not _occupied(candidate):
                     raise
-                except FileExistsError:
-                    if not number or not _occupied(candidate):
-                        raise
-                except PermissionError:
-                    if number or not path.is_file():
-                        raise
-                else:
-                    if write_report is not None:
-                        try:
-                            write_report(candidate)
-                        except BaseException:
-                            if os.name == 'nt' and read_only:
-                                candidate.chmod(stat.S_IREAD | stat.S_IWRITE)
-                            if previous is None:
-                                candidate.unlink()
-                            else:
-                                original, mode = previous
-                                atomic_write(candidate, original)
-                                candidate.chmod(mode)
-                            raise
-                    del previous
-                    yield candidate
-                    return
-        number += 1
+                continue
+            except PermissionError as failure:
+                # A failed rollback must not turn into a successful numbered publication.
+                detail = attached_diagnostic(failure)
+                if number or (detail is not None and detail.related) or not path.is_file():
+                    raise
+                continue
+
+            if write_report is not None:
+                try:
+                    write_report(candidate)
+                except BaseException as failure:
+                    with _guard_rollback(failure, candidate, report=report_path):
+                        _rollback_document(candidate, previous, read_only=read_only)
+                    # A concurrent writer claimed the report. Retry only after removing our DOCX.
+                    if number and isinstance(failure, FileExistsError) and _occupied(report_path):
+                        continue
+                    raise
+            del previous
+            yield candidate
+            return
 
 
 def initialize_workspace(inputs, selected, project, *, profile=None, progress=None, measure=None, engine_type=None):
@@ -574,8 +615,9 @@ def _write_ast(destination, tree):
                               field='output', hint='Check the parser and post-parse callbacks.') from error
 
 
-def parse(source: str | Path, *, config=None, progress=None, profile=None, overrides=None,
-          input=None, skip_hooks=()) -> ParsedDocument:
+def parse(source: str | Path, *, config: str | Path | None = None, progress: _Progress = None,
+          profile: _Profile = None, overrides: _Overrides = None, input: str | None = None,
+          skip_hooks: Iterable[str] = ()) -> ParsedDocument:
     """Return the live AST after post-parse and parameter validation, before pre-render.
 
     Use the result directly with read_source, render or render_bytes. Its to_json()
@@ -591,18 +633,53 @@ def _parse_entry(source, **options):
     return _build(source, until=_Phase.PARSE, **options)
 
 
-def render(source: str | Path | ParsedDocument, *, output=None, config=None, profile=None, overrides=None,
-           progress=None, input=None, skip_hooks=()) -> Path:
+@overload
+def render(source: ParsedDocument, *, output: str | Path | None = None, progress: _Progress = None) -> Path: ...
+
+
+@overload
+def render(source: str | Path, *, output: str | Path | None = None, config: str | Path | None = None,
+           profile: _Profile = None, overrides: _Overrides = None, progress: _Progress = None,
+           input: str | None = None, skip_hooks: Iterable[str] = ()) -> Path: ...
+
+
+def render(source: str | Path | ParsedDocument, *, output: str | Path | None = None,
+           config: str | Path | None = None, profile: _Profile = None, overrides: _Overrides = None,
+           progress: _Progress = None, input: str | None = None, skip_hooks: Iterable[str] = ()) -> Path:
     """Write the RENDER-stage DOCX from an entry path or a reusable ParsedDocument."""
     return _build(source, output=output, config=config, profile=profile, overrides=overrides,
                   input=input, skip_hooks=skip_hooks, until=_Phase.RENDER, progress=progress)
 
 
-def render_bytes(source: str | Path | ParsedDocument, *, config=None, profile=None, overrides=None,
-                 progress=None, input=None, skip_hooks=()) -> bytes:
+@overload
+def render_bytes(source: ParsedDocument, *, progress: _Progress = None) -> bytes: ...
+
+
+@overload
+def render_bytes(source: str | Path, *, config: str | Path | None = None, profile: _Profile = None,
+                 overrides: _Overrides = None, progress: _Progress = None, input: str | None = None,
+                 skip_hooks: Iterable[str] = ()) -> bytes: ...
+
+
+def render_bytes(source: str | Path | ParsedDocument, *, config: str | Path | None = None,
+                 profile: _Profile = None, overrides: _Overrides = None, progress: _Progress = None,
+                 input: str | None = None, skip_hooks: Iterable[str] = ()) -> bytes:
     """Return post-render bytes from an entry path or ParsedDocument without writing files."""
     return _build(source, config=config, profile=profile, overrides=overrides, progress=progress,
                   input=input, skip_hooks=skip_hooks, until=_Phase.RENDER, in_memory=True)
+
+
+def _finish_action_report(run, failure=None):
+    # A bad statistic must not mask a hook failure or leave the report running.
+    try:
+        with extension_boundary(run.stage, run.extension, run.path):
+            check_report(run.report)
+            run.report = json.loads(json.dumps(run.report, allow_nan=False))
+    except DiagnosticError as error:
+        run.report = {}
+        if failure is None:
+            raise
+        failure.related += (error,)
 
 
 def _run_post_publish(engine, context, report, notify):
@@ -611,27 +688,24 @@ def _run_post_publish(engine, context, report, notify):
         name = step.name
         notify(f'Post-publish: {name}')
         try:
-            with (extension_boundary(step.stage, name, context.docx),
-                  engine.trace.run(step.stage, name) as run):
+            with engine.trace.run(step.stage, name) as run:
                 try:
-                    meta = engine._hook_meta(name, engine._published_meta, engine.entry)
-                    result = step.callback(replace(context, meta=meta, **run.context(context.docx)))
-                    if result is not None and not isinstance(result, PostPublishResult):
-                        raise TypeError('expected PostPublishResult or None')
-                    record = {'name': name, 'status': 'completed'}
-                    if result is not None:
-                        record.update(message=result.message, outputs=[str(path) for path in result.outputs])
-                        run.report.setdefault('message', result.message)
-                        run.report.setdefault('outputs', record['outputs'])
-                        json.dumps(record, allow_nan=False)
-                    json.dumps(run.report, allow_nan=False)
-                except Exception:
-                    # Invalid plugin data must not prevent writing the failure record.
-                    try:
-                        json.dumps(run.report, allow_nan=False)
-                    except (TypeError, ValueError, RecursionError):
-                        run.report.clear()
+                    with extension_boundary(step.stage, name, context.docx):
+                        meta = engine._hook_meta(name, engine._published_meta, engine.entry)
+                        ctx = replace(context, meta=meta, **run.context(context.docx))
+                        result = sync_result(step.callback(ctx))
+                        if result is not None and not isinstance(result, PostPublishResult):
+                            raise TypeError('expected PostPublishResult or None')
+                        record = {'name': name, 'status': 'completed'}
+                        if result is not None:
+                            record.update(message=result.message, outputs=[str(path) for path in result.outputs])
+                            check_report(record)
+                            run.report.setdefault('message', result.message)
+                            run.report.setdefault('outputs', record['outputs'])
+                except DiagnosticError as failure:
+                    _finish_action_report(run, failure)
                     raise
+                _finish_action_report(run)
             executed.append(record)
             for output in record.get('outputs', ()):
                 path = Path(output)
@@ -675,7 +749,7 @@ def _report_bytes(report):
     ordered = {key: report[key] for key in order if key in report}
     # Keep any new fields without reordering existing keys or nested plugin data.
     ordered.update(report)
-    return json.dumps(ordered, ensure_ascii=False, indent=2).encode()
+    return json.dumps(ordered, ensure_ascii=False, allow_nan=False, indent=2).encode()
 
 
 class _BuildStages:
@@ -783,6 +857,8 @@ def _build_document(inputs, selected, project, *, stages, output, profile, overr
         loaded = measure('Load entry template', lambda: engine._load_for_build(source_path, overrides=overrides))
         if engine.effective_profile is not None:
             emit_progress(progress, 'profile', engine.effective_profile)
+        if until is _Phase.PUBLISH:
+            engine.trace.collect_reports()
         stages.enter(_Phase.PARSE)
         tree, scopes = measure('Parse document', lambda: engine._parse_loaded_template(*loaded))
         if until is _Phase.PARSE:
@@ -845,7 +921,7 @@ def _build_document(inputs, selected, project, *, stages, output, profile, overr
         emit_progress(progress, 'output', 'Intermediate', path=saved)
         notify(f'Intermediate DOCX: {saved}')
 
-    def render_input(*, input=None, profile=None, role=None):
+    def render_input(*, input: str | None = None, profile: _Profile = None, role: str | None = None) -> bytes:
         # Nested renders share the host, but own their input identity and build stages.
         if role is not None and (not isinstance(role, str) or not role.strip()):
             raise ValueError('Input role must be a nonempty string')
@@ -870,6 +946,7 @@ def _build_document(inputs, selected, project, *, stages, output, profile, overr
     has_indices = bool(index_results(data))
     if word_report is None:
         word_report = {'status': 'pending' if has_indices else 'not-applicable'}
+    engine.trace.validate_reports()
     # Snapshot extension data before replacing the final publication. This
     # also prevents later mutation of a plugin-owned nested value.
     try:
@@ -882,7 +959,7 @@ def _build_document(inputs, selected, project, *, stages, output, profile, overr
     except (TypeError, ValueError) as error:
         raise ValueError(f'Invalid build report: expected JSON-compatible values: {error}') from error
 
-    def save_report(path, status, *, pending=None):
+    def save_report(path, status, *, pending=None, replace=True):
         # Stage the rename in the initial snapshot. Only a committed pair can announce it.
         notices = engine.trace.warnings
         if pending is not None:
@@ -891,7 +968,7 @@ def _build_document(inputs, selected, project, *, stages, output, profile, overr
             report['warnings'] = [input_diagnostic(selected, item) for item in notices]
         now = perf_counter()
         report.update(status=status, **stages.snapshot(now), generated_utc=datetime.now(timezone.utc).isoformat())
-        _write_output(path, _report_bytes(report), field='build_report')
+        _write_output(path, _report_bytes(report), field='build_report', replace=replace)
         # Commit the snapshot time only after a successful final write.
         if status != 'running':
             stages.finished = now
@@ -919,7 +996,7 @@ def _build_document(inputs, selected, project, *, stages, output, profile, overr
             'word_export': word_report, 'word_navigation': 'not-run',
         })
         save_report(actual.with_suffix('.build.json'), 'running' if engine.post_publish else 'completed',
-                    pending=renamed)
+                    pending=renamed, replace=actual == destination)
 
     def finish_report(path, failure=None):
         try:

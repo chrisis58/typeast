@@ -10,7 +10,7 @@ from zipfile import ZipFile
 
 from docx import Document
 from docx.oxml.ns import qn
-from typeast import StyleSet, StyleSpec, render_docx, renderer
+from typeast import RenderEngine, StyleSet, StyleSpec, render_docx, renderer
 from typeast.workspace import parse, configure_pandoc, inspect_pipeline, publish, render, render_bytes, WorkspaceEngine
 from typeast.workspace.config import find_root
 
@@ -154,6 +154,100 @@ docx:
                     self.assertEqual([round(x.cm, 2) for x in (section.top_margin, section.bottom_margin,
                                                              section.left_margin, section.right_margin)],
                                      [1, 2, 3, 1.5])
+
+    def test_partial_paper_settings_fit_pictures_and_layout_to_the_same_width(self):
+        from docx.shared import Cm, Twips
+        from PIL import Image
+
+        entry = self.write('manuscripts/paper.md', '')
+        Image.new('RGB', (640, 200), 'black').save(entry.with_name('wide.png'))
+        edge = Cm(5).twips
+        for option, size, margins in (
+            ('margin-cm: 5', (12240, 15840), (edge,) * 4),
+            ('page-size: A4', (11906, 16838), (1440, 1440, 1800, 1800)),
+        ):
+            with self.subTest(option=option):
+                entry.write_text('---\nclasses: [page-layout]\nheader: {left: A, right: B}\n'
+                                 f'docx:\n  {option}\n  page-numbering: {{start: 1}}\n'
+                                 '  page-number-position: {relative-to: bottom-margin}\n'
+                                 '---\n\n![](wide.png){width=25cm}\n\n::: section\n\nNext\n\n:::\n', encoding='utf8')
+                doc = Document(BytesIO(render_bytes(entry)))
+                width = size[0] - sum(margins[2:])
+                self.assertAlmostEqual(doc.inline_shapes[0].width.cm, Twips(width).cm, delta=0.04)
+                self.assertEqual(len(doc.sections), 2)
+                for section in doc.sections:
+                    self.assertEqual((section.page_width.twips, section.page_height.twips), size)
+                    self.assertEqual((section.top_margin.twips, section.bottom_margin.twips,
+                                      section.left_margin.twips, section.right_margin.twips), margins)
+                    self.assertEqual(section.header._element.xpath('.//w:tab[@w:val="right"]/@w:pos'), [str(width)])
+                    self.assertEqual(section.footer._element.xpath('.//w:framePr/@w:w'), [str(width)])
+
+    def test_only_missing_reference_dimensions_are_filled_before_conversion(self):
+        from docx.enum.section import WD_ORIENT
+        from docx.shared import Twips
+        from PIL import Image
+
+        entry = self.write('manuscripts/paper.md', '---\ndocx: {reference-doc: base.docx}\n---\n\n'
+                           '![](wide.png){width=30cm}\n')
+        Image.new('RGB', (640, 200), 'black').save(entry.with_name('wide.png'))
+        ref = entry.with_name('base.docx')
+        for landscape, gutter, width, height in (
+            (False, 0, None, 13800),
+            (True, 500, None, 13800),
+            (True, 0, 15500, None),
+            (True, 500, 15840, 12240),
+        ):
+            with self.subTest(landscape=landscape, width=width, height=height):
+                reference = Document()
+                source = reference.sections[0]
+                if landscape:
+                    source.orientation = WD_ORIENT.LANDSCAPE
+                source.page_width = Twips(width) if width is not None else None
+                source.page_height = Twips(height) if height is not None else None
+                source.right_margin = source.bottom_margin = None
+                source.top_margin = Twips(-1000)
+                source.left_margin, source.gutter = Twips(0), Twips(gutter)
+                reference.save(ref)
+                original = ref.read_bytes()
+                doc = Document(BytesIO(render_bytes(entry)))
+                self.assertEqual(ref.read_bytes(), original)
+                section = doc.sections[0]
+                paper_width = width if width is not None else 12240
+                self.assertEqual((section.page_width.twips, section.page_height.twips),
+                                 (paper_width, height if height is not None else 15840))
+                self.assertEqual(section.orientation, source.orientation)
+                self.assertEqual((section.left_margin.twips, section.right_margin.twips), (0, 1800))
+                self.assertEqual((section.top_margin.twips, section.bottom_margin.twips), (-1000, 1440))
+                self.assertEqual(section.gutter.twips, gutter)
+                self.assertAlmostEqual(doc.inline_shapes[0].width.cm, Twips(paper_width - 1800 - gutter).cm, delta=0.04)
+
+    def test_layout_without_paper_options_uses_the_same_width_as_pandoc(self):
+        from docx.shared import Twips
+        from PIL import Image
+
+        @renderer.layout(':root')
+        def add_table(ctx):
+            ctx.document.add_table(rows=1, cols=1)
+
+        entry = self.write('manuscripts/layout.md', '![](wide.png){width=25cm}\n')
+        Image.new('RGB', (640, 200), 'black').save(entry.with_name('wide.png'))
+        doc = Document(BytesIO(render_docx(entry, engine=RenderEngine(add_table))))
+        width = Twips(12240 - 2 * 1800)
+        self.assertEqual(doc.tables[0].columns[0].width, width)
+        self.assertAlmostEqual(doc.inline_shapes[0].width.cm, width.cm, delta=0.04)
+
+    def test_partial_geometry_checks_defaults_without_changing_unconfigured_documents(self):
+        from typeast import DiagnosticError
+
+        entry = self.write('manuscripts/paper.md', '---\ndocx: {margin-cm: 11}\n---\nText.')
+        with patch('typeast.engine.docx_writer.pandoc_docx', side_effect=AssertionError('late validation')), \
+                self.assertRaises(DiagnosticError) as caught:
+            render_bytes(entry)
+        self.assertEqual((caught.exception.code, caught.exception.field, caught.exception.stage),
+                         ('invalid_docx_option', 'docx.margin-cm', 'writer'))
+        entry.write_text('Plain.', encoding='utf8')
+        with patch('typeast.engine.docx_writer._paper_reference', side_effect=AssertionError('unused reference')):
+            self.assertEqual(Document(BytesIO(render_bytes(entry))).paragraphs[0].text, 'Plain.')
 
     def test_reference_gutter_is_counted_once_for_pictures_headers_and_page_numbers(self):
         from docx.oxml import OxmlElement

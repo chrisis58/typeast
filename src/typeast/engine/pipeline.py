@@ -12,7 +12,7 @@ from urllib.parse import quote, unquote, urlsplit
 
 from .diagnostics import DiagnosticError, extension_boundary
 from .docx_options import check_docx_option, check_keys as check_docx_keys
-from .execution import Execution, ExecutionTrace, emit_progress
+from .execution import Execution, ExecutionTrace, emit_progress, sync_result
 from .extensions import HOOK_KINDS, Hook, hook_registration
 from .pandoc_io import nodes, pandoc
 from .plan import BuildPlan, check_entry_config
@@ -266,7 +266,7 @@ class RenderPipeline:
         parsers, hooks = self.parsers.copy(), self._hooks.copy()
         rules, registry = list(self.rules), self._styles.copy()
         # Parameters are addressed by stage and name, independent of plugin and selector.
-        owners = {r.identifier: r.source for r in rules}
+        registered = {r.identifier: r for r in rules}
         registry.add(styles)
         for handler in handlers:
             if isinstance(handler, StyleSet):
@@ -274,17 +274,18 @@ class RenderPipeline:
                 continue
             declaration = getattr(handler, '__typeast_rule__', None)
             if declaration is not None:
-                if any(r.callback == handler for r in rules):
-                    continue
                 rule = Registration(declaration, handler, self._plugin_source, self._plugin_order)
                 stage, name = declaration.stage, declaration.name
-                owner = owners.get(rule.identifier)
-                if owner is not None:
+                previous = registered.get(rule.identifier)
+                if previous is not None:
+                    if previous.matches_callback(handler):
+                        continue
+                    owner = previous.source
                     sources = owner if owner == rule.source else f'{owner} and {rule.source}'
                     raise DiagnosticError('duplicate_rule', f'Duplicate renderer {rule.identifier!r} in {sources}',
                                           field=f'params.{stage}.{name}',
                                           hint='Use distinct names within each stage. Share a key to override a rule.')
-                owners[rule.identifier] = rule.source
+                registered[rule.identifier] = rule
                 registry.add(declaration.styles, (rule.identifier,))
                 rules.append(rule)
                 continue
@@ -330,8 +331,8 @@ class RenderPipeline:
             raise TypeError('parameter check must be callable')
         owner = None
         if root_layout is not None:
-            owner = next((r.identifier for r in self.rules if r.callback == root_layout
-                          and r.declaration.stage == 'layout' and Cursor({}).matches(r.declaration.selector)), None)
+            owner = next((r.identifier for r in self.rules if r.declaration.stage == 'layout'
+                          and r.matches_callback(root_layout) and Cursor({}).matches(r.declaration.selector)), None)
             if owner is None:
                 raise ValueError('root_layout must be a registered layout that matches :root')
         self._parameter_checks.append((callback, owner))
@@ -371,7 +372,7 @@ class RenderPipeline:
                 continue
             name = getattr(check, '__qualname__', type(check).__name__)
             with self._parameter_check(path, name):
-                check(names, deepcopy(params), path)
+                sync_result(check(names, deepcopy(params), path), 'Parameter check')
 
     @contextmanager
     def _parameter_check(self, path, name=None):
@@ -627,8 +628,8 @@ class RenderPipeline:
                 with extension_boundary('pre-parse', name, template.path), self.trace.run('pre-parse', name) as run:
                     meta = self._hook_meta(name, template.params, template.path)
                     resources = ResourceDeclarations(template.path, self._resource_dependencies)
-                    result = prepare(PreParseContext(template, resources=resources, meta=meta,
-                                                     **run.context(template.path)))
+                    ctx = PreParseContext(template, resources=resources, meta=meta, **run.context(template.path))
+                    result = sync_result(prepare(ctx))
                     if not isinstance(result, Template):
                         raise DiagnosticError('invalid_source_result', f'{name}: pre-parse must return a Template',
                                               field='build.pre-parse', path=template.path)
@@ -666,7 +667,7 @@ class RenderPipeline:
                                 resources=ResourceDeclarations(path, self._resource_dependencies),
                                 meta=meta, **run.context(path))
             structural = {'parser': name, 'path': template.path}
-            tree = self.parsers[name](ctx)
+            tree = sync_result(self.parsers[name](ctx))
             for field, expected in structural.items():
                 if getattr(template, field) != expected:
                     raise DiagnosticError('frozen_entry_config', f'Parser {name!r} changed {field} after loading',
@@ -698,7 +699,7 @@ class RenderPipeline:
                                            resources=ResourceDeclarations(tree.path, self._resource_dependencies))
                 else:
                     ctx = PreRenderContext(tree, tree.path.parent, tuple(plan.sources), **options)
-                if prepare(ctx) is not None or ctx.ast is not tree:
+                if sync_result(prepare(ctx)) is not None or ctx.ast is not tree:
                     raise DiagnosticError('invalid_ast', 'AST hooks must edit ctx.ast in place and return None',
                                           field='ast', hint='Edit ctx.ast["blocks"] or ctx.ast["meta"] directly.')
                 validate_document(tree)

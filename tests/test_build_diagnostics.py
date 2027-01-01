@@ -2,14 +2,16 @@
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from io import StringIO
 import json
+import os
 from pathlib import Path
+import stat
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 import warnings
 
-from typeast import DiagnosticError, PostPublishResult, hook, input_provider, parser, renderer
+from typeast import CliOption, DiagnosticError, PostPublishResult, StyleSpec, hook, input_provider, parser, renderer
 from typeast.workspace import inspect_pipeline, publish
 from typeast.workspace.cli import main
 from typeast.workspace.locking import publish_lock
@@ -46,11 +48,168 @@ class BuildDiagnosticsTests(unittest.TestCase):
                 main(argv)
         self.assertEqual(len(out.getvalue().splitlines()), 1, out.getvalue())
         self.assertNotIn('Traceback', err.getvalue())
-        data = json.loads(out.getvalue())
+        data = json.loads(out.getvalue(), parse_constant=lambda token: self.fail(f'Non-JSON token {token}'))
         self.assertEqual(data['schema_version'], 3)
         self.assertEqual(data['ok'], status == 0)
         self.assertEqual(bool(data['diagnostics']), bool(status))
         return data, err.getvalue()
+
+    def test_unexecuted_plugin_factory_install_and_check_stop_publication(self):
+        async def create(root, options):
+            self.fail('An async factory must not be scheduled')
+
+        async def install(engine):
+            self.fail('An async install must not be scheduled')
+
+        async def check(names, values, path):
+            self.fail('An async check must not be scheduled')
+
+        def validator(root, options):
+            return SimpleNamespace(install=lambda engine: engine.register_parameter_check(check))
+
+        self.docx.write_bytes(b'previous')
+        self.report.write_bytes(b'{}')
+        cases = ((create, 'plugin', 'sample::Plugin'),
+                 (lambda root, options: SimpleNamespace(install=install), 'plugin', 'sample::Plugin'),
+                 (validator, 'parameter-check', check.__qualname__))
+        for factory, stage, name in cases:
+            with (self.subTest(name=name, factory=factory), warnings.catch_warnings(record=True) as seen,
+                  patch('typeast.workspace.pipeline.load_callable', return_value=factory)):
+                warnings.simplefilter('always', RuntimeWarning)
+                result, _ = self.cli('publish', self.entry, '-o', self.docx, '--quiet', status=1)
+                error, = result['diagnostics']
+                self.assertEqual((error['stage'], error['extension']), (stage, name))
+                self.assertIn('synchronously', error['message'])
+                self.assertFalse([w for w in seen if issubclass(w.category, RuntimeWarning)])
+                self.assertEqual(result['outputs'], [])
+                self.assertEqual(self.docx.read_bytes(), b'previous')
+                self.assertEqual(self.report.read_bytes(), b'{}')
+
+    def test_nonfinite_declarations_are_rejected_before_inspection(self):
+        for number in (float('nan'), float('inf'), -float('inf')):
+            for kind, field in (('renderer', 'cli.ratio.choices[1]'), ('styles', 'styles.Example.options.grid[0].size')):
+                def factory(root, options):
+                    if kind == 'renderer':
+                        CliOption('ratio', type=float, choices=[1.0, number])
+                    else:
+                        StyleSpec('Example', options={'grid': [{'size': number}]})
+                with (self.subTest(kind=kind, value=number),
+                      patch('typeast.workspace.pipeline.load_callable', return_value=factory)):
+                    result, _ = self.cli('inspect', kind, '--config', self.config, status=1)
+                    error, = result['diagnostics']
+                    self.assertEqual((error['stage'], error['extension'], error['field']),
+                                     ('plugin', 'sample::Plugin', field))
+                    self.assertIn('finite', error['message'])
+
+    def test_json_encoding_failure_keeps_a_single_response_and_valid_output(self):
+        for data in (float('nan'), {1: 'first', '1': 'second'}, object(), 'bad\udcff'):
+            with (self.subTest(data=data),
+                  patch('typeast.workspace.cli._query', return_value={'detail': data, 'output': 'draft.json'})):
+                result, _ = self.cli('parse', self.entry, status=1)
+                error, = result['diagnostics']
+                self.assertEqual((error['code'], error['field']), ('validation_error', 'response.detail'))
+                self.assertEqual(result['output'], 'draft.json')
+                self.assertNotIn('detail', result)
+
+    def test_report_rejects_lossy_keys_and_locates_nested_deferred_values(self):
+        @renderer.transform('Para', name='stats')
+        def stats(ctx):
+            ctx.defer(lambda: ctx.report.update(rows=[{'value': value}]))
+
+        self.steps.append(stats)
+        self.docx.write_bytes(b'previous')
+        self.report.write_bytes(b'{}')
+        cycle = []
+        cycle.append(cycle)
+        for value in ({1: 'first', '1': 'second'}, self.entry, float('inf'), cycle):
+            with self.subTest(value=value):
+                result, _ = self.cli('publish', self.entry, '-o', self.docx, '--quiet', status=1)
+                error, = result['diagnostics']
+                self.assertEqual(error['code'], 'validation_error')
+                self.assertEqual((error['stage'], error['extension']), ('transform', 'transform::stats'))
+                self.assertEqual(error['origin']['node'], 'Para')
+                self.assertEqual(error['path'], str(self.entry))
+                self.assertEqual(error['field'], 'report.rows[0].value' + ('[0]' if value is cycle else ''))
+                self.assertEqual(self.docx.read_bytes(), b'previous')
+                self.assertEqual(self.report.read_bytes(), b'{}')
+
+        # A report is a publish artifact. Its contents do not constrain AST inspection or rendering.
+        self.cli('inspect', 'pipeline', self.entry, '--final')
+        self.cli('render', self.entry, '-o', self.root / 'draft.docx', '--quiet')
+        value = ('one', 'two')
+        self.cli('publish', self.entry, '-o', self.docx, '--quiet')
+        rows = json.loads(self.report.read_bytes())['renderer']['transform']
+        item = next(r for r in rows if r['identifier'] == 'transform::stats')
+        self.assertEqual(item['report']['rows'][0]['value'], ['one', 'two'])
+
+    def test_invalid_layout_report_keeps_the_rule_and_section_source(self):
+        @renderer.layout(':root', name='page-stats')
+        def stats(ctx):
+            ctx.report['section'] = ctx.path
+
+        self.steps.append(stats)
+        result, _ = self.cli('publish', self.entry, '-o', self.docx, '--quiet', status=1)
+        error, = result['diagnostics']
+        self.assertEqual((error['stage'], error['extension'], error['field'], error['path']),
+                         ('layout', 'layout::page-stats', 'report.section', str(self.entry)))
+        self.assertFalse(self.docx.exists())
+
+    def test_post_publish_stats_are_detached_from_each_completed_action(self):
+        saved = []
+
+        @hook.post_publish('first')
+        def first(ctx):
+            ctx.report['items'] = [1]
+            saved.append(ctx.report)
+
+        @hook.post_publish('second')
+        def second(ctx):
+            saved[0]['items'].append(2)
+            saved[0]['late'] = self.entry
+
+        self.steps.extend([first, second])
+        self.entry.write_text('---\nbuild: {post-publish: [first, second]}\n---\nText', encoding='utf8')
+        self.cli('publish', self.entry, '-o', self.docx, '--quiet')
+        report = json.loads(self.report.read_bytes())
+        self.assertEqual(report['hooks']['post-publish'][0]['first']['report'], {'items': [1]})
+
+    def test_input_cleanup_must_complete_before_success(self):
+        @input_provider('draft')
+        def draft(host, selector):
+            class Manager:
+                def __enter__(self):
+                    return host
+
+                async def __exit__(self, *args):
+                    raise AssertionError('Unexpected asynchronous cleanup')
+
+            return Manager()
+
+        self.steps.append(draft)
+        with warnings.catch_warnings(record=True) as seen:
+            warnings.simplefilter('always', RuntimeWarning)
+            result, _ = self.cli('parse', self.entry, '--input', 'draft', status=1)
+            error, = result['diagnostics']
+            self.assertEqual((error['stage'], error['extension']), ('input', 'draft'))
+            self.assertIn('synchronously', error['message'])
+            self.assertFalse([w for w in seen if issubclass(w.category, RuntimeWarning)])
+
+    def test_post_publish_report_rejects_key_collisions_after_committing_docx(self):
+        @hook.post_publish('review')
+        def review(ctx):
+            ctx.report['counts'] = {1: 'first', '1': 'second'}
+
+        self.steps.append(review)
+        self.entry.write_text('---\nbuild: {post-publish: [review]}\n---\nBody', encoding='utf8')
+        result, _ = self.cli('publish', self.entry, '-o', self.docx, '--quiet', status=1)
+        error, = result['diagnostics']
+        self.assertEqual((error['stage'], error['extension'], error['field']),
+                         ('post-publish', 'review', 'report.counts'))
+        self.assertEqual([o['name'] for o in result['outputs']], ['DOCX', 'Report'])
+        report = json.loads(self.report.read_bytes())
+        self.assertEqual(report['status'], 'failed')
+        self.assertEqual(report['hooks']['post-publish'][0]['review']['report'], {})
+        self.assertEqual(report['post_publish'][0]['diagnostic']['field'], 'report.counts')
 
     def test_invocations_supply_location_and_keep_logs_separate(self):
         @hook.pre_parse('prepare')
@@ -438,6 +597,87 @@ Hello
         self.assertEqual(warning['input']['provider'], 'filesystem')
         self.assertEqual(json.loads(actual.with_suffix('.build.json').read_bytes())['warnings'], [warning])
 
+    def test_numbered_copy_skips_any_occupied_document_or_report_in_the_pair(self):
+        def alternate(number):
+            return self.docx.with_stem(f'{self.docx.stem}-{number}')
+
+        self.docx.write_bytes(b'previous document')
+        self.report.write_bytes(b'previous report')
+        first = alternate(1).with_suffix('.build.json')
+        first.write_bytes(b'report without DOCX')
+        alternate(2).write_bytes(b'DOCX without report')
+        alternate(3).with_suffix('.build.json').mkdir()
+        alternate(4).mkdir()
+        with publish_lock(self.docx, workspace=self.root):
+            result, _ = self.cli('publish', self.entry, '-o', self.docx, '--quiet')
+
+        target = alternate(5)
+        report = target.with_suffix('.build.json')
+        self.assertEqual([Path(item['path']) for item in result['outputs']], [target, report])
+        notice, = result['warnings']
+        self.assertEqual((notice['code'], notice['actual_path']), ('output_renamed', str(target)))
+        self.assertEqual(json.loads(report.read_bytes())['warnings'], [notice])
+        self.assertEqual(self.docx.read_bytes(), b'previous document')
+        self.assertEqual(self.report.read_bytes(), b'previous report')
+        self.assertEqual(first.read_bytes(), b'report without DOCX')
+        self.assertEqual(alternate(2).read_bytes(), b'DOCX without report')
+        self.assertFalse(alternate(1).exists())
+        self.assertFalse(alternate(2).with_suffix('.build.json').exists())
+        self.assertFalse(alternate(3).exists())
+
+    def test_numbered_report_race_retries_only_the_pair_and_finishes_the_winning_report(self):
+        first = self.docx.with_stem(self.docx.stem + '-1')
+        other_report = first.with_suffix('.build.json')
+        second = self.docx.with_stem(self.docx.stem + '-2')
+        seen = []
+
+        def competing_report(path, data, **options):
+            if path == other_report:
+                self.assertTrue(first.is_file())
+                path.write_bytes(b'concurrent report')
+            return atomic_write(path, data, **options)
+
+        @hook.pre_publish('prepare')
+        def prepare(ctx):
+            seen.append('prepare')
+            return ctx.data
+
+        @hook.post_publish('inspect')
+        def inspect(ctx):
+            seen.append(ctx.docx)
+            self.assertEqual(json.loads(ctx.build_report.read_bytes())['status'], 'running')
+
+        self.steps.extend([prepare, inspect])
+        self.entry.write_text('---\nbuild: {pre-publish: [prepare], post-publish: [inspect]}\n---\nText', encoding='utf8')
+        with publish_lock(self.docx, workspace=self.root), \
+                patch('typeast.workspace.pipeline.atomic_write', competing_report):
+            result, _ = self.cli('publish', self.entry, '-o', self.docx, '--quiet')
+
+        self.assertEqual(seen, ['prepare', second])
+        self.assertFalse(first.exists())
+        self.assertEqual(other_report.read_bytes(), b'concurrent report')
+        self.assertEqual([Path(item['path']) for item in result['outputs']],
+                         [second, second.with_suffix('.build.json')])
+        notice, = result['warnings']
+        self.assertEqual(notice['actual_path'], str(second))
+        final = json.loads(second.with_suffix('.build.json').read_bytes())
+        self.assertEqual((final['status'], final['warnings']), ('completed', [notice]))
+
+    def test_numbered_report_dangling_link_reserves_its_name(self):
+        first = self.docx.with_stem(self.docx.stem + '-1')
+        link = first.with_suffix('.build.json')
+        missing = self.root / 'missing.json'
+        try:
+            link.symlink_to(missing)
+        except (OSError, NotImplementedError):
+            self.skipTest('Symbolic links unavailable')
+        with publish_lock(self.docx, workspace=self.root):
+            result, _ = self.cli('publish', self.entry, '-o', self.docx, '--quiet')
+        self.assertEqual(result['outputs'][0]['path'], str(self.docx.with_stem(self.docx.stem + '-2')))
+        self.assertFalse(first.exists())
+        self.assertTrue(link.is_symlink())
+        self.assertFalse(missing.exists())
+
     def test_rename_survives_post_publish_and_is_visible_once_in_each_report(self):
         initial = []
 
@@ -480,8 +720,14 @@ Hello
 
     def test_numbered_report_rollback_does_not_announce_a_renamed_file(self):
         alternate = self.docx.with_stem(self.docx.stem + '-1')
+
+        def fail_report(path, data, **options):
+            if path == alternate.with_suffix('.build.json'):
+                raise PermissionError(13, 'locked')
+            return atomic_write(path, data, **options)
+
         with publish_lock(self.docx, workspace=self.root), \
-                patch('typeast.workspace.pipeline.os.replace', side_effect=PermissionError(13, 'locked')):
+                patch('typeast.workspace.pipeline.atomic_write', fail_report):
             result, err = self.cli('publish', self.entry, '-o', self.docx, '--quiet', status=1)
         self.assertEqual((result['outputs'], result['warnings'], err), ([], [], ''))
         self.assertFalse(alternate.exists())
@@ -533,12 +779,12 @@ Hello
         self.assertEqual((secondary['field'], secondary['path']), ('build_report', str(self.report)))
         self.assertEqual([item['name'] for item in result['outputs']], ['DOCX', 'Report'])
 
-    def test_report_encoding_failure_preserves_the_original_exception(self):
+    def test_invalid_post_publish_utf8_preserves_the_original_exception(self):
         primary = DiagnosticError('review_failed', 'Review failed')
 
         @hook.post_publish('review')
         def review(ctx):
-            # A surrogate-escaped filename passes the JSON check but cannot be written as UTF-8.
+            # This statistic cannot be encoded as UTF-8. Keep the hook failure first.
             ctx.report['filename'] = 'file-\udcff'
             raise primary
 
@@ -549,9 +795,152 @@ Hello
         self.assertIs(caught.exception, primary)
         self.assertEqual((primary.code, primary.stage, primary.extension), ('review_failed', 'post-publish', 'review'))
         error, = primary.related
+        self.assertEqual((error.code, error.stage, error.extension, error.field),
+                         ('validation_error', 'post-publish', 'review', 'report.filename'))
+        self.assertIn('UTF-8', error.hint)
+        report = json.loads(self.report.read_bytes())
+        self.assertEqual(report['status'], 'failed')
+        self.assertEqual(report['hooks']['post-publish'][0]['review']['report'], {})
+
+    def test_final_report_encoding_failure_preserves_the_original_exception(self):
+        primary = DiagnosticError('review_failed', 'Review failed')
+
+        @hook.post_publish('review')
+        def review(ctx):
+            raise primary
+
+        def encode(report):
+            if report['status'] == 'failed':
+                raise ValueError('cannot encode final report')
+            return json.dumps(report).encode('utf-8')
+
+        self.steps.append(review)
+        self.entry.write_text('---\nbuild: {post-publish: [review]}\n---\nBody', encoding='utf8')
+        with (patch('typeast.workspace.pipeline._report_bytes', encode),
+              self.assertRaises(DiagnosticError) as caught):
+            publish(self.entry, output=self.docx)
+        self.assertIs(caught.exception, primary)
+        error, = primary.related
         self.assertEqual((error.code, error.stage, error.path), ('validation_error', 'publish', str(self.report)))
         self.assertIn('UTF-8', error.hint)
         self.assertEqual(json.loads(self.report.read_bytes())['status'], 'running')
+
+    @unittest.skipUnless(os.name == 'nt', 'Windows read-only replacement rules')
+    def test_failed_read_only_restore_does_not_turn_into_a_numbered_success(self):
+        publish(self.entry, output=self.docx)
+        document, report = self.docx.read_bytes(), self.report.read_bytes()
+        self.assertFalse(self.docx.stat().st_mode & stat.S_IWRITE)
+        chmod = Path.chmod
+
+        def fail_replace(path, data, **options):
+            if path == self.docx:
+                raise PermissionError('cannot replace document')
+            return atomic_write(path, data, **options)
+
+        def fail_restore(path, mode, **options):
+            if path == self.docx and not mode & stat.S_IWRITE:
+                raise PermissionError('cannot restore attributes')
+            return chmod(path, mode, **options)
+
+        with patch('typeast.workspace.pipeline.atomic_write', fail_replace), patch.object(Path, 'chmod', fail_restore):
+            result, _ = self.cli('publish', self.entry, '-o', self.docx, '--quiet', status=1)
+
+        self.assertEqual((result['outputs'], result['warnings']), ([], []))
+        primary, rollback = result['diagnostics']
+        self.assertEqual((primary['code'], primary['field']), ('io_error', 'output'))
+        self.assertIn('cannot replace document', primary['message'])
+        self.assertEqual(rollback['code'], 'output_rollback_failed')
+        self.assertIn('read-only', rollback['message'])
+        self.assertIn('cannot restore attributes', rollback['message'])
+        for item in (primary, rollback):
+            self.assertEqual((item['stage'], item['path']), ('publish', str(self.docx)))
+        self.assertEqual((self.docx.read_bytes(), self.report.read_bytes()), (document, report))
+        self.assertFalse(self.docx.with_stem(self.docx.stem + '-1').exists())
+
+    def test_failed_restore_keeps_the_report_error_then_rollback_then_input_cleanup(self):
+        @input_provider('edition')
+        @contextmanager
+        def edition(host, selector):
+            try:
+                yield host.pin('v1')
+            finally:
+                raise OSError('cleanup failed')
+
+        self.steps.append(edition)
+        self.docx.write_bytes(b'previous')
+        self.report.write_bytes(b'previous report')
+
+        def fail_both(path, data, **options):
+            if path == self.report:
+                raise OSError('cannot write report')
+            if path == self.docx and data == b'previous':
+                raise PermissionError('cannot restore document')
+            return atomic_write(path, data, **options)
+
+        with patch('typeast.workspace.pipeline.atomic_write', fail_both):
+            result, _ = self.cli('publish', self.entry, '-o', self.docx, '--input', 'edition::v1', '--quiet', status=1)
+        self.assertEqual((result['outputs'], result['warnings']), ([], []))
+        primary, rollback, cleanup = result['diagnostics']
+        self.assertEqual((primary['code'], primary['stage'], primary['field'], primary['path']),
+                         ('io_error', 'publish', 'build_report', str(self.report)))
+        self.assertIn('cannot write report', primary['message'])
+        self.assertEqual((rollback['code'], rollback['stage'], rollback['field'], rollback['path']),
+                         ('output_rollback_failed', 'publish', 'output', str(self.docx)))
+        self.assertIn('cannot restore document', rollback['message'])
+        self.assertIn('may not match', rollback['message'])
+        self.assertEqual((cleanup['stage'], cleanup['extension']), ('input', 'edition'))
+        for item in result['diagnostics']:
+            self.assertEqual(item['input'], {'provider': 'edition', 'identity': 'v1'})
+        self.assertTrue(self.docx.read_bytes().startswith(b'PK'))
+        self.assertEqual(self.report.read_bytes(), b'previous report')
+
+    def test_failed_numbered_rollback_stops_retry_and_does_not_claim_a_publication(self):
+        first = self.docx.with_stem(self.docx.stem + '-1')
+        second = self.docx.with_stem(self.docx.stem + '-2')
+        report = first.with_suffix('.build.json')
+        unlink = Path.unlink
+
+        def fail_removal(path, *args, **options):
+            if path == first:
+                raise PermissionError('cannot remove unpaired file')
+            return unlink(path, *args, **options)
+
+        def race(path, data, **options):
+            if path == report:
+                path.write_bytes(b'other report')
+                raise FileExistsError('competing report')
+            return atomic_write(path, data, **options)
+
+        with publish_lock(self.docx, workspace=self.root), patch.object(Path, 'unlink', fail_removal), \
+                patch('typeast.workspace.pipeline.atomic_write', race):
+            result, _ = self.cli('publish', self.entry, '-o', self.docx, '--quiet', status=1)
+        self.assertEqual((result['outputs'], result['warnings']), ([], []))
+        primary, rollback = result['diagnostics']
+        self.assertEqual((primary['field'], primary['path']), ('build_report', str(report)))
+        self.assertIn('competing report', primary['message'])
+        self.assertEqual((rollback['code'], rollback['path']), ('output_rollback_failed', str(first)))
+        self.assertIn('cannot remove unpaired file', rollback['message'])
+        self.assertTrue(first.is_file())
+        self.assertEqual(report.read_bytes(), b'other report')
+        self.assertFalse(second.exists())
+
+    def test_rollback_failure_preserves_native_error_and_its_cause(self):
+        self.docx.write_bytes(b'old')
+        original = PermissionError('report locked')
+        cause = OSError('native lock')
+
+        def fail_both(path, data, **options):
+            if path == self.report:
+                raise original from cause
+            if data == b'old':
+                raise PermissionError('restore locked')
+            return atomic_write(path, data, **options)
+
+        with patch('typeast.workspace.pipeline.atomic_write', fail_both), \
+                self.assertRaises(PermissionError) as caught:
+            publish(self.entry, output=self.docx)
+        self.assertIs(caught.exception, original)
+        self.assertIs(caught.exception.__cause__, cause)
 
     def test_report_rollback_exposes_no_output(self):
         def fail_report(path, *args, **kwargs):

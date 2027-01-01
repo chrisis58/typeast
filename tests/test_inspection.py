@@ -133,10 +133,12 @@ class InspectionTests(unittest.TestCase):
                 ('renderer', 'section', ('@renderer.transform(', 'coverage.executed', '`diagnostics`')),
                 ('renderer', 'table-header', ('equal_priority', '`warnings`', '`diagnostics`')),
                 ('renderer', 'page-layout', ('@renderer.layout(', 'layout_conflict', 'coverage.planned',
-                                             '`warnings`', '`diagnostics`', 'bottom-margin', 'invalid_docx_option')),
+                                             '`warnings`', '`diagnostics`', 'bottom-margin', 'invalid_docx_option',
+                                             'paper-defaults', 'Letter', '3.175', '2.54')),
                 ('hooks', 'blank-compact', ('@hook.post_parse(',)),
                 ('hooks', 'open-output', ('--quiet --json', 'output_renamed', 'actual_path', 'io_error', 'running',
-                                          'render --json', 'output_exists', '`field`', '`path`')),
+                                          'render --json', 'output_exists', '`field`', '`path`',
+                                          'main-1.build.json', 'main-2.docx', 'output_rollback_failed')),
                 ('hooks', 'svg-rasterize', ('ctx.resource_base', 'file:assets/plot%20A.svg?rev=2',
                                             'assets/plot A.svg', 'file:assets/plot%2520A.svg',
                                             'ctx.warn()', 'ignored_raster_settings', 'metadata.raster',
@@ -247,6 +249,24 @@ class InspectionTests(unittest.TestCase):
                             self.assertIn(needle, text)
                     if name == 'table-header':
                         self.assertIn('post_parse_index', text)
+
+    def test_native_callback_can_lack_module_and_signature_metadata(self):
+        class Opaque:
+            __signature__ = 'unavailable'
+
+            def __call__(self, ctx):
+                raise AssertionError('inspection must not execute the callback')
+
+        callback = Opaque()
+        callback.__module__ = None
+        callback.__qualname__ = 'native.note'
+        renderer.transform('.note', name='note', summary='Format a note.')(callback)
+        plugin = SimpleNamespace(install=lambda engine: engine.register(callback))
+        with patch('typeast.workspace.pipeline.load_callable', return_value=lambda *_: plugin):
+            detail = self.query('inspect', 'renderer', 'transform::note', '--config', self.config)['detail']
+        self.assertEqual(detail['summary'], 'Format a note.')
+        self.assertIsNone(detail['signature'])
+        self.assertEqual(detail['source'], 'native.note')
 
     def test_untranslated_extension_uses_its_declared_resource(self):
         guide = self.root / 'docs' / 'running-title.md'

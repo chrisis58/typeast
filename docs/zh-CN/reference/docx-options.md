@@ -25,7 +25,7 @@
 
 - `defaults.reset: true` 先清空参考文档的 `w:docDefaults`，再写入指定的后备字体和语言，保留 `Normal` 样式。
 - 配置了 `grid` 时，`type` 默认为 `lines`。`line-pitch-pt` 须为正数，换算后四舍五入至少为 1 缇（1/20 磅）。
-- `page-number-position` 必须指定 `relative-to: bottom-margin`。`offset-pt` 可省略，默认为 `0`，须为有限数值。纸张宽度和页边距由页面设置或参考文档提供。
+- `page-number-position` 必须指定 `relative-to: bottom-margin`。`offset-pt` 可省略，默认为 `0`，须为有限数值。请按[下文](#paper-margins)设置纸张、页边距或参考文档。
 
 ## 纸张与装订边 {#paper-margins}
 
@@ -39,7 +39,14 @@ docx:
 
 如果左右边距固定，使用 `{top: 2, bottom: 2.5, left: 3, right: 1.5}`，这会关闭镜像。映射必须按同一套命名填全四个正数。只写一个数值（如 `2`）仍会统一设置四边。如果不同 profile 分别使用镜像和固定边距，请把完整的四边配置分别写在各自的 profile 中。仅在一处覆盖几个字段会与继承的配置递归合并。
 
-Writer 在**转换前**应用 `page-size` 和 `margin-cm`，未指定的尺寸沿用 `reference-doc` 首节的设置。参考文档缺少纸张宽度时，请显式设置 `page-size`。缺少页边距时，请补充 `margin-cm`。
+Writer 在 **Pandoc 放置图片前**确定版心。命中 Layout 规则或指定 `page-size`、`margin-cm`、`reference-doc` 中的任一项时，Writer 就会先取显式配置，缺项沿用参考 DOCX 首节的设置，再用[页面默认值](/zh-CN/builtins/layout#paper-defaults)补齐其余尺寸。未提供参考文档时，单独设置一项的效果如下。
+
+| 唯一配置 | 纸张 | 左右页边距 | 版心宽度 |
+| --- | --- | --- | --- |
+| `margin-cm: 5` | Letter | 各 5 厘米 | 11.59 厘米 |
+| `page-size: A4` | A4 | 各 3.175 厘米 | 14.65 厘米 |
+
+默认值只用于缺失的尺寸。参考 DOCX 中值为零的页边距仍保留为零。横向页面请在模板中写明宽和高。Word 会分别补齐缺失的宽或高，仅标记横向并不会交换默认宽高。即使入口没有配置页面，Layout 仍可用 `ctx.document.add_table()` 新增表格。三项都未设置且没有命中 Layout 规则时，沿用 Pandoc 的默认行为。
 
 Word 的装订线会在页边距之外预留空间。例如 A4 纸左右边距各 2 厘米，侧面装订线宽 2 厘米，版心宽度为 **15 厘米**。镜像页边距只交换内外侧，宽度不变。改为顶部装订时，装订线占用高度，版心宽度为 **17 厘米**。Pandoc 会按该宽度缩放宽图，内置页眉制表位和页码框也按所在节的同一规则定位。
 

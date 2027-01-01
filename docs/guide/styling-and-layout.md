@@ -1,6 +1,6 @@
 # Styling & Page Layout
 
-Typeast separates **document-wide Word styling** (`docx` in YAML) from **section-scoped layouts** (`page-layout` for headers and page numbering). Update one style definition to restyle every chapter.
+Choose the scope of a change first. Put shared styles in `docx.styles` or a reference DOCX, format individual paragraphs and tables with a [Write rule](../extending/extension-points#native-formatting), and use `page-layout` for section headers and page numbers.
 
 ## Page geometry & document defaults
 
@@ -28,10 +28,10 @@ docx:
     compatibility-mode: 15
 ```
 
-- Setting `page-size` and margins lets Pandoc size figures and tables to the text width (a blank reference DOCX is prepared automatically when `reference-doc` is omitted).
+- Set both `page-size` and `margin-cm` for a specific text width. When only one is set, the Writer fills in [missing page dimensions](/reference/docx-options#paper-margins) before Pandoc sizes images.
 - Set `docx.reference-doc` (relative to the entry directory) to build on an existing `.docx` template; your `docx.styles`, margins, and layouts still apply on top.
 
-The [DOCX options reference](/reference/docx-options) lists the settings available in YAML. Put reusable defaults in `docx.styles` or a reference DOCX. For a Word property that only applies to selected paragraphs or tables, use [a Write rule](../extending/extension-points#native-formatting).
+The [DOCX options reference](/reference/docx-options) lists the settings available in YAML. A Write rule can set other Word properties directly. For a local exception, edit `run.font` or `paragraph.paragraph_format`. Editing `paragraph.style.font` changes the shared definition and can affect paragraphs in other chapters.
 
 ## Word styles (`docx.styles`)
 
@@ -89,7 +89,7 @@ page-numbering:
 :::
 ````
 
-- **`header`**: Set `style` alone or combine it with one content mode—fixed `text`, Word STYLEREF `heading` (1–9), or tab-aligned `left` / `right` (requires page width and margins). `{title: true}` reads the section's `header-title` export or falls back to the document title (see [Running title](/builtins/running-title)).
+- **`header`**: Set `style` alone or combine it with one content mode—fixed `text`, Word STYLEREF `heading` (1–9), or tab-aligned `left` / `right` (uses the [printable width](/builtins/layout#paper-defaults)). `{title: true}` reads the section's `header-title` export or falls back to the document title (see [Running title](/builtins/running-title)).
 - **`page-numbering`**: Supports `format` (`decimal`, `upperRoman`, `lowerRoman`) and optional `start`.
 - Use sibling sections to switch headers or restart numbering. Conflicting nested writes raise `layout_conflict`; partial section coverage raises `partial_section`.
 

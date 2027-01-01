@@ -16,6 +16,14 @@
 构建报告可能包含本地文件系统路径，请勿直接对外分发或提交到公开仓库。也请勿向 `ctx.report` 或 `ctx.section.export` 写入敏感数据。
 :::
 
+### 记录单次调用的统计数据 {#report-values}
+
+`ctx.report` 各层对象的键都使用字符串。值可以是 UTF-8 文本、有限数值、布尔值、`None`、数组或嵌套对象，元组会写成数组。路径需显式转换，例如 `ctx.report["source"] = ctx.path.name`。记录计数时也要使用字符串键，避免数字键 `1` 和字符串键 `"1"` 在 JSON 中重名。
+
+`publish` 在替换 DOCX 和报告前检查汇总的数据。出现 `validation_error` 时，可从诊断中读取所属阶段、扩展、来源和具体字段，例如 `report.rows[0].size`。Renderer 还会通过 `origin` 提供匹配节点。渲染中间稿和检查 AST 时无需生成可发布的报告。
+
+`post-publish` Hook 在文件落盘后执行。Typeast 分别保存各次调用的统计快照。如果某次统计无效，Typeast 丢弃该次统计，保留 DOCX，报告更新成功时记录 `failed`。如果 Hook 本身也抛出了错误，其诊断排在前面。
+
 ### 主要顶层字段
 
 报告先列构建摘要，再列产物信息、发布结果和诊断，最后列执行明细。初始快照和最终快照采用相同的排列顺序。脚本应按字段名读取。
@@ -68,7 +76,9 @@
 
 打开报告前，先核对[本次返回的 `outputs`](#build-outputs)。目录中可能仍有上次发布的文件。
 
-- 如果目标 DOCX 被占用，Typeast 会另存一份带编号的副本。配套的初始报告和 CLI 结果各记录一次 `output_renamed` 警告。首次写报告失败时，Typeast 回滚 DOCX，本次结果不会列出这对文件或改名警告。先前保留的中间稿可能仍在。
+- 目标 DOCX 被占用时，Typeast 会同时检查每个编号对应的 DOCX 和 `.build.json`。任一路径已有文件、目录或失效的符号链接，就跳过该编号。若其他进程抢先创建了报告，Typeast 会先移除自己写入的 DOCX，再尝试下一编号。CLI 和初始报告只为成功保存的那一对文件各记录一次 `output_renamed`。
+- 在 Windows 上，若替换先前发布的只读 DOCX 失败，且无法恢复原文件的只读属性，发布会停止。替换错误和 `output_rollback_failed` 都指向该 DOCX。请检查文件权限后再试。
+- 首次写报告失败时，Typeast 会尝试恢复原 DOCX 或删除刚写入的新文件。若回滚也失败，发布立即停止。`diagnostics` 先列出报告错误，随后是指向受影响 DOCX 的 `output_rollback_failed`。若输入清理也出错，其诊断排在后面。即使旧报告仍标为 `completed`，文档也可能已经改变，重试前请核对两份文件。
 - `post-publish` Hook 通过 `ctx.build_report` 读取初始报告。若某个动作失败，队列停止，已发布的 DOCX 保留。最终报告在 `post_publish` 中记录失败原因，在 `hooks.post-publish` 中记录该动作的用时和已写入的明细。
 - 如果最终报告写入失败，进程退出后初始报告仍可能显示 `running`。请在 `diagnostics` 中查找 `stage` 为 `publish` 且 `path` 指向报告的诊断。写入失败时诊断码为 `io_error`，报告数据无法编码为 UTF-8 JSON 时为 `validation_error`。若 Hook 也失败，Hook 原始诊断和关联错误排在报告错误之前。重试发布动作前先核对已生成的文件。
 
@@ -175,6 +185,8 @@ for scope in data["renderer"]["layout"]:
 
 ## 结构化诊断（`--json`）
 
+CLI 在写出前检查完整响应。扩展选项的候选值和样式中的数值必须有限。数据无效时，命令返回带有字段位置的失败响应，退出码为 `1`。JSON 中不会出现 `NaN` 或 `Infinity` 数值。
+
 加上 `--json` 后，在退出码为 `0`、`1` 或 `2` 时，CLI 都会向 stdout 写出一个 UTF-8 JSON 对象。插件的普通 `print()` 和构建进度写入 stderr。`diagnostics` 先列出主错误，再列出关联错误。`warnings` 记录可以继续执行的问题，即使 `ok` 为 `true` 也值得检查。
 
 `parse --json` 成功时包含 `source` 和 `profile`。[`parse -o`](./cli#parse-output) 写出 AST 后，`output` 会记录新文件的绝对路径，随后清理输入失败也会保留。若路径上只有先前的文件，本次结果不含 `output`。该文件使用 Pandoc 自身的 JSON 格式。CLI 的 schema 版本只适用于标准输出。解析不会生成 `.build.json` 构建报告。如果回调发出警告，`parse` 会在结果中附上 `warnings`，后续检查失败时也会保留。
@@ -231,7 +243,7 @@ for scope in data["renderer"]["layout"]:
 }
 ```
 
-退出码为 `1` 时，先看 `outputs` 再打开文件。写入前失败时列表为空，即使目录中留有上次标记为 `completed` 的报告。若已保留中间稿，后续失败时列表仍会包含它。首次写报告失败时会回滚本次发布。若 `post-publish` 失败，列表中已有发布的 DOCX、配套报告以及先前完成的其他产物。请核对报告的 `status` 和 `post_publish` 记录。遇到文件占用时，以本次返回的带编号路径为准。
+退出码为 `1` 时，先看 `outputs` 再打开文件。写入前失败时列表为空，即使目录中留有上次标记为 `completed` 的报告。若已保留中间稿，后续失败时列表仍会包含它。首次写报告失败时，`outputs` 不会列出这对文件，也不会发出改名警告。请查看 `diagnostics` 确认回滚是否出错。若 `post-publish` 失败，列表中已有发布的 DOCX、配套报告以及先前完成的其他产物。请核对报告的 `status` 和 `post_publish` 记录。遇到文件占用时，以本次返回的带编号路径为准。
 
 请读完 `diagnostics` 数组。若输出写入或报告编码失败，同时输入提供器清理失败，原始错误及其关联诊断排在前面。清理诊断的 `stage` 为 `input`，`extension` 标明提供器。可根据各条诊断的 `input` 区分不同版本。结果顶层的 `stage` 仍是构建实际到达的最后阶段。
 
@@ -290,6 +302,7 @@ Pandoc 转换失败时，`DiagnosticError` 提供 `code: pandoc_conversion_faile
 | 错误码 | 排查方向 |
 | --- | --- |
 | `invalid_arguments` | 退出码 `2`。根据 `message` 和 `hint` 核对必填参数、选项拼写、候选值与互斥选项 |
+| `output_rollback_failed` | 核对 `path` 指向的 DOCX 及其权限。若前一条诊断指向报告，两份文件可能已不匹配。解除文件占用后再发布。 |
 | `output_exists`、`scaffold_error` | `parse -o` 需改用未占用的 JSON 路径，`render` 需改用未占用的 DOCX 路径。`init` 需检查已有的工作区配置、模板文件和写入权限。 |
 | `invalid_output` | `inspect pipeline`、`render` 和 `publish` 的 `-o` 目标须使用 `.docx` 后缀。 |
 | `pandoc_unavailable` | 检查 `pypandoc-binary` 安装和 `PYPANDOC_PANDOC` 设置 |

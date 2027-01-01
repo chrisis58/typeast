@@ -29,6 +29,48 @@ class StyleSetTests(unittest.TestCase):
         path.write_text(text, encoding='utf8')
         return path
 
+    def test_write_rule_can_change_direct_formatting_or_the_shared_style(self):
+        entry = self.write('parts.md', '''---
+docx:
+  styles:
+    Parts: {type: paragraph, size-pt: 10}
+---
+
+::: {.part-number}
+
+AX-2048 **Rev B**
+
+:::
+
+::: {custom-style="Parts"}
+
+Other part
+
+:::
+
+Body text.
+''')
+
+        @renderer.write('Div.part-number > Para', name='format-part')
+        def format_part(ctx):
+            paragraph = ctx.native
+            paragraph.style = 'Parts'
+            paragraph.runs[0].font.italic = True
+            paragraph.paragraph_format.keep_together = True
+            paragraph.style.font.no_proof = True
+
+        doc = Document(BytesIO(render_docx(entry, engine=RenderEngine(format_part))))
+        first, other, body = doc.paragraphs
+        self.assertEqual(first.style.name, 'Parts')
+        self.assertNotEqual(body.style.name, 'Parts')
+        self.assertTrue(first.runs[0].font.italic)
+        self.assertIsNone(first.runs[-1].font.italic)
+        self.assertTrue(first.paragraph_format.keep_together)
+        self.assertIsNone(other.paragraph_format.keep_together)
+        self.assertTrue(other.style.font.no_proof)
+        self.assertIsNone(other.runs[0].font.no_proof)
+        self.assertIsNone(body.style.font.no_proof)
+
     def test_letter_spacing_caps_and_tab_stops_become_named_word_styles(self):
         source = self.write('type.md', """---
 docx:

@@ -1,16 +1,18 @@
 """Extension contracts shared by the core, workspace checks and CLI diagnostics."""
 from contextlib import redirect_stderr, redirect_stdout
+from functools import lru_cache, partial
 from io import BytesIO, StringIO
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+import warnings
 from zipfile import ZipFile
 
 from lxml import etree
 
 from typeast import (
-    DiagnosticError, RenderEngine, RenderPipeline, Template, hook, nodes, parser,
+    DiagnosticError, RenderEngine, RenderPipeline, Template, hook, input_provider, nodes, parser,
     render_docx, renderer, toolkit,
 )
 from typeast.builtins import parse_markdown
@@ -41,6 +43,101 @@ class BoundaryTests(unittest.TestCase):
         self.assertFalse(response['ok'])
         error, = response['diagnostics']
         return error
+
+    def test_native_callables_run_as_parser_and_all_renderer_stages(self):
+        # These stdlib callables exercise the compiled plugin contract without a compiler in CI.
+        events = []
+
+        @parser('native')
+        @lru_cache(maxsize=0)
+        def read(ctx):
+            events.append('parse')
+            return ctx.document([{'t': 'Para', 'c': [{'t': 'Str', 'c': ctx.template.body}]}])
+
+        @renderer.transform('Para')
+        @lru_cache(maxsize=0)
+        def accent(ctx):
+            events.append('transform')
+            ctx.node['c'][0]['c'] = 'Changed'
+
+        def record(stage, ctx):
+            events.append(stage)
+
+        write = partial(record, 'write')
+        layout = partial(record, 'layout')
+        self.assertIs(renderer.write('Para', name='mark')(write), write)
+        self.assertIs(renderer.layout(':root', name='page')(layout), layout)
+        engine = RenderPipeline(read, accent, write, layout)
+        self.assertIs(engine.parsers['native'], read)
+        self.assertEqual([rule.identifier for rule in engine.rules],
+                         ['transform::accent', 'write::mark', 'layout::page'])
+        with ZipFile(BytesIO(render_docx(self.entry, engine=engine))) as doc:
+            self.assertIn(b'Changed', doc.read('word/document.xml'))
+        self.assertEqual(events, ['parse', 'transform', 'write', 'layout'])
+
+    def test_native_declarations_require_a_writable_callable_and_a_single_role(self):
+        for decorate in (parser('reader'), renderer.transform('Para', name='label'),
+                         hook.post_parse('check'), input_provider('edition')):
+            with self.subTest(decorate=decorate):
+                with self.assertRaisesRegex(ValueError, 'callable'):
+                    decorate(object())
+                with self.assertRaisesRegex(ValueError, 'writable'):
+                    decorate(len)
+                callback = partial(str)
+                self.assertIs(decorate(callback), callback)
+                with self.assertRaisesRegex(ValueError, 'already'):
+                    renderer.write('Para', name='other')(callback)
+
+        unnamed = partial(str)
+        with self.assertRaisesRegex(ValueError, 'name='):
+            renderer.layout(':root')(unnamed)
+        self.assertIs(renderer.layout(':root', name='page')(unnamed), unnamed)
+
+    def test_equal_callable_instances_are_distinct_rules_and_layout_owners(self):
+        class Callback:
+            def __call__(self, ctx):
+                pass
+
+            def __eq__(self, other):
+                return isinstance(other, Callback)
+
+        first = renderer.layout(':root', name='first')(Callback())
+        second = renderer.layout(':root', name='second')(Callback())
+        engine = RenderPipeline(first, first, second)
+        self.assertEqual([rule.identifier for rule in engine.rules], ['layout::first', 'layout::second'])
+        other = renderer.layout(':root', name='first')(Callback())
+        with self.assertRaisesRegex(ValueError, 'registered layout'):
+            engine.register_parameter_check(lambda *args: None, root_layout=other)
+        with self.assertRaises(DiagnosticError) as error:
+            engine.register(other)
+        self.assertEqual(error.exception.code, 'duplicate_rule')
+
+    def test_bound_native_method_is_idempotent_only_for_the_same_instance(self):
+        class Plugin:
+            @renderer.layout(':root')
+            @lru_cache(maxsize=0)
+            def page(self, ctx):
+                pass
+
+        plugin = Plugin()
+        engine = RenderPipeline(plugin.page, plugin.page)
+        self.assertEqual(len(engine.rules), 1)
+        engine.register_parameter_check(lambda *args: None, root_layout=plugin.page)
+        with self.assertRaises(DiagnosticError) as error:
+            engine.register(Plugin().page)
+        self.assertEqual(error.exception.code, 'duplicate_rule')
+
+    def test_incomplete_native_declaration_leaves_no_marker(self):
+        class Restricted:
+            __slots__ = ('__typeast_extension__',)
+
+            def __call__(self, ctx):
+                pass
+
+        callback = Restricted()
+        with self.assertRaisesRegex(ValueError, 'writable'):
+            parser('reader')(callback)
+        self.assertFalse(hasattr(callback, '__typeast_extension__'))
 
     def test_layout_attributes_and_docx_bookmarks_survive_dispatch(self):
         self.write('part.md', '---\nclasses: [page-layout, section]\n---\n[leaf](leaf.md){.compose}')
@@ -425,6 +522,63 @@ class Plugin:
             RenderEngine().parse(self.entry)
         self.assertEqual(caught.exception.code, 'frozen_entry_config')
         self.assertEqual(caught.exception.path, str(leaf))
+
+    def test_defer_rejects_wrapped_coroutines_generators_and_async_generators(self):
+        async def later():
+            self.fail('Must not schedule the coroutine')
+
+        async def astream():
+            yield 1
+
+        def stream():
+            yield 1
+
+        @renderer.transform('Para', name='late')
+        def late(ctx):
+            ctx.defer(lambda: task())
+            ctx.defer(lambda: self.fail('Must stop at the first invalid result'))
+
+        for task in (later, stream, astream):
+            with self.subTest(callback=task.__name__), warnings.catch_warnings(record=True) as seen:
+                warnings.simplefilter('always', RuntimeWarning)
+                engine = RenderEngine(late)
+                with self.assertRaisesRegex(DiagnosticError, 'synchronously') as error:
+                    engine.render(self.entry)
+                failure = error.exception
+                self.assertEqual((failure.stage, failure.extension, failure.origin['node']),
+                                 ('defer', 'transform::late', 'Para'))
+                self.assertEqual(engine.trace.rules[0]['deferred']['status'], 'failed')
+                self.assertFalse([w for w in seen if issubclass(w.category, RuntimeWarning)])
+
+    def test_synchronous_callbacks_can_still_consume_iterables_and_return_counts(self):
+        calls = []
+
+        @renderer.transform('Para')
+        def transform(ctx):
+            ctx.defer(lambda: 3)
+
+        @renderer.layout(':root', writes=lambda options: (name for name in ['header.style']),
+                         style_keys=lambda options: iter(()))
+        def apply(ctx):
+            calls.append(ctx.targets)
+
+        engine = RenderEngine(transform, apply)
+        engine.register_parameter_check(lambda *args: True)
+        render_docx(self.entry, engine=engine)
+        self.assertIn('header.style', calls[0])
+
+    def test_layout_validator_must_run_synchronously(self):
+        async def validate(options):
+            self.fail('Must not schedule the validator')
+
+        @renderer.layout(':root', name='invalid-layout', validate=validate)
+        def apply(ctx):
+            self.fail('Must not reach layout')
+
+        with self.assertRaisesRegex(DiagnosticError, 'synchronously') as error:
+            RenderEngine(apply).render(self.entry)
+        self.assertEqual((error.exception.stage, error.exception.extension),
+                         ('layout', 'layout::invalid-layout'))
 
     def test_defer_failure_has_its_transform_child_path_and_failed_trace(self):
         @renderer.transform('.resolve', name='resolve', when='leave')

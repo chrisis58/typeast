@@ -6,6 +6,7 @@ import sys
 
 from typeast import DiagnosticError
 from typeast.engine.arguments import add_assignments
+from typeast.engine.json_values import check_json
 from ._terminal import console_for, interactive, output_stream, use_rich
 from ._versions import CLI_SCHEMA_VERSION
 from .scaffold import STARTERS, _create_workspace
@@ -203,8 +204,29 @@ def _write_json(command, *, result=None, error=None):
         payload.update(result)
     if error is not None and (error.coverage is not None or error.warnings):
         payload['warnings'] = [*payload.get('warnings', ()), *(item.as_dict() for item in error.warnings)]
-    # A terminal may also use a legacy code page. JSON has one wire encoding.
-    print(json.dumps(payload, ensure_ascii=False), file=output_stream(sys.stdout, force_utf8=True), flush=True)
+    # Encode the complete response first. Never append an error to partial JSON.
+    stream = output_stream(sys.stdout, force_utf8=True)
+    try:
+        check_json(payload, 'response')
+        text = json.dumps(payload, ensure_ascii=False, allow_nan=False)
+    except (TypeError, ValueError, RecursionError) as cause:
+        field = getattr(cause, 'field', 'response')
+        detail = DiagnosticError('validation_error', f'Invalid JSON response at {field}: {cause}',
+                                 field=field, hint='Check extension declarations and diagnostic values.')
+        # Preserve independently valid evidence, including any committed output.
+        fallback = dict(schema_version=CLI_SCHEMA_VERSION, command=command, ok=False, diagnostics=[])
+        for key in ('diagnostics', 'stage', 'coverage', 'warnings', 'outputs', 'output'):
+            if key in payload:
+                try:
+                    check_json(payload[key], key)
+                    json.dumps(payload[key], allow_nan=False)
+                except (TypeError, ValueError, RecursionError):
+                    continue
+                fallback[key] = payload[key]
+        fallback['diagnostics'].append(detail.as_dict())
+        print(json.dumps(fallback, allow_nan=False), file=stream, flush=True)
+        raise SystemExit(1) from None
+    print(text, file=stream, flush=True)
 
 
 def _diagnostic(args, error):

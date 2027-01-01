@@ -3,6 +3,7 @@ from collections import defaultdict
 from uuid import uuid4
 
 from .diagnostics import DiagnosticError, extension_boundary
+from .execution import sync_result
 from .rules import WriteContext, context_fields, trace_rule
 
 
@@ -139,6 +140,6 @@ class Tracking:
                     ctx = WriteContext(**context_fields(self.engine, rule, frame, run), elements=ranges[number])
                     if frame.kind in _SINGLE:
                         _ = ctx.native
-                    if rule.callback(ctx) is not None:
+                    if sync_result(rule.callback(ctx)) is not None:
                         raise DiagnosticError('invalid_write_result', 'write must edit native objects and return None',
                                               field='write')

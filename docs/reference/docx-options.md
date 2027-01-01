@@ -25,7 +25,7 @@ All document-wide Word formatting lives under the top-level `docx` mapping in `m
 
 - `defaults.reset: true` clears the reference document’s `w:docDefaults` before applying the supplied fallback fonts and languages. It leaves the `Normal` style intact.
 - `grid.type` defaults to `lines` when a grid is supplied. A positive `line-pitch-pt` must round to at least one twip (1/20 pt).
-- `page-number-position` requires `relative-to: bottom-margin`. The optional `offset-pt` defaults to `0` and must be finite. Supply page width and margins through page settings or the reference document.
+- `page-number-position` requires `relative-to: bottom-margin`. The optional `offset-pt` defaults to `0` and must be finite. Choose a paper size, margins or a reference document as described [below](#paper-margins).
 
 ## Paper and binding margins {#paper-margins}
 
@@ -39,7 +39,14 @@ docx:
 
 For fixed left and right margins use `{top: 2, bottom: 2.5, left: 3, right: 1.5}`. That form turns mirroring off. Specify all four positive values in a single convention. A number such as `2` still applies the same margin on all sides. If one profile needs mirrored margins and another needs fixed sides, define the full mapping separately in each profile. A partial override merges with inherited keys.
 
-The Writer applies `page-size` and `margin-cm` **before** conversion. Unspecified dimensions come from the first section of `reference-doc`. If the template lacks a page width, set `page-size` explicitly. Configure margins here if the template leaves them unspecified.
+The Writer resolves the printable area **before** Pandoc places images. If a Layout rule matches or you supply `page-size`, `margin-cm` or `reference-doc`, it takes each dimension from the explicit settings, then the first section of the reference DOCX. [Page defaults](/builtins/layout#paper-defaults) fill the remaining gaps. With no reference, these two examples illustrate the result.
+
+| Only setting | Paper | Left and right margins | Printable width |
+| --- | --- | --- | --- |
+| `margin-cm: 5` | Letter | 5 cm each | 11.59 cm |
+| `page-size: A4` | A4 | 3.175 cm each | 14.65 cm |
+
+The defaults apply to missing values only. A zero margin in a reference DOCX stays zero. For landscape pages, set both dimensions in the template. Word fills in a missing width or height independently, even when the orientation is landscape. A Layout can call `ctx.document.add_table()` even if the entry omits the paper settings. With all three options unset and no matching Layout, Pandoc keeps its default behavior.
 
 A Word gutter reserves extra space beyond the margins. For example, an A4 page with 2 cm margins on each side and a 2 cm side gutter has **15 cm** for content. Mirroring swaps the edges and keeps this width. A top gutter reduces height instead, leaving **17 cm** across the page. Pandoc fits wide images to that width. The built-in header tab and the page number frame use the same calculation for their section.
 

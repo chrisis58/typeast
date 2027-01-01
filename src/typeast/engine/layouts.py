@@ -8,6 +8,7 @@ from itertools import count
 from typing import TYPE_CHECKING, Any
 
 from .diagnostics import DiagnosticError, extension_boundary
+from .execution import sync_result
 from .rules import RuleContext, context_fields, rule_record
 from .metadata import metadata_mapping
 from .sections import SectionData
@@ -69,7 +70,7 @@ def _validate(scope, params, style_keys):
     d = scope.rule.declaration
     try:
         if d.validate:
-            d.validate(deepcopy(params))
+            sync_result(d.validate(deepcopy(params)), 'Layout validator')
         if d.style_keys:
             style_keys.update(d.style_keys(deepcopy(params)))
         scope.writes = d.targets(deepcopy(params))
@@ -269,7 +270,7 @@ def dispatch_layouts(doc, sections, plan):
                     written=written, created=created, continuation=current.data is previous.data)
                 seen.add(scope)
                 try:
-                    if rule.callback(context) is not None:
+                    if sync_result(rule.callback(context)) is not None:
                         raise ValueError('layout must modify the section in place and return None')
                     if tuple(s._sectPr for s in doc.sections) != expected:
                         raise ValueError('layout must preserve the number and order of Word sections')

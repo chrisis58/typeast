@@ -1,5 +1,9 @@
 """Publish workspace documents with the configured extensions."""
+from collections.abc import Iterable
 from dataclasses import dataclass
+from pathlib import Path
+
+from ._contracts import _Overrides, _Profile, _Progress
 
 
 @dataclass(frozen=True)
@@ -11,8 +15,9 @@ class AppliedWordLayout:
     data: bytes
 
 
-def publish(source, *, output=None, config=None, progress=None, profile=None, overrides=None,
-            input=None, skip_hooks=(), keep_intermediate=False):
+def publish(source: str | Path, *, output: str | Path | None = None, config: str | Path | None = None,
+            progress: _Progress = None, profile: _Profile = None, overrides: _Overrides = None,
+            input: str | None = None, skip_hooks: Iterable[str] = (), keep_intermediate: bool = False) -> Path:
     """Publish the selected input. Runtime options only affect this invocation."""
     from .pipeline import _Phase, _build
 

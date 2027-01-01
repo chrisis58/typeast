@@ -37,6 +37,11 @@ class CliOption:
             raise TypeError('CliOption choices must be a list or tuple')
         if any(type(c) is not self.type for c in self.choices):
             raise TypeError('CliOption choices must match its type')
+        if self.type is float:
+            for index, choice in enumerate(self.choices):
+                if not math.isfinite(choice):
+                    raise DiagnosticError('invalid_option', 'Expected a finite CLI option choice',
+                                          field=f'cli.{self.key}.choices[{index}]')
         object.__setattr__(self, 'choices', tuple(self.choices))
         if not isinstance(self.help, str) or (self.metavar is not None and not isinstance(self.metavar, str)):
             raise TypeError('CliOption help and metavar must be text')

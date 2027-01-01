@@ -131,6 +131,7 @@ class HelpExampleTests(unittest.TestCase):
             actual = json.loads(publish(entry).with_suffix('.build.json').read_bytes())
             for lang in ('', 'zh-CN'):
                 page = (DOCS / lang / 'reference/build-report.md').read_text(encoding='utf8')
+                self.assertIn('output_rollback_failed', page)
                 sample = json.loads(snippets(page, 'json')[0])
                 self.assertEqual(list(sample)[:5], ['status', 'schema_version', 'typeast_version', 'source', 'output'])
                 self.assertEqual(list(sample), [key for key in actual if key in sample])
@@ -336,9 +337,12 @@ class DocumentationTests(unittest.TestCase):
                 guide = docs.joinpath(topic).read_text(encoding='utf8')
                 self.assertCountEqual(re.findall(r'^\| `@([a-z_.]+)` \|', guide, re.M), points)
                 for api in ('engine.register_parameter_check(', 'engine.register_styles(', 'CliOption',
+                            'binding=True', '__name__', 'demo_notes.plugin::Plugin', 'detail.signature',
                             'ctx.document(', 'pandoc-api-version', 'invalid_parser_result', 'style_id',
                             'small-caps', 'letter-spacing-pt', 'tab-stops', 'externalData', 'invalid_docx',
                             'docx.margin-cm', 'inside: 3, outside: 1.5',
+                            'run.font.no_proof', 'paragraph.paragraph_format.keep_together',
+                            'paragraph.style = "Parts"', 'paragraph.style.font.no_proof',
                             'body-row-min-height-cm', 'ctx.resources.add(', 'ctx.defer(', 'ctx.section.mark(', 'ctx.section.export(',
                             'ctx.render_bytes(', '--input filesystem', '--input git::HEAD', '--diff-base',
                             'coverage.executed', 'coverage.planned', '`output`', '`outputs`', '`warnings`'):

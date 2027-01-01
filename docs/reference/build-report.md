@@ -16,6 +16,14 @@ Only `publish` writes a matching `.build.json` alongside the actual output path 
 Build reports may contain local filesystem paths. Review or exclude `.build.json` files before publishing or committing them. Keep sensitive data out of `ctx.report` and `ctx.section.export`.
 :::
 
+### Write per-call statistics {#report-values}
+
+Use string keys at every level of `ctx.report`. Values may be UTF-8 text, finite numbers, booleans, `None`, arrays or nested objects. Tuples are written as arrays. Convert paths explicitly, for example `ctx.report["source"] = ctx.path.name`. Avoid integer keys even when reporting counts. Keys `1` and `"1"` would collide in JSON.
+
+`publish` checks the collected values before replacing the DOCX and report. A `validation_error` identifies the originating stage, extension, source and nested field such as `report.rows[0].size`. A Renderer also supplies the matched node in `origin`. Rendering an intermediate DOCX or inspecting the AST does not require a publishable report.
+
+Each `post-publish` hook runs after the files have been committed. Typeast snapshots its statistics separately. Invalid statistics are discarded for that call, the DOCX stays in place and the report records `failed` if the update succeeds. If the hook also raised an error, its diagnostic comes first.
+
 ### Key top-level sections
 
 Each snapshot starts with the build summary, followed by output information, publication results and diagnostics. Execution details come last. Scripts should read fields by name.
@@ -68,7 +76,9 @@ A `running` report shows `PUBLISH` up to the first snapshot. The final snapshot 
 
 Check the paths in [this invocation’s `outputs`](#build-outputs) before opening a report. A previous publication can still be on disk.
 
-- If the requested DOCX is busy, Typeast saves a numbered copy. The matching initial report and the CLI each record one `output_renamed` warning. If the initial report write fails, Typeast rolls back the DOCX and announces neither the pair nor the rename. A retained intermediate can still exist.
+- If the requested DOCX is busy, Typeast checks each numbered DOCX and its `.build.json` together. An existing file, directory or dangling link at either path reserves that number. If another process creates the report first, Typeast removes its own DOCX before trying the next number. The CLI and the initial report each record one `output_renamed` warning for the saved pair.
+- On Windows, if Typeast cannot replace a previously published read-only DOCX and cannot restore its read-only attribute, publication stops. The replacement error and `output_rollback_failed` both point to the DOCX. Check its permissions before retrying.
+- If the initial report fails, Typeast tries to restore the previous DOCX or remove the newly created one. If rollback also fails, publication stops. The report error comes first, then `output_rollback_failed` with the affected DOCX path. Any input cleanup error follows. Check both files before retrying. The DOCX may have changed while the old report still says `completed`.
 - A `post-publish` hook reads the initial report at `ctx.build_report`. If a hook fails, the queue stops and the DOCX stays in place. The final report records the error in `post_publish` and the call’s timing and partial data in `hooks.post-publish`.
 - If the final report write fails, the initial report can still say `running` after exit. Look for `stage: "publish"` and the report’s `path` in `diagnostics`. A write failure gives `io_error`. Data that cannot be encoded as UTF-8 JSON gives `validation_error`. If a hook also failed, its diagnostic and related errors come first. Check the committed files before retrying any publication actions.
 
@@ -175,6 +185,8 @@ for scope in data["renderer"]["layout"]:
 
 ## Structured diagnostics (`--json`)
 
+The CLI checks the complete response before writing it. Extension option choices and style values must use finite numbers. Invalid data produces a failure response with a field location and exit code `1`. The CLI never emits `NaN` or `Infinity` as JSON numbers.
+
 With `--json` the CLI writes one UTF-8 JSON object to stdout on exit codes `0`, `1` and `2`. Ordinary plugin `print()` calls and human progress go to stderr. `diagnostics` lists the primary failure first, followed by related errors. `warnings` contains recoverable issues. Check it even when `ok` is `true`.
 
 A successful `parse --json` response includes `source` and `profile`. Once [`parse -o`](./cli#parse-output) writes the AST, `output` gives its absolute path even if input cleanup later fails. An existing file alone never sets `output`. The file uses Pandoc’s own JSON format. The CLI schema version applies to stdout only. A parse creates no `.build.json` report. When a callback warns, `parse` adds `warnings` to the result even if a later check fails.
@@ -231,7 +243,7 @@ A successful `render` might return the following result.
 }
 ```
 
-On exit `1`, read `outputs` before opening a file. A failure before writing leaves it empty, even when a previous run left a report marked `completed`. A retained intermediate can survive a later failure. A failed initial report write rolls back the publication. After a `post-publish` failure the list includes the committed DOCX and report, along with any earlier outputs. Check the report’s `status` and `post_publish` entries. When a file is busy, use the numbered path returned by this run.
+On exit `1`, read `outputs` before opening a file. A failure before writing leaves it empty, even when a previous run left a report marked `completed`. A retained intermediate can survive a later failure. A failed initial report write leaves the pair out of `outputs` and emits no rename warning. Check `diagnostics` for any rollback failure. After a `post-publish` failure the list includes the committed DOCX and report, along with any earlier outputs. Check the report’s `status` and `post_publish` entries. When a file is busy, use the numbered path returned by this run.
 
 Read the entire `diagnostics` array. If output or report encoding fails and the input provider also fails to close, the original error and its related diagnostics precede the cleanup error. The latter has `stage` set to `input` and `extension` set to the provider name. Use each item’s `input` to distinguish revisions. The top-level `stage` still names the last build phase reached.
 
@@ -290,6 +302,7 @@ The planner can report `rule_conflict` and `layout_conflict` as warnings on the 
 | Code | What to check |
 | --- | --- |
 | `invalid_arguments` | Exit code `2`. Use `message` and `hint` to check required arguments, flag names, allowed values and conflicting options |
+| `output_rollback_failed` | Check the DOCX at `path` and its permissions. If the preceding error points to the report, the two files may be out of sync. Release file locks before republishing. |
 | `output_exists`, `scaffold_error` | Choose an unused JSON path for `parse -o` or an unused DOCX path for `render`. For `init`, check existing settings, starter files and permissions. |
 | `invalid_output` | Use a `.docx` path with `-o` for `inspect pipeline`, `render` and `publish`. |
 | `pandoc_unavailable` | Check `pypandoc-binary` and `PYPANDOC_PANDOC` |

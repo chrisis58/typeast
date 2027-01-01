@@ -15,6 +15,24 @@
 
 导入 `typeast` 即可使用扩展契约，此时无需加载默认扩展、工作区或 DOCX Writer。需要加载项目配置或自行注册扩展时，参见[如何选择管线](../extending/architecture#package-architecture)。
 
+## 按返回结果选择入口 {#entry-points}
+
+项目使用 `pyproject.toml` 配置时，优先调用 `typeast.workspace`。需要直接查看某个阶段的 AST 时，可以使用底层引擎方法。
+
+| 调用 | 执行终点 | 返回结果 |
+| --- | --- | --- |
+| `engine.parse(path)` | Parser 完成，尚未运行 AST Hook | Pandoc 字典 |
+| `workspace.parse(path)` | Post-parse Hook 与参数校验完成 | `ParsedDocument` |
+| `engine.render(path)` | Transform 和延迟操作完成 | 变换后的 AST |
+| `render_docx(path, engine=engine)` | 原生 DOCX 写出与包校验完成 | `bytes` |
+| `workspace.render(source)` | Post-render Hook 完成，写出中间稿 | `Path` |
+| `workspace.render_bytes(source)` | 在内存中执行到 Post-render Hook 结束 | `bytes` |
+| `workspace.publish(path)` | 完成发布、报告和发布后操作 | 成品 DOCX 的实际 `Path` |
+
+安装的 wheel 提供这些调用的类型标注。当 `tree` 是 `ParsedDocument` 时，类型检查器能识别 `publish(tree)` 或 `render_bytes(tree, profile="draft")` 等错误调用。在解析时选择 profile、输入来源、配置、覆盖参数和跳过的 Hook。恢复渲染时可以传 `progress=`，`render()` 还可以指定 `output=`。发布请传入入口文件路径。
+
+`inspect_pipeline()` 和 `inspect_extensions()` 返回普通字典，提供字段类型提示。例如 `plan["coverage"]["executed"]` 是阶段名称列表。只有最终检查包含 `transforms` 和 `sections`，使用前请确认可选字段存在。
+
 ## 工作区 API（`typeast.workspace`）
 
 下面的示例演示几种独立操作。只有 `render_bytes(tree)` 会复用首次解析的结果。每次 `inspect_pipeline(source, ...)` 和 `publish(source, ...)` 都会重新读取入口。只需要成品时，直接调用 `publish` 即可。
@@ -462,6 +480,10 @@ payloads = list(nodes(tree, "Header"))
 | 为工作区构建打开一组文件 | [`@input_provider`](../extending/metadata-and-cli#input-providers) |
 
 从 `typeast` 导入 `BuildInput`、`input_provider` 和 `PrePublishContext`。只有 `WorkspaceEngine` 接收输入提供器。独立渲染时，直接把选定的源文件交给 `RenderEngine` 或 `RenderPipeline`。
+
+各装饰器都返回原始可调用对象，包括[编译后的回调](../extending/lifecycle-and-hooks#compiled-plugins)。对象必须允许写入声明属性，且只能声明一个扩展。在类中装饰方法，再注册实例上的绑定方法。Renderer 回调缺少 `__name__` 时必须传入 `name=`。无法读取签名时，`inspect --json` 中的 `detail.signature` 为 `null`。
+
+在同一条管线中，重复注册同一 Renderer 回调只会添加一条规则。多次读取同一实例上的同一个绑定方法也遵循这项约定。两个不同的可调用对象即使比较结果相等，仍各自注册，同一阶段内仍要使用不同的名称。
 
 下面的规则分别统计每个笔记块的段落数。Hook 每次执行时统计整份 DOCX 的字节数。
 

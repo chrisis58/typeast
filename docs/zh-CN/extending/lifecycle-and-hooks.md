@@ -39,7 +39,7 @@ build:
 engine.register(my_parser, my_transform, my_write, my_layout, my_hook)
 ```
 
-- 可以使用函数或插件实例上的绑定方法，通过构造函数传入共享设置。
+- 在函数或类定义中的方法上使用装饰器。注册时传入函数或实例上的绑定方法。[编译后的回调](#compiled-plugins)也使用相同的装饰器。
 - [类型标注](../reference/python-api#extension-typing)可按需使用。为回调参数标注对应阶段的上下文类型，如 `ParserContext` 或 `PostParseContext`。对于实例方法，上下文参数跟在 `self` 后面。
 - 注册失败会回滚整批注册。同一阶段内，所有插件的规则名称必须唯一。样式键也应保持唯一。
 - 建议为扩展名、`ctx.state` 键名与 `StyleSet` 名称统一加插件前缀（如 `acme.body`、`acme-check`）。
@@ -142,6 +142,10 @@ def report_figures(ctx):
 注册两个函数，分别加入对应阶段的队列。`ctx.report` 用于记录构建报告。普通文档元数据也会交给 Pandoc，请只放适合共享的字段。详见[跨阶段数据传递原则](../contributing/design-principles#phase-data)。
 
 ### 扩展执行边界校验 {#ast-validation}
+
+插件工厂、`install(engine)`、参数和布局校验、Parser、Renderer、Hook 及 `ctx.defer()` 均使用同步函数。包装函数返回协程或生成器时，里面的工作可能根本没有执行。Typeast 会在对应扩展处停止并报告阶段。请在回调内完成操作。明确消费可迭代对象的接口仍可接收生成器，例如 `writes=` 和 `style_keys=`。输入提供器返回同步上下文管理器。
+
+记录[单次调用的统计数据](../reference/build-report#report-values)时，请使用字符串键和有限的 JSON 数值。`CliOption.choices` 和 `StyleSpec` 中的浮点值也必须有限，确保 `inspect --json` 可以描述该扩展。
 
 Typeast 校验解析结果、每次 AST Hook 执行后的文档、Transform 返回的替换节点，以及延迟操作完成后的最终 AST。
 
@@ -371,6 +375,52 @@ def format_callout(ctx):
 ```toml
 [tool.setuptools.package-data]
 my_plugin = ["docs/*.md", "presets/**/*.yml", "assets/*"]
+```
+
+### 离线交付编译后的插件 {#compiled-plugins}
+
+普通 wheel 可以包含 Python 源码。如果希望交付[教程中的插件](./plugin-tutorial#ship-a-preset)时省去源码，可以在构建机上编译工厂和回调。Typeast 仍通过工作区中的工厂配置加载模块。使用方只需安装适配目标环境的 wheel 和运行时依赖。
+
+**构建端**
+
+从完成第二部分教程的干净副本开始，准备适合目标 Python 的 C 编译器。在 `src/demo_notes/` 下把 `__init__.py` 改名为 `plugin.pyx`，把 `handlers.py` 改名为 `handlers.pyx`。此时 `demo_notes` 是命名空间包。保留 `presets/digest.yml`。将 `[build-system]` 中的构建依赖设为 `requires = ["setuptools>=68", "Cython>=3,<4"]`。在 `[tool.setuptools]` 下设置 `include-package-data = false`，保留显式列出预设和离线帮助的包数据配置。
+
+在项目 `pyproject.toml` 同级创建 `setup.py`。用 Python 可见的 `def` 定义回调。`binding=True` 让编译后的函数能够保存装饰器声明，也能绑定到插件实例。
+
+```python
+from Cython.Build import cythonize
+from setuptools import Extension, setup
+
+setup(
+    ext_modules=cythonize(
+        [
+            Extension("demo_notes.plugin", ["src/demo_notes/plugin.pyx"]),
+            Extension("demo_notes.handlers", ["src/demo_notes/handlers.pyx"]),
+        ],
+        compiler_directives={"language_level": 3, "binding": True},
+        build_dir="build/cython",
+    ),
+)
+```
+
+在项目根目录执行 `uv build --wheel --out-dir wheels`，输出到空的 `wheels/` 目录。用 `python -m zipfile -l path/to/plugin.whl` 检查包内文件。应包含两个扩展模块和预设文件，Windows 上为 `.pyd`，Linux 上为 `.so`。核对交付物中没有 `.py`、`.pyc`、`.pyx`、生成的 C 文件或调试符号。只交付 wheel，保留源码归档自用。二进制仍可被分析，预设、帮助文档和内嵌字符串也可被读取，请勿在包中存放密钥。
+
+**使用端**
+
+按目标 Python 的 ABI、操作系统和 CPU 架构，将插件、已验证的 Typeast 版本和全部运行时依赖的 wheel 放入 `wheelhouse/`。在教程工作区中替换原有工厂，删除 `path = "src"`。保留工作区配置、插件选项和 `include: demo_notes::presets/digest.yml`。
+
+```toml
+[[tool.typeast.plugins]]
+factory = "demo_notes.plugin::Plugin"
+```
+
+激活一个干净的虚拟环境，在工作区根目录执行以下命令。
+
+```sh
+uv pip install --offline --no-index --find-links wheelhouse --only-binary :all: typeast-demo-notes==0.1.0
+uv pip check
+typeast inspect renderer transform::guide-note --json
+typeast publish manuscript/main.md
 ```
 
 ### 验证已安装的插件 {#test-plugin}

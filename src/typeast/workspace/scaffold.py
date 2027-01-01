@@ -4,8 +4,10 @@ from importlib import resources
 import keyword
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Literal
 
 from typeast import DiagnosticError
+from ._contracts import _Language
 from .config import PROJECT_FILE, parse_project_toml
 
 STARTERS = ('manuscript', 'plugin', 'combined')
@@ -124,14 +126,14 @@ def _install(staged, root, *, starter, in_place, overwrite):
 
 
 def init_workspace(
-    project_slug=None,
+    project_slug: str | None = None,
     *,
-    output_dir='.',
-    starter=None,
-    lang=None,
-    no_input=None,
-    overwrite=False,
-):
+    output_dir: str | Path = '.',
+    starter: Literal['manuscript', 'plugin', 'combined'] | None = None,
+    lang: _Language | None = None,
+    no_input: bool | None = None,
+    overwrite: bool = False,
+) -> Path:
     """Create a workspace, using "." to populate output_dir itself."""
     result = _create_workspace(project_slug, output_dir=output_dir, starter=starter, lang=lang,
                                no_input=no_input, overwrite=overwrite)

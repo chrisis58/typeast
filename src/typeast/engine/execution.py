@@ -1,16 +1,31 @@
 """Per-render execution history, independent of the CLI and report storage."""
-from collections.abc import Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable, Coroutine, Generator
 from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, field
 import logging
 from pathlib import Path
 from time import perf_counter
-from typing import Literal
+from typing import Literal, TypeVar
 import warnings
 
-from .diagnostics import DiagnosticError, locate_diagnostic
+from .diagnostics import DiagnosticError, extension_boundary, locate_diagnostic
+from .json_values import InvalidJSONValue, check_json
 from .parameters import Metadata
+
+
+_Result = TypeVar('_Result')
+
+
+def sync_result(result: _Result, role: str = 'Callback') -> _Result:
+    """Reject work left unexecuted at a synchronous extension boundary."""
+    if result is not None and isinstance(result, (Awaitable, Generator, AsyncGenerator)):
+        # A wrapper or a compiled callable can return a coroutine even when
+        # the callable itself is not recognizable as an async function.
+        if isinstance(result, (Coroutine, Generator)):
+            result.close()
+        raise TypeError(f'{role} must run synchronously, got an awaitable or generator')
+    return result
 
 
 @dataclass(frozen=True)
@@ -86,11 +101,11 @@ class _WarningContext:
                 raise ValueError(f'warn: {key} must be a nonempty string')
         if path is not None and not isinstance(path, (str, Path)):
             raise TypeError('warn: path must be a string or Path')
-        for key, value in (('field', field), ('hint', hint)):
-            if value is not None and not isinstance(value, str):
+        for key, text in (('field', field), ('hint', hint)):
+            if text is not None and not isinstance(text, str):
                 raise TypeError(f'warn: {key} must be a string')
-        for key, value in (('line', line), ('column', column)):
-            if value is not None and (type(value) is not int or value < 1):
+        for key, position in (('line', line), ('column', column)):
+            if position is not None and (type(position) is not int or position < 1):
                 raise ValueError(f'warn: {key} must be a positive integer')
         item = DiagnosticError(code, message, path=path, field=field, hint=hint, line=line, column=column)
         run = self._invocation
@@ -109,6 +124,15 @@ class Execution(_WarningContext):
     report: dict = field(default_factory=dict, repr=False, compare=False)
 
 
+def check_report(report) -> None:
+    """Diagnose the exact nested field while the caller still knows the owner."""
+    try:
+        check_json(report, 'report')
+    except InvalidJSONValue as error:
+        raise DiagnosticError('validation_error', f'Invalid build report at {error.field}: {error}',
+                              field=error.field, hint='Use UTF-8 JSON values with string keys in ctx.report.') from error
+
+
 class ExecutionTrace:
     """Keep duplicate queue entries distinct, including nested template calls."""
 
@@ -124,6 +148,20 @@ class ExecutionTrace:
         self.parsers = []
         self.rules = []
         self._layout_records = {}
+        self._report_sources = None
+
+    def collect_reports(self):
+        # Only PUBLISH consumes reports. Do not retain callback contexts or
+        # change the validation boundary of parse, render and inspection.
+        self._report_sources = []
+
+    def validate_reports(self):
+        # Deferred work and Word callbacks may have changed the same dictionaries.
+        sources, self._report_sources = self._report_sources, None
+        for report, stage, extension, path, rule in sources:
+            if report:
+                with extension_boundary(stage, extension, path, rule=rule):
+                    check_report(report)
 
     def _diagnostic(self, item):
         self._record_warning(item.as_dict(), str(item))
@@ -220,7 +258,6 @@ class ExecutionTrace:
     def _measure(self, stage, name, record, *, rule=None):
         log = extension_logger(self.notify, f'{stage} {name}', progress=self.progress)
         run = _Invocation(stage, rule['identifier'] if rule else name, rule, self.on_warning, log)
-        record['report'] = run.report
         start = perf_counter()
         try:
             yield run
@@ -228,6 +265,9 @@ class ExecutionTrace:
             record.update(status='failed', error=str(error))
             raise
         else:
+            if self._report_sources is not None:
+                self._report_sources.append((run.report, stage, run.extension, run.path, rule))
             record['status'] = 'completed'
         finally:
+            record['report'] = run.report
             record['elapsed_seconds'] = round(perf_counter() - start, 6)

@@ -39,7 +39,7 @@ Load the plugin through `[[tool.typeast.plugins]]`. Use `from typeast import hoo
 engine.register(my_parser, my_transform, my_write, my_layout, my_hook)
 ```
 
-- Decorate a function or a bound method. Use the plugin constructor for shared settings.
+- Decorate functions or methods in the class body. Register the function or the bound instance method. [Compiled callbacks](#compiled-plugins) use the same decorators.
 - [Type annotations](../reference/python-api#extension-typing) are optional. Annotate the first callback argument with the context for its phase, such as `ParserContext` or `PostParseContext`. For a method this argument follows `self`.
 - A registration error rolls back the batch. Give each rule a unique name within its stage across all plugins. Keep style keys unique.
 - Prefix extension names, `ctx.state` keys, and `StyleSet` names with your plugin namespace (e.g. `acme.body`, `acme-check`).
@@ -142,6 +142,10 @@ def report_figures(ctx):
 Register both functions and queue each at its declared stage. `ctx.report` is reserved for reporting. Only use values in document metadata that you are willing to share with Pandoc. See the [phase data principle](../contributing/design-principles#phase-data).
 
 ### Validation at extension boundaries {#ast-validation}
+
+Use synchronous functions for plugin factories, `install(engine)`, parameter and layout checks, parsers, Renderer rules, hooks and `ctx.defer()`. A wrapper returning a coroutine or generator can leave its work undone. Typeast stops at the owning extension and reports the stage. Complete the work inside the callback. Interfaces that explicitly consume iterables, such as `writes=` and `style_keys=`, still accept generators. Input providers return synchronous context managers.
+
+For [per-call statistics](../reference/build-report#report-values), use string keys and finite JSON values. Declare finite floating-point `CliOption.choices` and `StyleSpec` values so `inspect --json` can describe the extension.
 
 Typeast checks the parser result, the AST after each AST hook, Transform replacements and the final document after deferred work.
 
@@ -371,6 +375,52 @@ def format_callout(ctx):
 ```toml
 [tool.setuptools.package-data]
 my_plugin = ["docs/*.md", "presets/**/*.yml", "assets/*"]
+```
+
+### Ship a compiled plugin offline {#compiled-plugins}
+
+A wheel can contain Python source. To distribute the [tutorial plugin](./plugin-tutorial#ship-a-preset) without its source, compile the factory and handlers on the build machine. Typeast loads the installed module with the usual factory setting. The target machine needs the matching wheel and its runtime dependencies.
+
+**On the build machine**
+
+Start with a clean copy of the completed tutorial and a C compiler for the target Python. Under `src/demo_notes/` rename `__init__.py` to `plugin.pyx` and `handlers.py` to `handlers.pyx`. This leaves `demo_notes` as a namespace package. Keep `presets/digest.yml`. Set `requires = ["setuptools>=68", "Cython>=3,<4"]` in `[build-system]`. Set `include-package-data = false` under `[tool.setuptools]` and keep the explicit package data list for the preset and any offline help.
+
+Save this as `setup.py` next to the project’s `pyproject.toml`. Keep the decorated functions as Python-visible `def` callbacks. `binding=True` lets them carry declaration attributes and bind to plugin instances.
+
+```python
+from Cython.Build import cythonize
+from setuptools import Extension, setup
+
+setup(
+    ext_modules=cythonize(
+        [
+            Extension("demo_notes.plugin", ["src/demo_notes/plugin.pyx"]),
+            Extension("demo_notes.handlers", ["src/demo_notes/handlers.pyx"]),
+        ],
+        compiler_directives={"language_level": 3, "binding": True},
+        build_dir="build/cython",
+    ),
+)
+```
+
+From the project root, run `uv build --wheel --out-dir wheels` with an empty `wheels/` directory. Inspect the wheel with `python -m zipfile -l path/to/plugin.whl`. Expect the two extension modules (`.pyd` on Windows, `.so` on Linux) and the preset. Exclude `.py`, `.pyc`, `.pyx`, generated C files and debug symbols from the delivery. Distribute the wheel without the source archive. Compiled binaries can still be analyzed. Presets, documentation and strings can be read, so keep secrets out of the package.
+
+**In the offline workspace**
+
+Put the plugin, the tested Typeast version and all runtime dependency wheels in `wheelhouse/` for the target Python ABI, operating system and CPU architecture. In the tutorial workspace, replace the old factory and remove `path = "src"`. Keep the workspace settings, plugin options and `include: demo_notes::presets/digest.yml`.
+
+```toml
+[[tool.typeast.plugins]]
+factory = "demo_notes.plugin::Plugin"
+```
+
+Activate a clean virtual environment and run these commands from the workspace root.
+
+```sh
+uv pip install --offline --no-index --find-links wheelhouse --only-binary :all: typeast-demo-notes==0.1.0
+uv pip check
+typeast inspect renderer transform::guide-note --json
+typeast publish manuscript/main.md
 ```
 
 ### Verify the installed plugin {#test-plugin}

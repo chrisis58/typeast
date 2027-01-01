@@ -71,6 +71,20 @@ These interfaces attach to plugin registration or an existing stage. They requir
 | Pass chapter data to Layout | In Transform use `ctx.section.mark()` to mark a section and `ctx.section.export(...)` to pass a title. Layout reads `ctx.exports`. Use `validate=`, `writes=`, `style_keys=` and `docx_keys=` to declare checks, write targets, styles and options. |
 | Choose how to prepare a publication | Byte checks can declare `read_only=True`. Use `requires_word=True` for desktop Word and add `layout=True` for a pagination callback. In `pre-publish`, `ctx.render_bytes(...)` can render a separate input through `post-render`. |
 
+### Synchronous callbacks and reports {#synchronous-callbacks}
+
+Use synchronous functions for plugin factories, `install(engine)`, parameter checks, Renderer rules, hooks, parsers and `ctx.defer()`. If a callback hands back a coroutine or generator for work it was meant to finish, Typeast stops and identifies the extension. A deferred failure names the registering Transform. Layout options such as `writes=` can still supply iterables. Input providers use synchronous context managers.
+
+Use string keys in every `ctx.report` object. Store UTF-8 text, finite numbers and other JSON values. For a filename, write `ctx.report["source"] = ctx.path.name`. Before replacing the publication, Typeast reports invalid data with the source and field, such as `report.rows[0].size`. Option choices and style values also require finite numbers.
+
+The installed wheel includes type hints. Pass an entry path to `workspace.publish()`. Reuse a `ParsedDocument` with `workspace.render()` or `workspace.render_bytes()` and set the profile and input at parse time.
+
+### Using compiled plugins
+
+`@parser`, `@renderer.*`, `@hook.*` and `@input_provider` can decorate compiled callbacks directly. The callable must accept declaration attributes and can have only one declaration. Each decorator returns the original object. Supply `name=` for Renderer callbacks without `__name__`. For example, use Python-visible `def` methods and `binding=True` when compiling a plugin class with Cython.
+
+Install a wheel matching your Python and platform in the environment running Typeast. Set `factory = "demo_notes.plugin::Plugin"` under `[[tool.typeast.plugins]]` and omit the local `path`. The plugin still registers callbacks in `install(engine)`. Include any YAML presets and Markdown help in the wheel. Check registration with `typeast inspect renderer transform::guide-note --json`. If the runtime cannot report a signature, `detail.signature` is `null` and `summary` and `docs` remain available.
+
 ### Report a recoverable issue {#callback-warnings}
 
 In a Parser, Renderer or lifecycle Hook, call `ctx.warn(code, message, *, path=None, field=None, hint=None, line=None, column=None)` when the callback can continue. For example, a Transform that falls back to the document style can call `ctx.warn("unknown_tone", "Using the document style", field="tone", hint="Choose info or caution.")`. Supply a stable code and a readable message. Use positive, one-based positions when known.
@@ -87,7 +101,7 @@ Within one parse the first two numbers of `pandoc-api-version` must match. Patch
 
 ### Printable width
 
-Set `docx.page-size` and `docx.margin-cm` before conversion, including when using `docx.reference-doc`. For facing pages use `{top: 2, bottom: 2.5, inside: 3, outside: 1.5}`. For fixed margins replace `inside` and `outside` with `left` and `right`. The Writer accounts for the reference document’s gutter when fitting images. See [page layout](layout.md) for its effect on header tabs and page numbers. Changing a section later in Layout does not resize existing images.
+Set `docx.page-size` and `docx.margin-cm` before conversion for a specific paper and text width. The Writer fills missing values from the first section of `docx.reference-doc`, then uses [the page defaults](layout.md#paper-defaults). For facing pages use `{top: 2, bottom: 2.5, inside: 3, outside: 1.5}`. For fixed margins replace `inside` and `outside` with `left` and `right`. The Writer accounts for the reference document’s gutter when fitting images. See [page layout](layout.md) for its effect on header tabs and page numbers. Changing a section later in Layout does not resize existing images.
 
 ### Formatting a matched paragraph {#native-formatting}
 
@@ -114,7 +128,18 @@ def part_number(ctx: WriteContext) -> None:
             run.font.no_proof = True
 ```
 
-Register the rule with `engine.register(part_number)`. It edits the runs in the selected paragraph after Pandoc creates the DOCX. Use `ctx.elements` for a range. For whole sections, a Layout rule has access to `ctx.document` and `ctx.section`.
+Register the rule with `engine.register(part_number)`. Pandoc creates the DOCX before Write runs. Use `ctx.native` for one paragraph or table and `ctx.elements` for a range.
+
+**What changes when a rule matches?** The selector determines when Typeast calls the rule. The Word object you edit determines how far the change reaches.
+
+| Edit | Effect |
+| --- | --- |
+| `run.font.no_proof = True` | Skips proofing for that run. Other runs keep their own settings. |
+| `paragraph.paragraph_format.keep_together = True` | Keeps the lines of this paragraph together. |
+| `paragraph.style = "Parts"` | Assigns the existing Parts style to this paragraph. |
+| `paragraph.style.font.no_proof = True` | Changes the shared style. Other paragraphs that inherit this setting can be affected, even outside the selector. |
+
+For a reusable definition, set `docx.styles` or edit the reference DOCX. For a whole section, use `@renderer.layout` with `ctx.section`. Its `ctx.document` gives access to the entire document.
 
 ### Editable charts and shared styles
 

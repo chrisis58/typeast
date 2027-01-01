@@ -26,6 +26,12 @@ With `render --json`, `output_exists` means the DOCX path is occupied. This incl
 
 ## Find the published copy
 
-Run `typeast publish entry.md --quiet --json` and read `outputs`. Even with both hooks disabled, a busy target can produce a numbered pair such as `main-1.docx` and `main-1.build.json`. The CLI and the report both record `output_renamed` once. Its `path` is the requested DOCX and `actual_path` is the saved copy. An initial report failure rolls back the DOCX and emits no rename warning.
+Run `typeast publish entry.md --quiet --json` and read `outputs`. Even with both hooks disabled, a busy target can produce a numbered copy. Typeast uses a number only if both names are free. If `main-1.build.json` exists on its own, Typeast skips it and tries `main-2.docx` and `main-2.build.json`. The CLI and the report each record `output_renamed` once, with the requested `path` and the saved `actual_path`.
+
+If Typeast cannot write the initial report, it tries to restore the old DOCX or remove the new one. A failed rollback adds `output_rollback_failed` after the report error. Check both paths before retrying. The DOCX and report may no longer match, even when `outputs` is empty. Typeast does not announce an uncommitted pair or emit a rename warning for it.
+
+On Windows, `output_rollback_failed` can also follow a failed DOCX replacement. If both errors point to the DOCX, check whether the original lost its read-only attribute. Typeast stops before trying a numbered copy.
 
 If a post-publish hook fails, read `diagnostics` in order. If the report update also fails, look for its path after the hook error. Check write access for `io_error` and the report’s UTF-8 JSON data for `validation_error`. In that case the report can still say `running` after the command exits.
+
+Each `post-publish` hook has its own `ctx.report` snapshot. Invalid statistics give a `validation_error` with the hook name and field. The DOCX remains available. If the report can be updated, it records `failed` without the invalid statistics.

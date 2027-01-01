@@ -1,6 +1,6 @@
 # 样式定义与页面布局
 
-Typeast 将**全篇共享的 Word 样式**（YAML 中的 `docx` 配置）与**按节生效的区域布局**（`page-layout` 控制页眉与页码）清晰分离。改一处样式，全篇章节同步更新。
+先确定改动要影响哪些内容。全篇共用的样式放在 `docx.styles` 或参考 DOCX 中。个别段落和表格的格式交给 [Write 规则](../extending/extension-points#native-formatting)，各节的页眉和页码用 `page-layout` 设置。
 
 ## 页面设置与文档默认值
 
@@ -28,10 +28,10 @@ docx:
     compatibility-mode: 15
 ```
 
-- 配置 `page-size` 和页边距后，Pandoc 可按实际版心宽度计算图宽与表宽（未设 `reference-doc` 时自动准备空白参考文档）。
+- 需要精确指定版心时，同时设置 `page-size` 和 `margin-cm`。只写一项时，Writer 会在 Pandoc 缩放图片前[补齐页面尺寸](/zh-CN/reference/docx-options#paper-margins)。
 - 设置 `docx.reference-doc`（相对于入口目录）可基于已有 `.docx` 模板构建，已声明的 `docx.styles`、页边距与布局仍会继续生效。
 
-[DOCX 配置与样式速查](/zh-CN/reference/docx-options)列出了 YAML 支持的选项。共用样式可以写入 `docx.styles` 或参考 DOCX。只对某些段落或表格生效的 Word 属性，可以交给 [Write 规则](../extending/extension-points#native-formatting)设置。
+[DOCX 配置与样式速查](/zh-CN/reference/docx-options)列出了 YAML 支持的选项。其他 Word 属性可以用 Write 规则直接设置。局部调整用 `run.font` 或 `paragraph.paragraph_format`。修改 `paragraph.style.font` 会改变共用样式的定义，可能影响其他章节的段落。
 
 ## 配置 Word 样式（`docx.styles`）
 
@@ -89,7 +89,7 @@ page-numbering:
 :::
 ````
 
-- **`header`**：可单设 `style`，或搭配一种内容模式——固定 `text`、Word STYLEREF 标题级别 `heading`（1–9），或左右对齐的 `left` / `right`（需提供纸张宽度与页边距）。`{title: true}` 优先读取当前节导出的 `header-title`，缺省时回退文档标题（见[页眉标题](/zh-CN/builtins/running-title)）。
+- **`header`**：可单设 `style`，或搭配一种内容模式——固定 `text`、Word STYLEREF 标题级别 `heading`（1–9），或左右对齐的 `left` / `right`（按[版心宽度](/zh-CN/builtins/layout#paper-defaults)定位）。`{title: true}` 优先读取当前节导出的 `header-title`，缺省时回退文档标题（见[页眉标题](/zh-CN/builtins/running-title)）。
 - **`page-numbering`**：支持 `format`（`decimal`、`upperRoman`、`lowerRoman`）与可选起始页码 `start`。
 - 切换页眉或重启页码请使用同级分节。嵌套布局写入同一目标报 `layout_conflict`，只覆盖部分节报 `partial_section`。
 

@@ -54,13 +54,19 @@ Transform、Write 或 Layout 回调调用 `ctx.warn()` 或失败时，Typeast �
 
 ## 内置 page-layout
 
-只写 `header.style` 可调整已有页眉的样式。要写入内容，请从以下三种模式中选一种，样式可选。`text` 指定固定文字，`heading` 使用 1–9 级 Word STYLEREF 域，`left` 和 `right` 用制表位对齐左右内容，需要通过 `docx.page-size` 和 `docx.margin-cm` 或参考 DOCX 提供纸张宽度和左右页边距。任一侧可以写 `{title: true}`，规则先读取 `ctx.exports["header-title"]`，再回退到[文档标题](running-title.zh-CN.md)。
-
-页眉右制表位和相对 `bottom-margin` 定位的页码框使用所在节的版心宽度。`docx.reference-doc` 中的侧面装订线只扣除一次，镜像页边距也遵循这一规则。顶部装订线占用版心高度。请在转换前设置好纸张和页边距，让宽图也能按版心缩放。若版心宽度或高度不足，请查看 `invalid_docx_option` 诊断。
+只写 `header.style` 可调整已有页眉的样式。要写入内容，请从以下三种模式中选一种，样式可选。`text` 指定固定文字，`heading` 使用 1–9 级 Word STYLEREF 域，`left` 和 `right` 用制表位对齐左右内容。制表位按[版心宽度](#paper-defaults)定位。任一侧可以写 `{title: true}`，规则先读取 `ctx.exports["header-title"]`，再回退到[文档标题](running-title.zh-CN.md)。
 
 `page-numbering` 的 `format` 可取 `decimal`、`upperRoman` 或 `lowerRoman`。可选的正整数 `start` 在首次进入作用域时生效，后续物理节连续编号。`layout::page-defaults` 规则匹配 `:root` 并读取 `docx` 下的文档默认值。被组合文稿可用局部 `docx.header-style` 和 `docx.page-numbering` 覆盖对应设置。
 
 同一份组合稿可以覆盖多个已标记的节。其 `docx.page-numbering.start` 在每次引用时只生效一次。某章单独指定页码起始值后，后续章节从该章继续编号。再次引用整组章节时，重新应用整组的起始值。
+
+### 纸张与页边距默认值 {#paper-defaults}
+
+命中 Layout 规则或指定 `docx.page-size`、`docx.margin-cm`、`docx.reference-doc` 中的任一项时，Writer 会在 Pandoc 缩放图片前确定页面尺寸。显式配置优先，缺项取自参考 DOCX 的首节。仍缺失的尺寸按 Letter 纸张（21.59 × 27.94 厘米）、左右各 3.175 厘米、上下各 2.54 厘米逐项补齐。使用横向模板时，请写明纸张的宽和高。
+
+未配置页面的 Layout 也可以用 `ctx.document.add_table()` 新增表格。三项都未设置且没有命中 Layout 规则时，沿用 Pandoc 的默认行为。
+
+页眉右制表位和相对 `bottom-margin` 定位的页码框使用所在节的版心宽度。侧面装订线只扣除一次，镜像页边距也遵循这一规则。顶部装订线占用版心高度。若版心宽度或高度不足，请查看 `invalid_docx_option` 诊断。
 
 ## 写入范围与冲突
 

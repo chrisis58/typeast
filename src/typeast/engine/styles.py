@@ -4,6 +4,8 @@ from dataclasses import dataclass, field
 import re
 from typing import Any, Literal
 
+from .diagnostics import DiagnosticError
+from .json_values import InvalidJSONValue, check_json
 from .providers import freeze
 from .metadata import metadata_mapping, to_meta
 
@@ -36,7 +38,15 @@ class StyleSpec:
             raise ValueError(f'{self.key}: invalid style kind {self.kind!r}')
         if self.options.keys() & {'type', 'display-name'}:
             raise ValueError(f'{self.key}: specify kind and display_name on StyleSpec')
-        object.__setattr__(self, 'options', freeze(self.options))
+        if self.display_name is not None and not isinstance(self.display_name, str):
+            raise TypeError(f'{self.key}: expected a style display name')
+        options = freeze(self.options)
+        try:
+            check_json(_thaw(options), f'styles.{self.key}.options')
+        except InvalidJSONValue as error:
+            raise DiagnosticError('validation_error', f'Invalid style {self.key!r}: {error}',
+                                  field=error.field) from error
+        object.__setattr__(self, 'options', options)
 
     def to_metadata(self) -> dict[str, Any]:
         return to_meta(self.definition())

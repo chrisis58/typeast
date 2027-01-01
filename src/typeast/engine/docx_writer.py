@@ -272,6 +272,21 @@ def _document_defaults(doc, node):
             prop.set(qn('w:' + attr), text)
 
 
+def _complete_paper(section):
+    """Make Word's implicit paper and margins visible to Pandoc in the private reference."""
+    from docx.shared import Inches
+
+    # Word supplies each missing axis independently, even with w:orient="landscape".
+    changed = False
+    for field, inches in (('page_width', 8.5), ('page_height', 11),
+                          ('top_margin', 1), ('bottom_margin', 1),
+                          ('left_margin', 1.25), ('right_margin', 1.25)):
+        if getattr(section, field) is None:
+            setattr(section, field, Inches(inches))
+            changed = True
+    return changed
+
+
 def _paper_geometry(section, config, settings):
     """Apply the entry overrides before measuring inherited Word margins and gutter."""
     from docx.shared import Cm
@@ -315,6 +330,7 @@ def _paper_reference(reference, config, work):
                 settings = parse_xml(archive.read('word/settings.xml'))
                 if settings.tag != qn('w:settings') or settings.getroottree().docinfo.doctype:
                     raise ValueError('expected Word document settings')
+            completed = _complete_paper(section)
             width, height, _ = _paper_geometry(section, config, settings)
             restore = None
             if section.gutter:
@@ -325,7 +341,7 @@ def _paper_reference(reference, config, work):
                     section.page_width = width + section.left_margin + section.right_margin
                 if height is not None:
                     section.page_height = height + abs(section.top_margin) + abs(section.bottom_margin)
-            if not restore and not {'page-size', 'margin-cm'}.intersection(config):
+            if not completed and not restore and not {'page-size', 'margin-cm'}.intersection(config):
                 return reference, None
             updated = etree.tostring(document, encoding='UTF-8', xml_declaration=True, standalone=True)
             data = _replace_parts(archive, {part: updated}, transient=True)
@@ -1072,7 +1088,8 @@ def _render_docx_from_ast(parsed, *, engine, output_dir, link_base=None):
     engine.notify("Pandoc: generate DOCX and embed resources")
     reference_size = None
     try:
-        if 'page-size' in config or reference_doc is not None:
+        # A Layout may add native tables. Give it the same dimensions Pandoc used for images.
+        if reference_doc is not None or plan.scopes or {'page-size', 'margin-cm'}.intersection(config):
             with TemporaryDirectory(prefix='typeast-paper-') as directory:
                 reference, reference_size = _paper_reference(reference_doc, config, Path(directory))
                 data = generate(reference)

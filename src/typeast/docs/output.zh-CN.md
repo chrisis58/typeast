@@ -26,6 +26,12 @@ profiles:
 
 ## 找到实际发布的副本
 
-运行 `typeast publish entry.md --quiet --json`，查看 `outputs`。即使未启用这两个 Hook，目标被占用时也可能另存为 `main-1.docx` 和 `main-1.build.json`。CLI 和报告各记录一次 `output_renamed` 警告。其中 `path` 是请求的 DOCX 路径，`actual_path` 是实际写出的副本。首次写报告失败时，Typeast 回滚 DOCX，不发出改名警告。
+运行 `typeast publish entry.md --quiet --json`，查看 `outputs`。即使未启用这两个 Hook，目标被占用时也可能编号另存。只有 DOCX 和报告两个文件名都可用，Typeast 才使用该编号。如果目录中只剩 `main-1.build.json`，Typeast 会跳过该编号，尝试写入 `main-2.docx` 和 `main-2.build.json`。CLI 和报告各记录一次 `output_renamed`，其中 `path` 是请求的路径，`actual_path` 是实际写出的路径。
+
+首次写入报告失败时，Typeast 会尝试恢复原 DOCX 或移除新文件。若回滚也失败，报告错误之后会出现 `output_rollback_failed`。即使 `outputs` 为空，磁盘上的文档也可能与报告不匹配，请在重试前核对两个路径。未成功保存的文件组合不会列入 `outputs`，也不会触发改名警告。
+
+在 Windows 上，若替换 DOCX 的错误和 `output_rollback_failed` 都指向原 DOCX，请检查原文件的只读属性是否已恢复。此时发布停止，不再尝试编号另存。
 
 若发布后 Hook 失败，按顺序查看 `diagnostics`。如果更新报告也失败，报告诊断排在 Hook 错误之后，`path` 指向报告。遇到 `io_error` 时检查写入权限，遇到 `validation_error` 时检查报告能否编码为 UTF-8 JSON。此时命令退出后报告仍可能显示 `running`。
+
+Typeast 分别保存每个 `post-publish` Hook 的 `ctx.report` 快照。统计数据无效时，`validation_error` 会指出 Hook 名和具体字段。DOCX 仍可使用。报告能正常更新时会记录 `failed` 并略去该次无效的统计数据。

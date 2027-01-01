@@ -2,7 +2,6 @@
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from enum import Enum
-from inspect import isfunction
 import re
 from typing import Any, Literal, TypeAlias, TypeVar
 
@@ -11,7 +10,7 @@ from .styles import StyleSet
 from .selectors import compile_selector
 
 
-# Declarations attach metadata and return the original function or method.
+# Declarations attach metadata and return the original callable, preserving method binding.
 _Handler = TypeVar('_Handler', bound=Callable[..., Any])
 _Cli: TypeAlias = Mapping[str, CliOption] | None
 _TransformWhen: TypeAlias = Literal['enter', 'leave']
@@ -57,9 +56,22 @@ def _style_dependencies(name, styles):
     return tuple(groups.values())
 
 
-def declared(handler):
-    """Enforce a single declaration even for extensions registered outside this engine."""
-    return hasattr(handler, '__typeast_extension__')
+def declare_extension(handler: _Handler, kind: str, declaration: Extension) -> _Handler:
+    """Keep a single declaration on Python and compiled callables alike."""
+    label = f'{kind} {declaration.name!r}'
+    if not callable(handler):
+        raise ValueError(f'{label}: expected a callable')
+    if hasattr(handler, '__typeast_extension__'):
+        raise ValueError(f'{label}: callable already has an extension declaration')
+    try:
+        setattr(handler, '__typeast_extension__', declaration)
+        setattr(handler, f'__typeast_{kind}__', declaration)
+    except (AttributeError, TypeError) as error:
+        # A slotted callable may allow only the first assignment.
+        if getattr(handler, '__typeast_extension__', None) is declaration:
+            delattr(handler, '__typeast_extension__')
+        raise ValueError(f'{label}: expected a callable with writable attributes for extension metadata') from error
+    return handler
 
 
 class LayoutTarget(str, Enum):
@@ -119,16 +131,16 @@ def _rule(stage, selector, *, name, key, summary, docs, cli, styles, when=None, 
         raise ValueError(f'Invalid rule key: {key!r}')
 
     def declare(handler):
-        if not isfunction(handler) or declared(handler):
-            raise ValueError(f'{stage} expects an undecorated function or method')
-        short_name = handler.__name__ if name is None else name
+        short_name = getattr(handler, '__name__', None) if name is None else name
+        if short_name is None:
+            raise ValueError(f'{stage} requires a callable with __name__ or an explicit name= argument')
         extension_name(short_name, stage)
         # A str enum can format as "Kind.NOTE" while JSON writes its value "note".
         short_name = str.__str__(short_name)
-        handler.__typeast_rule__ = handler.__typeast_extension__ = Rule(
+        declaration = Rule(
             short_name, stage, selector, key, when, _style_dependencies(short_name, styles),
             summary=summary, docs=docs, cli=cli, **options)
-        return handler
+        return declare_extension(handler, 'rule', declaration)
 
     return declare
 
@@ -172,10 +184,7 @@ def parser(name: str, *, summary: str = '', docs: str | None = None,
     declaration = Extension(name, summary=summary, docs=docs, cli=cli)
 
     def declare(handler):
-        if not isfunction(handler) or declared(handler):
-            raise ValueError(f'Parser {name!r}: expected an undecorated function or method')
-        handler.__typeast_parser__ = handler.__typeast_extension__ = declaration
-        return handler
+        return declare_extension(handler, 'parser', declaration)
 
     return declare
 
@@ -209,13 +218,9 @@ def _declare_hook(name, stage, *, summary, docs, cli, requires_word=False, layou
         raise ValueError(f"Hook {name!r}: layout requires Word")
 
     def declare(handler):
-        if not callable(handler):
-            raise ValueError(f"Hook {name!r}: expected a callable")
-        if declared(handler):
-            raise ValueError(f"Hook {name!r}: callable already has an extension declaration")
-        handler.__typeast_hook__ = handler.__typeast_extension__ = Hook(
+        declaration = Hook(
             name, stage, handler, requires_word, layout, read_only, summary=summary, docs=docs, cli=cli)
-        return handler
+        return declare_extension(handler, 'hook', declaration)
 
     return declare
 

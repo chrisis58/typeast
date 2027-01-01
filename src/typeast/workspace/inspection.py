@@ -1,16 +1,18 @@
 """Discover installed extensions and describe the effective workspace pipeline."""
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from contextlib import ExitStack
 import inspect
 import json
 import unicodedata
 from importlib import import_module, resources
 from pathlib import Path
+from typing import Any, Literal, TypedDict
 
 from typeast import DiagnosticError
 from typeast.engine.diagnostics import match_trail
 from typeast.engine.extensions import HOOK_KINDS
 from typeast.engine.selectors import compile_selector
+from ._contracts import _Language, _Overrides, _Profile
 from .config import resolve_workspace
 from .inputs import WorkspaceInputs, describe_input_error, input_origin, original_path
 from .pipeline import WorkspaceEngine, initialize_workspace
@@ -59,12 +61,12 @@ def _implementation(callback):
         signature = str(inspect.signature(callback))
     except (ValueError, TypeError):
         signature = None
-    owner = callback if hasattr(callback, '__qualname__') else type(callback)
-    module = owner.__module__
+    owner = callback if getattr(callback, '__qualname__', None) else type(callback)
+    module = getattr(owner, '__module__', None) or ''
     if module.startswith('_typeast_local_'):
         module = module.partition('.')[2]
-    return dict(source=f'{module}.{owner.__qualname__}',
-                signature=signature)
+    source = f'{module}.{owner.__qualname__}' if module else owner.__qualname__
+    return dict(source=source, signature=signature)
 
 
 def _parser(engine, name, *, detail=False):
@@ -152,7 +154,19 @@ def extension_registry(source, *, config=None, builtins=False):
     return WorkspaceEngine(root, None, project.settings if project else {}, config_path=path)
 
 
-def inspect_extensions(kind=None, *, name=None, config=None, builtins=False, compact=True, lang='en'):
+class _ExtensionInspection(TypedDict, total=False):
+    config: str | None
+    detail: dict[str, Any]
+    inputs: list[dict[str, Any]]
+    parsers: list[dict[str, Any]]
+    renderer: list[dict[str, Any]]
+    hooks: list[dict[str, Any]]
+    styles: list[dict[str, Any]]
+
+
+def inspect_extensions(kind: Literal['inputs', 'parsers', 'renderer', 'hooks', 'styles'] | None = None, *,
+                       name: str | None = None, config: str | Path | None = None, builtins: bool = False,
+                       compact: bool = True, lang: _Language = 'en') -> _ExtensionInspection:
     """Load the registry without parsing a document or invoking a lifecycle hook.
 
     For named extensions, zh-CN (or zh) prefers a sibling .zh-CN.md resource.
@@ -167,7 +181,7 @@ def inspect_extensions(kind=None, *, name=None, config=None, builtins=False, com
         raise ValueError('Choose either --builtins or --config')
     engine = extension_registry(Path.cwd(), config=config, builtins=builtins)
     path = engine.config_path
-    result = {'config': str(path) if path else None}
+    result: _ExtensionInspection = {'config': str(path) if path else None}
     if name is not None:
         detail = _detail(engine, kind, name)
         namespace = detail['stage'] if kind == 'renderer' else detail['kind']
@@ -372,8 +386,47 @@ def _transform_counts(records):
     return list(counts.values())
 
 
-def inspect_pipeline(source, *, explain=None, final=False, config=None, profile=None, overrides=None,
-                     output=None, input=None, skip_hooks=()):
+class _Coverage(TypedDict):
+    executed: list[str]
+    planned: list[str]
+
+
+class _OptionalPlanFields(TypedDict, total=False):
+    transforms: list[dict[str, Any]]
+    sections: list[dict[str, Any]]
+    explain: list[dict[str, Any]]
+    explain_post_parse: list[dict[str, Any]]
+
+
+class _PipelineInspection(_OptionalPlanFields):
+    coverage: _Coverage
+    ast_stage: Literal['post-parse', 'final']
+    source: str
+    config: str
+    input: dict[str, str | None]
+    profile: str | None
+    parser: str
+    requested_parser: str | None
+    classes: list[str]
+    queues: dict[str, list[str]]
+    style_sets: list[str]
+    templates: list[dict[str, Any]]
+    parts: list[dict[str, Any]]
+    layouts: list[dict[str, Any]]
+    ast_schedule: dict[str, list[dict[str, Any]]]
+    output: str
+    output_read_only: bool
+    pandoc: str
+    requires_word: bool
+    plugins: list[str]
+    rules: list[dict[str, Any]]
+    warnings: list[dict[str, Any]]
+
+
+def inspect_pipeline(source: str | Path, *, explain: str | None = None, final: bool = False,
+                     config: str | Path | None = None, profile: _Profile = None, overrides: _Overrides = None,
+                     output: str | Path | None = None, input: str | None = None,
+                     skip_hooks: Iterable[str] = ()) -> _PipelineInspection:
     """Preview rules after post-parse, or run through the final AST with final=True.
 
     Final inspection executes pre-render, Transform and deferred callbacks once.

@@ -3,12 +3,12 @@ from copy import deepcopy
 import json
 import os
 import re
-from math import isfinite
 from pathlib import Path, PureWindowsPath
 from typing import Any, NoReturn
 
 from typeast import DiagnosticError
 from typeast.engine.extensions import extension_name
+from typeast.engine.json_values import InvalidJSONValue, check_json
 from typeast.engine.metadata import from_meta, same_value, to_meta
 from typeast.engine.parameters import CONTROL_FIELDS
 from typeast.engine.plan import BuildPlan, check_entry_config
@@ -71,18 +71,10 @@ def _unique(items):
 
 
 def _check_values(value, field):
-    # JSON silently turns tuples into lists and numbers used as object keys into strings.
-    if isinstance(value, dict):
-        for key, child in value.items():
-            if not isinstance(key, str):
-                _invalid(field, 'Object keys must be strings')
-            _check_values(child, f'{field}.{key}')
-    elif isinstance(value, list):
-        for i, child in enumerate(value):
-            _check_values(child, f'{field}[{i}]')
-    elif value is not None and type(value) not in (bool, int, str):
-        if type(value) is not float or not isfinite(value):
-            _invalid(field, 'Expected a finite JSON value')
+    try:
+        check_json(value, field, lossless=True)
+    except InvalidJSONValue as error:
+        _invalid(error.field, str(error))
 
 
 def _divs(items):

@@ -15,6 +15,24 @@ Choose the import path by the work you want to do. Each package lists its public
 
 Importing `typeast` provides the contracts without loading the default extensions, workspace or DOCX Writer. See [Choose a pipeline](../extending/architecture#package-architecture) to load a project’s configuration or select your own extensions.
 
+## Choose a return value {#entry-points}
+
+Use `typeast.workspace` for a project configured in `pyproject.toml`. The lower-level engine methods let you examine an AST directly.
+
+| Call | Last operation | Return value |
+| --- | --- | --- |
+| `engine.parse(path)` | Parser, before AST hooks | Pandoc dictionary |
+| `workspace.parse(path)` | Post-parse hooks and parameter validation | `ParsedDocument` |
+| `engine.render(path)` | Transform and deferred edits | Transformed AST |
+| `render_docx(path, engine=engine)` | Native DOCX writing and package validation | `bytes` |
+| `workspace.render(source)` | Post-render hooks and intermediate file write | `Path` |
+| `workspace.render_bytes(source)` | Post-render hooks in memory | `bytes` |
+| `workspace.publish(path)` | Full publication, including the report and post-publish actions | Actual DOCX `Path` |
+
+The installed wheel provides type hints for these calls. A type checker can catch `publish(tree)` or `render_bytes(tree, profile="draft")` when `tree` is a `ParsedDocument`. Choose the profile, input, configuration, overrides and skipped hooks at parse time. On a resumed render you can supply `progress=` and, for `render()`, `output=`. To publish, pass the entry path.
+
+`inspect_pipeline()` and `inspect_extensions()` return ordinary dictionaries with typed keys. For example, `plan["coverage"]["executed"]` is a list of stage names. Only a final inspection includes `transforms` and `sections`. Check for optional keys before reading them.
+
 ## Workspace API (`typeast.workspace`)
 
 The examples below show separate operations. Only `render_bytes(tree)` reuses the first parse. Each `inspect_pipeline(source, ...)` and `publish(source, ...)` starts from the entry. For a final document, call `publish` directly.
@@ -462,6 +480,10 @@ Import `renderer` and `hook` from `typeast`. Both are stateless objects that gro
 | Open a set of files for a workspace build | [`@input_provider`](../extending/metadata-and-cli#input-providers) |
 
 Import `BuildInput`, `input_provider` and `PrePublishContext` from `typeast`. Only `WorkspaceEngine` accepts input providers. For standalone rendering, pass the selected source directly to `RenderEngine` or `RenderPipeline`.
+
+Each decorator returns the original callable, including a [compiled callback](../extending/lifecycle-and-hooks#compiled-plugins). The object must accept declaration attributes and can declare only one extension. Decorate methods in the class body and register the bound methods on the instance. Pass `name=` for Renderer callbacks without `__name__`. When a signature is unavailable, `inspect --json` reports `null` for `detail.signature` on named lookup.
+
+Registering the same Renderer callback twice in one pipeline adds it once. Repeated lookups of the same bound method on one instance count as one callback. Distinct callable objects retain their own registrations even if they compare equal. They still need distinct names within a stage.
 
 The rule below counts paragraphs in each note. The hook measures the complete DOCX once per queued invocation.
 

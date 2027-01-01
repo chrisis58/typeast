@@ -342,6 +342,8 @@ uv run typeast inspect pipeline manuscript/main.md --json
 uv run typeast publish manuscript/main.md
 ```
 
+如果要将这份插件交付到离线工作区，并在交付包中省去 Python 源码，参见[离线交付编译后的插件](./lifecycle-and-hooks#compiled-plugins)。
+
 ## 扩展中的数据存放位置速查
 
 | 数据用途 | 接口 | 作用域 |
