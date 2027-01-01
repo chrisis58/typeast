@@ -194,7 +194,8 @@ class BuildOptionsTests(unittest.TestCase):
                 raise PermissionError('simulated document lock')
             replace(temporary, target)
 
-        with patch('typeast.workspace.pipeline.os.replace', side_effect=occupied), self.assertWarns(RuntimeWarning):
+        with patch('typeast.workspace.pipeline.os.replace', side_effect=occupied), \
+                self.assertWarnsRegex(UserWarning, 'output_renamed'):
             published = publish(source, skip_hooks={'git-review'})
         self.assertEqual(published, destination.with_stem('Report-1'))
         self.assertEqual(destination.read_bytes(), previous)

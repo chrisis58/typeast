@@ -36,7 +36,7 @@ Typeast validates the generated DOCX—and any replacement bytes returned by a b
 
 ## Windows Word automation (`requires_word=True`)
 
-Desktop Word hooks require Windows, Microsoft Word and the `word` extra (pywin32). Keep the version range used by the workspace. For a starter project, use `uv add "typeast[word]>=0.2.0a10.dev0,<0.3"`, `poetry add "typeast[word]>=0.2.0a10.dev0,<0.3"` or `python -m pip install --pre "typeast[word]>=0.2.0a10.dev0,<0.3"`.
+Desktop Word hooks require Windows, Microsoft Word and the `word` extra (pywin32). Keep the version range used by the workspace. For a starter project, use `uv add "typeast[word]>=0.2.0a13.dev0,<0.3"`, `poetry add "typeast[word]>=0.2.0a13.dev0,<0.3"` or `python -m pip install --pre "typeast[word]>=0.2.0a13.dev0,<0.3"`.
 
 `typeast inspect pipeline manuscript/main.md --json` reports `requires_word` from the selected queues. It does not launch Word or check the installation.
 
@@ -91,7 +91,7 @@ Post-publication hooks run after Typeast writes the DOCX (`ctx.docx`) and initia
 
 - Declare `requires_word=True` when the action launches Word (post-publish hooks manage their own Word session).
 - Return `PostPublishResult(message, outputs=())` or `None`, listing any extra generated files in `outputs`.
-- If an action fails, remaining actions stop and the command exits non-zero, while the published DOCX stays on disk and `.build.json` records the failure and structured `diagnostic` under `post_publish`.
+- A failed action stops the queue and returns a nonzero exit code. The DOCX stays on disk. When the report update succeeds, `post_publish` contains the failed action’s `diagnostic`. If the update also fails, the CLI lists the action error first, followed by any related errors and the report diagnostic.
 
 ### Report navigation checks {#navigation-checks}
 
@@ -162,4 +162,4 @@ Register `check_report` in `Plugin.install(engine)` and add `check-headings` to 
 
 - Place disposable outputs under `output-dir`; [`typeast clean`](../reference/cli#clean) empties the entire directory regardless of `.build.json`.
 - `parse -o`, `render` and `publish` hold a shared workspace lock while writing outputs. Cleanup uses an exclusive lock (`.typeast/locks/outputs.lock`) and skips a busy workspace. A plain `parse` does not acquire this output lock.
-- Each publication locks its destination path, validates JSON serializability of `.build.json` before replacing the DOCX, falls back to a numbered filename (`report-1.docx`) if locked by Word or another process, and attempts rollback if writing the initial report fails.
+- Typeast locks the destination and validates report data before replacing the DOCX. When Word or another process holds the target, read `ctx.docx` and `ctx.build_report` to find the numbered pair. The [`output_renamed` warning](../reference/build-report#diagnostic-codes) records both DOCX paths.

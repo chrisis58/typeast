@@ -125,8 +125,10 @@ with publish_lock(Path(sys.argv[1])) as acquired:
 
         with patch('typeast.workspace.pipeline.os.replace', side_effect=self.locked_replace), \
                 patch('typeast.workspace.open_output.open_path', side_effect=open_published) as opener:
-            with self.assertWarnsRegex(RuntimeWarning, 'original was kept'):
+            with warnings.catch_warnings():
+                warnings.simplefilter('error')
                 actual = publish(self.source, profile='view', progress=events.append)
+        self.assertEqual(sum('Warning [output_renamed]' in line for line in events), 1)
         opener.assert_called_once_with(actual)
         self.assertEqual(actual, self.target.with_stem('chapter-2'))
         self.assertTrue(actual.read_bytes().startswith(b'PK'))
@@ -174,13 +176,24 @@ with publish_lock(Path(sys.argv[1])) as acquired:
         self.target.write_bytes(b'external contents')
         self.target.chmod(stat.S_IREAD)
 
-        with self.assertWarnsRegex(RuntimeWarning, 'original was kept'):
+        with self.assertWarnsRegex(UserWarning, 'output_renamed'):
             other = publish(self.source, skip_hooks={'git-review'})
 
         self.assertEqual(other, self.target.with_stem('chapter-1'))
         self.assertEqual(self.target.read_bytes(), b'external contents')
         self.assertFalse(self.target.stat().st_mode & stat.S_IWRITE)
         self.assertFalse(other.stat().st_mode & stat.S_IWRITE)
+
+    def test_warning_filter_cannot_interrupt_committed_publication(self):
+        with publish_lock(self.target), warnings.catch_warnings(), \
+                patch('typeast.workspace.open_output.open_path') as opener:
+            warnings.simplefilter('error')
+            actual = publish(self.source, profile='view')
+        opener.assert_called_once_with(actual)
+        report = json.loads(actual.with_suffix('.build.json').read_bytes())
+        self.assertEqual(report['status'], 'completed')
+        warning, = report['warnings']
+        self.assertEqual((warning['code'], warning['actual_path']), ('output_renamed', str(actual)))
 
     def test_other_errors_do_not_trigger_fallback(self):
         with patch('typeast.workspace.pipeline.os.replace', side_effect=OSError('Storage unavailable')):
@@ -220,7 +233,9 @@ with publish_lock(Path(sys.argv[1])) as acquired:
         self.assertEqual(result.returncode, 0, result.stderr)
         alternate = self.target.with_stem('chapter-1')
         self.assertIn(str(alternate), result.stdout)
+        self.assertEqual(result.stderr.count('output_renamed'), 1)
         self.assertIn('original was kept', result.stderr)
+        self.assertNotIn('RuntimeWarning', result.stderr)
         self.assertEqual(self.target.read_bytes(), b'previous document')
         self.assertTrue(alternate.read_bytes().startswith(b'PK'))
         self.assertTrue(alternate.with_suffix('.build.json').is_file())

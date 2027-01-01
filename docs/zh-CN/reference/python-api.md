@@ -77,7 +77,7 @@ output_path = publish(
 
 `inspect_pipeline()` 成功时直接返回计划。`ok`、`command`、`schema_version` 和 `diagnostics` 由 CLI 输出 JSON 时添加。`warnings` 列表以字典形式给出可能的冲突。要核实实际匹配，传入 `final=True`。[阶段记录](./cli#inspection-diagnostics)区分已完成与仅规划的步骤，已完成的队列可以为空。
 
-失败时捕获第一个 `DiagnosticError`。它的 `related` 元组保存其他相互独立的错误，`warnings` 保存预览冲突和实际执行的回调发出的警告。每一项都是 `DiagnosticError`，可分别调用 `as_dict()`。`error.coverage` 记录检查失败前已完成的步骤。如果在执行前的准备工作中失败，它可能为 `None`。
+失败时捕获第一个 `DiagnosticError`。它的 `related` 元组保存其他相互独立的错误，`warnings` 保存预览冲突和实际执行的回调发出的警告。每一项都是 `DiagnosticError`，可分别调用 `as_dict()`。`error.coverage` 记录检查失败前已完成的步骤。即使输入清理失败，`error.coverage["executed"]` 和 `error.warnings` 仍会反映本次检查的结果。如果在执行前的准备工作中失败，它可能为 `None`。
 
 ```python
 from typeast import DiagnosticError
@@ -586,6 +586,8 @@ publish("manuscript/main.md", progress=BuildLog())
 每个 `ProgressEvent` 都有 `kind` 和 `name`。工作区构建按实际情况发出阶段切换 `stage`、具名配置选择 `profile`、模板加载 `template`、Hook 调用 `hook`、工作计数 `work`、警告 `warning` 和产物路径 `output` 事件。Hook 事件带有队列名 `queue` 和状态 `status`，状态可为 `running`、`completed` 或 `failed`。每次 Hook 调用结束时，`elapsed` 记录本次耗时，单位为秒。
 
 当 `event.kind == "warning"` 时，请检查 `event.diagnostic`。`ctx.warn()` 或 [Writer](./docx-options#picture-warnings) 的结构化警告与[构建报告](./build-report)中的字段一致，普通 `ctx.log.warning()` 日志事件的 `diagnostic` 为 `None`。未传入进度回调时，结构化警告会触发 Python 的 `UserWarning`。每次构建都会重置 `engine.trace.warnings`。
+
+`publish()` 另存带编号副本时，`output_renamed` 记录请求路径 `path` 和实际路径 `actual_path`。该事件在 DOCX 和报告的输出事件之后发出。Python 警告过滤策略不会因本次改名中断发布。若 `post-publish` 失败后更新报告也失败，Typeast 仍抛出原始 `DiagnosticError`，其 `related` 元组包含报告的 `io_error` 或 `validation_error`。
 
 工作区在阶段开始时发送 `stage`，在阶段完成或失败时发送 `stage-end`。这对事件的 `name` 相同，例如 `RENDER`。结束事件携带 `status` 和以秒为单位的 `elapsed`，发布时与报告中的 `stage_timings_seconds` 一致。嵌套渲染的阶段事件只在内层生效。单独调用核心引擎时仍有扩展进度事件，工作区阶段事件仅由工作区发送。
 

@@ -1,5 +1,6 @@
 """Discover installed extensions and describe the effective workspace pipeline."""
 from collections.abc import Mapping
+from contextlib import ExitStack
 import inspect
 import json
 import unicodedata
@@ -390,7 +391,8 @@ def _pipeline_plan(source, *, explain=None, final=False, config, profile, output
     """Collect per-hook Word requirements in the same pass, outside the public plan."""
     query = compile_selector(explain) if explain is not None else None
     inputs = WorkspaceInputs(source, config)
-    with inputs.open(input) as (selected, project):
+    with ExitStack() as stack:
+        selected, project = stack.enter_context(inputs.open(input))
         engine, source_root, version = initialize_workspace(inputs, selected, project, profile=profile,
                                                             engine_type=_PlanEngine)
         try:
@@ -399,6 +401,9 @@ def _pipeline_plan(source, *, explain=None, final=False, config, profile, output
             engine.relative_source = engine.entry.relative_to(source_root)
             engine.destination = Path(output).resolve() if output else None
             plan, word_steps = _inspect_plan(engine, version, selected, overrides, final)
+            # On success, include provider cleanup in the inspection boundary. On
+            # failure, collect all inspection errors before the provider unwinds.
+            stack.close()
         except DiagnosticError as error:
             raise engine.failure(error)
         for warning in engine._warnings:

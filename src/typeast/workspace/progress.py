@@ -31,6 +31,10 @@ class ConsoleProgress:
             self.display.event(event)
         elif event.kind == 'profile':
             self(f'Profile: {event.name}')
+        elif (self.quiet and event.kind == 'warning' and event.diagnostic
+              and event.diagnostic['code'] == 'output_renamed'):
+            # Text callers need to know why the requested file still contains the old document.
+            print(event.name, file=self.stream)
 
     def error(self, error):
         if self.display:

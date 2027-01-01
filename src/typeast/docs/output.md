@@ -19,3 +19,9 @@ Run `typeast publish entry.md --profile interactive`. The append option preserve
 - `open-output` launches the system's default application with the actual output, including any numbered fallback used when the target was busy.
 
 You can enable either step independently.
+
+## Find the published copy
+
+Run `typeast publish entry.md --quiet --json` and read `outputs`. Even with both hooks disabled, a busy target can produce a numbered pair such as `main-1.docx` and `main-1.build.json`. The CLI and the report both record `output_renamed` once. Its `path` is the requested DOCX and `actual_path` is the saved copy. An initial report failure rolls back the DOCX and emits no rename warning.
+
+If a post-publish hook fails, read `diagnostics` in order. If the report update also fails, look for its path after the hook error. Check write access for `io_error` and the report’s UTF-8 JSON data for `validation_error`. In that case the report can still say `running` after the command exits.

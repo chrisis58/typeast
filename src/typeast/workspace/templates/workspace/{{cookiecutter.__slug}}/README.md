@@ -69,10 +69,10 @@ In the commands below, replace `uv run` with `poetry run`, or omit it in an acti
 
 ## Inspect & debug
 
-- **Export Pandoc JSON**: {% if cookiecutter.starter == 'plugin' %}`typeast parse entry.md -o output/main.ast.json --json` (in a consuming workspace){% else %}`uv run typeast parse manuscript/main.md -o output/main.ast.json --json`{% endif %} writes standard Pandoc JSON to a new file and prints diagnostics to stdout.
+- **Export Pandoc JSON**: {% if cookiecutter.starter == 'plugin' %}`typeast parse entry.md -o output/main.ast.json --json` (in a consuming workspace){% else %}`uv run typeast parse manuscript/main.md -o output/main.ast.json --json`{% endif %} writes standard Pandoc JSON to a new file and prints diagnostics to stdout. Check `output` before retrying. The file can survive a failure while closing the input.
 - **Preview pipeline**: {% if cookiecutter.starter == 'plugin' %}`typeast inspect pipeline entry.md --json`{% else %}`uv run typeast inspect pipeline manuscript/main.md --json`{% endif %} checks `coverage.executed` / `coverage.planned`, `warnings`, and `diagnostics`. Add `--final` to confirm preview conflicts on the transformed AST.
 - With `--json`, `init`, `parse`, `inspect`, `render` and `publish` write one UTF-8 JSON result to stdout. Exit `2` reports `invalid_arguments`.
-- For `render` and `publish`, read `stage`, `outputs`, `warnings` and `diagnostics`. A failed post-publish action may leave the DOCX and report in place. Use the paths from this run. On earlier Typeast builds check `--help` for flag availability.
+- For `render` and `publish`, read `stage`, `outputs`, `warnings` and `diagnostics` even on failure. If `output_renamed` appears, open the numbered DOCX and matching report listed in `outputs`. A failed report update can leave `status` at `running`.
 {% if cookiecutter.starter != 'plugin' %}
 > `uv run typeast clean` deletes everything inside `output/`, including manual edits. Preview first with `uv run typeast clean --dry-run`.
 

@@ -45,7 +45,7 @@ name = "typeast-demo-notes"
 version = "0.1.0"
 readme = {text = "用于排版阅读提示并检查发布条件的 Typeast 插件。", content-type = "text/markdown"}
 requires-python = ">=3.10"
-dependencies = ["typeast>=0.2.0a10.dev0,<0.3", "python-docx>=1.1,<2"]
+dependencies = ["typeast>=0.2.0a13.dev0,<0.3", "python-docx>=1.1,<2"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

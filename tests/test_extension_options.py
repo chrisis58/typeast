@@ -549,6 +549,57 @@ profiles: {proof: {provide: {theme: {ink: purple}}}}
             text, _ = self.cli(*command, self.entry, '--input', 'catch', '--json', status=1)
             self.assertEqual(json.loads(text)['diagnostics'][0]['code'], 'unknown_hook')
 
+    def test_completed_work_survives_input_cleanup_failure(self):
+        snapshots = []
+
+        @input_provider('failing-close')
+        @contextmanager
+        def failing_close(host, selector):
+            with TemporaryDirectory() as folder:
+                root = Path(folder).resolve()
+                snapshots.append(root)
+                for name in ('pyproject.toml', 'defaults.yml', 'entry.md'):
+                    (root / name).write_bytes((self.root / name).read_bytes())
+                yield host.relocate(root).pin('pinned')
+            raise OSError('Cannot close input')
+
+        @hook.post_parse('review')
+        def review(ctx):
+            ctx.warn('source_note', 'Check this source')
+
+        self.handlers.extend([failing_close, review])
+        self.write('entry.md', '---\nbuild: {post-parse: [review]}\n---\nText')
+        options = (self.entry, '--input', 'failing-close::revision', '--json')
+        target = self.root / 'export.json'
+        text, _ = self.cli('parse', *options, '-o', target, status=1)
+        parsed = json.loads(text)
+        self.assertEqual(parsed['output'], str(target))
+        self.assertIn('blocks', json.loads(target.read_bytes()))
+        warning, = parsed['warnings']
+        self.assertEqual(warning['path'], 'entry.md')
+        self.assertEqual(warning['input'], {'provider': 'failing-close', 'identity': 'pinned'})
+        self.assertEqual(parsed['diagnostics'][0]['stage'], 'input')
+
+        # Neither a parse without -o nor an existing file proves that this call wrote anything.
+        for extra in ((), ('-o', target)):
+            text, _ = self.cli('parse', *options, *extra, status=1)
+            self.assertNotIn('output', json.loads(text))
+        for final in (False, True):
+            flags = ('--final',) if final else ()
+            text, _ = self.cli('inspect', 'pipeline', *options, *flags, status=1)
+            result = json.loads(text)
+            self.assertEqual(result['warnings'], [warning])
+            self.assertEqual(result['coverage']['executed'][-1], 'defer' if final else 'post-parse')
+            self.assertEqual(result['coverage']['planned'], [])
+            diagnostic, = result['diagnostics']
+            self.assertEqual((diagnostic['stage'], diagnostic['extension']), ('input', 'failing-close'))
+            self.assertEqual(diagnostic['input'], warning['input'])
+            with self.assertRaises(DiagnosticError) as caught:
+                inspect_pipeline(self.entry, input='failing-close::revision', final=final)
+            self.assertEqual(caught.exception.coverage, result['coverage'])
+            self.assertEqual([item.as_dict() for item in caught.exception.warnings], [warning])
+            self.assertFalse(any(p.name in text or p.exists() for p in snapshots))
+
     def test_provider_cleanup_failure_preserves_the_build_error(self):
         @input_provider('failing-close')
         @contextmanager
@@ -568,6 +619,13 @@ profiles: {proof: {provide: {theme: {ink: purple}}}}
         self.assertEqual(cleanup.input, caught.exception.input)
         text, _ = self.cli('parse', self.entry, '--input', 'failing-close', '--json', status=1)
         self.assertEqual([item['code'] for item in json.loads(text)['diagnostics']], ['unknown_hook', 'io_error'])
+
+        self.write('entry.md', '---\nbuild: {post-parse: [absent-a, absent-b]}\n---\nText')
+        text, _ = self.cli('inspect', 'pipeline', self.entry, '--input', 'failing-close', '--json', status=1)
+        result = json.loads(text)
+        self.assertEqual([item['code'] for item in result['diagnostics']],
+                         ['unknown_hook', 'unknown_hook', 'io_error'])
+        self.assertEqual(result['coverage'], {'executed': ['init'], 'planned': []})
 
     def test_input_selector_validation_distinguishes_bad_requests_and_provider_errors(self):
         for value, code, stage in (

@@ -148,6 +148,13 @@ class _BuildEvents:
     def result(self):
         return dict(stage=self.stage, outputs=self.outputs, warnings=self.warnings)
 
+    def parse_result(self):
+        # PARSE can commit one AST before the input provider finishes closing.
+        result = dict(warnings=self.warnings) if self.warnings else {}
+        if self.outputs:
+            result['output'] = self.outputs[0]['path']
+        return result
+
 
 def _query(args, events):
     if args.command == 'init':
@@ -166,11 +173,8 @@ def _query(args, events):
         from .pipeline import _parse_entry
         tree = _parse_entry(args.source, config=args.config, profile=args.profile,
                             output=args.output, progress=events, **_runtime_options(args))
-        result = dict(source=str(tree.entry), profile=tree.profile, input=input_origin(tree),
-                      resource_base=source_name(tree.entry.parent, tree.config.parent))
-        if args.output is not None:
-            result['output'] = str(args.output.resolve())
-        return result
+        return dict(source=str(tree.entry), profile=tree.profile, input=input_origin(tree),
+                    resource_base=source_name(tree.entry.parent, tree.config.parent), **events.parse_result())
     from .inspection import _pipeline_plan, inspect_extensions
     if args.kind == 'pipeline':
         plan, word_steps, warnings = _pipeline_plan(
@@ -224,18 +228,18 @@ def _run_query(args):
         error = _diagnostic(args, error)
         if command == 'inspect pipeline' and error.coverage is None:
             error.coverage = dict(executed=[], planned=[])
+        partial = events.parse_result() if events else {}
         if args.json:
-            partial = dict(warnings=events.warnings) if events and events.warnings else None
             _write_json(command, result=partial, error=error)
         else:
+            if 'output' in partial:
+                print('AST: ' + partial['output'], file=sys.stderr)
             for item in _diagnostics(error):
                 _error(args, item)
             for warning in error.warnings:
                 _error(args, warning, warning=True)
         raise SystemExit(1) from None
     if args.json:
-        if events and events.warnings:
-            result['warnings'] = events.warnings
         _write_json(command, result=result)
     elif use_rich(args.format, sys.stdout):
         console = console_for(sys.stdout)
@@ -369,7 +373,8 @@ def _run_build(args):
     try:
         from .progress import ConsoleProgress
         progress = ConsoleProgress(quiet=args.quiet, mode=args.progress, command=args.command, source=args.source)
-        events = _BuildEvents(progress) if args.json else None
+        if args.json:
+            events = _BuildEvents(None if args.quiet else progress)
         with redirect_stdout(sys.stderr if args.json else sys.stdout), progress:
             options = dict(output=args.output, config=args.config, profile=args.profile,
                            progress=events or progress, **_runtime_options(args))

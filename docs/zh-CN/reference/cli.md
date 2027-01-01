@@ -47,7 +47,7 @@ pandoc -f json -t plain output/main.ast.json
 | `-o FILE.json` 或 `--output FILE.json` | 新建的 UTF-8 文件 | 执行 `post-parse` 并通过参数校验后的标准 Pandoc 文档，包含 `pandoc-api-version`、`meta` 和 `blocks` |
 | `--json` | 标准输出 | 单个[诊断对象](./build-report)。成功时包含 `source` 和生效的 `profile`。成功导出后增加绝对路径 `output`。标准输出中没有 AST。 |
 
-相对输出路径从当前工作目录解析。Typeast 会创建缺失的父目录。每次导出请选用新的 `.json` 文件名。路径已存在时返回 `output_exists`，退出码为 `1`。使用其他后缀或 `-o -` 时返回 `invalid_arguments`，退出码为 `2`。使用 `--json` 的脚本应先检查 `ok`，再打开 `output` 指定的文件。
+相对输出路径从当前工作目录解析。Typeast 会创建缺失的父目录。每次导出请选用新的 `.json` 文件名。路径已存在时返回 `output_exists`，退出码为 `1`。使用其他后缀或 `-o -` 时返回 `invalid_arguments`，退出码为 `2`。使用 `--json` 时，分别检查 `ok` 和 `output`。若导出后输入提供器清理失败，退出码为 `1`，`output` 仍指向本次写出的文件。重试时请换用新路径。
 
 文件保留 `post-parse` 补写的引用编号等改动，以及 Pandoc 的 ID、class、属性和文档元数据。资源路径仍相对于入口文件所在目录。按本例转换包含本地图片的文档时，可以给 Pandoc 加上 `--resource-path=manuscript`。
 
@@ -82,7 +82,7 @@ pandoc -f json -t plain output/main.ast.json
 | `--format {auto,rich,plain}` | `inspect`、`parse`、`init`、`clean` | 选择结果与诊断信息的显示方式 |
 | `--json` | `init`、`inspect`、`parse`、`render`、`publish` | 向 stdout 输出单个 UTF-8 JSON 对象（`schema_version: 3`） |
 | `--progress {auto,rich,plain}` | `publish`、`render` | 选择 stderr 上的进度显示方式 |
-| `--quiet` | `publish`、`render` | 隐藏进度，优先于 `--progress rich`，保留结果和错误信息 |
+| `--quiet` | `publish`、`render` | 隐藏进度和普通警告，优先于 `--progress rich`。文本模式在 stderr 保留错误和编号另存提示。使用 `--json` 时从 stdout 读取全部警告 |
 
 `parse --json` 和 `inspect pipeline --json` 返回生效的 `profile`。参阅[入口覆盖参数](../guide/workspace-and-config#entry-overrides)了解合并顺序和引号用法。
 
@@ -174,7 +174,7 @@ typeast publish manuscript/main.md --keep-intermediate --quiet --json
 
 使用 `--json` 时，stdout 只输出一个 [CLI 结果对象](./build-report#build-outputs)，交互终端也一样。进度仍写入 stderr。`--quiet` 可以隐藏进度，JSON 内容保持完整。
 
-先读 `ok` 和 `diagnostics`。构建开始后，`stage` 表示本次到达的最后一个工作区阶段。即使成功，也应检查 `warnings`。`outputs` 按构建过程中确认产物的顺序列出各项的 `name` 和 `path`。构建失败时仍可能有产物。例如 `post-publish` 回调失败后，DOCX 和标记失败的本次报告仍会保留。目录里上次留下的报告无法说明这次的执行结果。
+先读 `ok` 和 `diagnostics`。构建开始后，`stage` 表示本次到达的最后一个工作区阶段。即使成功，也应检查 `warnings`。`outputs` 按构建过程中确认产物的顺序列出各项的 `name` 和 `path`。构建失败时仍可能有产物。若 `warnings` 包含 `output_renamed`，请按 `outputs` 打开带编号的文件。若 `post-publish` 回调失败且报告无法更新，回调错误排在最前，报告可能仍显示 `running`。
 
 ## 初始化工作区（`init`） {#init}
 
@@ -291,7 +291,7 @@ Transform 可能移除引起冲突的 class，也可能添加 class 引入新冲
 }
 ```
 
-`executed` 按顺序列出已完成的步骤，包括已经过的空队列。其中 `parse` 表示解析器和首次 AST 扫描。已安排的回调见 `queues`，Transform 实际调用次数见 `transforms`。加上 `--final` 后，`pre-render`、`transform`、`defer` 移至 `executed`，仅规划的步骤从 `docx` 开始。退出码为 1 时，`executed` 截止到最后一个已完成的步骤。此时无法给出可用计划，`planned` 为空。检查成功仍需通过实际构建验证 DOCX 原生操作和 Word 自动化。
+`executed` 按顺序列出已完成的步骤，包括已经过的空队列。其中 `parse` 表示解析器和首次 AST 扫描。已安排的回调见 `queues`，Transform 实际调用次数见 `transforms`。加上 `--final` 后，`pre-render`、`transform`、`defer` 移至 `executed`，仅规划的步骤从 `docx` 开始。退出码为 `1` 时，`executed` 截止到最后一个已完成的步骤，`planned` 为空。即使提供器清理输入失败，结果也会保留已完成的步骤及其 `warnings`。检查成功仍需通过实际构建验证 DOCX 原生操作和 Word 自动化。
 
 ### 如何阅读 Rich 视图
 

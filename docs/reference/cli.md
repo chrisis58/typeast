@@ -47,7 +47,7 @@ The two `parse` options work independently.
 | `-o FILE.json` or `--output FILE.json` | New UTF-8 file | A standard Pandoc document with `pandoc-api-version`, `meta` and `blocks` after `post-parse` and parameter validation |
 | `--json` | stdout | One [diagnostic object](./build-report) with `source` and the effective `profile` on success. A successful export adds the absolute `output` path. The AST stays out of stdout. |
 
-Relative output paths start at the current working directory. Typeast creates missing parent directories. Choose a new `.json` filename for each export. An existing path gives `output_exists` and exit code `1`. A different suffix or `-o -` gives `invalid_arguments` and exit code `2`. With `--json`, check `ok` before opening `output`.
+Relative output paths start at the current working directory. Typeast creates missing parent directories. Choose a new `.json` filename for each export. An existing path gives `output_exists` and exit code `1`. A different suffix or `-o -` gives `invalid_arguments` and exit code `2`. With `--json`, check `ok` and `output` separately. If the input provider fails to close after the export, the command exits with `1` and `output` still identifies the new file. Choose another path before retrying.
 
 The file includes post-parse edits such as numbered reference labels. It preserves Pandoc IDs, classes, attributes and document metadata. Resource paths still use the entry directory as their base. For conversions that read local images, run Pandoc with `--resource-path=manuscript` in this example.
 
@@ -82,7 +82,7 @@ For `init`, `parse`, `render`, `publish` and `inspect`, pass `--json` to read on
 | `--format {auto,rich,plain}` | `inspect`, `parse`, `init`, `clean` | Choose how to display results and diagnostics |
 | `--json` | `init`, `inspect`, `parse`, `render`, `publish` | Emit a single UTF-8 JSON object (`schema_version: 3`) to stdout |
 | `--progress {auto,rich,plain}` | `publish`, `render` | Choose how to display progress on stderr |
-| `--quiet` | `publish`, `render` | Hide progress even with `--progress rich`. Results and errors remain visible. |
+| `--quiet` | `publish`, `render` | Hide progress and routine warnings even with `--progress rich`. Text mode keeps errors and the numbered output notice on stderr. With `--json`, read all warnings from stdout. |
 
 `parse --json` and `inspect pipeline --json` report the effective `profile`. See [entry overrides](../guide/workspace-and-config#entry-overrides) for precedence and quoting.
 
@@ -174,7 +174,7 @@ typeast publish manuscript/main.md --keep-intermediate --quiet --json
 
 `--json` reserves stdout for one [CLI result](./build-report#build-outputs), including when both streams are interactive. Progress stays on stderr. `--quiet` hides progress and leaves the JSON intact.
 
-Read `ok` and `diagnostics` first. Once the build starts, `stage` gives the last workspace stage reached. Check `warnings` even on success. Each `outputs` entry identifies a file by `name` and `path` in the order the build reported it. A failed build can have outputs. For example, a failing `post-publish` hook leaves the DOCX and its failed report in place. An older report in the same directory says nothing about this invocation.
+Read `ok` and `diagnostics` first. Once the build starts, `stage` gives the last workspace stage reached. Check `warnings` even on success. Each `outputs` entry identifies a file by `name` and `path` in the order the build reported it. A failed build can have outputs. When `warnings` contains `output_renamed`, use the numbered paths from `outputs`. If a `post-publish` hook fails and the report cannot be updated, the hook error comes first. The report may still say `running`.
 
 ## Workspace scaffolding (`init`) {#init}
 
@@ -291,7 +291,7 @@ The `coverage` object below comes from a successful default preview.
 }
 ```
 
-`executed` lists completed steps in order, including empty queues. In this list, `parse` means the parser and initial AST scan. See `queues` for scheduled callbacks and `transforms` for actual Transform counts. With `--final`, `pre-render`, `transform` and `defer` move into `executed`. `docx` starts the remaining plan. On exit 1, `executed` ends at the last completed step and `planned` is empty because there is no usable plan. A successful inspection cannot verify native DOCX operations or Word automation.
+`executed` lists completed steps in order, including empty queues. In this list, `parse` means the parser and initial AST scan. See `queues` for scheduled callbacks and `transforms` for actual Transform counts. With `--final`, `pre-render`, `transform` and `defer` move into `executed`. `docx` starts the remaining plan. On exit `1`, `executed` ends at the last completed step and `planned` is empty. If a provider fails to release its input, the result retains the completed steps and their `warnings`. A successful inspection cannot verify native DOCX operations or Word automation.
 
 ### Reading the Rich views
 

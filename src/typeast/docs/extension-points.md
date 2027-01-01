@@ -33,6 +33,8 @@ Declare a plugin factory in `[[tool.typeast.plugins]]` and call `engine.register
 
 You can register a provider alongside a hook in `Plugin.install(engine)`. A `pre-publish` hook that calls `ctx.render_bytes(input="edition::approved")` uses the same host registry even when the outer document uses an archived configuration. The host supplies the provider options. Each document keeps its own rendering options. Release resources in `finally`. A provider cannot suppress a build error, and any cleanup diagnostic follows the original diagnostic.
 
+If only cleanup fails, the command still exits with `1`. With `--json`, check `parse -o` for the saved AST’s `output` and `render` or `publish` for committed `outputs`. An inspection keeps `coverage.executed` and `warnings`, with `coverage.planned` empty. Do not replay callbacks just to recover that information.
+
 Suppose you want to turn a CSV file from the current commit into a Word table. The `git` provider selects the files at that commit, the parser reads CSV into a Pandoc `Table` and a Write rule can style its header. To add CSV syntax alone, implement a parser.
 
 ```sh

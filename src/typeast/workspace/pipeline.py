@@ -12,7 +12,6 @@ import os
 from pathlib import Path
 import subprocess
 import stat
-import warnings
 from tempfile import NamedTemporaryFile
 from time import perf_counter
 from types import MappingProxyType
@@ -391,7 +390,8 @@ def atomic_write(path, data, *, replace=True, read_only=False):
             try:
                 os.replace(temporary, path)
             except PermissionError as error:
-                raise PermissionError('Cannot replace output; it may be open or read-only: ' + str(path)) from error
+                raise PermissionError(error.errno, 'Cannot replace output; it may be open or read-only',
+                                      str(path)) from error
         elif os.name == 'nt':
             os.rename(temporary, path)  # Windows rename refuses to replace an existing name.
         else:
@@ -494,10 +494,6 @@ def publish_document(path, data, *, workspace=None, read_only=False, write_repor
                                 candidate.chmod(mode)
                             raise
                     del previous
-                    if number:
-                        warnings.warn(f'Could not replace {path} (it may be publishing, open or read-only). '
-                                      f'The original was kept; new document saved to {candidate}.',
-                                      RuntimeWarning, stacklevel=2)
                     yield candidate
                     return
         number += 1
@@ -851,10 +847,13 @@ def _build_document(inputs, selected, project, *, stages, output, profile, overr
     except (TypeError, ValueError) as error:
         raise ValueError(f'Invalid build report: expected JSON-compatible values: {error}') from error
 
-    def save_report(path, status):
-        # A post-publish callback can warn before it succeeds or fails.
-        if engine.trace.warnings:
-            report['warnings'] = [input_diagnostic(selected, item) for item in engine.trace.warnings]
+    def save_report(path, status, *, pending=None):
+        # Stage the rename in the initial snapshot. Only a committed pair can announce it.
+        notices = engine.trace.warnings
+        if pending is not None:
+            notices = [*notices, pending]
+        if notices:
+            report['warnings'] = [input_diagnostic(selected, item) for item in notices]
         now = perf_counter()
         report.update(status=status, **stages.snapshot(now), generated_utc=datetime.now(timezone.utc).isoformat())
         atomic_write(path, _report_bytes(report))
@@ -862,33 +861,69 @@ def _build_document(inputs, selected, project, *, stages, output, profile, overr
         if status != 'running':
             stages.finished = now
 
-    def write_report(destination):
+    renamed = None
+
+    def write_report(actual):
+        nonlocal renamed
         timings['Write DOCX'] = round(perf_counter() - before, 6)
+        if actual != destination:
+            renamed = dict(
+                code='output_renamed',
+                message=f'Could not replace {destination}. Another process may be publishing it, '
+                        f'or the file may be open or read-only. The original was kept. Saved to {actual}.',
+                path=str(destination), field='output',
+                hint='Use the numbered output or release the requested path before publishing again.',
+                stage='publish', actual_path=str(actual),
+            )
         report.update({
             'source': str(source_path.relative_to(source_root)), 'input': input_origin(selected),
-            'output': str(destination), 'output_read_only': engine.output_read_only,
+            'output': str(actual), 'output_read_only': engine.output_read_only,
             'output_sha256': sha256(data).hexdigest(), 'pandoc': pandoc_version, 'bytes': len(data),
             'build_profile': engine.effective_profile, 'timings_seconds': timings,
             'word_toc_update': word_report['status'] if has_indices else 'not-applicable',
             'word_export': word_report, 'word_navigation': 'not-run',
         })
-        save_report(destination.with_suffix('.build.json'), 'running' if engine.post_publish else 'completed')
+        save_report(actual.with_suffix('.build.json'), 'running' if engine.post_publish else 'completed',
+                    pending=renamed)
+
+    def finish_report(path, failure=None):
+        try:
+            _record_post_publish(report, engine.trace.hooks.get('post-publish', []))
+            save_report(path, 'failed' if failure is not None else 'completed')
+        except (OSError, TypeError, ValueError, RecursionError) as cause:
+            if isinstance(cause, OSError):
+                code, hint = 'io_error', 'Check write access to the report.'
+            else:
+                code, hint = 'validation_error', 'Check that post-publish data can be encoded as UTF-8 JSON.'
+            diagnostic = DiagnosticError(code, str(cause), path=path, field='build_report', stage='publish',
+                                         hint=f'The DOCX was saved. The report may still show "running". {hint}')
+            describe_input_error(diagnostic, selected)
+            if failure is None:
+                raise diagnostic from cause
+            if isinstance(failure, DiagnosticError):
+                failure.related += (diagnostic,)
 
     notify('Write DOCX')
     before = perf_counter()
     with publish_document(destination, data, workspace=output_root, read_only=engine.output_read_only,
-                          write_report=write_report) as destination:
-        context = PostPublishContext(destination, destination.with_suffix('.build.json'), output_root, engine.effective_profile)
-        emit_progress(progress, 'output', 'DOCX', path=destination)
+                          write_report=write_report) as published:
+        context = PostPublishContext(published, published.with_suffix('.build.json'),
+                                     output_root, engine.effective_profile)
+        emit_progress(progress, 'output', 'DOCX', path=published)
         emit_progress(progress, 'output', 'Report', path=context.build_report)
-        status = 'failed'
-        try:
-            if engine.post_publish:
+        if renamed is not None:
+            try:
+                engine.trace.warn(**renamed)
+            except UserWarning:
+                # A library caller's warning filter cannot undo an already committed publication.
+                if stages.progress is not None:
+                    raise
+        if engine.post_publish:
+            try:
                 _run_post_publish(engine, context, report, notify)
-            status = 'completed'
-        finally:
-            if engine.post_publish:
-                _record_post_publish(report, engine.trace.hooks.get('post-publish', []))
-                save_report(context.build_report, status)
-    notify(f"Complete in {report['elapsed_seconds']:.1f}s: {destination}")
-    return destination
+            except BaseException as error:
+                finish_report(context.build_report, error)
+                raise
+            finish_report(context.build_report)
+    notify(f"Complete in {report['elapsed_seconds']:.1f}s: {published}")
+    return published

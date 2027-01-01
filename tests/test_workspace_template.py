@@ -42,7 +42,7 @@ class WorkspaceTemplateTests(unittest.TestCase):
                     root = init_workspace(".", output_dir=self.temp_dir() / "sample", starter=starter, lang=lang)
                     project = root / "pyproject.toml"
                     data = parse_project_toml(project.read_bytes(), project)
-                    self.assertIn("typeast>=0.2.0a10.dev0,<0.3", data["project"]["dependencies"])
+                    self.assertIn("typeast>=0.2.0a13.dev0,<0.3", data["project"]["dependencies"])
                     self.assertFalse((root / "workspace.yml").exists())
                     settings = load_config(root)
                     self.assertNotIn("entry", settings)
@@ -90,8 +90,9 @@ class WorkspaceTemplateTests(unittest.TestCase):
                         if name != "AGENTS.md":
                             entry = "manuscript/main.md" if writing else "entry.md"
                             self.assertIn(f"typeast inspect pipeline {entry} --json", guide)
+                        self.assertIn("output_renamed", guide)
                         if name != "AGENTS.md":
-                            self.assertIn("typeast>=0.2.0a10.dev0,<0.3", guide)
+                            self.assertIn("typeast>=0.2.0a13.dev0,<0.3", guide)
                         self.assertEqual("manuscript/" in guide, writing)
                         self.assertNotIn("typeast check", guide)
                         for command in ("parse", "render", "publish"):
@@ -117,6 +118,7 @@ class WorkspaceTemplateTests(unittest.TestCase):
                     if writing:
                         guide = (root / "manuscript/AGENTS.md").read_text("utf-8")
                         self.assertIn("typeast publish manuscript/main.md --quiet --json", guide)
+                        self.assertIn("output_renamed", guide)
                         self.assertIn("write::table-header", guide)
                         self.assertIn("inspect pipeline manuscript/main.md --explain Table --json", guide)
                         self.assertIn("--final", guide)
@@ -134,7 +136,11 @@ class WorkspaceTemplateTests(unittest.TestCase):
                         self.assertTrue((root / "output/intermediate/main.docx").is_file())
                         self.assertFalse((root / "output/main.docx").exists())
                         self.assertFalse(list((root / "output").rglob("*.build.json")))
-                        self.run_cli(root, "publish", "manuscript/main.md", "--quiet")
+                        result = self.run_cli(root, "publish", "manuscript/main.md", "--quiet", "--json")
+                        summary = json.loads(result.stdout)
+                        self.assertTrue(summary["ok"])
+                        self.assertEqual([item["name"] for item in summary["outputs"]], ["DOCX", "Report"])
+                        self.assertEqual(summary["warnings"], [])
                         self.assertTrue((root / "output/main.docx").is_file())
                         self.assertTrue((root / "output/main.build.json").is_file())
                     if coding:

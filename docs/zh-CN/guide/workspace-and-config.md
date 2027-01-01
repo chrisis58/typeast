@@ -41,22 +41,22 @@ my-project/
 
 ## 在已有或克隆项目中使用
 
-**为已有 Python 项目添加工作区**（保留原有 `pyproject.toml` 并追加 `[tool.typeast]`，详见 [`init` 参考](../reference/cli#init)）：
+三个 Starter 统一使用 `typeast>=0.2.0a13.dev0,<0.3`，支持 `ctx.warn()` 和 `render`、`publish` 的 JSON 输出。在已有 Python 项目中，[`init`](../reference/cli#init) 会追加 `[tool.typeast]` 并保留已声明的依赖。请先安装或更新 Typeast。
 
 ::: code-group
 
 ```sh [uv]
-uv add "typeast>=0.2.0a10.dev0,<0.3"
+uv add "typeast>=0.2.0a13.dev0,<0.3"
 uv run typeast init . --lang zh-CN
 ```
 
 ```sh [Poetry 2]
-poetry add "typeast>=0.2.0a10.dev0,<0.3" --allow-prereleases
+poetry add "typeast>=0.2.0a13.dev0,<0.3" --allow-prereleases
 poetry run typeast init . --lang zh-CN
 ```
 
 ```sh [Conda / venv]
-python -m pip install --pre "typeast>=0.2.0a10.dev0,<0.3"
+python -m pip install --pre "typeast>=0.2.0a13.dev0,<0.3"
 typeast init . --lang zh-CN
 ```
 
@@ -67,7 +67,7 @@ typeast init . --lang zh-CN
 | 环境 | 安装依赖 | 发布 |
 | --- | --- | --- |
 | uv | 已有 `uv.lock` 用 `uv sync --locked`，否则用 `uv sync` | `uv run typeast publish manuscript/main.md` |
-| Conda / venv | 原稿用 `python -m pip install --pre "typeast>=0.2.0a10.dev0,<0.3"`；带本地插件用 `pip install -e .` | `typeast publish manuscript/main.md` |
+| Conda / venv | 原稿用 `python -m pip install --pre "typeast>=0.2.0a13.dev0,<0.3"`；带本地插件用 `pip install -e .` | `typeast publish manuscript/main.md` |
 | Poetry 2 | `poetry install --no-root` | `poetry run typeast publish manuscript/main.md` |
 
 ## `pyproject.toml` 中的 `[tool.typeast]`

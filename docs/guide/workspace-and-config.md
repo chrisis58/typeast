@@ -41,22 +41,22 @@ Naming is purely a convention—pass any Markdown path under `source-root` to `p
 
 ## Existing or cloned projects
 
-**Add Typeast to an existing Python project** (preserves your existing `pyproject.toml` and appends `[tool.typeast]`; see [`init`](../reference/cli#init)):
+All three starters use `typeast>=0.2.0a13.dev0,<0.3` for `ctx.warn()` and JSON results from `render` and `publish`. In an existing Python project, [`init`](../reference/cli#init) appends `[tool.typeast]` and preserves the dependencies you already declared. Install or update Typeast first.
 
 ::: code-group
 
 ```sh [uv]
-uv add "typeast>=0.2.0a10.dev0,<0.3"
+uv add "typeast>=0.2.0a13.dev0,<0.3"
 uv run typeast init .
 ```
 
 ```sh [Poetry 2]
-poetry add "typeast>=0.2.0a10.dev0,<0.3" --allow-prereleases
+poetry add "typeast>=0.2.0a13.dev0,<0.3" --allow-prereleases
 poetry run typeast init .
 ```
 
 ```sh [Conda / venv]
-python -m pip install --pre "typeast>=0.2.0a10.dev0,<0.3"
+python -m pip install --pre "typeast>=0.2.0a13.dev0,<0.3"
 typeast init .
 ```
 
@@ -67,7 +67,7 @@ typeast init .
 | Environment | Install dependencies | Publish |
 | --- | --- | --- |
 | uv | `uv sync --locked` (or `uv sync` without `uv.lock`) | `uv run typeast publish manuscript/main.md` |
-| Conda / venv | `python -m pip install --pre "typeast>=0.2.0a10.dev0,<0.3"` (or `pip install -e .` for plugins) | `typeast publish manuscript/main.md` |
+| Conda / venv | `python -m pip install --pre "typeast>=0.2.0a13.dev0,<0.3"` (or `pip install -e .` for plugins) | `typeast publish manuscript/main.md` |
 | Poetry 2 | `poetry install --no-root` | `poetry run typeast publish manuscript/main.md` |
 
 ## `[tool.typeast]` in `pyproject.toml`

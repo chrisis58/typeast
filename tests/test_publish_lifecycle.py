@@ -151,7 +151,8 @@ class PublishLifecycleTests(unittest.TestCase):
 
         with self.install(unused, inspect), patch('typeast.workspace.pipeline.atomic_write', side_effect=locked), \
                 patch('typeast.workspace.open_output.close_open') as closer, \
-                patch('typeast.workspace.open_output.open_path') as opener, self.assertWarns(RuntimeWarning):
+                patch('typeast.workspace.open_output.open_path') as opener, \
+                self.assertWarnsRegex(UserWarning, 'output_renamed'):
             result = publish(self.source, profile='review', skip_hooks={'git-review'})
         closer.assert_called_once_with(self.output)
         self.assertEqual(result, self.output.with_name('entry-1.docx'))
@@ -442,7 +443,7 @@ class PublishLifecycleTests(unittest.TestCase):
             first = pool.submit(publish, self.source, output=self.output, skip_hooks={'git-review'})
             try:
                 self.assertTrue(entered.wait(15))
-                with self.assertWarnsRegex(RuntimeWarning, 'publishing'):
+                with self.assertWarnsRegex(UserWarning, 'output_renamed.*publishing'):
                     other = pool.submit(publish, second, output=self.output, skip_hooks={'git-review'}).result(15)
             finally:
                 release.set()

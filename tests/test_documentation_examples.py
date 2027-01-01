@@ -316,7 +316,8 @@ class DocumentationTests(unittest.TestCase):
                 for api in ('engine.register_parameter_check(', 'engine.register_styles(', 'CliOption',
                             'ctx.document(', 'pandoc-api-version', 'invalid_parser_result', 'style_id',
                             'body-row-min-height-cm', 'ctx.resources.add(', 'ctx.defer(', 'ctx.section.mark(', 'ctx.section.export(',
-                            'ctx.render_bytes(', '--input filesystem', '--input git::HEAD', '--diff-base'):
+                            'ctx.render_bytes(', '--input filesystem', '--input git::HEAD', '--diff-base',
+                            'coverage.executed', 'coverage.planned', '`output`', '`outputs`', '`warnings`'):
                     self.assertIn(api, guide)
                 for link in re.findall(r'\]\(([^)#]+\.md)\)', guide):
                     self.assertTrue(docs.joinpath(link).is_file(), link)

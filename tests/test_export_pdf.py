@@ -52,7 +52,7 @@ class ExportPdfTests(unittest.TestCase):
         self.pdf.write_bytes(b'unrelated')
         with publish_lock(self.docx) as held, patch('typeast.workspace.word.export_pdf_with_word', fake_export):
             self.assertTrue(held)
-            with self.assertWarns(RuntimeWarning):
+            with self.assertWarnsRegex(UserWarning, 'output_renamed'):
                 actual = publish(self.source, profile='pdf')
         self.assertEqual(actual, self.docx.with_stem(self.docx.stem + '-1'))
         pdf = actual.with_suffix('.pdf')

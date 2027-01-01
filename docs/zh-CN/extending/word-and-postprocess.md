@@ -36,7 +36,7 @@ Typeast 会校验生成的 DOCX，以及字节 Hook 或 Word 步骤返回的每�
 
 ## Windows 桌面 Word 自动化（`requires_word=True`）
 
-桌面 Word Hook 需要 Windows、Microsoft Word 和 `word` 可选依赖（pywin32）。请保留工作区使用的版本约束。以新建项目为例，按环境执行 `uv add "typeast[word]>=0.2.0a10.dev0,<0.3"`、`poetry add "typeast[word]>=0.2.0a10.dev0,<0.3"` 或 `python -m pip install --pre "typeast[word]>=0.2.0a10.dev0,<0.3"`。
+桌面 Word Hook 需要 Windows、Microsoft Word 和 `word` 可选依赖（pywin32）。请保留工作区使用的版本约束。以新建项目为例，按环境执行 `uv add "typeast[word]>=0.2.0a13.dev0,<0.3"`、`poetry add "typeast[word]>=0.2.0a13.dev0,<0.3"` 或 `python -m pip install --pre "typeast[word]>=0.2.0a13.dev0,<0.3"`。
 
 `typeast inspect pipeline manuscript/main.md --json` 根据生效队列返回 `requires_word`，不会启动 Word 或检查安装情况。
 
@@ -91,7 +91,7 @@ def my_word_layout(ctx):
 
 - 需要启动 Word 时声明 `requires_word=True` 供 `inspect` 发现，并自行管理 Word 会话。
 - 返回 `PostPublishResult(message, outputs=())` 或 `None`，在 `outputs` 元组列出生成的额外文件路径。
-- 任一动作失败会停止后续队列并返回非零退出码，已发布的 DOCX 保留，`.build.json` 的 `post_publish` 记录失败原因与结构化 `diagnostic`。
+- 动作失败时队列停止，命令返回非零退出码，已发布的 DOCX 保留。若报告更新成功，`post_publish` 记录失败动作的 `diagnostic`。若更新也失败，CLI 依次列出动作错误、关联错误和报告诊断。
 
 ### 记录导航验收结果 {#navigation-checks}
 
@@ -162,4 +162,4 @@ if __name__ == "__main__":
 
 - 可丢弃产物统一放入 `output-dir`；[`typeast clean`](../reference/cli#clean) 会清空该目录而不依赖 `.build.json`。
 - `parse -o`、`render` 和 `publish` 写出文件时持有工作区共享锁。清理需要独占 `.typeast/locks/outputs.lock`，工作区繁忙时会跳过。普通 `parse` 不获取输出锁。
-- 每次发布单独锁定目标路径，替换 DOCX 前校验 `.build.json` 的 JSON 可序列化性；目标被 Word 或其他进程占用时自动切换编号文件名（`report-1.docx`），初始报告写入失败时在锁内尝试回滚。
+- 每次发布都会锁定目标路径，替换 DOCX 前校验报告数据。目标被 Word 或其他进程占用时，从 `ctx.docx` 和 `ctx.build_report` 获取实际带编号的文件路径。[`output_renamed` 警告](../reference/build-report#diagnostic-codes)记录原定和实际写出的 DOCX 路径。

@@ -135,6 +135,7 @@ class InspectionTests(unittest.TestCase):
                 ('renderer', 'page-layout', ('@renderer.layout(', 'layout_conflict', 'coverage.planned',
                                              '`warnings`', '`diagnostics`')),
                 ('hooks', 'blank-compact', ('@hook.post_parse(',)),
+                ('hooks', 'open-output', ('--quiet --json', 'output_renamed', 'actual_path', 'io_error', 'running')),
                 ('hooks', 'svg-rasterize', ('ctx.resource_base', 'file:assets/plot%20A.svg?rev=2',
                                             'assets/plot A.svg', 'file:assets/plot%2520A.svg',
                                             'ctx.warn()', 'ignored_raster_settings', 'metadata.raster',

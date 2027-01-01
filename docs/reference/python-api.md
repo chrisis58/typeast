@@ -77,7 +77,7 @@ With a source path, `input=None` and `input="filesystem"` both use [`filesystem`
 
 A successful `inspect_pipeline()` returns the plan directly. The CLI adds `ok`, `command`, `schema_version` and `diagnostics` when writing JSON. Its `warnings` list contains diagnostic dictionaries for possible conflicts. Use `final=True` to check the actual selections. The [coverage lists](./cli#inspection-diagnostics) separate completed steps from planned ones. A completed queue may have no callbacks.
 
-On failure, catch the first `DiagnosticError`. Its `related` tuple contains additional independent errors and `warnings` holds preview conflicts and warnings from executed callbacks. Each item is a `DiagnosticError`. Use `as_dict()` on each item separately. During inspection, `error.coverage` describes the steps completed before failure. It can be `None` if setup failed before execution.
+On failure, catch the first `DiagnosticError`. Its `related` tuple contains additional independent errors and `warnings` holds preview conflicts and warnings from executed callbacks. Each item is a `DiagnosticError`. Use `as_dict()` on each item separately. During inspection, `error.coverage` describes the steps completed before failure. If input cleanup fails, `error.coverage["executed"]` and `error.warnings` still reflect the inspection. It can be `None` if setup failed before execution.
 
 ```python
 from typeast import DiagnosticError
@@ -586,6 +586,8 @@ publish("manuscript/main.md", progress=BuildLog())
 Each `ProgressEvent` has a `kind` and `name`. A workspace build emits `stage` transitions, a `profile` event for a named selection, `template` loads, `hook` calls, `work` counts, `warning` messages and `output` paths as applicable. Hook events include `queue` and `status` (`running`, `completed` or `failed`). The final event for each hook includes `elapsed` in seconds.
 
 When `event.kind == "warning"`, check `event.diagnostic`. Structured warnings from `ctx.warn()` or the [Writer](./docx-options#picture-warnings) carry the same fields as the [build report](./build-report). Ordinary `ctx.log.warning()` events have `diagnostic=None`. Without a progress callback a structured warning emits a Python `UserWarning`. Each build starts with a fresh `engine.trace.warnings` list.
+
+If `publish()` saves a numbered copy, `output_renamed` carries the requested `path` and the saved `actual_path`. The event follows the DOCX and report output events. A Python warning filter cannot interrupt this committed rename. If updating the report fails after a `post-publish` error, Typeast raises the original `DiagnosticError`. Its `related` tuple includes the report’s `io_error` or `validation_error`.
 
 The workspace emits `stage` when each stage starts and `stage-end` when it completes or fails. Each pair shares a `name`, such as `RENDER`. The end event carries `status` and `elapsed` in seconds, matching `stage_timings_seconds` when a report is written. Nested renders keep their stage events local. Standalone engine calls emit extension progress without workspace stages.
 

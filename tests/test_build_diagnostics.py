@@ -7,10 +7,13 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
+import warnings
 
 from typeast import DiagnosticError, PostPublishResult, hook, input_provider, parser, renderer
 from typeast.workspace import inspect_pipeline, publish
 from typeast.workspace.cli import main
+from typeast.workspace.locking import publish_lock
+from typeast.workspace.pipeline import atomic_write
 
 
 class BuildDiagnosticsTests(unittest.TestCase):
@@ -257,18 +260,126 @@ Hello
 
     def test_numbered_publication_returns_the_committed_pair(self):
         self.docx.write_bytes(b'keep')
-        with patch('typeast.workspace.pipeline._replace_published_docx', side_effect=PermissionError('locked')):
-            with self.assertWarnsRegex(RuntimeWarning, 'original was kept'):
-                data, _ = self.cli('publish', self.entry, '-o', self.docx, '--quiet')
+        with patch('typeast.workspace.pipeline._replace_published_docx', side_effect=PermissionError('locked')), \
+                warnings.catch_warnings():
+            warnings.simplefilter('error')
+            data, err = self.cli('publish', self.entry, '-o', self.docx, '--quiet')
+        self.assertEqual(err, '')
         actual = self.docx.with_stem(self.docx.stem + '-1')
         self.assertEqual(data['outputs'], [dict(name='DOCX', path=str(actual)),
                                            dict(name='Report', path=str(actual.with_suffix('.build.json')))])
         self.assertEqual(self.docx.read_bytes(), b'keep')
         self.assertFalse(self.report.exists())
+        warning, = data['warnings']
+        self.assertEqual((warning['code'], warning['field'], warning['stage']),
+                         ('output_renamed', 'output', 'publish'))
+        self.assertEqual((warning['path'], warning['actual_path']), (str(self.docx), str(actual)))
+        self.assertEqual(warning['input']['provider'], 'filesystem')
+        self.assertEqual(json.loads(actual.with_suffix('.build.json').read_bytes())['warnings'], [warning])
+
+    def test_rename_survives_post_publish_and_is_visible_once_in_each_report(self):
+        initial = []
+
+        @hook.post_publish('review')
+        def review(ctx):
+            initial.append(json.loads(ctx.build_report.read_bytes()))
+            ctx.warn('check', 'Check the published document')
+
+        self.steps.append(review)
+        self.entry.write_text('---\nbuild: {post-publish: [review]}\n---\nBody', encoding='utf8')
+        with publish_lock(self.docx, workspace=self.root) as held, warnings.catch_warnings():
+            self.assertTrue(held)
+            warnings.simplefilter('error')
+            result, err = self.cli('publish', self.entry, '-o', self.docx, '--progress', 'plain')
+        self.assertEqual(err.count('output_renamed'), 1)
+        self.assertEqual([w['code'] for w in result['warnings']], ['output_renamed', 'check'])
+        first, = initial
+        self.assertEqual(first['status'], 'running')
+        self.assertEqual(first['warnings'], result['warnings'][:1])
+        final = json.loads(Path(result['outputs'][1]['path']).read_bytes())
+        self.assertEqual(final['status'], 'completed')
+        self.assertEqual(final['warnings'], result['warnings'])
+
+    def test_quiet_text_only_surfaces_the_rename_and_keeps_other_warnings_in_the_report(self):
+        @hook.post_parse('review')
+        def review(ctx):
+            ctx.warn('source_note', 'Review the section')
+
+        self.steps.append(review)
+        self.entry.write_text('---\nbuild: {post-parse: [review]}\n---\nBody', encoding='utf8')
+        out, err = StringIO(), StringIO()
+        with publish_lock(self.docx, workspace=self.root), redirect_stdout(out), redirect_stderr(err):
+            main(['publish', str(self.entry), '-o', str(self.docx), '--quiet'])
+        actual = self.docx.with_stem(self.docx.stem + '-1')
+        self.assertEqual(out.getvalue().strip(), f'DOCX: {actual}')
+        self.assertEqual(err.getvalue().count('output_renamed'), 1)
+        self.assertNotIn('source_note', err.getvalue())
+        report = json.loads(actual.with_suffix('.build.json').read_bytes())
+        self.assertEqual([w['code'] for w in report['warnings']], ['source_note', 'output_renamed'])
+
+    def test_numbered_report_rollback_does_not_announce_a_renamed_file(self):
+        alternate = self.docx.with_stem(self.docx.stem + '-1')
+        with publish_lock(self.docx, workspace=self.root), \
+                patch('typeast.workspace.pipeline.os.replace', side_effect=PermissionError(13, 'locked')):
+            result, err = self.cli('publish', self.entry, '-o', self.docx, '--quiet', status=1)
+        self.assertEqual((result['outputs'], result['warnings'], err), ([], [], ''))
+        self.assertFalse(alternate.exists())
+        self.assertEqual(result['diagnostics'][0]['path'], str(alternate.with_suffix('.build.json')))
+
+    def test_report_rewrite_error_follows_hook_diagnostics_and_names_the_report(self):
+        @hook.post_publish('review')
+        def review(ctx):
+            ctx.warn('incomplete', 'Review is incomplete')
+            if fail_hook:
+                primary = DiagnosticError('bad_width', 'Too wide', field='width')
+                primary.related = (DiagnosticError('bad_height', 'Too tall'),)
+                raise primary
+
+        def locked(path, data, **kwargs):
+            if path == self.report and json.loads(data)['status'] != 'running':
+                raise PermissionError('report locked')
+            return atomic_write(path, data, **kwargs)
+
+        self.steps.append(review)
+        self.entry.write_text('---\nbuild: {post-publish: [review]}\n---\nBody', encoding='utf8')
+        for fail_hook in (True, False):
+            with self.subTest(fail_hook=fail_hook), patch('typeast.workspace.pipeline.atomic_write', locked):
+                result, err = self.cli('publish', self.entry, '-o', self.docx, '--quiet', status=1)
+                self.assertEqual(err, '')
+                self.assertEqual([item['path'] for item in result['outputs']], [str(self.docx), str(self.report)])
+                self.assertEqual([item['code'] for item in result['warnings']], ['incomplete'])
+                self.assertEqual(json.loads(self.report.read_bytes())['status'], 'running')
+                *earlier, last = result['diagnostics']
+                self.assertEqual([item['code'] for item in earlier], ['bad_width', 'bad_height'] if fail_hook else [])
+                for item in earlier:
+                    self.assertEqual((item['stage'], item['extension'], item['path']),
+                                     ('post-publish', 'review', str(self.docx)))
+                self.assertEqual((last['code'], last['path'], last['stage']),
+                                 ('io_error', str(self.report), 'publish'))
+                self.assertIn('report locked', last['message'])
+                self.assertEqual(last['input']['provider'], 'filesystem')
+
+    def test_report_encoding_failure_preserves_the_original_exception(self):
+        primary = DiagnosticError('review_failed', 'Review failed')
+
+        @hook.post_publish('review')
+        def review(ctx):
+            # A surrogate-escaped filename passes the JSON check but cannot be written as UTF-8.
+            ctx.report['filename'] = 'file-\udcff'
+            raise primary
+
+        self.steps.append(review)
+        self.entry.write_text('---\nbuild: {post-publish: [review]}\n---\nBody', encoding='utf8')
+        with self.assertRaises(DiagnosticError) as caught:
+            publish(self.entry, output=self.docx)
+        self.assertIs(caught.exception, primary)
+        self.assertEqual((primary.code, primary.stage, primary.extension), ('review_failed', 'post-publish', 'review'))
+        error, = primary.related
+        self.assertEqual((error.code, error.stage, error.path), ('validation_error', 'publish', str(self.report)))
+        self.assertIn('UTF-8', error.hint)
+        self.assertEqual(json.loads(self.report.read_bytes())['status'], 'running')
 
     def test_report_rollback_exposes_no_output(self):
-        from typeast.workspace.pipeline import atomic_write
-
         def fail_report(path, *args, **kwargs):
             if path == self.report:
                 raise PermissionError(13, 'report locked', str(path))

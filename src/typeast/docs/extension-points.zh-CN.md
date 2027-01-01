@@ -33,6 +33,8 @@
 
 在 `Plugin.install(engine)` 中可以一起注册提供器和 Hook。即使外层文档使用归档配置，`pre-publish` Hook 调用 `ctx.render_bytes(input="edition::approved")` 仍会复用宿主注册表。提供器的选项来自宿主，各文档保留各自的渲染选项。请在 `finally` 中释放资源。提供器无法抑制构建错误，若清理也出错，清理诊断排在原始诊断之后。
 
+仅清理失败时，命令仍以 `1` 退出。使用 `--json` 时，查看 `parse -o` 的 `output` 确认已导出的 AST，查看 `render` 或 `publish` 的 `outputs` 确认已写出的文件。管线检查保留 `coverage.executed` 和 `warnings`，`coverage.planned` 为空。无需为恢复这些信息重新执行回调。
+
 假设要把当前提交里的 CSV 转成 Word 表格。`git` 提供器选择该提交的文件，Parser 把 CSV 解析成 Pandoc `Table`，Write 规则再调整表头边框。只新增 CSV 语法时，写一个 Parser 即可。
 
 ```sh
