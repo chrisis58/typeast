@@ -29,6 +29,55 @@ class StyleSetTests(unittest.TestCase):
         path.write_text(text, encoding='utf8')
         return path
 
+    def test_letter_spacing_caps_and_tab_stops_become_named_word_styles(self):
+        source = self.write('type.md', """---
+docx:
+  styles:
+    Label:
+      type: character
+      small-caps: true
+      letter-spacing-pt: 1.75
+      kerning-pt: 12
+    Ledger:
+      type: paragraph
+      small-caps: false
+      letter-spacing-pt: -0.25
+      tab-stops:
+        - {position-pt: 120, alignment: decimal}
+        - {position-pt: 40.25, alignment: right, leader: dots}
+        - {position-pt: 150, alignment: clear}
+---
+Example
+""")
+        styles = Document(BytesIO(render_docx(source))).styles
+        self.assertTrue(styles['Label'].font.small_caps)
+        self.assertFalse(styles['Label'].font.all_caps)
+        self.assertFalse(styles['Ledger'].font.small_caps)
+        for name, expected in [('Label', '35'), ('Ledger', '-5')]:
+            self.assertEqual(styles[name].element.xpath('w:rPr/w:spacing/@w:val'), [expected])
+        self.assertEqual(styles['Label'].element.xpath('w:rPr/w:kern/@w:val'), ['24'])
+        tabs = styles['Ledger'].element
+        self.assertEqual(tabs.xpath('w:pPr/w:tabs/w:tab/@w:pos'), ['805', '2400', '3000'])
+        self.assertEqual(tabs.xpath('w:pPr/w:tabs/w:tab/@w:val'), ['right', 'decimal', 'clear'])
+        self.assertEqual(tabs.xpath('w:pPr/w:tabs/w:tab[1]/@w:leader'), ['dot'])
+
+    def test_typography_replaces_style_tabs_and_allows_explicit_zero(self):
+        from typeast.engine.docx_writer import style_document
+
+        doc = Document()
+        normal = doc.styles['Normal']
+        normal.paragraph_format.tab_stops.add_tab_stop(Pt(20))
+        def apply(spacing, stops):
+            styles = {'Normal': {'letter-spacing-pt': spacing, 'tab-stops': stops}}
+            style_document(doc, {'styles': toolkit.to_meta(styles)})
+
+        apply(2, [{'position-pt': 30, 'leader': 'middle-dot'}])
+        self.assertEqual(normal.element.xpath('w:pPr/w:tabs/w:tab/@w:pos'), ['600'])
+        self.assertEqual(normal.element.xpath('w:pPr/w:tabs/w:tab/@w:leader'), ['middleDot'])
+        apply(0, [])
+        self.assertEqual(normal.element.xpath('w:rPr/w:spacing/@w:val'), ['0'])
+        self.assertFalse(normal.element.xpath('w:pPr/w:tabs'))
+
     def test_explicit_size_replaces_both_word_script_sizes(self):
         source = self.write('guide.md', '---\ndocx:\n  styles:\n'
                             '    Heading 1: {size-pt: 17}\n    Heading 2: {size-pt: 13.5}\n'

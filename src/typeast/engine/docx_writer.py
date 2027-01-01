@@ -14,8 +14,10 @@ from .resources import CITATION_FILES, image_target, local_resource_path
 from .diagnostics import DiagnosticError
 from .layouts import dispatch_layouts
 from .tracking import Tracking
-from .metadata import plain
-from .docx_options import check_keys, compress_images, mapping, numeric, page_size, positive, text_value
+from .metadata import from_meta, plain
+from .docx_options import (
+    check_keys, compress_images, mapping, numeric, page_size, paper_margins, positive, style_typography, text_value,
+)
 
 
 def docx_options(meta, where, *, extra_keys=()):
@@ -270,25 +272,62 @@ def _document_defaults(doc, node):
             prop.set(qn('w:' + attr), text)
 
 
-def _paper_geometry(doc, config):
+def _paper_geometry(sections, config):
+    """Give Pandoc and the final document the same printable area."""
     from docx.shared import Cm
 
-    if 'page-size' in config:
-        size = page_size(config['page-size'])
-        for section in doc.sections:
+    size = page_size(config['page-size']) if 'page-size' in config else None
+    margins, mirror = paper_margins(config['margin-cm']) if 'margin-cm' in config else (None, None)
+    for section in sections:
+        if size:
             section.page_width, section.page_height = map(Cm, size)
-    if 'margin-cm' in config:
-        margin = Cm(positive(config['margin-cm'], 'docx.margin-cm'))
-        for section in doc.sections:
-            section.top_margin = section.bottom_margin = margin
-            section.left_margin = section.right_margin = margin
+        if margins:
+            section.top_margin, section.bottom_margin, section.left_margin, section.right_margin = map(Cm, margins)
+            if ((section.page_width and section.left_margin + section.right_margin >= section.page_width)
+                    or (section.page_height and section.top_margin + section.bottom_margin >= section.page_height)):
+                raise DiagnosticError('invalid_docx_option', 'docx.margin-cm leaves no printable area',
+                                      field='docx.margin-cm', stage='writer')
+    return mirror
+
+
+def _paper_reference(reference, config, work):
+    """Adjust only document.xml in a private copy. Keep the template and its other parts intact."""
+    from docx.oxml import parse_xml
+    from docx.oxml.ns import qn
+    from lxml import etree
+
+    paper = work / 'paper.docx'
+    source = reference if reference else BytesIO(_bundled_data('reference.docx', work))
+    part = 'word/document.xml'
+    try:
+        with ZipFile(source) as archive:
+            document = parse_xml(archive.read(part))
+            if (document.tag != qn('w:document') or document.body is None
+                    or document.getroottree().docinfo.doctype):
+                raise ValueError('expected a Word document body')
+            document.body.get_or_add_sectPr()
+            _paper_geometry(document.sectPr_lst, config)
+            updated = etree.tostring(document, encoding='UTF-8', xml_declaration=True, standalone=True)
+            data = _replace_parts(archive, {part: updated}, transient=True)
+    except DiagnosticError:
+        raise
+    except (BadZipFile, KeyError, ValueError, etree.XMLSyntaxError, OSError) as exc:
+        raise DiagnosticError('invalid_resource', f'Cannot prepare Word reference {reference or "document"}: {exc}',
+                              stage='writer', field='docx.reference-doc') from exc
+    paper.write_bytes(data)
+    return paper
 
 
 def _page_layout(doc, config):
     from docx.oxml.ns import qn
     from docx.shared import Cm
 
-    _paper_geometry(doc, config)
+    mirror = _paper_geometry(doc.sections, config)
+    if mirror is not None:
+        setting = _child(doc.settings.element, 'w:mirrorMargins', 'w:alignBordersAndEdges',
+                         'w:bordersDoNotSurroundHeader', 'w:bordersDoNotSurroundFooter', 'w:gutterAtTop',
+                         'w:proofState', 'w:attachedTemplate', 'w:trackRevisions', 'w:defaultTabStop', 'w:compat')
+        setting.set(qn('w:val'), '1' if mirror else '0')
     if 'compress-images' in config:
         compress = compress_images(config['compress-images'])
         setting = _child(doc.settings.element, 'w:doNotAutoCompressPictures',
@@ -316,6 +355,28 @@ def _page_layout(doc, config):
                 grid.set(qn('w:linePitch'), str(pitch))
 
 
+def _apply_style_typography(style, options, where):
+    from docx.enum.text import WD_TAB_ALIGNMENT, WD_TAB_LEADER
+    from docx.oxml.ns import qn
+    from docx.shared import Twips
+
+    values = style_typography({key: from_meta(options[key]) for key in
+                               ('type', 'letter-spacing-pt', 'small-caps', 'tab-stops') if key in options}, where)
+    if 'letter-spacing-pt' in values:
+        spacing = _child(style.element.get_or_add_rPr(), 'w:spacing', 'w:w', 'w:kern', 'w:position', 'w:sz',
+                         'w:szCs', 'w:highlight', 'w:u', 'w:vertAlign', 'w:lang')
+        spacing.set(qn('w:val'), str(values['letter-spacing-pt']))
+    if 'small-caps' in values:
+        if values['small-caps']:
+            style.font.all_caps = False
+        style.font.small_caps = values['small-caps']
+    if 'tab-stops' in values:
+        tabs = style.paragraph_format.tab_stops
+        tabs.clear_all()
+        for position, (align, leader) in values['tab-stops']:
+            tabs.add_tab_stop(Twips(position), WD_TAB_ALIGNMENT[align], WD_TAB_LEADER[leader])
+
+
 def style_document(doc, config) -> dict[str, int]:
     from docx.enum.style import WD_STYLE_TYPE
     from docx.enum.text import WD_PARAGRAPH_ALIGNMENT
@@ -328,8 +389,9 @@ def style_document(doc, config) -> dict[str, int]:
         return {}
     row_minimums = {}
     styles = mapping(config["styles"], "docx.styles")
-    font_options = {"kerning-pt", "font", "font-latin", "font-east-asian", "font-color", "size-pt", "bold"}
-    paragraph_options = {"line-spacing", "line-spacing-pt", "alignment", "space-before-pt", "space-after-pt",
+    font_options = {"kerning-pt", "font", "font-latin", "font-east-asian", "font-color", "size-pt", "bold",
+                    "letter-spacing-pt", "small-caps"}
+    paragraph_options = {"line-spacing", "line-spacing-pt", "alignment", "tab-stops", "space-before-pt", "space-after-pt",
                          "space-before-lines", "space-after-lines", "first-line-chars",
                          "page-break-before", "keep-with-next", "keep-together", "border-bottom-pt",
                          "left-indent-pt", "left-indent-chars", "hanging-indent-pt", "hanging-indent-chars"}
@@ -440,6 +502,8 @@ def style_document(doc, config) -> dict[str, int]:
             if options["bold"]["t"] != "MetaBool":
                 raise ValueError(f"{where}.bold must be true or false")
             style.font.bold = options["bold"]["c"]
+        if options.keys() & {'letter-spacing-pt', 'small-caps', 'tab-stops'}:
+            _apply_style_typography(style, options, where)
         if "line-spacing" in options:
             if "line-spacing-pt" in options:
                 raise ValueError(f"{where}: specify line-spacing or line-spacing-pt, not both")
@@ -982,16 +1046,9 @@ def _render_docx_from_ast(parsed, *, engine, output_dir, link_base=None):
 
     engine.notify("Pandoc: generate DOCX and embed resources")
     try:
-        if reference_doc is None and 'page-size' in config:
-            # Fit images and tables to the printable width before emitting OOXML.
-            from docx import Document
-
+        if 'page-size' in config or (reference_doc is not None and 'margin-cm' in config):
             with TemporaryDirectory(prefix='typeast-paper-') as directory:
-                paper = Path(directory) / 'paper.docx'
-                blank = Document(BytesIO(_bundled_data("reference.docx", paper.parent)))
-                _paper_geometry(blank, config)
-                blank.save(paper)
-                data = generate(paper)
+                data = generate(_paper_reference(reference_doc, config, Path(directory)))
         else:
             data = generate(reference_doc)
     except DiagnosticError as error:

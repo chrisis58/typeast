@@ -2,7 +2,7 @@
 import math
 
 from .diagnostics import DiagnosticError
-from .metadata import metadata_mapping, metadata_text, plain, to_meta
+from .metadata import metadata_bool, metadata_list, metadata_mapping, metadata_text, plain, to_meta
 
 
 def mapping(node, where, keys=None):
@@ -36,6 +36,29 @@ def page_size(node):
     return sizes[size]
 
 
+def paper_margins(node, *, path=None):
+    """Return the four Word edges and an optional facing-pages setting."""
+    field = 'docx.margin-cm'
+    try:
+        if node.get('t') != 'MetaMap':
+            value = positive(node, field)
+            return (value, value, value, value), None
+        edges = node['c']
+        if set(edges) == {'top', 'bottom', 'left', 'right'}:
+            sides, mirror = ('left', 'right'), False
+        elif set(edges) == {'top', 'bottom', 'inside', 'outside'}:
+            sides, mirror = ('inside', 'outside'), True
+        else:
+            raise ValueError('docx.margin-cm requires top, bottom and either left/right or inside/outside')
+        margins = []
+        for name in ('top', 'bottom', *sides):
+            field = 'docx.margin-cm.' + name
+            margins.append(positive(edges[name], field))
+        return tuple(margins), mirror
+    except ValueError as exc:
+        raise DiagnosticError('invalid_docx_option', str(exc), field=field, path=path) from exc
+
+
 def compress_images(node):
     if node['t'] != 'MetaBool':
         raise ValueError('docx.compress-images must be true or false')
@@ -60,9 +83,66 @@ def check_keys(options, path, extra_keys):
                               hint='Check the spelling and the installed layout rules.')
 
 
+def _twips(value, field, *, signed=False):
+    try:
+        points = float(metadata_text(value, field))
+    except (ValueError, OverflowError):
+        raise ValueError(f'{field} must be a finite number of points') from None
+    if not math.isfinite(points) or abs(points * 20) > 2**31 - 1 or (not signed and points < 0):
+        raise ValueError(f'{field} is outside the supported point range')
+    return round(points * 20)
+
+
+def _tabs(raw, field):
+    stops = {}
+    for index, item in enumerate(metadata_list(raw, field)):
+        where = f'{field}[{index}]'
+        tab = metadata_mapping(item, where, {'position-pt', 'alignment', 'leader'})
+        pos = _twips(tab.get('position-pt'), where + '.position-pt')
+        if pos in stops:
+            raise ValueError(f'{where}.position-pt duplicates a tab stop after rounding to 1/20 pt')
+        alignment = metadata_text(tab.get('alignment', 'left'), where + '.alignment').lower()
+        leader = metadata_text(tab.get('leader', 'none'), where + '.leader').lower()
+        if alignment not in ('left', 'center', 'right', 'decimal', 'bar', 'clear'):
+            raise ValueError(f'{where}.alignment: expected left, center, right, decimal, bar or clear')
+        if leader not in ('none', 'dots', 'dashes', 'lines', 'heavy', 'middle-dot'):
+            raise ValueError(f'{where}.leader: expected none, dots, dashes, lines, heavy or middle-dot')
+        stops[pos] = (alignment.upper(), 'SPACES' if leader == 'none' else leader.replace('-', '_').upper())
+    return sorted(stops.items())
+
+
+def style_typography(options, where, path=None):
+    """Read portable style properties without importing python-docx or opening a reference."""
+    result = {}
+    for key in ('letter-spacing-pt', 'small-caps', 'tab-stops'):
+        if key not in options:
+            continue
+        field = f'{where}.{key}'
+        try:
+            if key == 'letter-spacing-pt':
+                result[key] = _twips(options[key], field, signed=True)
+            elif key == 'small-caps':
+                result[key] = metadata_bool(options[key], field)
+            else:
+                if options.get('type') == 'character':
+                    raise ValueError(f'{field} is not valid for character styles')
+                result[key] = _tabs(options[key], field)
+        except ValueError as exc:
+            raise DiagnosticError('invalid_docx_option', str(exc), field=field, path=path) from exc
+    return result
+
+
 def check_docx_option(key, value, path):
     """Read one cheap value without converting styles or opening a reference document."""
     field = 'docx.' + key
+    if key == 'margin-cm':
+        paper_margins(to_meta(value), path=path)
+        return
+    if key == 'styles' and isinstance(value, dict):
+        for name, options in value.items():
+            if isinstance(options, dict):
+                style_typography(options, f'{field}.{name}', path)
+        return
     try:
         if key in ('styles', 'defaults', 'grid', 'typography'):
             metadata_mapping(value, field)
@@ -70,8 +150,6 @@ def check_docx_option(key, value, path):
             page_size(to_meta(value))
         elif key == 'compress-images':
             compress_images(to_meta(value))
-        elif key == 'margin-cm':
-            positive(to_meta(value), field)
         elif key in ('header-distance-cm', 'footer-distance-cm'):
             numeric(to_meta(value), field, zero=True)
         elif key == 'reference-doc':

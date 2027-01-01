@@ -7,8 +7,8 @@
 | 字段 | 类型 / 取值 | 说明 |
 | --- | --- | --- |
 | `reference-doc` | `.docx` 文件路径 | 相对路径以入口 Markdown 所在目录为准，即使路径写在 YAML 预设中也一样。Typeast 会在参考文档的基础上应用已配置的样式和布局。 |
-| `page-size` | `A4`、`A3`、`Letter` | 纸张尺寸（未配 `reference-doc` 时同步作用于临时空白参考文档） |
-| `margin-cm` | 正数 | 统一页边距（厘米） |
+| `page-size` | `A4`、`A3`、`Letter` | 在 Pandoc 自动适配版心之前覆盖参考文档的纸张尺寸。 |
+| `margin-cm` | 正数或四边映射 | 统一页边距，或[设置装订侧](#paper-margins)。 |
 | `header-distance-cm` | 非负数 | 页眉距纸张顶边距离（厘米） |
 | `footer-distance-cm` | 非负数 | 页脚距纸张底边距离（厘米） |
 | `compress-images` | 布尔值 | 设为 `false` 请求 Word 保存时关闭自动图片压缩 |
@@ -26,6 +26,20 @@
 - `defaults.reset: true` 先清空参考文档的 `w:docDefaults`，再写入指定的后备字体和语言，保留 `Normal` 样式。
 - 配置了 `grid` 时，`type` 默认为 `lines`。`line-pitch-pt` 须为正数，换算后四舍五入至少为 1 缇（1/20 磅）。
 - `page-number-position` 必须指定 `relative-to: bottom-margin`。`offset-pt` 可省略，默认为 `0`，须为有限数值。纸张宽度和页边距由页面设置或参考文档提供。
+
+## 纸张与装订边 {#paper-margins}
+
+双面印刷可以分别指定上、下、内、外四边的页边距，单位为厘米。较宽的内边距会随奇偶页交替换边。Word 对整篇文档启用镜像页边距，奇偶页眉可以独立设置。
+
+```yaml
+docx:
+  page-size: A4
+  margin-cm: {top: 2, bottom: 2.5, inside: 3, outside: 1.5}
+```
+
+如果左右边距固定，使用 `{top: 2, bottom: 2.5, left: 3, right: 1.5}`，这会关闭镜像。映射必须按同一套命名填全四个正数。只写一个数值（如 `2`）仍会统一设置四边。如果不同 profile 分别使用镜像和固定边距，请把完整的四边配置分别写在各自的 profile 中。仅在一处覆盖几个字段会与继承的配置递归合并。
+
+Writer 在转换前将纸张尺寸和页边距写入临时参考文档，使 Pandoc 能按实际版心缩放宽图。原始 `reference-doc` 保持不变。参考文档未指定纸张宽度时，请显式设置 `page-size`。在 Layout 中事后调整边距不会触发 Pandoc 重新缩放图片。
 
 ## 本地文件名 {#local-files}
 
@@ -83,6 +97,12 @@ Word 通过脚注部件自己的关系表查找内嵌图片。如果 Pandoc 只�
 
 如果无法唯一确定安全的内部图片，Typeast 会以 [`invalid_docx`](../extending/word-and-postprocess#docx-integrity) 中止构建。这项检查在写出 DOCX 时执行，请使用 `render` 或 `publish` 验证结果。
 
+## Word 原生图表 {#chart-relationships}
+
+Write 规则和 DOCX Hook 可以通过原生文档包插入可编辑图表。图表所在的部件应通过内部关系指向图表。若图表声明了 `externalData`，数据关系应写在图表部件上。例如 `word/charts/chart1.xml` 中的目标 `../embeddings/Series.xlsx` 指向 `word/embeddings/Series.xlsx`。
+
+执行 `render` 或 `publish` 时，Typeast 会检查正文、页眉、页脚、脚注、尾注和批注里的图表引用。图表、内嵌目标或内容类型声明缺失，图表 XML 损坏、关联不唯一时会返回 [`invalid_docx`](../extending/word-and-postprocess#docx-integrity)。从 `field` 定位受影响的部件。允许仅使用缓存值的图表。引擎不会访问外部工作簿链接。数据正确性和表格刷新效果需单独验收。
+
 ## 样式定义（`docx.styles.<key>`）
 
 按 Word 样式名配置已有样式（如 `Normal`、`Body Text`、`Heading 1`、`Header`）；新建参考文档中不存在的样式时必须显式声明 `type: paragraph`、`type: character` 或 `type: table`。
@@ -111,6 +131,8 @@ Word 通过脚注部件自己的关系表查找内嵌图片。如果 Pandoc 只�
 | `font-latin`、`font-east-asian` | 字符串 | 单独覆盖西文或东亚字体 |
 | `size-pt` | 正数 | 同时设置常规文字（`w:sz`）和复杂文字（`w:szCs`）的字号，单位为磅。省略时沿用样式原有的字号。 |
 | `bold` | 布尔值 | 是否加粗 |
+| `small-caps` | 布尔值 | 将小写字母显示为小型大写字母，保留原文大小写 |
+| `letter-spacing-pt` | 有符号数 | 以磅为单位加宽或收紧固定字距，精确到 1/20 磅，设为 0 可复位 |
 | `font-color` | 带引号的 6 位十六进制 RGB（可选 `#`） | 固定字体颜色，覆盖参考文档颜色与主题明暗（如 `'000000'`） |
 | `kerning-pt` | 非负数 | 开启字距调整的最小字号（磅） |
 
@@ -121,6 +143,7 @@ Word 通过脚注部件自己的关系表查找内嵌图片。如果 Pandoc 只�
 | 字段 | 取值 | 说明 |
 | --- | --- | --- |
 | `alignment` | `left`、`center`、`right`、`justify` | 段落水平对齐 |
+| `tab-stops` | 列表 | [制表位置、对齐方式和引导符](#tab-stops) |
 | `line-spacing` / `line-spacing-pt` | 正数 | 倍数行距或固定磅值行距（二选一） |
 | `space-before-pt` / `space-before-lines` | 非负数 | 段前间距（磅或行，单侧二选一） |
 | `space-after-pt` / `space-after-lines` | 非负数 | 段后间距（磅或行，单侧二选一） |
@@ -136,6 +159,29 @@ Word 通过脚注部件自己的关系表查找内嵌图片。如果 Pandoc 只�
 | `snap-to-grid` | 布尔值 | 对齐到文档网格 |
 | `border-bottom-pt` | 非负数 | 下边框宽度（磅，`0` 表示移除） |
 | `border-bottom-space-pt` | `0`–`31` 整数 | 文字与下边框间距（与 `border-bottom-pt` 配合使用） |
+
+### 字距与制表位 {#tab-stops}
+
+```yaml
+docx:
+  styles:
+    Issue Label:
+      type: character
+      small-caps: true
+      letter-spacing-pt: 1.5
+    Amount:
+      type: paragraph
+      tab-stops:
+        - {position-pt: 34, alignment: decimal}
+    Index Line:
+      type: paragraph
+      tab-stops:
+        - {position-pt: 420, alignment: right, leader: dots}
+```
+
+索引段落中，在名称和页码之间写入一个实际的制表符。Word 表格中，只有数字的单元格可以直接按小数点制表位对齐。额外插入前导制表符可能使金额折行。
+
+每个制表位都需要非负的 `position-pt`。Word 按 1/20 磅存储位置，舍入后不得重复。`alignment` 可选 `left`（默认）、`center`、`right`、`decimal`、`bar` 或 `clear`。`leader` 可选 `none`（默认）、`dots`、`dashes`、`lines`、`heavy` 或 `middle-dot`。显式列表替换该样式直接设置的制表位，写 `[]` 可移除这些设置。如需取消继承的某个制表位，在对应位置使用 `clear`。字符样式不支持制表位。
 
 ### 表格样式（`type: table`）
 

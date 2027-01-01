@@ -32,7 +32,7 @@ def inspect_size(ctx: PostRenderContext) -> bytes:
 Typeast 会校验生成的 DOCX，以及字节 Hook 或 Word 步骤返回的每次替换字节，检查 ZIP 条目与 CRC、`[Content_Types].xml`、`_rels/.rels` 及 `word/document.xml` 根节点与正文结构。
 
 - **脚注图片关系**：Pandoc 生成 DOCX 后，核心 Writer 会立即检查[脚注中的图片](../reference/docx-options#footnote-pictures)；仅当 `word/_rels/footnotes.xml.rels` 缺失该 ID 且 `word/_rels/document.xml.rels` 唯一指向 `word/media/` 中已存在的内部图片时才补齐关系。重写 DOCX 的 Hook 必须保留这些关系。
-- `invalid_docx` 表示包结构损坏或脚注图片关系无法解析。通过 `field` 定位受影响的部件，在 `message` 中查看详情。内嵌图片无法解码时也可能只产生 `invalid_image` 警告。发布前失败会保留上一次的成品和报告。
+- `invalid_docx` 表示包结构损坏、脚注图片关系无法解析或[原生图表关联断开](../reference/docx-options#chart-relationships)。通过 `field` 定位受影响的部件，在 `message` 中查看详情。内嵌图片无法解码时也可能只产生 `invalid_image` 警告。发布前失败会保留上一次的成品和报告。
 
 ## Windows 桌面 Word 自动化（`requires_word=True`）
 

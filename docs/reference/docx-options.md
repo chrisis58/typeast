@@ -7,8 +7,8 @@ All document-wide Word formatting lives under the top-level `docx` mapping in `m
 | Key | Type / Values | Description |
 | --- | --- | --- |
 | `reference-doc` | Path to a `.docx` file | Relative paths start at the entry Markdown file’s directory, even when a YAML preset supplies the path. Typeast applies the configured styles and layout to this base document. |
-| `page-size` | `A4`, `A3`, `Letter` | Paper size (also updates temporary blank reference when `reference-doc` is omitted) |
-| `margin-cm` | Positive number | Uniform page margin in centimeters |
+| `page-size` | `A4`, `A3`, `Letter` | Override the reference paper size before Pandoc fits content to the page. |
+| `margin-cm` | Positive number or four edges | Use one value for all edges or [set a binding edge](#paper-margins). |
 | `header-distance-cm` | Number (`>= 0`) | Distance from top paper edge to header |
 | `footer-distance-cm` | Number (`>= 0`) | Distance from bottom paper edge to footer |
 | `compress-images` | Boolean | Set `false` to disable Word automatic image compression on save |
@@ -26,6 +26,20 @@ All document-wide Word formatting lives under the top-level `docx` mapping in `m
 - `defaults.reset: true` clears the reference document’s `w:docDefaults` before applying the supplied fallback fonts and languages. It leaves the `Normal` style intact.
 - `grid.type` defaults to `lines` when a grid is supplied. A positive `line-pitch-pt` must round to at least one twip (1/20 pt).
 - `page-number-position` requires `relative-to: bottom-margin`. The optional `offset-pt` defaults to `0` and must be finite. Supply page width and margins through page settings or the reference document.
+
+## Paper and binding margins {#paper-margins}
+
+For two-sided printing, provide the top, bottom, inside and outside margins in centimetres. The larger inside margin changes sides on facing pages. Word stores this setting for the whole document. It is independent of odd and even headers.
+
+```yaml
+docx:
+  page-size: A4
+  margin-cm: {top: 2, bottom: 2.5, inside: 3, outside: 1.5}
+```
+
+For fixed left and right margins use `{top: 2, bottom: 2.5, left: 3, right: 1.5}`. That form turns mirroring off. Specify all four positive values in a single convention. A number such as `2` still applies the same margin on all sides. If one profile needs mirrored margins and another needs fixed sides, define the full mapping separately in each profile. A partial override merges with inherited keys.
+
+The Writer applies the requested geometry to a private reference copy **before** conversion. Pandoc can then fit wide images to the space between the margins. The original `reference-doc` stays unchanged. Set `page-size` if the reference lacks a paper width. Later changes in a Layout rule cannot resize an image Pandoc already placed.
 
 ## Local file names {#local-files}
 
@@ -83,6 +97,12 @@ Word resolves embedded pictures through the footnote part's own relationships. I
 
 If Typeast cannot identify a unique, safe internal image, it stops with [`invalid_docx`](../extending/word-and-postprocess#docx-integrity). This check runs when writing the DOCX, so use `render` or `publish` to verify the output.
 
+## Native Word charts {#chart-relationships}
+
+A Write rule or a DOCX hook can insert an editable chart using the native document package. Give each chart an internal relationship from its containing part. If it declares `externalData`, create that relationship on the chart part itself. For example, a target of `../embeddings/Series.xlsx` on `word/charts/chart1.xml` resolves to `word/embeddings/Series.xlsx`.
+
+During `render` and `publish`, Typeast follows these references in the main story and chart-bearing headers, footers, notes and comments. A missing chart, embedded target or content type, a malformed chart XML part or an ambiguous relationship fails with [`invalid_docx`](../extending/word-and-postprocess#docx-integrity). Inspect `field` for the affected part. A chart can use cached values alone. External workbook links are never fetched. Check the actual source values and the ability to refresh a sheet separately.
+
 ## Style definitions (`docx.styles.<key>`)
 
 Configure existing styles by Word name (`Normal`, `Body Text`, `Heading 1`, `Header`, etc.) or create new ones by specifying `type: paragraph`, `type: character`, or `type: table`.
@@ -111,6 +131,8 @@ When merging `docx.styles`, a later `font` clears earlier `font-latin` and `font
 | `font-latin`, `font-east-asian` | String | Overrides Western or East Asian font independently |
 | `size-pt` | Positive number | Font size in points for both regular (`w:sz`) and complex scripts (`w:szCs`). Omit to keep the style’s existing sizes. |
 | `bold` | Boolean | Bold text |
+| `small-caps` | Boolean | Display lowercase letters as small capitals, preserving the stored text |
+| `letter-spacing-pt` | Signed number | Add or subtract a fixed gap between characters in points, rounded to 1/20 pt. Use zero to reset it. |
 | `font-color` | Quoted 6-digit hex RGB (optional `#`) | Fixed text color overriding reference-doc color and theme tint/shade (e.g. `'000000'`) |
 | `kerning-pt` | Nonnegative number | Minimum font size in points for kerning |
 
@@ -121,6 +143,7 @@ Character styles cannot set paragraph layout.
 | Field | Values | Meaning |
 | --- | --- | --- |
 | `alignment` | `left`, `center`, `right`, `justify` | Paragraph horizontal alignment |
+| `tab-stops` | List | [Tab positions, alignment and leaders](#tab-stops) |
 | `line-spacing` / `line-spacing-pt` | Positive number | Multiple line spacing or fixed points (choose one) |
 | `space-before-pt` / `space-before-lines` | Number (`>= 0`) | Space before paragraph in points or lines (choose one unit) |
 | `space-after-pt` / `space-after-lines` | Number (`>= 0`) | Space after paragraph in points or lines (choose one unit) |
@@ -136,6 +159,29 @@ Character styles cannot set paragraph layout.
 | `snap-to-grid` | Boolean | Snaps paragraph lines to the document grid |
 | `border-bottom-pt` | Number (`>= 0`) | Bottom border width in points (`0` removes border) |
 | `border-bottom-space-pt` | Integer `0`–`31` | Spacing between text and bottom border (used with `border-bottom-pt`) |
+
+### Letter spacing and tab stops {#tab-stops}
+
+```yaml
+docx:
+  styles:
+    Issue Label:
+      type: character
+      small-caps: true
+      letter-spacing-pt: 1.5
+    Amount:
+      type: paragraph
+      tab-stops:
+        - {position-pt: 34, alignment: decimal}
+    Index Line:
+      type: paragraph
+      tab-stops:
+        - {position-pt: 420, alignment: right, leader: dots}
+```
+
+Use a real tab between a label and its page number in an index paragraph. In a Word table a cell containing just a number can align to a decimal stop without a leading tab. Adding one can push the amount onto a second line.
+
+Each stop needs a nonnegative `position-pt`. Word stores positions in twentieths of a point. Positions must remain distinct after rounding. Choose `left` (default), `center`, `right`, `decimal`, `bar` or `clear` for `alignment`. Choose `none` (default), `dots`, `dashes`, `lines`, `heavy` or `middle-dot` for `leader`. An explicit list replaces the style's own stops. Use `[]` to remove them, or `clear` at a specific position to cancel an inherited stop. Character styles cannot set tabs.
 
 ### Table styles (`type: table`)
 

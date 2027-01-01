@@ -315,6 +315,8 @@ class DocumentationTests(unittest.TestCase):
                 self.assertCountEqual(re.findall(r'^\| `@([a-z_.]+)` \|', guide, re.M), points)
                 for api in ('engine.register_parameter_check(', 'engine.register_styles(', 'CliOption',
                             'ctx.document(', 'pandoc-api-version', 'invalid_parser_result', 'style_id',
+                            'small-caps', 'letter-spacing-pt', 'tab-stops', 'externalData', 'invalid_docx',
+                            'docx.margin-cm', 'inside: 3, outside: 1.5',
                             'body-row-min-height-cm', 'ctx.resources.add(', 'ctx.defer(', 'ctx.section.mark(', 'ctx.section.export(',
                             'ctx.render_bytes(', '--input filesystem', '--input git::HEAD', '--diff-base',
                             'coverage.executed', 'coverage.planned', '`output`', '`outputs`', '`warnings`'):

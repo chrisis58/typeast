@@ -85,6 +85,16 @@ Use `ctx.document()` for an empty document or `ctx.document(blocks=[table], meta
 
 Within one parse the first two numbers of `pandoc-api-version` must match. Patch differences are allowed. On a conflict, `invalid_parser_result` identifies the parser, file and both versions. Use compatible readers to regenerate the blocks.
 
+### Printable width
+
+Set `docx.page-size` and `docx.margin-cm` before conversion, including when using `docx.reference-doc`. For facing pages use `{top: 2, bottom: 2.5, inside: 3, outside: 1.5}`. For fixed margins replace `inside` and `outside` with `left` and `right`. Layout can adjust individual sections after conversion. Images already have their Word dimensions at that point.
+
+### Editable charts and shared styles
+
+In Write, attach an editable chart to its owning Word part and relate any embedded data to the chart itself. Typeast checks charts at the DOCX boundary. A broken internal target or missing content type produces `invalid_docx` with the affected part in `field`. Cached charts can omit `externalData`. The engine never fetches linked workbooks or verifies their values.
+
+Use `docx.styles` or `StyleSpec` for `small-caps` and signed `letter-spacing-pt`. Set paragraph `tab-stops` to a list such as `[{position-pt: 120, alignment: right, leader: dots}]`. Use `decimal` for numbers in table cells. Set `[]` to remove the style's direct stops.
+
 ### Table styles and row heights
 
 Before Write, the Writer records `body-row-min-height-cm` by Word `style_id`. After Layout, it uses each table’s final style ID. A rename keeps the minimum. Reusing a name with a different ID does not transfer it. The Writer skips deleted IDs. It preserves repeating headers, explicit heights and explicit automatic sizing. Set both `row.height` and `row.height_rule` to `None` to restore the style default.

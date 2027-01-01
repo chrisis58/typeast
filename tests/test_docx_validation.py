@@ -30,6 +30,103 @@ class DocumentPackageTests(TestCase):
                     package.writestr(name, data)
         return output.getvalue()
 
+    def chart_parts(self, *, story='document', external=False, cache_only=False):
+        """A custom part name and a deliberately opaque worksheet payload."""
+        chart = 'http://schemas.openxmlformats.org/drawingml/2006/chart'
+        rel = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
+        relationships = '{http://schemas.openxmlformats.org/package/2006/relationships}'
+        override = '{http://schemas.openxmlformats.org/package/2006/content-types}Override'
+        types = ET.fromstring(self.parts['[Content_Types].xml'])
+        ET.SubElement(types, override, PartName='/word/plots/plot.xml',
+                      ContentType='application/vnd.openxmlformats-officedocument.drawingml.chart+xml')
+        if not cache_only and not external:
+            ET.SubElement(types, '{http://schemas.openxmlformats.org/package/2006/content-types}Default',
+                          Extension='xlsx', ContentType='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+        owner = f'word/{story}.xml'
+        links = ET.Element(relationships + 'Relationships')
+        if story == 'document':
+            source = ET.fromstring(self.parts[owner])
+            parent = source.find('{*}body')
+            links = ET.fromstring(self.parts['word/_rels/document.xml.rels'])
+        else:
+            ET.SubElement(types, override, PartName='/' + owner,
+                          ContentType='application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml')
+            source = parent = ET.Element('{http://schemas.openxmlformats.org/wordprocessingml/2006/main}hdr')
+        for _ in range(2):
+            ET.SubElement(parent, f'{{{chart}}}chart', {f'{{{rel}}}id': 'plot'})
+        ET.SubElement(links, relationships + 'Relationship', Id='plot',
+                      Type=rel + '/chart', Target='plots/plot.xml')
+        root = ET.Element(f'{{{chart}}}chartSpace')
+        parts = {'[Content_Types].xml': ET.tostring(types), owner: ET.tostring(source),
+                 f'word/_rels/{story}.xml.rels': ET.tostring(links)}
+        if not cache_only:
+            ET.SubElement(root, f'{{{chart}}}externalData', {f'{{{rel}}}id': 'data'})
+            data = ET.Element(relationships + 'Relationships')
+            attrs = {'TargetMode': 'External', 'Target': 'https://example.invalid/sheet.xlsx'} if external else {
+                'Target': '../embeddings/Report%20data.xlsx'}
+            ET.SubElement(data, relationships + 'Relationship', Id='data', Type=rel + '/package', **attrs)
+            parts['word/plots/_rels/plot.xml.rels'] = ET.tostring(data)
+            if not external:
+                parts['word/embeddings/Report data.xlsx'] = b'content belongs to the author'
+        parts['word/plots/plot.xml'] = ET.tostring(root)
+        return parts
+
+    def test_chart_relationships_are_local_to_their_owner_and_read_only(self):
+        for args in ({}, {'cache_only': True}, {'external': True}, {'story': 'header1'}):
+            with self.subTest(options=args):
+                data = self.pack(self.chart_parts(**args))
+                self.assertIs(validate_docx(data), data)
+        parts = self.chart_parts()
+        rels = 'word/plots/_rels/plot.xml.rels'
+        parts[rels] = parts[rels].replace(b'../embeddings/', b'/word/embeddings/')
+        validate_docx(self.pack(parts))
+
+    def test_embedded_data_needs_a_package_type_but_can_use_a_part_override(self):
+        parts = self.chart_parts()
+        manifest = '[Content_Types].xml'
+        types = ET.fromstring(parts[manifest])
+        default = types.find("{*}Default[@Extension='xlsx']")
+        types.remove(default)
+        with self.assertRaises(DiagnosticError) as caught:
+            validate_docx(self.pack({**parts, manifest: ET.tostring(types)}))
+        self.assertEqual((caught.exception.code, caught.exception.field), ('invalid_docx', manifest))
+        self.assertIn('Report data.xlsx', caught.exception.message)
+
+        ET.SubElement(types, '{http://schemas.openxmlformats.org/package/2006/content-types}Override',
+                      PartName='/word/embeddings/Report data.xlsx', ContentType=default.get('ContentType'))
+        validate_docx(self.pack({**parts, manifest: ET.tostring(types)}))
+
+    def test_chart_diagnostics_locate_the_damaged_part(self):
+        parts = self.chart_parts()
+        main = 'word/_rels/document.xml.rels'
+        data = 'word/plots/_rels/plot.xml.rels'
+        plot = 'word/plots/plot.xml'
+        manifest = '[Content_Types].xml'
+        links = ET.fromstring(parts[data])
+        links.append(ET.fromstring(ET.tostring(links[0])))
+        for field, updates in (
+            (main, {plot: None}), (main, {main: None}),
+            (main, {main: parts[main].replace(b'/chart"', b'/image"')}),
+            (data, {data: None}), (data, {data: ET.tostring(links)}),
+            (data, {'word/embeddings/Report data.xlsx': None}),
+            (data, {data: parts[data].replace(b'/package"', b'/image"')}),
+            (plot, {plot: b'<broken>'}), (plot, {plot: b'<wrong/>'}),
+            (manifest, {manifest: parts[manifest].replace(b'chart+xml', b'invalid+xml')}),
+        ):
+            with self.subTest(field=field, changes=list(updates)):
+                with self.assertRaises(DiagnosticError) as caught:
+                    validate_docx(self.pack({**parts, **updates}), path='entry.md')
+                self.assertEqual((caught.exception.code, caught.exception.field, caught.exception.path),
+                                 ('invalid_docx', field, 'entry.md'))
+        with self.assertRaises(DiagnosticError) as header:
+            validate_docx(self.pack({**self.chart_parts(story='header1'), plot: None}))
+        self.assertEqual(header.exception.field, 'word/_rels/header1.xml.rels')
+        header_only = self.chart_parts(story='header1')
+        header_only[manifest] = header_only[manifest].replace(b'chart+xml', b'invalid+xml')
+        with self.assertRaises(DiagnosticError) as missing_type:
+            validate_docx(self.pack(header_only))
+        self.assertEqual(missing_type.exception.field, manifest)
+
     def test_requires_valid_manifest_relationships_and_document(self):
         validate_docx(self.good)
         manifest = '[Content_Types].xml'

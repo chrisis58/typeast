@@ -23,7 +23,7 @@ To keep the cover separate, mark the following group as one [independent section
 ---
 docx:
   page-size: A4
-  margin-cm: 3
+  margin-cm: {top: 2, bottom: 2.5, inside: 3, outside: 1.5}
 ---
 
 [Cover](cover.md){.compose}

@@ -32,7 +32,7 @@ def inspect_size(ctx: PostRenderContext) -> bytes:
 Typeast validates the generated DOCX—and any replacement bytes returned by a byte hook or Word step—before handing it downstream. Checks verify ZIP entries and CRCs, `[Content_Types].xml`, `_rels/.rels`, and `word/document.xml` root/body structure.
 
 - **Footnote picture relationships**: Immediately after Pandoc generates the DOCX, the core writer checks [pictures in footnotes](../reference/docx-options#footnote-pictures) and repairs missing `word/_rels/footnotes.xml.rels` entries only when `word/_rels/document.xml.rels` uniquely identifies an existing internal media part under `word/media/`. Hooks that rewrite the DOCX must preserve these relationships.
-- `invalid_docx` identifies structural damage or unresolved footnote image relationships. Check `field` for the affected part and `message` for details. An unreadable embedded image can instead produce a non-blocking `invalid_image` warning. Failure before publication preserves the previous final DOCX and report.
+- `invalid_docx` identifies structural damage, unresolved footnote pictures or [broken native chart references](../reference/docx-options#chart-relationships). Check `field` for the affected part and `message` for details. An unreadable embedded image can instead produce a non-blocking `invalid_image` warning. Failure before publication preserves the previous final DOCX and report.
 
 ## Windows Word automation (`requires_word=True`)
 

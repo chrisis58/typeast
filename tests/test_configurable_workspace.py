@@ -113,6 +113,62 @@ docx:
         self.assertEqual(doc.settings.element.xpath('w:doNotAutoCompressPictures/@w:val'), ['1'])
         self.assertAlmostEqual(doc.inline_shapes[0].width.pt, 425, places=1)
 
+    def test_custom_reference_geometry_applies_before_pandoc_and_preserves_template(self):
+        from docx.shared import Cm
+        from PIL import Image
+
+        reference = Document()
+        section = reference.sections[0]
+        section.page_width = Cm(23)
+        section.left_margin = section.right_margin = Cm(1)
+        reference.styles['Normal'].font.name = 'Trebuchet MS'
+        entry = self.write('manuscripts/paper.md', '')
+        ref = entry.with_name('letter #1%20.docx')
+        reference.save(ref)
+        initial = ref.read_bytes()
+        Image.new('RGB', (640, 200), 'black').save(entry.with_name('wide.png'))
+        for page, width in (('  page-size: A4\n', 11), ('', 13)):
+            with self.subTest(page=page):
+                entry.write_text("---\ndocx:\n  reference-doc: 'letter #1%20.docx'\n" + page
+                                 + "  margin-cm: 5\n---\n\n![](wide.png){width=20cm}\n", encoding='utf8')
+                doc = Document(BytesIO(render_bytes(entry)))
+                self.assertAlmostEqual(doc.inline_shapes[0].width.cm, width, delta=0.04)
+                self.assertEqual(doc.styles['Normal'].font.name, 'Trebuchet MS')
+                self.assertEqual(initial, ref.read_bytes())
+
+    def test_physical_and_facing_margins_survive_word_sections(self):
+        from PIL import Image
+
+        entry = self.write('manuscripts/paper.md', '')
+        Image.new('RGB', (640, 200), 'black').save(entry.with_name('wide.png'))
+        for sides, mirror in (('left: 3, right: 1.5', '0'), ('inside: 3, outside: 1.5', '1')):
+            with self.subTest(sides=sides):
+                entry.write_text('---\ndocx:\n  page-size: A4\n  margin-cm: {top: 1, bottom: 2, ' + sides
+                                 + '}\n---\n\n![](wide.png){width=20cm}\n\n::: section\n\nNext\n\n:::\n',
+                                 encoding='utf8')
+                doc = Document(BytesIO(render_bytes(entry)))
+                self.assertEqual(len(doc.sections), 2)
+                self.assertAlmostEqual(doc.inline_shapes[0].width.cm, 16.5, delta=0.04)
+                self.assertEqual(doc.settings.element.xpath('w:mirrorMargins/@w:val'), [mirror])
+                for section in doc.sections:
+                    self.assertEqual([round(x.cm, 2) for x in (section.top_margin, section.bottom_margin,
+                                                             section.left_margin, section.right_margin)],
+                                     [1, 2, 3, 1.5])
+
+    def test_unusable_page_geometry_and_damaged_reference_produce_writer_diagnostics(self):
+        from typeast import DiagnosticError
+        entry = self.write('manuscripts/paper.md', '')
+        entry.with_name('bad.docx').write_bytes(b'bad')
+        for option, code, field in (('margin-cm: 11', 'invalid_docx_option', 'docx.margin-cm'),
+                                    ('reference-doc: bad.docx', 'invalid_resource', 'docx.reference-doc')):
+            with self.subTest(option=option):
+                entry.write_text(f'---\ndocx:\n  page-size: A4\n  {option}\n---\n\nText.', encoding='utf8')
+                with self.assertRaises(DiagnosticError) as caught:
+                    render_bytes(entry)
+                error = caught.exception
+                self.assertEqual((error.code, error.stage, error.path, error.field),
+                                 (code, 'writer', str(entry), field))
+
     def test_page_setup_rejects_invalid_values(self):
         for option in ('page-size: invalid', 'grid: {line-pitch-pt: 0}', 'grid: {type: wrong}',
                        'defaults: {reset: "true"}', 'compress-images: 1', 'header-distance-cm: -1',

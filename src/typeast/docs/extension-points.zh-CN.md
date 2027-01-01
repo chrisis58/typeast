@@ -85,6 +85,16 @@ Typeast 自动补齐阶段、扩展和来源路径。规则命中的节点记录
 
 同一次解析中，`pandoc-api-version` 的前两项必须一致，补丁版本可以不同。遇到冲突时，`invalid_parser_result` 会标明解析器、文件和双方的版本。请用兼容的读取器重新生成节点。
 
+### 版心宽度
+
+在转换前用 `docx.page-size` 和 `docx.margin-cm` 确定版心，使用 `docx.reference-doc` 时同样适用。双面装订可用 `{top: 2, bottom: 2.5, inside: 3, outside: 1.5}`，固定左右边距则将 `inside` 和 `outside` 换成 `left` 和 `right`。Layout 可以在转换后逐节调整，此时 Word 中的图片尺寸已经确定。
+
+### 可编辑图表与共享样式
+
+在 Write 中把原生图表关联到所在的 Word 部件，把内嵌数据关联到图表本身。Typeast 在 DOCX 输出边界检查图表。内部关联断开或缺少内容类型声明时返回 `invalid_docx`，通过 `field` 定位部件。仅使用缓存值时可以省略 `externalData`。引擎不会访问外部工作簿或判断数据是否正确。
+
+在 `docx.styles` 或 `StyleSpec` 中设置 `small-caps` 和可正可负的 `letter-spacing-pt`。段落的 `tab-stops` 为列表，例如 `[{position-pt: 120, alignment: right, leader: dots}]`。表格里的数字可使用 `decimal` 对齐。设为 `[]` 可移除样式直接设置的制表位。
+
 ### 表格样式与行高
 
 Writer 在 Write 前按 Word 样式的 `style_id` 记录 `body-row-min-height-cm`，在 Layout 后按表格最终的样式 ID 应用默认值。样式改名后仍保留原值，其他 ID 的样式复用旧名时不会继承该值。Writer 跳过已删除的样式 ID。重复表头、显式高度和显式自动行高不受影响。将 `row.height` 和 `row.height_rule` 都设为 `None` 可恢复样式默认值。
