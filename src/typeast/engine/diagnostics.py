@@ -155,21 +155,38 @@ def locate_diagnostic(item, stage, name, path, *, rule=None):
             item.origin = _rule_origin(rule)
 
 
+def attached_diagnostic(error):
+    """Read context added at an inner boundary without walking unrelated exception chains."""
+    if isinstance(error, DiagnosticError):
+        return error
+    detail = getattr(error, '_typeast_diagnostic', None)
+    return detail if isinstance(detail, DiagnosticError) else None
+
+
+def attach_diagnostic(error, detail):
+    """Preserve a native exception for Python callers until a diagnostic boundary is reached."""
+    error._typeast_diagnostic = detail
+    return error
+
+
 @contextmanager
 def extension_boundary(stage, name, path, *, rule=None):
     """Attach the innermost invocation to errors without hiding an existing diagnostic."""
     try:
         yield
-    except DiagnosticError as error:
-        for item in (error, *error.related):
-            if item.stage is None and item.code == 'invalid_ast' and stage in ('parser', 'transform'):
-                item.code = f'invalid_{stage}_result'
-            locate_diagnostic(item, stage, name, path, rule=rule)
-        raise
     except Exception as error:
-        code = 'io_error' if isinstance(error, OSError) else 'extension_failed'
-        diagnostic = DiagnosticError(code, str(error) or type(error).__name__, path=path,
-                                     stage=stage, extension=name,
-                                     hint='Check this extension and its input values.')
-        diagnostic.origin = _rule_origin(rule)
+        diagnostic = attached_diagnostic(error)
+        if diagnostic is None:
+            code = 'io_error' if isinstance(error, OSError) else 'extension_failed'
+            diagnostic = DiagnosticError(code, str(error) or type(error).__name__, path=path,
+                                         stage=stage, extension=name,
+                                         hint='Check this extension and its input values.')
+            diagnostic.origin = _rule_origin(rule)
+        else:
+            for item in (diagnostic, *diagnostic.related):
+                if item.stage is None and item.code == 'invalid_ast' and stage in ('parser', 'transform'):
+                    item.code = f'invalid_{stage}_result'
+                locate_diagnostic(item, stage, name, path, rule=rule)
+            if error is diagnostic:
+                raise
         raise diagnostic from error

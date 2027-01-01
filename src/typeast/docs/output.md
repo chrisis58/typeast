@@ -20,6 +20,10 @@ Run `typeast publish entry.md --profile interactive`. The append option preserve
 
 You can enable either step independently.
 
+## Resolve output conflicts
+
+With `render --json`, `output_exists` means the DOCX path is occupied. This includes the default location, `-o` and a file created by a concurrent render. Choose a new path. If a file blocks a parent directory, check `io_error` and fix the directory. In both cases `field` is `output` and `path` names the requested file.
+
 ## Find the published copy
 
 Run `typeast publish entry.md --quiet --json` and read `outputs`. Even with both hooks disabled, a busy target can produce a numbered pair such as `main-1.docx` and `main-1.build.json`. The CLI and the report both record `output_renamed` once. Its `path` is the requested DOCX and `actual_path` is the saved copy. An initial report failure rolls back the DOCX and emits no rename warning.

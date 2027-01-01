@@ -31,7 +31,7 @@ docx:
 - 配置 `page-size` 和页边距后，Pandoc 可按实际版心宽度计算图宽与表宽（未设 `reference-doc` 时自动准备空白参考文档）。
 - 设置 `docx.reference-doc`（相对于入口目录）可基于已有 `.docx` 模板构建，已声明的 `docx.styles`、页边距与布局仍会继续生效。
 
-完整属性见 [DOCX 配置与样式速查](/zh-CN/reference/docx-options)。
+[DOCX 配置与样式速查](/zh-CN/reference/docx-options)列出了 YAML 支持的选项。共用样式可以写入 `docx.styles` 或参考 DOCX。只对某些段落或表格生效的 Word 属性，可以交给 [Write 规则](../extending/extension-points#native-formatting)设置。
 
 ## 配置 Word 样式（`docx.styles`）
 

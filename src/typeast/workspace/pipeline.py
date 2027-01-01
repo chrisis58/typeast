@@ -21,7 +21,7 @@ from typeast import (
     DiagnosticError, ParameterLoader, PostPublishContext, PostPublishResult, PostRenderContext,
     RenderEngine, StyleSet, StyleSpec,
 )
-from typeast.engine.diagnostics import extension_boundary
+from typeast.engine.diagnostics import attach_diagnostic, attached_diagnostic, extension_boundary
 from typeast.engine.docx_validation import validate_docx
 from typeast.engine.execution import emit_progress
 from typeast.engine.options import OptionValues
@@ -32,7 +32,7 @@ from ._resources import declared_resources, resource_fingerprints, resource_path
 from ._versions import BUILD_REPORT_SCHEMA_VERSION, typeast_version
 from .document import ParsedDocument
 from .inputs import (
-    InputProgress, NestedProgress, WorkspaceInputs, describe_input_error, input_diagnostic, input_origin,
+    InputProgress, NestedProgress, WorkspaceInputs, describe_input_error, failure_diagnostic, input_diagnostic, input_origin,
 )
 from .locking import publish_lock, writing_outputs
 from .config import (
@@ -407,6 +407,26 @@ def atomic_write(path, data, *, replace=True, read_only=False):
                 temporary.unlink()
 
 
+def _occupied(path):
+    # A dangling symlink also owns its name. Never follow it when creating a new output.
+    return path.exists() or path.is_symlink()
+
+
+def _new_output_path(path):
+    return path.parent.resolve() / path.name
+
+
+def _write_output(path, data, *, field='output', **options):
+    """Associate an I/O failure with the requested file, even when staging failed in its parent."""
+    try:
+        atomic_write(path, data, **options)
+    except OSError as error:
+        detail = DiagnosticError('io_error', str(error) or type(error).__name__, path=path, field=field,
+                                 hint='Check the output directory and file permissions.')
+        attach_diagnostic(error, detail)
+        raise
+
+
 def _make_read_only(path):
     path.chmod(stat.S_IMODE(path.stat().st_mode) & ~0o222)
 
@@ -433,7 +453,7 @@ def _replace_published_docx(path, data, *, read_only):
                 path.chmod(previous | stat.S_IWRITE)
                 mode = previous
     try:
-        atomic_write(path, data, read_only=read_only)
+        _write_output(path, data, read_only=read_only)
     except BaseException:
         if mode is not None:
             path.chmod(mode)
@@ -447,8 +467,10 @@ def _retain_intermediate(path, data, destination, *, read_only):
         if candidate == destination:
             continue
         try:
-            atomic_write(candidate, data, replace=False, read_only=read_only)
+            _write_output(candidate, data, replace=False, read_only=read_only)
         except FileExistsError:
+            if not _occupied(candidate):
+                raise
             continue
         return candidate
 
@@ -468,13 +490,13 @@ def publish_document(path, data, *, workspace=None, read_only=False, write_repor
                         # Keep the previous bytes until the matching report is committed.
                         previous = candidate.read_bytes(), stat.S_IMODE(candidate.stat().st_mode)
                     if number:
-                        atomic_write(candidate, data, replace=False, read_only=read_only)
+                        _write_output(candidate, data, replace=False, read_only=read_only)
                     else:
                         _replace_published_docx(candidate, data, read_only=read_only)
                 except _ReadOnlyPreparationError:
                     raise
                 except FileExistsError:
-                    if not number:
+                    if not number or not _occupied(candidate):
                         raise
                 except PermissionError:
                     if number or not path.is_file():
@@ -527,9 +549,14 @@ class _Phase(Enum):
     PUBLISH = auto()
 
 
-def _ast_exists(destination):
-    return DiagnosticError('output_exists', 'AST output already exists', path=destination,
-                           field='output', hint='Choose an unused JSON path.')
+def _output_exists(destination, *, ast=False, native=False):
+    message = 'AST output already exists' if ast else 'render output already exists'
+    hint = 'Choose an unused JSON path.' if ast else 'Choose an unused DOCX path.'
+    detail = DiagnosticError('output_exists', message, path=destination, field='output', hint=hint)
+    if not native:
+        return detail
+    # Default paths and late races have always raised FileExistsError in Python.
+    return attach_diagnostic(FileExistsError(f'{message}: {destination}'), detail)
 
 
 def _write_ast(destination, tree):
@@ -538,8 +565,8 @@ def _write_ast(destination, tree):
         data = json.dumps(tree._pandoc(), ensure_ascii=False, allow_nan=False, separators=(',', ':')) + '\n'
         atomic_write(destination, data.encode('utf-8'), replace=False)
     except OSError as error:
-        if isinstance(error, FileExistsError) and (destination.exists() or destination.is_symlink()):
-            raise _ast_exists(destination) from error
+        if isinstance(error, FileExistsError) and _occupied(destination):
+            raise _output_exists(destination, ast=True) from error
         raise DiagnosticError('io_error', str(error), path=destination, field='output',
                               hint='Choose a writable directory for the AST.') from error
     except (TypeError, ValueError, RecursionError) as error:
@@ -732,17 +759,18 @@ def _build_document(inputs, selected, project, *, stages, output, profile, overr
         timings[name] = round(timings.get(name, 0) + (perf_counter() - before), 6)
         return result
 
-    destination = Path(output).resolve() if output else None
+    destination = None
+    if output:
+        destination = Path(output).resolve() if until is _Phase.PUBLISH else _new_output_path(Path(output))
     if destination is not None and until is _Phase.PARSE:
-        if destination.exists() or Path(output).is_symlink():
-            raise _ast_exists(destination)
+        if _occupied(destination):
+            raise _output_exists(destination, ast=True)
     elif destination is not None:
         if destination.suffix.lower() != '.docx':
             raise DiagnosticError('invalid_output', 'output must use .docx', path=destination,
                                   field='output', hint='Choose a DOCX path.')
-        if until is _Phase.RENDER and destination.exists():
-            raise DiagnosticError('output_exists', 'render output already exists', path=destination,
-                                  field='output', hint='Choose an unused DOCX path.')
+        if until is _Phase.RENDER and _occupied(destination):
+            raise _output_exists(destination)
     engine, source_root, pandoc_version = initialize_workspace(
         inputs, selected, project, profile=profile, progress=progress, measure=measure)
     root, source_path = engine.root, engine.entry
@@ -782,7 +810,10 @@ def _build_document(inputs, selected, project, *, stages, output, profile, overr
     relative = source_path.relative_to(source_root)
     output_root = selected.original.root
     if destination is None and not in_memory:
-        destination = engine.output_path(relative, root=output_root, intermediate=until is _Phase.RENDER).resolve()
+        path = engine.output_path(relative, root=output_root, intermediate=until is _Phase.RENDER)
+        destination = _new_output_path(path) if until is _Phase.RENDER else path.resolve()
+        if until is _Phase.RENDER and _occupied(destination):
+            raise _output_exists(destination, native=True)
     # Temporary source trees must not leave ephemeral paths in published links.
     link_base = source_path.parent
     if output_root != root:
@@ -796,14 +827,16 @@ def _build_document(inputs, selected, project, *, stages, output, profile, overr
             return data
         # Another render may create the destination after the initial check.
         try:
-            atomic_write(destination, data, replace=False, read_only=engine.output_read_only)
+            _write_output(destination, data, replace=False, read_only=engine.output_read_only)
         except FileExistsError as error:
-            raise FileExistsError(f'render output already exists: {destination}') from error
+            if not _occupied(destination):
+                raise
+            raise _output_exists(destination, native=True) from error
         emit_progress(progress, 'output', 'DOCX', path=destination)
         return destination
     stages.enter(_Phase.PUBLISH)
     if keep_intermediate:
-        path = engine.output_path(relative, root=output_root, retained=True).resolve()
+        path = _new_output_path(engine.output_path(relative, root=output_root, retained=True))
         intermediate = rebase_docx_links(data, destination.parent, path.parent)
         if intermediate is not data:
             validate_docx(intermediate, path=path)
@@ -821,10 +854,12 @@ def _build_document(inputs, selected, project, *, stages, output, profile, overr
                           profile=profile, overrides=overrides, skip_hooks=engine.skip_hooks,
                           until=_Phase.RENDER, in_memory=True, progress=NestedProgress(engine.trace, role),
                           _inputs=inputs)
-        except DiagnosticError as error:
-            for item in (error, *error.related):
-                if role and item.input:
-                    item.input.setdefault('role', role)
+        except Exception as cause:
+            error = attached_diagnostic(cause)
+            if role and error is not None:
+                for item in (error, *error.related):
+                    if item.input:
+                        item.input.setdefault('role', role)
             raise
 
     engine.render_bytes = render_input
@@ -856,7 +891,7 @@ def _build_document(inputs, selected, project, *, stages, output, profile, overr
             report['warnings'] = [input_diagnostic(selected, item) for item in notices]
         now = perf_counter()
         report.update(status=status, **stages.snapshot(now), generated_utc=datetime.now(timezone.utc).isoformat())
-        atomic_write(path, _report_bytes(report))
+        _write_output(path, _report_bytes(report), field='build_report')
         # Commit the snapshot time only after a successful final write.
         if status != 'running':
             stages.finished = now
@@ -900,8 +935,10 @@ def _build_document(inputs, selected, project, *, stages, output, profile, overr
             describe_input_error(diagnostic, selected)
             if failure is None:
                 raise diagnostic from cause
-            if isinstance(failure, DiagnosticError):
-                failure.related += (diagnostic,)
+            if isinstance(failure, Exception):
+                primary = failure_diagnostic(failure, path=published)
+                describe_input_error(primary, selected)
+                primary.related += (diagnostic,)
 
     notify('Write DOCX')
     before = perf_counter()

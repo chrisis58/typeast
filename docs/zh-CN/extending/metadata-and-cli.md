@@ -162,7 +162,7 @@ class Plugin:
 
 - 宿主工作区（`ctx.input.original`）提供插件代码和输出路径的基准目录。各版本分别提供原稿、资源、构建配置和渲染插件选项。
 - 主构建与嵌套渲染共用一份宿主提供器注册表。例如，发布的版本即使没有声明 `edition`，或配置了其他归档目录，`ctx.render_bytes(input="edition::approved")` 仍会使用宿主的 `edition`。每次调用独立打开和关闭输入。
-- 用 `finally` 释放临时资源。即使提供器捕获了构建异常，工作区也会保留原始失败。如果清理也失败，构建诊断排在首位，清理诊断紧随其后。还应测试操作已完成、清理失败的情况。核对 `parse -o` 的 JSON 结果中的 `output`，以及 `inspect pipeline --json` 的 `coverage.executed` 和 `warnings`。
+- 用 `finally` 释放临时资源。即使提供器捕获了构建异常，工作区也会保留原始失败。如果清理也失败，原始错误排在前面，写文件和 JSON 编码错误同样适用。清理诊断用 `extension` 标明提供器，用 `input` 标明实际输入。请分别测试原地读取和重定位后的输入。还应测试操作已完成、清理失败的情况。核对 `parse -o` 的 JSON 结果中的 `output`，以及 `inspect pipeline --json` 的 `coverage.executed` 和 `warnings`。
 - 在 `pre-publish` 中，`ctx.render_bytes(...)` 执行一次仅到 `post-render` 的隔离渲染，继承覆盖值与跳过列表，不写文件与报告。省略 `input` 时读取宿主文件，即使外层构建已切换目录。可传 `role`（如 `"baseline"`）在诊断中标明用途。
 - 完整快照保留提供器和重新打开输入所需的选择值。只有调用 `pin` 的提供器才声明版本标识。恢复时重新打开该来源，若与声明的版本不同，报告 `input_mismatch`。详见[解析快照](../reference/python-api#restore-parse)。
 

@@ -31,7 +31,7 @@ Declare a plugin factory in `[[tool.typeast.plugins]]` and call `engine.register
 
 `@input_provider` is an advanced workspace interface. Working files and Git revisions work out of the box. Implement a provider when the same entry needs a different source for the entire set of files, including configuration and resources. The host workspace registers providers and selects the input. `RenderEngine` and `RenderPipeline` only receive the selected files. By `pre-parse` the profile, output settings and hook queues are already fixed.
 
-You can register a provider alongside a hook in `Plugin.install(engine)`. A `pre-publish` hook that calls `ctx.render_bytes(input="edition::approved")` uses the same host registry even when the outer document uses an archived configuration. The host supplies the provider options. Each document keeps its own rendering options. Release resources in `finally`. A provider cannot suppress a build error, and any cleanup diagnostic follows the original diagnostic.
+You can register a provider alongside a hook in `Plugin.install(engine)`. A `pre-publish` hook that calls `ctx.render_bytes(input="edition::approved")` uses the same host registry even when the outer document uses an archived configuration. The host supplies the provider options. Each document keeps its own rendering options. Release resources in `finally`. A provider cannot suppress a build error. When writing a file or encoding the report fails and cleanup fails too, read `diagnostics` in order. The build error comes first. The cleanup error has `stage` set to `input` and names the provider in `extension`. Check `input.identity` on each item to identify the affected revision. For a nested `ctx.render_bytes(..., role="baseline")` call, the inner errors carry `input.role` set to `baseline`. An outer cleanup error keeps its own input.
 
 If only cleanup fails, the command still exits with `1`. With `--json`, check `parse -o` for the saved AST’s `output` and `render` or `publish` for committed `outputs`. An inspection keeps `coverage.executed` and `warnings`, with `coverage.planned` empty. Do not replay callbacks just to recover that information.
 
@@ -87,7 +87,34 @@ Within one parse the first two numbers of `pandoc-api-version` must match. Patch
 
 ### Printable width
 
-Set `docx.page-size` and `docx.margin-cm` before conversion, including when using `docx.reference-doc`. For facing pages use `{top: 2, bottom: 2.5, inside: 3, outside: 1.5}`. For fixed margins replace `inside` and `outside` with `left` and `right`. Layout can adjust individual sections after conversion. Images already have their Word dimensions at that point.
+Set `docx.page-size` and `docx.margin-cm` before conversion, including when using `docx.reference-doc`. For facing pages use `{top: 2, bottom: 2.5, inside: 3, outside: 1.5}`. For fixed margins replace `inside` and `outside` with `left` and `right`. The Writer accounts for the reference document’s gutter when fitting images. See [page layout](layout.md) for its effect on header tabs and page numbers. Changing a section later in Layout does not resize existing images.
+
+### Formatting a matched paragraph {#native-formatting}
+
+Use `docx.styles` for shared defaults. A Write rule can set a Word property directly on the matched object, even when YAML has no key for that property. For example, turn off spelling and grammar checks for part numbers while keeping the surrounding prose and the shared paragraph style unchanged.
+
+```markdown
+::: {.part-number}
+
+AX-2048 **Rev B**
+
+:::
+```
+
+```python
+from docx.text.paragraph import Paragraph
+from typeast import WriteContext, renderer
+
+
+@renderer.write("Div.part-number > Para", name="part-number")
+def part_number(ctx: WriteContext) -> None:
+    paragraph = ctx.native
+    if isinstance(paragraph, Paragraph):
+        for run in paragraph.runs:
+            run.font.no_proof = True
+```
+
+Register the rule with `engine.register(part_number)`. It edits the runs in the selected paragraph after Pandoc creates the DOCX. Use `ctx.elements` for a range. For whole sections, a Layout rule has access to `ctx.document` and `ctx.section`.
 
 ### Editable charts and shared styles
 

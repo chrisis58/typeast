@@ -330,7 +330,9 @@ The `coverage` object below comes from a successful default preview.
 typeast publish manuscript/main.md --keep-intermediate
 ```
 
-`render` refuses to overwrite an existing DOCX. `publish` normally replaces its target. If another publication holds the lock or an existing target cannot be replaced due to permissions, Typeast tries `main-1.docx`, `main-2.docx` and so on. Read the actual path from the result. The report uses the same stem.
+`render` creates a new DOCX. An occupied default path, an existing `-o` path and a concurrent writer that creates the file first all produce `output_exists`. The existing file stays intact. Look for `field` set to `output` and the requested file in `path`. A file blocking a parent directory produces `io_error`. Fix the directory before retrying, including when using `--keep-intermediate`.
+
+`publish` normally replaces its target. If another publication holds the lock or an existing target cannot be replaced due to permissions, Typeast tries `main-1.docx`, `main-2.docx` and so on. Read the actual path from the result. The report uses the same stem.
 
 To compare two commits, run the following in a Git workspace with the entry and configuration present at both revisions. The override schedules the review explicitly.
 

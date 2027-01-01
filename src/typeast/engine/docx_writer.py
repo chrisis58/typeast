@@ -16,7 +16,7 @@ from .layouts import dispatch_layouts
 from .tracking import Tracking
 from .metadata import from_meta, plain
 from .docx_options import (
-    check_keys, compress_images, mapping, numeric, page_size, paper_margins, positive, style_typography, text_value,
+    check_keys, compress_images, mapping, numeric, page_size, paper_margins, positive, printable_area, style_typography, text_value,
 )
 
 
@@ -272,22 +272,23 @@ def _document_defaults(doc, node):
             prop.set(qn('w:' + attr), text)
 
 
-def _paper_geometry(sections, config):
-    """Give Pandoc and the final document the same printable area."""
+def _paper_geometry(section, config, settings):
+    """Apply the entry overrides before measuring inherited Word margins and gutter."""
     from docx.shared import Cm
 
-    size = page_size(config['page-size']) if 'page-size' in config else None
-    margins, mirror = paper_margins(config['margin-cm']) if 'margin-cm' in config else (None, None)
-    for section in sections:
-        if size:
-            section.page_width, section.page_height = map(Cm, size)
-        if margins:
-            section.top_margin, section.bottom_margin, section.left_margin, section.right_margin = map(Cm, margins)
-            if ((section.page_width and section.left_margin + section.right_margin >= section.page_width)
-                    or (section.page_height and section.top_margin + section.bottom_margin >= section.page_height)):
-                raise DiagnosticError('invalid_docx_option', 'docx.margin-cm leaves no printable area',
-                                      field='docx.margin-cm', stage='writer')
-    return mirror
+    if 'page-size' in config:
+        section.page_width, section.page_height = map(Cm, page_size(config['page-size']))
+    mirror = None
+    if 'margin-cm' in config:
+        margins, mirror = paper_margins(config['margin-cm'])
+        section.top_margin, section.bottom_margin, section.left_margin, section.right_margin = map(Cm, margins)
+    width, height = printable_area(section, settings)
+    if any(value is not None and value <= 0 for value in (width, height)):
+        field = 'docx.margin-cm' if 'margin-cm' in config else 'docx.reference-doc'
+        raise DiagnosticError('invalid_docx_option', 'Page margins and gutter leave no printable area',
+                              field=field, stage='writer',
+                              hint='Check the paper size, margins and gutter in the reference document and overrides.')
+    return width, height, mirror
 
 
 def _paper_reference(reference, config, work):
@@ -306,7 +307,26 @@ def _paper_reference(reference, config, work):
                     or document.getroottree().docinfo.doctype):
                 raise ValueError('expected a Word document body')
             document.body.get_or_add_sectPr()
-            _paper_geometry(document.sectPr_lst, config)
+            # Pandoc uses the first reference section to size content and emits
+            # its properties as the final body section in the generated document.
+            section = document.sectPr_lst[0]
+            settings = None
+            if section.gutter and 'word/settings.xml' in archive.namelist():
+                settings = parse_xml(archive.read('word/settings.xml'))
+                if settings.tag != qn('w:settings') or settings.getroottree().docinfo.doctype:
+                    raise ValueError('expected Word document settings')
+            width, height, _ = _paper_geometry(section, config, settings)
+            restore = None
+            if section.gutter:
+                # Pandoc subtracts the margins but ignores the gutter. Temporarily
+                # reduce the paper size, then restore it before Write and Layout.
+                restore = section.page_width, section.page_height
+                if width is not None:
+                    section.page_width = width + section.left_margin + section.right_margin
+                if height is not None:
+                    section.page_height = height + abs(section.top_margin) + abs(section.bottom_margin)
+            if not restore and not {'page-size', 'margin-cm'}.intersection(config):
+                return reference, None
             updated = etree.tostring(document, encoding='UTF-8', xml_declaration=True, standalone=True)
             data = _replace_parts(archive, {part: updated}, transient=True)
     except DiagnosticError:
@@ -315,14 +335,16 @@ def _paper_reference(reference, config, work):
         raise DiagnosticError('invalid_resource', f'Cannot prepare Word reference {reference or "document"}: {exc}',
                               stage='writer', field='docx.reference-doc') from exc
     paper.write_bytes(data)
-    return paper
+    return paper, restore
 
 
 def _page_layout(doc, config):
     from docx.oxml.ns import qn
     from docx.shared import Cm
 
-    mirror = _paper_geometry(doc.sections, config)
+    mirror = None
+    for section in doc.sections:
+        _, _, mirror = _paper_geometry(section, config, doc.settings.element)
     if mirror is not None:
         setting = _child(doc.settings.element, 'w:mirrorMargins', 'w:alignBordersAndEdges',
                          'w:bordersDoNotSurroundHeader', 'w:bordersDoNotSurroundFooter', 'w:gutterAtTop',
@@ -632,7 +654,7 @@ def table_row_min_heights(doc, heights: dict[str, int]):
             height.set(qn('w:hRule'), 'atLeast')
 
 
-def prepare_document(data, config):
+def prepare_document(data, config, *, reference_size=None):
     try:
         from docx import Document
     except ImportError as exc:
@@ -640,6 +662,9 @@ def prepare_document(data, config):
     from docx.oxml.ns import qn
 
     doc = Document(BytesIO(data))
+    if reference_size is not None:
+        last = doc.sections[-1]
+        last.page_width, last.page_height = reference_size
     row_minimums = style_document(doc, config)
     # Raw OpenXML blocks may name styles instead of relying on reference-specific
     # IDs. Resolve only values that are not already valid style identifiers.
@@ -1045,12 +1070,14 @@ def _render_docx_from_ast(parsed, *, engine, output_dir, link_base=None):
         return pandoc_docx(tree, reference_doc=reference, conversion_warnings=conversion_warnings, scopes=engine.scopes)
 
     engine.notify("Pandoc: generate DOCX and embed resources")
+    reference_size = None
     try:
-        if 'page-size' in config or (reference_doc is not None and 'margin-cm' in config):
+        if 'page-size' in config or reference_doc is not None:
             with TemporaryDirectory(prefix='typeast-paper-') as directory:
-                data = generate(_paper_reference(reference_doc, config, Path(directory)))
+                reference, reference_size = _paper_reference(reference_doc, config, Path(directory))
+                data = generate(reference)
         else:
-            data = generate(reference_doc)
+            data = generate(None)
     except DiagnosticError as error:
         for item in (error, *error.related):
             item.at(source)
@@ -1058,13 +1085,13 @@ def _render_docx_from_ast(parsed, *, engine, output_dir, link_base=None):
     except OSError as error:
         raise _writer_error(str(error), path=source) from error
 
-    needs_layout = bool(config or plan.initial.scopes or tracking.boundaries or tracking.selected)
+    needs_layout = bool(config or reference_size or plan.initial.scopes or tracking.boundaries or tracking.selected)
     data = _normalize_docx(data, sources, citation_paths=citation_paths, mappings=mappings, path=source,
                            transient=needs_layout, trace=engine.trace, conversion_warnings=conversion_warnings)
     if not needs_layout:
         return data
     engine.notify("Apply document styles and establish Word sections")
-    doc, row_minimums = prepare_document(data, config)
+    doc, row_minimums = prepare_document(data, config, reference_size=reference_size)
     tracking.apply(doc)
     sections = build_sections(doc, tracking)
     engine.notify("Apply layouts")

@@ -20,6 +20,10 @@ profiles:
 
 只需要其中一个动作时，单独配置对应步骤即可。
 
+## 处理输出冲突
+
+`render --json` 返回 `output_exists` 时，目标 DOCX 路径已被占用。默认路径、`-o` 和其他进程抢先写入的情况都可以换一个文件名重试。如果普通文件占用了父目录，命令会返回 `io_error`，请先修复目录。两类诊断的 `field` 都是 `output`，`path` 指向请求的文件。
+
 ## 找到实际发布的副本
 
 运行 `typeast publish entry.md --quiet --json`，查看 `outputs`。即使未启用这两个 Hook，目标被占用时也可能另存为 `main-1.docx` 和 `main-1.build.json`。CLI 和报告各记录一次 `output_renamed` 警告。其中 `path` 是请求的 DOCX 路径，`actual_path` 是实际写出的副本。首次写报告失败时，Typeast 回滚 DOCX，不发出改名警告。

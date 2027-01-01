@@ -31,7 +31,7 @@
 
 `@input_provider` 是工作区的高级接口。读取工作树或 Git 提交时直接使用现有功能即可。若同一入口需要从其他来源读取整套原稿、配置和资源，可以实现自己的提供器。宿主工作区注册提供器并选择输入。`RenderEngine` 和 `RenderPipeline` 只接收选定的文件。到 `pre-parse` 时，profile、输出设置和 Hook 队列已经确定。
 
-在 `Plugin.install(engine)` 中可以一起注册提供器和 Hook。即使外层文档使用归档配置，`pre-publish` Hook 调用 `ctx.render_bytes(input="edition::approved")` 仍会复用宿主注册表。提供器的选项来自宿主，各文档保留各自的渲染选项。请在 `finally` 中释放资源。提供器无法抑制构建错误，若清理也出错，清理诊断排在原始诊断之后。
+在 `Plugin.install(engine)` 中可以一起注册提供器和 Hook。即使外层文档使用归档配置，`pre-publish` Hook 调用 `ctx.render_bytes(input="edition::approved")` 仍会复用宿主注册表。提供器的选项来自宿主，各文档保留各自的渲染选项。请在 `finally` 中释放资源。提供器无法抑制构建错误。如果文件写入或报告编码失败，同时清理也失败，请按顺序读取 `diagnostics`。构建错误排在前面，清理诊断的 `stage` 为 `input`，`extension` 指明提供器。可逐条检查 `input.identity` 来定位相应版本。嵌套调用 `ctx.render_bytes(..., role="baseline")` 时，内层错误的 `input.role` 为 `baseline`，外层清理错误保留自己的输入信息。
 
 仅清理失败时，命令仍以 `1` 退出。使用 `--json` 时，查看 `parse -o` 的 `output` 确认已导出的 AST，查看 `render` 或 `publish` 的 `outputs` 确认已写出的文件。管线检查保留 `coverage.executed` 和 `warnings`，`coverage.planned` 为空。无需为恢复这些信息重新执行回调。
 
@@ -87,7 +87,34 @@ Typeast 自动补齐阶段、扩展和来源路径。规则命中的节点记录
 
 ### 版心宽度
 
-在转换前用 `docx.page-size` 和 `docx.margin-cm` 确定版心，使用 `docx.reference-doc` 时同样适用。双面装订可用 `{top: 2, bottom: 2.5, inside: 3, outside: 1.5}`，固定左右边距则将 `inside` 和 `outside` 换成 `left` 和 `right`。Layout 可以在转换后逐节调整，此时 Word 中的图片尺寸已经确定。
+在转换前用 `docx.page-size` 和 `docx.margin-cm` 确定版心，使用 `docx.reference-doc` 时同样适用。双面装订可用 `{top: 2, bottom: 2.5, inside: 3, outside: 1.5}`，固定左右边距则将 `inside` 和 `outside` 换成 `left` 和 `right`。Writer 缩放图片时会计入参考文档的装订线。装订线对页眉和页码的影响见[区域排版](layout.zh-CN.md)。在 Layout 中事后调整节的边距不会改变已放置的图片尺寸。
+
+### 为匹配的段落单独设置格式 {#native-formatting}
+
+用 `docx.styles` 设置可复用的样式。遇到 YAML 没有对应选项的 Word 属性时，可以用 Write 规则直接修改匹配的对象。例如，只对零件编号关闭拼写和语法检查，其余正文和共用段落样式保持不变。
+
+```markdown
+::: {.part-number}
+
+AX-2048 **Rev B**
+
+:::
+```
+
+```python
+from docx.text.paragraph import Paragraph
+from typeast import WriteContext, renderer
+
+
+@renderer.write("Div.part-number > Para", name="part-number")
+def part_number(ctx: WriteContext) -> None:
+    paragraph = ctx.native
+    if isinstance(paragraph, Paragraph):
+        for run in paragraph.runs:
+            run.font.no_proof = True
+```
+
+用 `engine.register(part_number)` 注册规则。Pandoc 生成 DOCX 后，规则只修改选中段落里的文字片段。处理一组段落或表格时使用 `ctx.elements`。需要设置完整节时，可在 Layout 规则中访问 `ctx.document` 和 `ctx.section`。
 
 ### 可编辑图表与共享样式
 

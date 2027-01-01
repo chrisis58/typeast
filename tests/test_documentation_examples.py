@@ -35,6 +35,28 @@ def run_demo(root, script):
 
 
 class HelpExampleTests(unittest.TestCase):
+    def test_native_formatting_example_only_disables_proofing_on_matched_runs(self):
+        from typeast import render_docx
+
+        for suffix in ('', '.zh-CN'):
+            with self.subTest(lang=suffix), TemporaryDirectory() as temp:
+                page = files('typeast').joinpath('docs', f'extension-points{suffix}.md').read_text(encoding='utf8')
+                section = page.split('{#native-formatting}')[1].split('\n### ')[0]
+                example, = snippets(section, 'markdown')
+                source, = snippets(section, 'python')
+                plugin = {}
+                exec(source, plugin)
+                entry = Path(temp) / 'parts.md'
+                entry.write_text(f'Before.\n\n{example}\n\nAfter.', encoding='utf8')
+                doc = Document(BytesIO(render_docx(entry, engine=RenderEngine(plugin['part_number']))))
+                before, part, after = doc.paragraphs
+                self.assertEqual(part.text, 'AX-2048 Rev B')
+                self.assertTrue(all(run.font.no_proof for run in part.runs))
+                self.assertTrue(any(run.bold for run in part.runs))
+                self.assertIsNone(part.style.font.no_proof)
+                self.assertIsNone(before.runs[0].font.no_proof)
+                self.assertIsNone(after.runs[0].font.no_proof)
+
     def test_table_header_example_applies_the_declared_border(self):
         for suffix in ('', '.zh-CN'):
             with self.subTest(suffix=suffix), TemporaryDirectory() as temp:

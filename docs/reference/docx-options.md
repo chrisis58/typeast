@@ -39,7 +39,11 @@ docx:
 
 For fixed left and right margins use `{top: 2, bottom: 2.5, left: 3, right: 1.5}`. That form turns mirroring off. Specify all four positive values in a single convention. A number such as `2` still applies the same margin on all sides. If one profile needs mirrored margins and another needs fixed sides, define the full mapping separately in each profile. A partial override merges with inherited keys.
 
-The Writer applies the requested geometry to a private reference copy **before** conversion. Pandoc can then fit wide images to the space between the margins. The original `reference-doc` stays unchanged. Set `page-size` if the reference lacks a paper width. Later changes in a Layout rule cannot resize an image Pandoc already placed.
+The Writer applies `page-size` and `margin-cm` **before** conversion. Unspecified dimensions come from the first section of `reference-doc`. If the template lacks a page width, set `page-size` explicitly. Configure margins here if the template leaves them unspecified.
+
+A Word gutter reserves extra space beyond the margins. For example, an A4 page with 2 cm margins on each side and a 2 cm side gutter has **15 cm** for content. Mirroring swaps the edges and keeps this width. A top gutter reduces height instead, leaving **17 cm** across the page. Pandoc fits wide images to that width. The built-in header tab and the page number frame use the same calculation for their section.
+
+Typeast keeps the original template intact and preserves the Word gutter in the output. If the combined settings leave no width or height, the Writer reports `invalid_docx_option` before DOCX conversion. Check `docx.margin-cm` if supplied, otherwise check `docx.reference-doc` against the selected paper size. Changing margins later in Layout cannot resize an image Pandoc already placed.
 
 ## Local file names {#local-files}
 

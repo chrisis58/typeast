@@ -330,7 +330,9 @@ Transform 可能移除引起冲突的 class，也可能添加 class 引入新冲
 typeast publish manuscript/main.md --keep-intermediate
 ```
 
-`render` 拒绝覆盖已有 DOCX，`publish` 通常会替换目标文件。如果另一次发布持有目标锁，或因权限问题无法替换已有文件，Typeast 会依次尝试 `main-1.docx`、`main-2.docx` 等文件名。请以命令返回的实际路径为准，构建报告使用相同的主文件名。
+`render` 只新建 DOCX。默认路径已被占用、`-o` 指定的文件已存在，或其他进程抢先写入时，命令都返回 `output_exists`，保留已有文件。诊断的 `field` 为 `output`，`path` 指向请求的目标文件。如果父目录被普通文件占用，命令返回 `io_error`。这时请先修复目录再重试，使用 `--keep-intermediate` 时也一样。
+
+`publish` 通常会替换目标文件。如果另一次发布持有目标锁，或因权限问题无法替换已有文件，Typeast 会依次尝试 `main-1.docx`、`main-2.docx` 等文件名。请以命令返回的实际路径为准，构建报告使用相同的主文件名。
 
 要对比两个提交，请在 Git 工作区中运行下例，确保两个版本都包含入口和配置。命令通过 `--set` 显式安排审阅步骤。
 

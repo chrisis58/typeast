@@ -59,6 +59,24 @@ def paper_margins(node, *, path=None):
         raise DiagnosticError('invalid_docx_option', str(exc), field=field, path=path) from exc
 
 
+def printable_area(section, settings):
+    """Return the available width and height in EMU, or None for an unspecified axis."""
+    from docx.oxml.ns import qn
+
+    gutter = section.gutter or 0
+    top = settings.find(qn('w:gutterAtTop')) if gutter and settings is not None else None
+    at_top = top is not None and top.get(qn('w:val'), '1').lower() not in ('0', 'false', 'off')
+
+    def available(size, first, second, binding):
+        if None in (size, first, second):
+            return None
+        # Negative top/bottom margins fix a distance from the page edge in Word.
+        return size - abs(first) - abs(second) - binding
+
+    return (available(section.page_width, section.left_margin, section.right_margin, 0 if at_top else gutter),
+            available(section.page_height, section.top_margin, section.bottom_margin, gutter if at_top else 0))
+
+
 def compress_images(node):
     if node['t'] != 'MetaBool':
         raise ValueError('docx.compress-images must be true or false')

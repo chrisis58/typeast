@@ -31,7 +31,7 @@ docx:
 - Setting `page-size` and margins lets Pandoc size figures and tables to the text width (a blank reference DOCX is prepared automatically when `reference-doc` is omitted).
 - Set `docx.reference-doc` (relative to the entry directory) to build on an existing `.docx` template; your `docx.styles`, margins, and layouts still apply on top.
 
-See the [DOCX Configuration & Styles Reference](/reference/docx-options) for every supported option.
+The [DOCX options reference](/reference/docx-options) lists the settings available in YAML. Put reusable defaults in `docx.styles` or a reference DOCX. For a Word property that only applies to selected paragraphs or tables, use [a Write rule](../extending/extension-points#native-formatting).
 
 ## Word styles (`docx.styles`)
 

@@ -1,5 +1,6 @@
 """Running headers and page numbering through ordinary public layout rules."""
 from typeast import DiagnosticError, LayoutTarget, renderer, toolkit
+from typeast.engine.docx_options import printable_area
 from ._pages import (group_layout, header_style_name, numbering, page_number_position, prepare_headers,
                      set_group_header, set_page_numbers, style_existing_header)
 
@@ -91,10 +92,10 @@ def page_defaults(ctx):
     if LayoutTarget.PAGE_NUMBERING in ctx.targets:
         settings.continue_local = False
     elif settings.local or settings.continue_local:
-        settings.number(section, None, None, index)
+        settings.number(ctx, None, None)
         settings.continue_local = True
     elif settings.initial:
-        settings.number(section, settings.initial[0] or 'decimal', None, index)
+        settings.number(ctx, settings.initial[0] or 'decimal', None)
 
 
 @renderer.layout('.page-layout', name='page-layout', key='page.layout', writes=page_targets, validate=validate_page,
@@ -110,7 +111,7 @@ def page_layout(ctx):
         settings.header(ctx, header)
     if numbers:
         fmt, start = numbers
-        settings.number(ctx.section, fmt, start if ctx.is_first else None, ctx.section_index)
+        settings.number(ctx, fmt, start if ctx.is_first else None)
 
 
 class PageSettings:
@@ -123,14 +124,16 @@ class PageSettings:
         self.style_written = False
         self.numbered_sources = set()
 
-    def number(self, section, fmt, start, index):
+    def number(self, ctx, fmt, start):
         local_format, local_start = self.local or (None, None)
         self.fmt = local_format or fmt or self.fmt
         if local_start is not None:
             start = local_start
-        if start is None and not index and self.initial:
+        if start is None and not ctx.section_index and self.initial:
             start = self.initial[1]
-        set_page_numbers(section, self.fmt, start, first_section=index == 0, position=self.position)
+        width, _ = printable_area(ctx.section, ctx.document.settings.element)
+        set_page_numbers(ctx.section, self.fmt, start, first_section=ctx.section_index == 0,
+                         position=self.position, width=width)
 
     def header(self, ctx, spec):
         if spec.keys() == {'style'}:
@@ -149,7 +152,8 @@ class PageSettings:
                 if not isinstance(title, str) or not title.strip():
                     raise ValueError('dynamic header requires section export header-title')
                 spec[key] = title
-        pending = set_group_header(ctx.section, spec)
+        width, _ = printable_area(ctx.section, ctx.document.settings.element)
+        pending = set_group_header(ctx.section, spec, width=width)
         if pending:
             for paragraph in ctx.section.iter_inner_content():
                 if getattr(getattr(paragraph, 'style', None), 'style_id', None) == pending[0]:

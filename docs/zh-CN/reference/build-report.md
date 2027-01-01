@@ -233,6 +233,8 @@ for scope in data["renderer"]["layout"]:
 
 退出码为 `1` 时，先看 `outputs` 再打开文件。写入前失败时列表为空，即使目录中留有上次标记为 `completed` 的报告。若已保留中间稿，后续失败时列表仍会包含它。首次写报告失败时会回滚本次发布。若 `post-publish` 失败，列表中已有发布的 DOCX、配套报告以及先前完成的其他产物。请核对报告的 `status` 和 `post_publish` 记录。遇到文件占用时，以本次返回的带编号路径为准。
 
+请读完 `diagnostics` 数组。若输出写入或报告编码失败，同时输入提供器清理失败，原始错误及其关联诊断排在前面。清理诊断的 `stage` 为 `input`，`extension` 标明提供器。可根据各条诊断的 `input` 区分不同版本。结果顶层的 `stage` 仍是构建实际到达的最后阶段。
+
 ### 定位规则或延迟回调 {#rule-origin}
 
 Transform、Write 或 Layout 回调发出警告或失败时，引擎自动在诊断中补充 `origin`。[延迟回调](../extending/lifecycle-and-hooks#rule-origin)中的诊断把 `stage` 标为 `"defer"`，`extension` 是登记回调的 Transform 完整标识，例如 `transform::collect`，`origin.stage` 为 `"transform"`。顶层 `path` 默认取匹配节点的来源路径。插件在 `ctx.warn()` 或 `DiagnosticError` 中显式传入的路径优先，并沿用输入版本的路径映射，因此可以指向另一份文件中的数据。

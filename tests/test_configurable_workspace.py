@@ -155,6 +155,94 @@ docx:
                                                              section.left_margin, section.right_margin)],
                                      [1, 2, 3, 1.5])
 
+    def test_reference_gutter_is_counted_once_for_pictures_headers_and_page_numbers(self):
+        from docx.oxml import OxmlElement
+        from docx.shared import Cm
+        from PIL import Image
+
+        entry = self.write('manuscripts/paper.md', '')
+        ref = entry.with_name('reference.docx')
+        Image.new('RGB', (640, 200), 'black').save(entry.with_name('wide.png'))
+        for setting, override, side in (
+            (None, '', True),
+            ('off', '  page-size: A4\n', True),
+            ('0', '  margin-cm: {top: 2, bottom: 2, inside: 3, outside: 1}\n', True),
+            ('', '  margin-cm: 2\n', False),
+            ('true', '  page-size: A4\n  margin-cm: 2\n', False),
+        ):
+            with self.subTest(setting=setting, override=override):
+                reference = Document()
+                original = reference.sections[0]
+                original.page_width, original.page_height = Cm(21), Cm(29.7)
+                original.left_margin = original.right_margin = original.gutter = Cm(2)
+                if setting is not None:
+                    flag = OxmlElement('w:gutterAtTop')
+                    if setting:
+                        flag.set(qn('w:val'), setting)
+                    reference.settings.element.append(flag)
+                reference.save(ref)
+                initial = ref.read_bytes()
+                entry.write_text('---\nclasses: [page-layout]\nheader: {left: A, right: B}\n'
+                                 'docx:\n  reference-doc: reference.docx\n' + override
+                                 + '  page-numbering: {start: 1}\n'
+                                 '  page-number-position: {relative-to: bottom-margin}\n'
+                                 '---\n\n![](wide.png){width=20cm}\n\n::: section\n\nNext\n\n:::\n', encoding='utf8')
+                doc = Document(BytesIO(render_bytes(entry)))
+                self.assertEqual(ref.read_bytes(), initial)
+                self.assertEqual(len(doc.sections), 2)
+                self.assertAlmostEqual(doc.inline_shapes[0].width.cm, 15 if side else 17, delta=0.04)
+                for section in doc.sections:
+                    self.assertEqual((section.page_width.twips, section.page_height.twips),
+                                     (Cm(21).twips, Cm(29.7).twips))
+                    self.assertEqual(section.gutter.twips, Cm(2).twips)
+                    expected = (3, 1) if 'inside' in override else (2, 2)
+                    self.assertEqual((section.left_margin.twips, section.right_margin.twips),
+                                     tuple(Cm(x).twips for x in expected))
+                    width = section.page_width - section.left_margin - section.right_margin
+                    twips = str(round((width - (section.gutter if side else 0)) / 635))
+                    self.assertEqual(section.header._element.xpath('.//w:tab[@w:val="right"]/@w:pos'), [twips])
+                    self.assertEqual(section.footer._element.xpath('.//w:framePr/@w:w'), [twips])
+
+    def test_inherited_dimensions_are_validated_before_pandoc_or_output_replacement(self):
+        from docx.oxml import OxmlElement
+        from docx.shared import Cm
+        from typeast import DiagnosticError
+
+        entry = self.write('manuscripts/paper.md', '')
+        ref = entry.with_name('reference.docx')
+        target = self.write('results/paper.docx', 'Previous document')
+        report = self.write('results/paper.build.json', 'Previous report')
+        for margin, top, gutter, at_top, override in (
+            (10.5, 2, 0, False, '  page-size: A4\n'),
+            (11, 2, 0, False, '  page-size: A4\n'),
+            (2, 15, 0, False, '  page-size: A4\n'),
+            (10, 2, 2, False, '  page-size: A4\n'),
+            (2, 14, 2, True, '  page-size: A4\n'),
+            (2, 2, 2, False, '  page-size: A4\n  margin-cm: 10\n'),
+            (14, 2, 2, False, ''),
+        ):
+            with self.subTest(margin=margin, top=top, gutter=gutter, override=override):
+                reference = Document()
+                section = reference.sections[0]
+                section.page_width, section.page_height = Cm(29.7), Cm(42)
+                section.left_margin = section.right_margin = Cm(margin)
+                section.top_margin = section.bottom_margin = Cm(top)
+                section.gutter = Cm(gutter)
+                if at_top:
+                    reference.settings.element.append(OxmlElement('w:gutterAtTop'))
+                reference.save(ref)
+                entry.write_text('---\ndocx:\n  reference-doc: reference.docx\n' + override + '---\n\nText.',
+                                 encoding='utf8')
+                with patch('typeast.engine.docx_writer.pandoc_docx', side_effect=AssertionError('late check')), \
+                        self.assertRaises(DiagnosticError) as caught:
+                    publish(entry)
+                error = caught.exception
+                self.assertEqual((error.code, error.stage, error.path),
+                                 ('invalid_docx_option', 'writer', str(entry)))
+                self.assertEqual(error.field, 'docx.margin-cm' if 'margin-cm' in override else 'docx.reference-doc')
+                self.assertEqual(target.read_bytes(), b'Previous document')
+                self.assertEqual(report.read_bytes(), b'Previous report')
+
     def test_unusable_page_geometry_and_damaged_reference_produce_writer_diagnostics(self):
         from typeast import DiagnosticError
         entry = self.write('manuscripts/paper.md', '')

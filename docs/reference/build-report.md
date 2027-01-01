@@ -233,6 +233,8 @@ A successful `render` might return the following result.
 
 On exit `1`, read `outputs` before opening a file. A failure before writing leaves it empty, even when a previous run left a report marked `completed`. A retained intermediate can survive a later failure. A failed initial report write rolls back the publication. After a `post-publish` failure the list includes the committed DOCX and report, along with any earlier outputs. Check the report’s `status` and `post_publish` entries. When a file is busy, use the numbered path returned by this run.
 
+Read the entire `diagnostics` array. If output or report encoding fails and the input provider also fails to close, the original error and its related diagnostics precede the cleanup error. The latter has `stage` set to `input` and `extension` set to the provider name. Use each item’s `input` to distinguish revisions. The top-level `stage` still names the last build phase reached.
+
 ### Locate a rule or deferred callback {#rule-origin}
 
 When a Transform, Write or Layout callback warns or fails, the engine adds `origin` to the diagnostic. For a [deferred callback](../extending/lifecycle-and-hooks#rule-origin), `stage` is `"defer"` and `extension` holds the full identifier of the registering Transform, such as `transform::collect`. Its `origin.stage` is `"transform"`. The top-level `path` defaults to the matched source. An explicit path supplied to `ctx.warn()` or `DiagnosticError` takes precedence and uses the same input mapping, even when the plugin reports a value from another file.

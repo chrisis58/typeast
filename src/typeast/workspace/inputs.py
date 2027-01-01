@@ -6,7 +6,7 @@ from pathlib import Path
 import warnings
 
 from typeast import DiagnosticError
-from typeast.engine.diagnostics import extension_boundary
+from typeast.engine.diagnostics import attach_diagnostic, attached_diagnostic, extension_boundary
 from typeast.engine.extensions import extension_name
 
 from ._contracts import BuildInput
@@ -75,6 +75,16 @@ def input_diagnostic(selected, detail, *, request=None):
         if result.get(key):
             result[key] = _relative_text(root, result[key])
     return result
+
+
+def failure_diagnostic(error, *, path=None, hint=None):
+    """Share one diagnostic without replacing a Python caller's native exception or cause."""
+    detail = attached_diagnostic(error)
+    if detail is None:
+        code = 'io_error' if isinstance(error, OSError) else 'validation_error'
+        detail = DiagnosticError(code, str(error) or type(error).__name__, path=path, hint=hint)
+        attach_diagnostic(error, detail)
+    return detail
 
 
 def describe_input_error(error, selected, *, request=None):
@@ -169,14 +179,20 @@ def _provider_input(host, provider):
                         # A provider may release resources, but cannot suppress a build failure.
                         manager.__exit__(exc_type, error, traceback)
                 except DiagnosticError as cleanup:
-                    if error is None or cleanup is error:
+                    if error is None or cleanup is attached_diagnostic(error):
                         raise
-                    if not isinstance(error, DiagnosticError):
+                    if not isinstance(error, Exception):
                         raise error.with_traceback(traceback) from cleanup
                     # A nested failure already carries its own input. Attribute this
                     # cleanup to the provider whose context is actually being closed.
-                    describe_input_error(cleanup, selected if isinstance(selected, BuildInput) else host)
-                    error.related += (cleanup,)
+                    source = selected if isinstance(selected, BuildInput) else host
+                    describe_input_error(cleanup, source)
+                    primary = failure_diagnostic(error, path=getattr(error, 'filename', None) or path)
+                    describe_input_error(primary, source)
+                    primary.related += (cleanup, *cleanup.related)
+                    if error is not primary and error.__cause__ is None:
+                        # Keep the cleanup visible to Python when there is no earlier explicit cause.
+                        raise error.with_traceback(traceback) from cleanup
 
             if not isinstance(selected, BuildInput) or selected.original != host or selected.provider != name:
                 raise DiagnosticError('invalid_input', f'{name} must yield a BuildInput for this request', field='input')
@@ -253,9 +269,10 @@ class WorkspaceInputs:
             describe_input_error(error, selected or host, request=request)
             raise
         except (ValueError, OSError, RuntimeError, ImportError) as cause:
-            if selected is None or not selected.is_relocated:
+            if selected is None:
                 raise
-            code = 'io_error' if isinstance(cause, OSError) else 'validation_error'
-            diagnostic = DiagnosticError(code, str(cause), path=getattr(cause, 'filename', None) or selected.source)
+            diagnostic = failure_diagnostic(cause, path=getattr(cause, 'filename', None) or selected.source)
             describe_input_error(diagnostic, selected)
-            raise diagnostic from cause
+            if selected.is_relocated:
+                raise diagnostic from cause
+            raise

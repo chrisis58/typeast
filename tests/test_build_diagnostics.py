@@ -233,6 +233,167 @@ Hello
         diagnostic, = data['diagnostics']
         self.assertEqual((diagnostic['code'], diagnostic['path']), ('output_exists', str(self.docx)))
 
+    def test_render_conflicts_use_one_diagnostic_for_default_explicit_and_late_destinations(self):
+        args = ('render', self.entry, '--quiet')
+        result, _ = self.cli(*args)
+        target = Path(result['outputs'][0]['path'])
+        original = target.read_bytes()
+
+        def race(path, data, **options):
+            path.write_bytes(original)
+            return atomic_write(path, data, **options)
+
+        for case in ('default', 'explicit', 'concurrent'):
+            with self.subTest(case=case):
+                if case == 'concurrent':
+                    other = target.with_name('other.docx')
+                    with patch('typeast.workspace.pipeline.atomic_write', race):
+                        failed, _ = self.cli(*args, '-o', other, status=1)
+                    self.assertEqual(other.read_bytes(), original)
+                else:
+                    other = target
+                    options = ('-o', target) if case == 'explicit' else ()
+                    failed, _ = self.cli(*args, *options, status=1)
+                item, = failed['diagnostics']
+                self.assertEqual((item['code'], item['field'], item['path']), ('output_exists', 'output', str(other)))
+                self.assertEqual(failed['outputs'], [])
+                self.assertEqual(target.read_bytes(), original)
+
+    def test_dangling_symlinks_reserve_their_names_for_new_outputs(self):
+        for command, suffix in (('parse', '.json'), ('render', '.docx')):
+            link = self.root / ('pointer' + suffix)
+            target = self.root / ('missing' + suffix)
+            try:
+                link.symlink_to(target)
+            except (NotImplementedError, OSError):
+                self.skipTest('Symbolic links unavailable')
+            with self.subTest(command=command):
+                result, _ = self.cli(command, self.entry, '-o', link, status=1)
+                item, = result['diagnostics']
+                self.assertEqual((item['code'], item['path'], item['field']), ('output_exists', str(link), 'output'))
+                self.assertTrue(link.is_symlink())
+                self.assertFalse(target.exists())
+
+    def test_blocked_parent_is_never_treated_as_a_numbered_destination(self):
+        blocked = self.root / 'output' / 'intermediate'
+        blocked.parent.mkdir()
+        blocked.write_bytes(b'not a directory')
+        for command in ('parse', 'render', 'publish', 'retain'):
+            with self.subTest(command=command):
+                name = 'entry.json' if command == 'parse' else 'entry.docx'
+                target = blocked / name
+                if command == 'retain':
+                    target = blocked / self.entry.with_suffix('.docx').name
+                    args = ('publish', self.entry, '--keep-intermediate')
+                else:
+                    args = (command, self.entry, '-o', target)
+
+                def check_name(path, data, **options):
+                    self.assertEqual(path, target, 'only an occupied filename permits a numbered retry')
+                    return atomic_write(path, data, **options)
+
+                with patch('typeast.workspace.pipeline.atomic_write', check_name):
+                    result, _ = self.cli(*args, status=1)
+                error, = result['diagnostics']
+                self.assertEqual((error['code'], error['path'], error['field']), ('io_error', str(target), 'output'))
+                self.assertNotIn('output already exists', error['message'])
+                self.assertFalse(result.get('outputs'))
+                self.assertEqual(blocked.read_bytes(), b'not a directory')
+
+    def test_native_failure_and_input_cleanup_are_reported_in_order_for_local_and_relocated_inputs(self):
+        @input_provider('draft')
+        @contextmanager
+        def draft(host, selector):
+            with TemporaryDirectory() as folder:
+                current = host
+                if selector == 'copy':
+                    for path in (self.entry, self.config):
+                        (Path(folder) / path.name).write_bytes(path.read_bytes())
+                    current = host.relocate(folder)
+                try:
+                    yield current.pin('pinned')
+                finally:
+                    raise OSError('Failed to release the draft')
+
+        @hook.post_parse('data')
+        def data(ctx):
+            ctx.warn('before_output', 'Keep this warning')
+            if invalid_report:
+                ctx.report['value'] = {1, 2}
+
+        self.steps.extend([draft, data])
+        self.entry.write_text('---\nbuild: {post-parse: [data]}\n---\nText', encoding='utf8')
+        for selector in ('local', 'copy'):
+            for command, invalid_report in (('render', False), ('publish', False), ('publish', True)):
+                with self.subTest(selector=selector, command=command, report=invalid_report):
+                    target = self.root / 'new.docx'
+                    args = (command, self.entry, '--input', 'draft::' + selector, '-o', target, '--quiet')
+                    with patch('typeast.workspace.pipeline.atomic_write', side_effect=PermissionError('No access')):
+                        result, _ = self.cli(*args, status=1)
+                    primary, cleanup = result['diagnostics']
+                    self.assertEqual(result['outputs'], [])
+                    self.assertEqual(result['stage'], command.upper())
+                    self.assertEqual([w['code'] for w in result['warnings']], ['before_output'])
+                    self.assertEqual(primary['code'], 'validation_error' if invalid_report else 'io_error')
+                    self.assertIn('Invalid build report' if invalid_report else 'No access', primary['message'])
+                    self.assertEqual(primary['input'], {'provider': 'draft', 'identity': 'pinned'})
+                    self.assertEqual(cleanup['input'], primary['input'])
+                    self.assertEqual((cleanup['stage'], cleanup['extension'], cleanup['code']),
+                                     ('input', 'draft', 'io_error'))
+                    self.assertIn('Failed to release', cleanup['message'])
+                    self.assertEqual(cleanup['path'], self.entry.name if selector == 'copy' else str(self.entry))
+                    self.assertFalse(target.exists())
+
+        invalid_report = True
+        with self.assertWarnsRegex(UserWarning, 'before_output'), self.assertRaises(ValueError) as encoding:
+            publish(self.entry, input='draft::local', output=target)
+        self.assertIsInstance(encoding.exception.__cause__, TypeError)
+
+        invalid_report = False
+        with patch('typeast.workspace.pipeline.atomic_write', side_effect=PermissionError('No access')):
+            with self.assertWarnsRegex(UserWarning, 'before_output'), self.assertRaises(PermissionError) as denied:
+                publish(self.entry, input='draft::local', output=target)
+            self.assertIsInstance(denied.exception.__cause__, DiagnosticError)
+            self.assertEqual(denied.exception.__cause__.stage, 'input')
+            err = StringIO()
+            with redirect_stderr(err), self.assertRaises(SystemExit):
+                main(['publish', str(self.entry), '--input', 'draft::local', '-o', str(target), '--quiet'])
+        message = err.getvalue()
+        self.assertLess(message.index('No access'), message.index('Failed to release'))
+        self.assertEqual(message.count('Failed to release'), 1)
+
+    def test_nested_native_failure_keeps_the_inner_role_and_both_provider_cleanups(self):
+        @input_provider('edition')
+        @contextmanager
+        def edition(host, selector):
+            try:
+                yield host.pin('resolved-' + selector)
+            finally:
+                raise OSError('Cannot close ' + selector)
+
+        @hook.pre_publish('compare')
+        def compare(ctx):
+            with patch('typeast.workspace.pipeline.configure_pandoc', side_effect=OSError('Cannot start Pandoc')):
+                try:
+                    ctx.render_bytes(input='edition::old', role='baseline')
+                except OSError:
+                    caught.append('native')
+                    raise
+
+        caught = []
+        self.steps.extend([edition, compare])
+        self.entry.write_text('---\nbuild: {pre-publish: [compare]}\n---\nText', encoding='utf8')
+        result, _ = self.cli('publish', self.entry, '--input', 'edition::new', '--quiet', status=1)
+        self.assertEqual(caught, ['native'])
+        first, inner, outer = result['diagnostics']
+        self.assertEqual([d['message'] for d in (first, inner, outer)],
+                         ['Cannot start Pandoc', 'Cannot close old', 'Cannot close new'])
+        self.assertEqual(first['input'], dict(provider='edition', identity='resolved-old', role='baseline'))
+        self.assertEqual(inner['input'], first['input'])
+        self.assertEqual(outer['input'], dict(provider='edition', identity='resolved-new'))
+        self.assertEqual([inner['stage'], outer['stage']], ['input', 'input'])
+        self.assertEqual(result['outputs'], [])
+
     def test_post_publish_failure_keeps_committed_outputs_and_late_warnings(self):
         @hook.post_publish('export')
         def export(ctx):
@@ -358,6 +519,19 @@ Hello
                                  ('io_error', str(self.report), 'publish'))
                 self.assertIn('report locked', last['message'])
                 self.assertEqual(last['input']['provider'], 'filesystem')
+
+        # The progress sink can fail before the hook's own diagnostic boundary.
+        def disconnected(events, message):
+            if message == 'Post-publish: review':
+                raise BrokenPipeError('progress stream closed')
+
+        with patch('typeast.workspace.pipeline.atomic_write', locked), \
+                patch('typeast.workspace.cli._BuildEvents.__call__', disconnected):
+            result, _ = self.cli('publish', self.entry, '-o', self.docx, '--quiet', status=1)
+        original, secondary = result['diagnostics']
+        self.assertEqual((original['code'], original['message']), ('io_error', 'progress stream closed'))
+        self.assertEqual((secondary['field'], secondary['path']), ('build_report', str(self.report)))
+        self.assertEqual([item['name'] for item in result['outputs']], ['DOCX', 'Report'])
 
     def test_report_encoding_failure_preserves_the_original_exception(self):
         primary = DiagnosticError('review_failed', 'Review failed')

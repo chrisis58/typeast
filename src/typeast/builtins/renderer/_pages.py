@@ -110,7 +110,7 @@ def cached_field(paragraph, instruction, result):
     return run
 
 
-def set_group_header(section, spec):
+def set_group_header(section, spec, *, width):
     section.header.is_linked_to_previous = False
     para = section.header.paragraphs[0]
     style = spec.get('style', 'Header') if spec else 'Header'
@@ -131,9 +131,8 @@ def set_group_header(section, spec):
             style = style.base_style
         para.paragraph_format.tab_stops.clear_all()
         tabs = para._p.get_or_add_pPr().get_or_add_tabs()
-        if any(value is None for value in (section.page_width, section.left_margin, section.right_margin)):
+        if width is None:
             raise ValueError('Left/right headers need explicit page width and margins: set docx.page-size and docx.margin-cm or use docx.reference-doc')
-        width = section.page_width - section.left_margin - section.right_margin
         for pos in sorted(inherited_stops - {round(width / 635)}):
             stop = OxmlElement('w:tab')
             stop.set(qn('w:val'), 'clear'); stop.set(qn('w:pos'), str(pos))
@@ -178,7 +177,7 @@ def page_number_position(node):
     return offset
 
 
-def anchored_page_number(section, paragraph, offset):
+def anchored_page_number(section, paragraph, offset, width):
     """Anchor a native footer frame at the start of the bottom margin.
 
     Keep PAGE in the footer story instead of a DrawingML text-box story. The
@@ -189,10 +188,8 @@ def anchored_page_number(section, paragraph, offset):
     from docx.oxml.ns import qn
     from docx.shared import Pt
 
-    if any(value is None for value in (section.page_width, section.left_margin, section.right_margin,
-                                      section.bottom_margin)):
+    if width is None or section.bottom_margin is None:
         raise ValueError('Relative page numbers need explicit page width and margins: set docx.page-size and docx.margin-cm or use docx.reference-doc')
-    width = section.page_width - section.left_margin - section.right_margin
     carrier_height = Pt(1)
     # Replacing an already generated number must not accumulate text anchors.
     if paragraph._p.xpath('./w:pPr/w:framePr'):
@@ -240,7 +237,7 @@ def anchored_page_number(section, paragraph, offset):
     return paragraph
 
 
-def set_page_numbers(section, fmt, start, *, first_section, position=None):
+def set_page_numbers(section, fmt, start, *, first_section, width, position=None):
     from docx.enum.text import WD_ALIGN_PARAGRAPH
     from docx.oxml import OxmlElement
     from docx.oxml.ns import qn
@@ -267,7 +264,7 @@ def set_page_numbers(section, fmt, start, *, first_section, position=None):
         # Keep its inherited paragraph style unless the author defines Footer.
         pass
     if position is not None:
-        para = anchored_page_number(section, para, position)
+        para = anchored_page_number(section, para, position, width)
     number = 1 if first_section and start is None else start
     if position is None:
         cached_field(para, "PAGE", page_label(number, fmt))

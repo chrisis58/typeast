@@ -208,13 +208,12 @@ def _write_json(command, *, result=None, error=None):
 
 
 def _diagnostic(args, error):
-    if isinstance(error, DiagnosticError):
-        return error
+    from .inputs import failure_diagnostic
+
     path = (getattr(error, 'filename', None) or getattr(args, 'source', None)
             or getattr(args, 'output_dir', None) or getattr(args, 'config', None))
-    code = 'io_error' if isinstance(error, OSError) else 'validation_error'
-    return DiagnosticError(code, str(error) or type(error).__name__, path=path,
-                           hint='Check workspace settings, template metadata and plugin declarations.')
+    return failure_diagnostic(error, path=path,
+                              hint='Check workspace settings, template metadata and plugin declarations.')
 
 
 def _run_query(args):
@@ -385,9 +384,10 @@ def _run_build(args):
                 from .pipeline import render
                 result = render(args.source, **options)
     except Exception as error:
+        error = _diagnostic(args, error)
         if args.json:
             partial = events.result() if events is not None else None
-            _write_json(args.command, result=partial, error=_diagnostic(args, error))
+            _write_json(args.command, result=partial, error=error)
         else:
             for item in _diagnostics(error):
                 if progress is None:
