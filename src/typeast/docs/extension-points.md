@@ -75,9 +75,13 @@ These interfaces attach to plugin registration or an existing stage. They requir
 
 Use synchronous functions for plugin factories, `install(engine)`, parameter checks, Renderer rules, hooks, parsers and `ctx.defer()`. If a callback hands back a coroutine or generator for work it was meant to finish, Typeast stops and identifies the extension. A deferred failure names the registering Transform. Layout options such as `writes=` can still supply iterables. Input providers use synchronous context managers.
 
-Use string keys in every `ctx.report` object. Store UTF-8 text, finite numbers and other JSON values. For a filename, write `ctx.report["source"] = ctx.path.name`. Before replacing the publication, Typeast reports invalid data with the source and field, such as `report.rows[0].size`. Option choices and style values also require finite numbers.
+Use string keys in every `ctx.report` object. Store UTF-8 text, finite numbers and other JSON values. For a filename, write `ctx.report["source"] = ctx.path.name`. Before replacing the publication, Typeast checks the statistics collected so far and reports the source and field of any invalid data, such as `report.rows[0].size`. Option choices and style values also require finite numbers.
 
 In schema 3 of `.build.json`, `hooks` lists calls by stage and keeps repeated names in order. A `post-publish` result stores `message` and `outputs` alongside the plugin’s `report`. Use full identifiers in `renderer.definitions` to look up the calls in `renderer.transform`, `renderer.write` and `renderer.layout`. Renderer calls omit an empty `report`.
+
+An `@hook.post_publish` callback can return `None` or a `PostPublishResult`. Use `PostPublishResult("Checked")` for a message alone. After saving one file, return `PostPublishResult("Saved", (path,))`. Use a string for `message` and a tuple of `pathlib.Path` objects for `outputs`, which defaults to `()`. The message and paths must be encodable as UTF-8. Paths cannot contain a null character (`NUL`).
+
+An `invalid_post_publish_result` diagnostic points to `result`, `result.message`, `result.outputs` or an item such as `result.outputs[1]`. Typeast registers none of the paths from an invalid result. If only `ctx.report` is invalid, the call fails but the [registered outputs](output.md) remain visible.
 
 The installed wheel includes type hints. Pass an entry path to `workspace.publish()`. Reuse a `ParsedDocument` with `workspace.render()` or `workspace.render_bytes()` and set the profile and input at parse time.
 

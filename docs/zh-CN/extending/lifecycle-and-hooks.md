@@ -94,7 +94,7 @@ Python 装饰器使用下划线（`@hook.pre_parse`），YAML `build` 队列使�
 | `@hook.pre_render(name)` | `build.pre-render` | `PreRenderContext`（`ast`、`view`、`resource_base`、`sources`、`select`、`log`、`report`、`advance`）→ 渲染前准备 AST 与资源 | `inspect pipeline --final`、`render`、`publish` |
 | `@hook.post_render(name)` | `build.post-render` | `PostRenderContext`（`data`、`log`、`report`）→ 返回 DOCX `bytes` | `render`、`publish` |
 | `@hook.pre_publish(name, requires_word=False, layout=False, read_only=False)` | `build.pre-publish` | `PrePublishContext` → 返回 DOCX `bytes`、就地编辑 `ctx.document` 或返回 Word 分页回调 | `publish` |
-| `@hook.post_publish(name, requires_word=False)` | `build.post-publish` | `PostPublishContext`（`workspace`、`profile`、`docx`、`build_report`、`log`、`report`）→ 返回 `None` 或 `PostPublishResult` | `publish` |
+| `@hook.post_publish(name, requires_word=False)` | `build.post-publish` | `PostPublishContext`（`workspace`、`profile`、`docx`、`build_report`、`log`、`report`）→ 返回 `None` 或 [`PostPublishResult`](./word-and-postprocess#post-publish-result) | `publish` |
 
 队列由入口控制。`pre-parse` 在组合前作用于入口。解析器可以按子文稿各自的元数据和解析器加载正文，但不会执行子文稿的队列。`post-parse` 和 `pre-render` 接收组合后的全文。队列中的同名 Hook 可能执行多次。详见[队列合并和跳过规则](../guide/workspace-and-config#build-profiles)。
 

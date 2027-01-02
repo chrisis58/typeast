@@ -618,6 +618,38 @@ class PublishLifecycleTests(unittest.TestCase):
         self.assertEqual(failed['invalid-stats']['report'], {})
         self.assertEqual(failed['invalid-stats']['diagnostic']['field'], 'report.value')
 
+    def test_output_observer_error_does_not_mask_invalid_post_publish_stats(self):
+        self.write_template('build: {post-publish: [export]}')
+        index = self.output.with_suffix('.txt')
+        events = []
+
+        @hook.post_publish('export')
+        def export(ctx):
+            index.write_text('done', encoding='utf8')
+            ctx.report['counter'] = float('nan')
+            return PostPublishResult('Saved', (index,))
+
+        def observe(event):
+            if event.kind == 'hook' and event.name == 'export':
+                events.append(event.status)
+            if event.kind == 'output' and event.path == index:
+                events.append('output')
+                raise BrokenPipeError('observer disconnected')
+
+        progress = Mock()
+        progress.on_progress_event.side_effect = observe
+        with self.install(export), self.assertRaises(DiagnosticError) as caught:
+            publish(self.source, progress=progress)
+        self.assertEqual(events, ['running', 'failed', 'output'])
+        primary = caught.exception
+        self.assertEqual((primary.code, primary.field), ('validation_error', 'report.counter'))
+        secondary, = primary.related
+        self.assertEqual((secondary.code, secondary.path), ('io_error', str(index)))
+        self.assertEqual(secondary.input, primary.input)
+        report = json.loads(self.output.with_suffix('.build.json').read_bytes())
+        call = report['hooks']['post-publish'][0]['export']
+        self.assertEqual((call['outputs'], call['diagnostic']), ([str(index)], primary.as_dict()))
+
     def test_parse_rejects_custom_hooks_in_the_wrong_queues(self):
         @hook.post_render('edit-docx')
         def edit_docx(ctx):

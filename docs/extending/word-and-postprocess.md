@@ -87,12 +87,14 @@ Optional attributes on `paginate`: `max_layout_changes` (default `30`), `accepts
 
 Find the pagination hook in `hooks.pre-publish` in the [build report](../reference/build-report#hook-records). Its `report` records `pages`, operation timings in `timings_seconds`, counts in `passes` and `field_update_passes`, and outcomes in `pass_history`. Values explicitly set in `ctx.report` take precedence over Word defaults with the same keys. For Word automation errors, `field` identifies the operation, such as `word.initial_pagination` or `word.save`.
 
-## Post-publication actions (`@hook.post_publish`)
+## Post-publication actions (`@hook.post_publish`) {#post-publish-result}
 
 Post-publication hooks run after Typeast writes the DOCX (`ctx.docx`) and initial `.build.json` (`ctx.build_report`).
 
 - Declare `requires_word=True` when the action launches Word (post-publish hooks manage their own Word session).
-- Return `PostPublishResult(message, outputs=())` to record `message` and `outputs` alongside the plugin’s `report` in `hooks.post-publish`. Returning `None` omits both fields.
+- Return `None` to omit the result fields or `PostPublishResult("Checked")` for a message alone. After saving a file, return `PostPublishResult("Saved", (path,))`. The trailing comma makes a one-item tuple.
+- `message` must be a string. `outputs` must be a tuple of `pathlib.Path` objects and defaults to `()`. The message and paths must be encodable as UTF-8. Paths cannot contain a null character (`NUL`). The plugin saves the files. Typeast registers the paths in order without checking for file existence.
+- An invalid return value produces `invalid_post_publish_result`. Its `field` locates the problem, for example `result.outputs[1]` for the second path. Typeast omits the entire result for that call. It checks `ctx.report` separately, so the [build report](../reference/build-report#hook-records) and CLI still list files from a valid result if statistics fail validation.
 - A failed action stops the queue and returns a nonzero exit code. The DOCX stays on disk. When the report update succeeds, `hooks.post-publish` contains the failed action’s `diagnostic`. If the update also fails, the CLI lists the action error first, followed by any related errors and the report diagnostic.
 
 ### Report navigation checks {#navigation-checks}

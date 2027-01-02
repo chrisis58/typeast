@@ -132,6 +132,7 @@ class HelpExampleTests(unittest.TestCase):
             for lang in ('', 'zh-CN'):
                 page = (DOCS / lang / 'reference/build-report.md').read_text(encoding='utf8')
                 self.assertIn('output_rollback_failed', page)
+                self.assertIn('invalid_post_publish_result', page)
                 sample = json.loads(snippets(page, 'json')[0])
                 self.assertEqual(list(sample)[:5], ['status', 'schema_version', 'typeast_version', 'source', 'output'])
                 self.assertEqual(list(sample), [key for key in actual if key in sample])
@@ -159,6 +160,12 @@ class HelpExampleTests(unittest.TestCase):
                         exec(outputs, {'data': data, 'print': lambda *row: paths.append(row)})
                         expected = [] if data is actual else [('export-pdf', '/project/output/intro.pdf')]
                         self.assertEqual(paths, expected)
+                failed = {'status': 'failed', 'outputs': ['saved.pdf'],
+                          'diagnostic': {'message': 'Invalid count'}}
+                data = {'hooks': {'post-publish': [{'export': failed}]}}
+                paths = []
+                exec(outputs, {'data': data, 'print': lambda *row: paths.append(row)})
+                self.assertEqual(paths, [('export', 'Invalid count'), ('export', 'saved.pdf')])
 
     def test_compare_files_without_a_git_repository_or_workspace(self):
         for suffix in ('', '.zh-CN'):
@@ -370,6 +377,10 @@ class DocumentationTests(unittest.TestCase):
                             'ctx.render_bytes(', '--input filesystem', '--input git::HEAD', '--diff-base',
                             'coverage.executed', 'coverage.planned', '`output`', '`outputs`', '`warnings`'):
                     self.assertIn(api, guide)
+                output = docs.joinpath(f'output{suffix}.md').read_text(encoding='utf8')
+                for term in ('invalid_post_publish_result', 'result.outputs[1]'):
+                    self.assertIn(term, guide)
+                    self.assertIn(term, output)
                 for link in re.findall(r'\]\(([^)#]+\.md)\)', guide):
                     self.assertTrue(docs.joinpath(link).is_file(), link)
                 for name in ('composable-markdown', 'filesystem', 'git-review'):

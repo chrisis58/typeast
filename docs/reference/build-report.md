@@ -22,7 +22,7 @@ Use string keys at every level of `ctx.report`. Values may be UTF-8 text, finite
 
 `publish` checks the collected values before replacing the DOCX and report. A `validation_error` identifies the originating stage, extension, source and nested field such as `report.rows[0].size`. A Renderer also supplies the matched node in `origin`. Rendering an intermediate DOCX or inspecting the AST does not require a publishable report.
 
-Each `post-publish` hook runs after the files have been committed. Typeast snapshots its statistics separately. Invalid statistics are discarded for that call, the DOCX stays in place and the report records `failed` if the update succeeds. If the hook also raised an error, its diagnostic comes first.
+A `post-publish` hook runs after Typeast saves the DOCX and initial report. Typeast checks the [return value](../extending/word-and-postprocess#post-publish-result) and the call’s `ctx.report` independently. Invalid statistics fail the call and leave `report` as `{}`. For a valid return value, the final report keeps both `message` and `outputs`. The CLI also lists those files in `publish --json`. If the hook raised an exception or returned an invalid result, the CLI lists that diagnostic before the statistics error.
 
 ### Key top-level sections
 
@@ -86,7 +86,7 @@ Check the paths in [this invocation’s `outputs`](#build-outputs) before openin
 `hooks` contains only stages with attempted calls. Each stage is an ordered array of single-key objects. The key is the hook name. Iterate over the array to preserve repeated calls. For an absent stage, use `data["hooks"].get("post-publish", [])`.
 
 - Each call has its own `status`, `elapsed_seconds` and plugin `report`. Check the call status before interpreting statistics.
-- A `post-publish` hook returning `PostPublishResult` adds `message` and `outputs` alongside `report`. Returning `None` omits both. A failed call includes `error` and `diagnostic` in the same record. The initial snapshot precedes this queue.
+- A valid `PostPublishResult` adds `message` and `outputs` alongside `report` in the `post-publish` record. Returning `None` or an invalid result omits both fields. A failed call includes `error` and `diagnostic` in the same record. The initial snapshot precedes this queue.
 - Find `word-update` or a custom pagination hook in `hooks.pre-publish`. Its `report.status` describes the refresh and `indices` counts directory fields. Read `pages`, `pass_history` and `timings_seconds` for the page count, layout passes and operation timings. Without a corresponding hook, the report cannot confirm a refresh.
 - When consecutive direct Word actions share one session, only the first call carries `word_session` statistics. Its `word_actions` counts the calls in that group. Each call retains its own `report` and duration.
 - For [navigation checks](../extending/word-and-postprocess#navigation-checks), read the checking hook’s own `report` in `hooks.post-publish`. A field refresh alone cannot establish that links work.
@@ -206,14 +206,15 @@ for scope in renderer["layout"]:
 
 ### Read post-publication outputs and diagnostics
 
+Read `outputs` even when `status` is `failed`. For example, a hook can save a PDF and return its path but supply an invalid count in `ctx.report`. The same record then contains the PDF path and a diagnostic.
+
 ```python
 for step in data["hooks"].get("post-publish", []):
     for name, call in step.items():
         if call["status"] == "failed":
             print(name, call["diagnostic"]["message"])
-        else:
-            for output in call.get("outputs", []):
-                print(name, output)
+        for output in call.get("outputs", []):
+            print(name, output)
 ```
 
 ---
@@ -278,7 +279,7 @@ A successful `render` might return the following result.
 }
 ```
 
-On exit `1`, read `outputs` before opening a file. A failure before writing leaves it empty, even when a previous run left a report marked `completed`. A retained intermediate can survive a later failure. A failed initial report write leaves the pair out of `outputs` and emits no rename warning. Check `diagnostics` for any rollback failure. After a `post-publish` failure the list includes the committed DOCX and report, along with any earlier outputs. Check the report’s `status` and `hooks.post-publish` entries. When a file is busy, use the numbered path returned by this run.
+On exit `1`, read `outputs` before opening a file. A failure before writing leaves it empty, even when a previous run left a report marked `completed`. A retained intermediate can survive a later failure. A failed initial report write leaves the pair out of `outputs` and emits no rename warning. Check `diagnostics` for any rollback failure. After a `post-publish` failure the list includes the committed DOCX and report, earlier outputs and any paths registered by that call before statistics failed validation. Check the report’s `status` and `hooks.post-publish` entries. When a file is busy, use the numbered path returned by this run.
 
 Read the entire `diagnostics` array. If output or report encoding fails and the input provider also fails to close, the original error and its related diagnostics precede the cleanup error. The latter has `stage` set to `input` and `extension` set to the provider name. Use each item’s `input` to distinguish revisions. The top-level `stage` still names the last build phase reached.
 
@@ -367,6 +368,7 @@ The planner can report `rule_conflict` and `layout_conflict` as warnings on the 
 | `documentation_error` | Package name, `docs` resource path, and UTF-8 encoding |
 | `unknown_style_set` | Choose a registered name from `typeast inspect styles` |
 | `validation_error`, `extension_failed`, `io_error` | Follow `stage`, `extension`, and `path` to locate the failing callback or I/O error |
+| `invalid_post_publish_result` | Check `field` for `result`, `result.message`, `result.outputs` or an item such as `result.outputs[1]`. If any part of the result is invalid, Typeast registers none of its paths and keeps valid statistics in `report`. |
 | `invalid_ast`, `invalid_transform_result` | Use `field` and `stage` to locate the malformed node. |
 | `invalid_parser_result` | Check the parser named by `extension` and the source in `path`. For `pandoc-api-version`, check the version array and [compatibility across parsers](./python-api#parser-document). |
 | `ambiguous_node` | A content node occupies two positions. Check the reported source and use `copy.deepcopy` for each additional occurrence before saving or rendering. |

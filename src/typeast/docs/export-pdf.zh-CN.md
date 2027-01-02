@@ -25,4 +25,6 @@ Hook 在独立 Word 实例中只读打开本次发布的 DOCX，先重新分页�
 
 ## 排查导出缓慢或失败
 
+若 `diagnostic.field` 指向 `report` 下的统计字段，请先查看本次调用的 `outputs`。即使统计校验失败，已返回的 PDF 路径也会保留。
+
 最终报告的 `elapsed_seconds` 包含 PDF 导出。`timings_seconds` 中的 `Post-publish: export-pdf` 记录导出总用时。`hooks.post-publish` 中的 `export-pdf.report.timings_seconds` 分别记录 Word 启动、打开 DOCX、重新分页（`repaginate`）、导出 PDF、关闭文件、退出 Word 和释放 COM 资源（`release_com`）的耗时。COM 调用失败时会保留对应耗时，在同一条记录的 `diagnostic.field` 中可查看 `word.repaginate` 或 `word.export_pdf` 等字段。请检查被遮挡的 Word 对话框、临时目录的写入权限以及输出目录的可用空间。

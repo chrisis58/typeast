@@ -21,5 +21,11 @@ class PostPublishContext(_WarningContext):
 
 @dataclass(frozen=True)
 class PostPublishResult:
+    """Declare a UTF-8 message and the paths saved by one post-publish action.
+
+    For one file, use outputs=(path,). Valid outputs remain visible even
+    if the separate statistics in ctx.report fail validation.
+    """
+
     message: str
     outputs: tuple[Path, ...] = ()

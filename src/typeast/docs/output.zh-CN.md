@@ -36,4 +36,6 @@ profiles:
 
 在版本 3 的构建报告中，`hooks.post-publish` 按执行顺序排列。例如 `open-output` 成功时，`message` 说明已请求打开成品，`outputs` 为空数组。动作失败时查看同一条记录的 `error` 和 `diagnostic`。CLI 的 `outputs` 汇总本次命令写出的文件。
 
-Typeast 分别保存每个 `post-publish` Hook 的 `ctx.report` 快照。统计数据无效时，`validation_error` 会指出 Hook 名和具体字段。DOCX 仍可使用。报告能正常更新时会记录 `failed` 并略去该次无效的统计数据。
+即使 `post-publish` 调用失败，也要查看 `outputs`。如果 Hook 返回了有效的产物，但 `ctx.report` 中的统计无效，`validation_error` 会指出 `report` 下的具体字段。最终报告将该次调用标为 `failed`，`report` 置为 `{}`，仍保留 `message` 和 `outputs`。CLI 也会列出这些路径。
+
+如果看到 `invalid_post_publish_result`，请按 `field` 检查插件[返回值](extension-points.zh-CN.md#synchronous-callbacks)。例如，`result.outputs[1]` 表示第二个路径有误。本次调用返回的整组路径都不会登记。DOCX 和此前登记的产物仍然保留。

@@ -174,7 +174,9 @@ typeast publish manuscript/main.md --keep-intermediate --quiet --json
 
 使用 `--json` 时，stdout 只输出一个 [CLI 结果对象](./build-report#build-outputs)，交互终端也一样。进度仍写入 stderr。`--quiet` 可以隐藏进度，JSON 内容保持完整。
 
-先读 `ok` 和 `diagnostics`。构建开始后，`stage` 表示本次到达的最后一个工作区阶段。即使成功，也应检查 `warnings`。`outputs` 按构建过程中确认产物的顺序列出各项的 `name` 和 `path`。构建失败时仍可能有产物。若 `warnings` 包含 `output_renamed`，请按 `outputs` 打开带编号的文件。若 `diagnostics` 包含 `output_rollback_failed`，即使 `outputs` 为空，也要核对两条诊断中的路径和 DOCX 的权限。若 `post-publish` 回调失败且报告无法更新，回调错误排在最前，报告可能仍显示 `running`。
+先读 `ok` 和 `diagnostics`。构建开始后，`stage` 表示本次到达的最后一个工作区阶段。即使成功，也应检查 `warnings`。`outputs` 按构建过程中确认产物的顺序列出各项的 `name` 和 `path`。构建失败时仍可能有产物。例如，发布后 Hook 返回值有效但 `ctx.report` 无效时，`outputs` 仍列出返回的文件。
+
+若 `warnings` 包含 `output_renamed`，请按 `outputs` 打开带编号的文件。若 `diagnostics` 包含 `output_rollback_failed`，即使 `outputs` 为空，也要核对两条诊断中的路径和 DOCX 的权限。若 `post-publish` 回调失败且报告无法更新，回调错误排在最前，报告可能仍显示 `running`。
 
 ## 初始化工作区（`init`） {#init}
 

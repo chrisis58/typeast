@@ -25,4 +25,6 @@ The hook opens the published DOCX read-only in a separate Word instance, repagin
 
 ## Diagnose a slow or failed export
 
+If `diagnostic.field` points to a statistic under `report`, check the call’s `outputs` before retrying. A returned PDF path remains available even when statistics fail validation.
+
 The final `elapsed_seconds` includes the export. Find `Post-publish: export-pdf` in `timings_seconds` for its total duration. In `hooks.post-publish`, `export-pdf.report.timings_seconds` separates Word startup, opening the DOCX, repagination (`repaginate`), PDF export, closing the file, quitting Word and releasing COM resources (`release_com`). A failed COM call retains its timing. The same record contains `diagnostic.field`, for example `word.repaginate` or `word.export_pdf`. Check for a hidden Word dialog, writable temporary folders and space in the output folder.

@@ -94,7 +94,7 @@ Decorators use underscores (`@hook.pre_parse`), while YAML `build` queues use hy
 | `@hook.pre_render(name)` | `build.pre-render` | `PreRenderContext` (`ast`, `view`, `resource_base`, `sources`, `select`, `log`, `report`, `advance`) → prepare AST/resources in place | `inspect pipeline --final`, `render`, `publish` |
 | `@hook.post_render(name)` | `build.post-render` | `PostRenderContext` (`data`, `log`, `report`) → return DOCX `bytes` | `render`, `publish` |
 | `@hook.pre_publish(name, requires_word=False, layout=False, read_only=False)` | `build.pre-publish` | `PrePublishContext` → return DOCX `bytes`, edit `ctx.document`, or return Word layout callback | `publish` |
-| `@hook.post_publish(name, requires_word=False)` | `build.post-publish` | `PostPublishContext` (`workspace`, `profile`, `docx`, `build_report`, `log`, `report`) → return `None` or `PostPublishResult` | `publish` |
+| `@hook.post_publish(name, requires_word=False)` | `build.post-publish` | `PostPublishContext` (`workspace`, `profile`, `docx`, `build_report`, `log`, `report`) → return `None` or [`PostPublishResult`](./word-and-postprocess#post-publish-result) | `publish` |
 
 The entry controls the queues. `pre-parse` runs on the entry before composition. The parser can load each child with its own metadata and parser, but the child’s queues do not run. `post-parse` and `pre-render` receive the assembled document. Repeating a hook name can invoke it more than once. See [queue merging and skips](../guide/workspace-and-config#build-profiles).
 

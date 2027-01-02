@@ -87,12 +87,14 @@ def my_word_layout(ctx):
 
 在[构建报告](../reference/build-report#hook-records)的 `hooks.pre-publish` 中找到对应的分页 Hook。该步骤的 `report` 记录页数 `pages`、各项耗时 `timings_seconds`、轮次 `passes`、`field_update_passes` 与每轮结果 `pass_history`。插件显式写入 `ctx.report` 的同名字段优先。Word 自动化报错时，`field` 标明失败的操作，例如 `word.initial_pagination` 或 `word.save`。
 
-## 发布后动作（`@hook.post_publish`）
+## 发布后动作（`@hook.post_publish`） {#post-publish-result}
 
 发布后动作在 DOCX（`ctx.docx`）与初始 `.build.json`（`ctx.build_report`）落盘后执行。
 
 - 需要启动 Word 时声明 `requires_word=True` 供 `inspect` 发现，并自行管理 Word 会话。
-- 返回 `PostPublishResult(message, outputs=())` 时，`hooks.post-publish` 对应记录中的 `message` 和 `outputs` 与插件的 `report` 同级。返回 `None` 时省略这两个字段。
+- 没有返回信息时使用 `return None`。只提供说明时返回 `PostPublishResult("已检查")`。若还生成了文件，保存后再返回 `PostPublishResult("已保存", (path,))`。单个路径也需要末尾的逗号。
+- `message` 必须是字符串，`outputs` 必须是由 `pathlib.Path` 组成的元组，默认为 `()`。说明和路径都要能编码为 UTF-8。路径不能含空字符（`NUL`）。插件负责保存文件，Typeast 按返回顺序登记路径，不检查文件是否存在。
+- 返回值无效时，`invalid_post_publish_result` 的 `field` 指向具体位置，例如 `result.outputs[1]` 表示第二个路径。该次调用的 `message` 和 `outputs` 都会省略。Typeast 单独校验 `ctx.report`，即使统计无效，[构建报告](../reference/build-report#hook-records)和 CLI 仍会列出有效返回值中的产物。
 - 动作失败时队列停止，命令返回非零退出码，已发布的 DOCX 保留。若报告更新成功，`hooks.post-publish` 记录失败动作的 `diagnostic`。若更新也失败，CLI 依次列出动作错误、关联错误和报告诊断。
 
 ### 记录导航验收结果 {#navigation-checks}

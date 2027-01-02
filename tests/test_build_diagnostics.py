@@ -211,6 +211,99 @@ class BuildDiagnosticsTests(unittest.TestCase):
         self.assertEqual(report['hooks']['post-publish'][0]['review']['report'], {})
         self.assertEqual(report['hooks']['post-publish'][0]['review']['diagnostic']['field'], 'report.counts')
 
+    def test_post_publish_keeps_returned_outputs_when_statistics_fail(self):
+        files = (self.root / '摘要.txt', self.root / 'index.csv')
+
+        @hook.post_publish('export')
+        def export(ctx):
+            for path in files:
+                path.write_text('saved', encoding='utf8')
+            ctx.warn('partial', 'Review the export')
+            ctx.report['rows'] = [{'count': float('nan')}]
+            return PostPublishResult('已保存', files)
+
+        @hook.post_publish('later')
+        def later(ctx):
+            self.fail('Invalid statistics must stop the queue')
+
+        self.steps.extend((export, later))
+        self.entry.write_text('---\nbuild: {post-publish: [export, later]}\n---\nBody', encoding='utf8')
+        result, _ = self.cli('publish', self.entry, '-o', self.docx, '--quiet', status=1)
+        self.assertEqual([Path(item['path']) for item in result['outputs']], [self.docx, self.report, *files])
+        self.assertEqual([item['name'] for item in result['outputs']], ['DOCX', 'Report', 'TXT', 'CSV'])
+        self.assertTrue(all(path.read_text(encoding='utf8') == 'saved' for path in files))
+        report = json.loads(self.report.read_bytes())
+        record, = report['hooks']['post-publish']
+        call = record['export']
+        self.assertEqual((report['status'], call['status'], call['report']), ('failed', 'failed', {}))
+        self.assertEqual((call['message'], call['outputs']), ('已保存', list(map(str, files))))
+        self.assertEqual(report['timings_seconds']['Post-publish: export'], call['elapsed_seconds'])
+        self.assertEqual(report['warnings'], result['warnings'])
+        self.assertEqual([item['code'] for item in report['warnings']], ['partial'])
+        error, = result['diagnostics']
+        self.assertEqual(error, call['diagnostic'])
+        self.assertEqual((error['code'], error['field']), ('validation_error', 'report.rows[0].count'))
+
+    def test_post_publish_rejects_invalid_results_without_registering_partial_outputs(self):
+        path = self.root / 'first.txt'
+        path.write_text('saved', encoding='utf8')
+
+        @hook.post_publish('export')
+        def export(ctx):
+            ctx.report['rows'] = 1
+            return value
+
+        self.steps.append(export)
+        self.entry.write_text('---\nbuild: {post-publish: [export]}\n---\nBody', encoding='utf8')
+        for value, field in (
+            ('saved', 'result'),
+            (PostPublishResult({'ok': True}, (path,)), 'result.message'),
+            (PostPublishResult('bad-\udcff', (path,)), 'result.message'),
+            (PostPublishResult('saved', path.name), 'result.outputs'),
+            (PostPublishResult('saved', path), 'result.outputs'),
+            (PostPublishResult('saved', [path]), 'result.outputs'),
+            (PostPublishResult('saved', (path, None)), 'result.outputs[1]'),
+            (PostPublishResult('saved', (42,)), 'result.outputs[0]'),
+            (PostPublishResult('saved', (str(path),)), 'result.outputs[0]'),
+            (PostPublishResult('saved', (path, Path('bad-\udcff'))), 'result.outputs[1]'),
+            (PostPublishResult('saved', (path, Path('bad\0name.txt'))), 'result.outputs[1]'),
+        ):
+            with self.subTest(value=value):
+                result, _ = self.cli('publish', self.entry, '-o', self.docx, '--quiet', status=1)
+                self.assertEqual([o['name'] for o in result['outputs']], ['DOCX', 'Report'])
+                error, = result['diagnostics']
+                self.assertEqual((error['code'], error['field']), ('invalid_post_publish_result', field))
+                self.assertEqual((error['stage'], error['extension'], error['path']),
+                                 ('post-publish', 'export', str(self.docx)))
+                self.assertIn('PostPublishResult', error['hint'])
+                self.assertNotIn('ctx.report', error['hint'])
+                report = json.loads(self.report.read_bytes())
+                call = report['hooks']['post-publish'][0]['export']
+                self.assertEqual((report['status'], call['status']), ('failed', 'failed'))
+                self.assertEqual(call['report'], {'rows': 1})
+                self.assertTrue({'message', 'outputs'}.isdisjoint(call))
+                self.assertEqual(call['diagnostic'], error)
+                self.assertEqual(call['error'], error['message'])
+
+    def test_invalid_post_publish_result_precedes_invalid_statistics(self):
+        @hook.post_publish('export')
+        def export(ctx):
+            ctx.report['counter'] = float('inf')
+            return PostPublishResult('saved', (None,))
+
+        self.steps.append(export)
+        self.entry.write_text('---\nbuild: {post-publish: [export]}\n---\nBody', encoding='utf8')
+        result, _ = self.cli('publish', self.entry, '-o', self.docx, '--quiet', status=1)
+        primary, secondary = result['diagnostics']
+        self.assertEqual((primary['code'], primary['field']), ('invalid_post_publish_result', 'result.outputs[0]'))
+        self.assertEqual((secondary['code'], secondary['field']), ('validation_error', 'report.counter'))
+        for error in (primary, secondary):
+            self.assertEqual((error['stage'], error['extension'], error['path']),
+                             ('post-publish', 'export', str(self.docx)))
+        call = json.loads(self.report.read_bytes())['hooks']['post-publish'][0]['export']
+        self.assertEqual((call['diagnostic'], call['report']), (primary, {}))
+        self.assertTrue({'message', 'outputs'}.isdisjoint(call))
+
     def test_invocations_supply_location_and_keep_logs_separate(self):
         @hook.pre_parse('prepare')
         def prepare(ctx):

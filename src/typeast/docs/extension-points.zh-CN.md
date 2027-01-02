@@ -75,9 +75,13 @@ typeast render manuscript/main.md --input git::HEAD
 
 插件工厂、`install(engine)`、参数校验、Renderer、Hook、Parser 和 `ctx.defer()` 使用同步函数。回调把本应完成的工作作为协程或生成器返回时，Typeast 会停止并指出对应扩展。延迟回调失败时可看到注册它的 Transform。`writes=` 等布局参数仍可提供可迭代对象。输入提供器使用同步上下文管理器。
 
-`ctx.report` 每层对象都用字符串键。请写入 UTF-8 文本、有限数值和其他 JSON 值。记录文件名可写 `ctx.report["source"] = ctx.path.name`。Typeast 在替换成品前报告无效数据的来源和字段，例如 `report.rows[0].size`。选项候选值和样式中的数值也必须有限。
+`ctx.report` 每层对象都用字符串键。请写入 UTF-8 文本、有限数值和其他 JSON 值。记录文件名可写 `ctx.report["source"] = ctx.path.name`。替换成品前，Typeast 会检查此前收集的统计，并指出无效数据的来源和字段，例如 `report.rows[0].size`。选项候选值和样式中的数值也必须有限。
 
 版本 3 的 `.build.json` 按阶段把每次 Hook 调用写入 `hooks`，同名项保留执行顺序。`post-publish` 返回的 `message`、`outputs` 与插件统计 `report` 同级。按完整标识在 `renderer.definitions` 中查找 Renderer 的定义，调用记录见 `renderer.transform`、`renderer.write` 和 `renderer.layout`。Renderer 统计为空时省略 `report`。
+
+`@hook.post_publish` 可返回 `None` 或 `PostPublishResult`。只需提供说明时可返回 `PostPublishResult("已检查")`。保存一个文件后，返回 `PostPublishResult("已保存", (path,))`。`message` 是字符串，`outputs` 是 `pathlib.Path` 元组，默认值为 `()`。说明和路径都要能编码为 UTF-8。路径不能含空字符（`NUL`）。
+
+返回值无效时，`invalid_post_publish_result` 会指出 `result`、`result.message`、`result.outputs` 或具体的路径项，例如 `result.outputs[1]`。Typeast 不登记这组路径。若只有 `ctx.report` 无效，调用仍会失败，但[已登记的产物](output.zh-CN.md)会保留。
 
 安装的 wheel 提供类型标注。`workspace.publish()` 接收入口路径。使用 `workspace.render()` 或 `workspace.render_bytes()` 复用 `ParsedDocument` 时，在解析阶段选择 profile 和输入来源。
 

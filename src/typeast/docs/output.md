@@ -36,4 +36,6 @@ If a post-publish hook fails, read `diagnostics` in order. If the report update 
 
 In a schema 3 build report, `hooks.post-publish` follows execution order. A successful `open-output` records a `message` confirming the request and an empty `outputs` array. If an action fails, read `error` and `diagnostic` on that same call. The CLI’s `outputs` lists files written by the command as a whole.
 
-Each `post-publish` hook has its own `ctx.report` snapshot. Invalid statistics give a `validation_error` with the hook name and field. The DOCX remains available. If the report can be updated, it records `failed` without the invalid statistics.
+Check `outputs` even if a `post-publish` call failed. When a hook returns a valid result but supplies invalid statistics in `ctx.report`, a `validation_error` identifies the field under `report`. The final report marks the call `failed`, sets `report` to `{}` and keeps `message` and `outputs`. The CLI also lists these paths.
+
+For `invalid_post_publish_result`, use `field` to check the plugin’s [return value](extension-points.md#synchronous-callbacks). For example, `result.outputs[1]` identifies the second path. Typeast omits all paths from that call and keeps the DOCX and previously registered outputs.

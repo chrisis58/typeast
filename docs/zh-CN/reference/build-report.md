@@ -22,7 +22,7 @@
 
 `publish` 在替换 DOCX 和报告前检查汇总的数据。出现 `validation_error` 时，可从诊断中读取所属阶段、扩展、来源和具体字段，例如 `report.rows[0].size`。Renderer 还会通过 `origin` 提供匹配节点。渲染中间稿和检查 AST 时无需生成可发布的报告。
 
-`post-publish` Hook 在文件落盘后执行。Typeast 分别保存各次调用的统计快照。如果某次统计无效，Typeast 丢弃该次统计，保留 DOCX，报告更新成功时记录 `failed`。如果 Hook 本身也抛出了错误，其诊断排在前面。
+`post-publish` Hook 在 DOCX 和初始报告落盘后执行。Typeast 分别校验[返回值](../extending/word-and-postprocess#post-publish-result)和本次调用的 `ctx.report`。统计无效时，该次调用失败，`report` 置为 `{}`。有效的 `message` 和 `outputs` 仍保留在最终报告中，`publish --json` 也会列出这些产物。如果 Hook 抛出异常或返回值无效，CLI 会先列出相应诊断，再列出统计错误。
 
 ### 主要顶层字段
 
@@ -86,7 +86,7 @@
 `hooks` 只列出已开始执行的阶段。每个阶段是按执行顺序排列的数组，数组元素只有一个键，即 Hook 名称。按顺序遍历数组即可保留同名的多次调用。若阶段缺失，可用 `data["hooks"].get("post-publish", [])` 读取。
 
 - 每次调用分别记录 `status`、`elapsed_seconds` 和插件填写的 `report`。先看调用状态，再解释插件提供的统计。
-- `post-publish` 返回 `PostPublishResult` 时，`message` 和 `outputs` 与 `report` 同级。返回 `None` 时省略这两项。调用失败时查看同一条记录的 `error` 和 `diagnostic`。初始快照尚未包含该队列。
+- `post-publish` 返回有效的 `PostPublishResult` 时，`message` 和 `outputs` 与 `report` 同级。返回 `None` 或返回值无效时省略这两项。调用失败时查看同一条记录的 `error` 和 `diagnostic`。初始快照尚未包含该队列。
 - 在 `hooks.pre-publish` 中查找 `word-update` 或自定义分页 Hook。`report.status` 表示刷新结果，`indices` 为目录域数量。`pages`、`pass_history` 和 `timings_seconds` 分别记录页数、分页轮次和各操作用时。没有运行相应 Hook 时，无法从报告确认目录已刷新。
 - 连续的直接 Word 操作共享会话时，首条调用的 `word_session` 记录一次会话统计，`word_actions` 是本组的调用数。各次调用的 `report` 和耗时独立保留。
 - [导航检查](../extending/word-and-postprocess#navigation-checks)由项目的发布后 Hook 自行报告。检查链接时，读取对应调用的 `report`。目录刷新结果不代表链接已通过验收。
@@ -206,14 +206,15 @@ for scope in renderer["layout"]:
 
 ### 读取发布后产物和失败诊断
 
+即使 `status` 为 `failed`，也要读取 `outputs`。例如，Hook 已保存 PDF 并返回了路径，但 `ctx.report` 中的计数无效，这时同一条记录会同时包含 PDF 路径和诊断。
+
 ```python
 for step in data["hooks"].get("post-publish", []):
     for name, call in step.items():
         if call["status"] == "failed":
             print(name, call["diagnostic"]["message"])
-        else:
-            for output in call.get("outputs", []):
-                print(name, output)
+        for output in call.get("outputs", []):
+            print(name, output)
 ```
 
 ---
@@ -278,7 +279,7 @@ CLI 在写出前检查完整响应。扩展选项的候选值和样式中的数�
 }
 ```
 
-退出码为 `1` 时，先看 `outputs` 再打开文件。写入前失败时列表为空，即使目录中留有上次标记为 `completed` 的报告。若已保留中间稿，后续失败时列表仍会包含它。首次写报告失败时，`outputs` 不会列出这对文件，也不会发出改名警告。请查看 `diagnostics` 确认回滚是否出错。若 `post-publish` 失败，列表中已有发布的 DOCX、配套报告以及先前完成的其他产物。请核对报告的 `status` 和 `hooks.post-publish` 记录。遇到文件占用时，以本次返回的带编号路径为准。
+退出码为 `1` 时，先看 `outputs` 再打开文件。写入前失败时列表为空，即使目录中留有上次标记为 `completed` 的报告。若已保留中间稿，后续失败时列表仍会包含它。首次写报告失败时，`outputs` 不会列出这对文件，也不会发出改名警告。请查看 `diagnostics` 确认回滚是否出错。若 `post-publish` 失败，列表保留已发布的 DOCX、配套报告、此前的产物，以及本次调用在统计校验失败前登记的产物。请核对报告的 `status` 和 `hooks.post-publish` 记录。遇到文件占用时，以本次返回的带编号路径为准。
 
 请读完 `diagnostics` 数组。若输出写入或报告编码失败，同时输入提供器清理失败，原始错误及其关联诊断排在前面。清理诊断的 `stage` 为 `input`，`extension` 标明提供器。可根据各条诊断的 `input` 区分不同版本。结果顶层的 `stage` 仍是构建实际到达的最后阶段。
 
@@ -367,6 +368,7 @@ Pandoc 转换失败时，`DiagnosticError` 提供 `code: pandoc_conversion_faile
 | `documentation_error` | 包名、`docs` 资源路径及 UTF-8 编码 |
 | `unknown_style_set` | 用 `typeast inspect styles` 核对已注册的样式集名称 |
 | `validation_error`、`extension_failed`、`io_error` | 按 `stage`、`extension` 与 `path` 定位失败回调或文件 I/O 错误 |
+| `invalid_post_publish_result` | 按 `field` 检查 Hook 的 `result`、`result.message`、`result.outputs` 或具体的 `result.outputs[1]`。整组返回值无效时不登记其中的路径，有效统计仍保留在 `report` 中。 |
 | `invalid_ast`、`invalid_transform_result` | 根据 `field` 和 `stage` 定位格式错误的节点。 |
 | `invalid_parser_result` | 按 `extension` 和 `path` 定位解析器与源文件。若 `field` 为 `pandoc-api-version`，检查版本数组和[解析器之间的版本兼容性](./python-api#parser-document)。 |
 | `ambiguous_node` | 同一个内容节点出现在两个位置。检查诊断中的来源，保存或渲染前用 `copy.deepcopy` 为重复插入的内容创建独立副本。 |

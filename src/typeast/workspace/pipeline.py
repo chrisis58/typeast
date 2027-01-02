@@ -25,6 +25,7 @@ from typeast.engine.diagnostics import attach_diagnostic, attached_diagnostic, e
 from typeast.engine.docx_validation import validate_docx
 from typeast.engine.execution import check_report, emit_progress, sync_result
 from typeast.engine.extensions import Hook
+from typeast.engine.json_values import InvalidJSONValue, check_json
 from typeast.engine.options import OptionValues
 from typeast.engine.pandoc_io import pandoc_executable
 
@@ -670,6 +671,39 @@ def render_bytes(source: str | Path | ParsedDocument, *, config: str | Path | No
                   input=input, skip_hooks=skip_hooks, until=_Phase.RENDER, in_memory=True)
 
 
+def _post_publish_fields(result: object) -> dict:
+    """Validate the entire return value before registering any of its outputs."""
+    if result is None:
+        return {}
+
+    def invalid(field, reason):
+        return DiagnosticError(
+            'invalid_post_publish_result', f'Invalid post-publish result at {field}: {reason}', field=field,
+            hint='Return None or PostPublishResult("Saved", (path,)) with UTF-8 text and a tuple of pathlib.Path objects.',
+        )
+
+    if not isinstance(result, PostPublishResult):
+        raise invalid('result', 'expected PostPublishResult or None')
+    if not isinstance(result.message, str):
+        raise invalid('result.message', 'expected a string')
+    if not isinstance(result.outputs, tuple):
+        raise invalid('result.outputs', 'expected a tuple of paths')
+    outputs = []
+    for index, path in enumerate(result.outputs):
+        if not isinstance(path, Path):
+            raise invalid(f'result.outputs[{index}]', 'expected a pathlib.Path')
+        output = str(path)
+        if '\0' in output:
+            raise invalid(f'result.outputs[{index}]', 'path contains a null character')
+        outputs.append(output)
+    fields = dict(message=result.message, outputs=outputs)
+    try:
+        check_json(fields, 'result')
+    except InvalidJSONValue as error:
+        raise invalid(error.field, str(error)) from error
+    return fields
+
+
 def _finish_action_report(run, failure=None):
     # A bad statistic must not mask a hook failure or leave the report running.
     try:
@@ -683,11 +717,25 @@ def _finish_action_report(run, failure=None):
         failure.related += (error,)
 
 
+def _emit_action_outputs(progress, name, record, failure):
+    # Keep progress delivery outside the hook timer, including on invalid statistics.
+    for output in record.get('outputs', ()):
+        path = Path(output)
+        try:
+            emit_progress(progress, 'output', path.suffix[1:].upper() or name, path=path)
+        except Exception as cause:
+            if failure is None:
+                raise
+            failure.related += (failure_diagnostic(cause, path=path, hint='Check the progress observer.'),)
+            break
+
+
 def _run_post_publish(engine, context, notify):
     for step in engine.post_publish:
         name = step.name
         notify(f'Post-publish: {name}')
         record = {}
+        failure = None
         try:
             with engine.trace.run(step.stage, name, record=record) as run:
                 try:
@@ -695,25 +743,20 @@ def _run_post_publish(engine, context, notify):
                         meta = engine._hook_meta(name, engine._published_meta, engine.entry)
                         ctx = replace(context, meta=meta, **run.context(context.docx))
                         result = sync_result(step.callback(ctx))
-                        if result is not None and not isinstance(result, PostPublishResult):
-                            raise TypeError('expected PostPublishResult or None')
-                        fields = {}
-                        if result is not None:
-                            fields.update(message=result.message, outputs=[str(path) for path in result.outputs])
-                            check_report(fields)
-                except DiagnosticError as failure:
-                    _finish_action_report(run, failure)
+                        record.update(_post_publish_fields(result))
+                except DiagnosticError as error:
+                    _finish_action_report(run, error)
                     raise
                 _finish_action_report(run)
-                record.update(fields)
-            for output in record.get('outputs', ()):
-                path = Path(output)
-                emit_progress(engine.trace.progress, 'output', path.suffix[1:].upper() or name, path=path)
         except DiagnosticError as error:
+            failure = error
+
+        _emit_action_outputs(engine.trace.progress, name, record, failure)
+        if failure is not None:
             # The failure report is saved before the input context unwinds.
-            describe_input_error(error, engine.input)
-            record.update(error=error.message, diagnostic=error.as_dict())
-            raise
+            describe_input_error(failure, engine.input)
+            record.update(error=failure.message, diagnostic=failure.as_dict())
+            raise failure
 
 
 def _record_post_publish(report, records):
