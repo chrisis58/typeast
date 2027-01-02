@@ -133,6 +133,18 @@ def check_report(report) -> None:
                               field=error.field, hint='Use UTF-8 JSON values with string keys in ctx.report.') from error
 
 
+_DEFINITION_FIELDS = ('stage', 'name', 'plugin', 'selector', 'key', 'when')
+
+
+def _definition(record):
+    return {key: record[key] for key in _DEFINITION_FIELDS if key in record}
+
+
+def _renderer_call(record):
+    return {key: value for key, value in record.items()
+            if key not in _DEFINITION_FIELDS and (key not in ('id', 'report') or value)}
+
+
 class ExecutionTrace:
     """Keep duplicate queue entries distinct, including nested template calls."""
 
@@ -148,6 +160,7 @@ class ExecutionTrace:
         self.parsers = []
         self.rules = []
         self._layout_records = {}
+        self._layout_definitions = {}
         self._report_sources = None
 
     def collect_reports(self):
@@ -185,7 +198,11 @@ class ExecutionTrace:
         return self._measure('parser', name, details)
 
     @contextmanager
-    def run(self, stage, name, **details):
+    def run(self, stage, name, *, record=None):
+        # Workspace can attach the result or diagnostic to this exact queue entry.
+        details = {} if record is None else record
+        # Reserve the summary fields ahead of potentially long plugin statistics.
+        details.update(status='running', elapsed_seconds=0.0)
         self.hooks.setdefault(stage, []).append({name: details})
         emit_progress(self.progress, 'hook', name, queue=stage)
         try:
@@ -202,16 +219,26 @@ class ExecutionTrace:
         return [self._layout_records[i] for i in sorted(self._layout_records)]
 
     def renderer_report(self):
-        """Group executed calls by stage, preserving invocation order and section data."""
-        result = {'transform': [], 'write': [], 'layout': self.layouts}
+        """Project the trace without changing the full matches used by diagnostics."""
+        definitions = {}
+        result = {'definitions': definitions, 'transform': [], 'write': [], 'layout': []}
         for record in self.rules:
-            result[record['stage']].append(record)
+            identifier = record['identifier']
+            if identifier not in definitions:
+                definitions[identifier] = _definition(record)
+            result[record['stage']].append(_renderer_call(record))
+        definitions.update(self._layout_definitions)
+        for scope in self.layouts:
+            (identifier, record), = scope.items()
+            result['layout'].append({identifier: _renderer_call(record)})
         return result
 
     @contextmanager
     def layout(self, rule, *, scope_index, source, section_index, section_id):
         """Time a single callback and collect only its scope's section-specific data."""
         identifier = rule['identifier']
+        if identifier not in self._layout_definitions:
+            self._layout_definitions[identifier] = _definition(rule)
         if scope_index not in self._layout_records:
             self._layout_records[scope_index] = {
                 identifier: dict(source=source, sections=[], elapsed_seconds=0.0, report={})}

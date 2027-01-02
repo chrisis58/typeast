@@ -45,7 +45,7 @@ class WritingWorkflowTests(unittest.TestCase):
             self.assertEqual(published.read_text(), 'previous')
             report = json.loads(output.with_suffix('.build.json').read_text())
             self.assertEqual(report['build_profile'], 'draft')
-            self.assertNotEqual(report['word_toc_update'], 'passed')
+            self.assertFalse(any('word-update' in step for step in report['hooks'].get('pre-publish', [])))
             self.assertIn('Render document', report['timings_seconds'])
 
     def test_library_is_silent_but_callback_reports_actual_work(self):

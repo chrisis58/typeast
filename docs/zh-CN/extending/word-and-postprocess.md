@@ -36,7 +36,7 @@ Typeast 会校验生成的 DOCX，以及字节 Hook 或 Word 步骤返回的每�
 
 ## Windows 桌面 Word 自动化（`requires_word=True`）
 
-桌面 Word Hook 需要 Windows、Microsoft Word 和 `word` 可选依赖（pywin32）。请保留工作区使用的版本约束。以新建项目为例，按环境执行 `uv add "typeast[word]>=0.2.0a13.dev0,<0.3"`、`poetry add "typeast[word]>=0.2.0a13.dev0,<0.3"` 或 `python -m pip install --pre "typeast[word]>=0.2.0a13.dev0,<0.3"`。
+桌面 Word Hook 需要 Windows、Microsoft Word 和 `word` 可选依赖（pywin32）。请保留工作区使用的版本约束。以新建项目为例，按环境执行 `uv add "typeast[word]>=0.2.0a14.dev0,<0.3"`、`poetry add "typeast[word]>=0.2.0a14.dev0,<0.3"` 或 `python -m pip install --pre "typeast[word]>=0.2.0a14.dev0,<0.3"`。
 
 `typeast inspect pipeline manuscript/main.md --json` 根据生效队列返回 `requires_word`，不会启动 Word 或检查安装情况。
 
@@ -53,6 +53,8 @@ def adjust_fields(ctx):
 ```
 
 连续的常规 Word 动作共用一个会话。直接在文档上修改时，Word 在回调之间重新分页并保存。返回有改动的字节时会重新打开工作副本。常规动作不启动下文的迭代刷新流程。若修改后需要刷新域，可在队尾安排 [`word-update`](/zh-CN/builtins/word-update)。
+
+在 `hooks.pre-publish` 中，每个动作有自己的状态、用时和 `report`。同一会话的首条调用还包含 `word_session`，其中 `word_actions` 表示本组连续操作数，`timings_seconds` 汇总整个会话的耗时。
 
 ### 迭代式 Word 排版与域更新（`layout=True`）
 
@@ -83,19 +85,19 @@ def my_word_layout(ctx):
 
 可在 `paginate` 上设置可选属性：`max_layout_changes`（默认 `30`）、`accepts_loaded_docx = True`（纯排版轮次复用已加载字节）以及 `page_number_verification = True`（非 `TOC` 域稳定时仅校验页码）。
 
-逐项操作用时（`word_export.timings_seconds`）、轮次统计（`passes`、`field_update_passes`）与每轮结果（`pass_history`）均记入[构建报告](../reference/build-report)。Word 自动化报错会在 `field` 中标出具体操作（如 `word.initial_pagination`、`word.save`）。
+在[构建报告](../reference/build-report#hook-records)的 `hooks.pre-publish` 中找到对应的分页 Hook。该步骤的 `report` 记录页数 `pages`、各项耗时 `timings_seconds`、轮次 `passes`、`field_update_passes` 与每轮结果 `pass_history`。插件显式写入 `ctx.report` 的同名字段优先。Word 自动化报错时，`field` 标明失败的操作，例如 `word.initial_pagination` 或 `word.save`。
 
 ## 发布后动作（`@hook.post_publish`）
 
 发布后动作在 DOCX（`ctx.docx`）与初始 `.build.json`（`ctx.build_report`）落盘后执行。
 
 - 需要启动 Word 时声明 `requires_word=True` 供 `inspect` 发现，并自行管理 Word 会话。
-- 返回 `PostPublishResult(message, outputs=())` 或 `None`，在 `outputs` 元组列出生成的额外文件路径。
-- 动作失败时队列停止，命令返回非零退出码，已发布的 DOCX 保留。若报告更新成功，`post_publish` 记录失败动作的 `diagnostic`。若更新也失败，CLI 依次列出动作错误、关联错误和报告诊断。
+- 返回 `PostPublishResult(message, outputs=())` 时，`hooks.post-publish` 对应记录中的 `message` 和 `outputs` 与插件的 `report` 同级。返回 `None` 时省略这两个字段。
+- 动作失败时队列停止，命令返回非零退出码，已发布的 DOCX 保留。若报告更新成功，`hooks.post-publish` 记录失败动作的 `diagnostic`。若更新也失败，CLI 依次列出动作错误、关联错误和报告诊断。
 
 ### 记录导航验收结果 {#navigation-checks}
 
-本例核对 `word/document.xml` 中显式内部超链接指向的书签是否存在于同一部件。检查范围不含通过关系引用的链接、域指令和页眉等其他部件。把结果写入 `ctx.report["word_navigation"]`。
+本例核对 `word/document.xml` 中显式内部超链接指向的书签是否存在于同一部件。检查范围不含通过关系引用的链接、域指令和页眉等其他部件。把结果写入 `ctx.report["navigation"]`。
 
 ```python
 from xml.etree import ElementTree
@@ -119,12 +121,12 @@ def check_links(ctx):
     count, missing = check_targets(ctx.docx)
     ctx.report["targets"] = count
     if missing:
-        ctx.report["word_navigation"] = "failed"
+        ctx.report["navigation"] = "failed"
         raise ValueError(f"{len(missing)} unresolved targets")
-    ctx.report["word_navigation"] = "passed" if count else "not-applicable"
+    ctx.report["navigation"] = "passed" if count else "not-applicable"
 ```
 
-状态优先级为 `failed` > `passed` > `not-applicable`（默认 `not-run`）。需要中止队列并让命令失败时应抛出异常。
+先在 `hooks.post-publish` 的 `check-links` 记录中确认 `status` 为 `completed`，再读取 `report.navigation`。没有记录说明该检查未运行。若有多次调用，逐次读取结果。向 `ctx.report` 写入 `failed` 只记录数据，需要中止队列时应抛出异常。
 
 ### 用同一套规则检查新成品与已有 DOCX {#document-checks}
 

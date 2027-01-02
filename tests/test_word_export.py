@@ -277,7 +277,7 @@ class WordExportTests(unittest.TestCase):
         self.assertEqual(path.with_suffix('.pdf').read_bytes(), b'previous')
         report = json.loads(path.with_suffix('.build.json').read_bytes())
         self.assertEqual(report['status'], 'failed')
-        self.assertEqual(report['post_publish'][0]['diagnostic'], caught.exception.as_dict())
+        self.assertEqual(report['hooks']['post-publish'][0]['export-pdf']['diagnostic'], caught.exception.as_dict())
         timings = report['hooks']['post-publish'][0]['export-pdf']['report']['timings_seconds']
         self.assertEqual(set(timings), {'start', 'open', 'repaginate', 'export_pdf', 'close', 'quit', 'release_com'})
         word.Quit.assert_called_once_with(0)
@@ -364,11 +364,13 @@ class WordExportTests(unittest.TestCase):
 ''', encoding='utf-8')
         result = publish(entry, overrides={'build': {'pre-publish': ['word-update']}})
         report = json.loads(result.with_suffix('.build.json').read_bytes())
-        self.assertEqual((report['word_toc_update'], report['word_navigation']), ('passed', 'not-run'))
+        record = report['hooks']['pre-publish'][0]['word-update']
+        self.assertEqual(record['status'], 'completed')
         (_, entries), = index_results(result.read_bytes())
         self.assertIn('Results', entries)
         self.assertIn('Conclusion', entries)
-        session = report['word_export']
+        session = record['report']
+        self.assertEqual((session['status'], session['indices']), ('passed', 1))
         self.assertEqual(session['passes'], len(session['pass_history']))
         self.assertEqual(session['pass_history'][-1]['outcome'], 'stable')
         self.assertTrue(session['reopened_without_update'])

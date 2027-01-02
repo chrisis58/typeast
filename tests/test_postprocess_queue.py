@@ -108,6 +108,7 @@ profiles:
             @hook.pre_publish(name, requires_word=True)
             def run(ctx):
                 self.assertIs(ctx.document, document)
+                ctx.report['name'] = name
                 events.append(name)
                 return ctx.data + name.encode()
             return run
@@ -115,6 +116,7 @@ profiles:
         @hook.pre_publish('layout', requires_word=True, layout=True)
         def layout(ctx):
             self.assertIsNone(ctx.document)
+            ctx.report['pages'] = 42
             events.append('layout-factory')
             self.assertTrue(ctx.data.endswith(b'plain-aonce-aonce-bplain-b'))
             def stable(saved, document):
@@ -128,12 +130,12 @@ profiles:
                 self.assertFalse(actions)
                 self.assertIsNone(pagination(data, None))
                 self.assertIsNone(pagination(data, None))
-                return data + b'layout', {'status': 'passed', 'pagination': 'passed'}
+                return data + b'layout', {'status': 'passed', 'pagination': 'passed', 'pages': 41}
             self.assertFalse(refresh)
             events.append(f'open-{len(actions)}')
             for action in actions:
                 data = action(data, document)
-            return data, {'status': 'not-applicable'}
+            return data, {'status': 'not-applicable', 'word_actions': len(actions), 'timings_seconds': {'start': 1}}
 
         entry = self.write('entry.md', '---\nbuild:\n  post-render: [plain-a]\n  pre-publish: [once-a, once-b, plain-b, layout, final]\nprofiles: {draft: {build: {pre-publish: [once-a, plain-b]}}}\n---\nEntry')
         handlers = [byte('final'), layout, byte('plain-b'),
@@ -143,6 +145,16 @@ profiles:
             self.assertEqual(events, ['plain-a', 'open-2', 'once-a', 'once-b', 'plain-b',
                                       'layout-factory', 'layout-pass', 'layout-pass', 'final'])
             self.assertTrue(output.read_bytes().endswith(b'plain-aonce-aonce-bplain-blayoutfinal'))
+            report = json.loads(output.with_suffix('.build.json').read_bytes())
+            steps = report['hooks']['pre-publish']
+            self.assertEqual([next(iter(step)) for step in steps], ['once-a', 'once-b', 'plain-b', 'layout', 'final'])
+            first, second = steps[0]['once-a'], steps[1]['once-b']
+            self.assertEqual(first['report'], {'name': 'once-a'})
+            self.assertEqual(second['report'], {'name': 'once-b'})
+            self.assertEqual(first['word_session']['word_actions'], 2)
+            self.assertEqual(first['word_session']['timings_seconds'], {'start': 1})
+            self.assertNotIn('word_session', second)
+            self.assertEqual(steps[3]['layout']['report'], {'pages': 42, 'status': 'passed', 'pagination': 'passed'})
             events.clear()
             output = publish(entry, profile='draft', skip_hooks={'git-review'})
             self.assertEqual(events, ['plain-a', 'open-1', 'once-a', 'plain-b'])

@@ -807,7 +807,7 @@ profiles: {proof: {provide: {theme: {ink: purple}}}}
         with self.assertRaises(DiagnosticError) as caught:
             publish(self.entry, input='edition::proof')
         report = json.loads((self.root / 'output/entry.build.json').read_bytes())
-        action, = report['post_publish']
+        action = report['hooks']['post-publish'][0]['reject']
         self.assertEqual(report['status'], 'failed')
         self.assertEqual(action['diagnostic'], caught.exception.as_dict())
         self.assertEqual(action['diagnostic']['input'], {'provider': 'edition', 'identity': 'proof'})

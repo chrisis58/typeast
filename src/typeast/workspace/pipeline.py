@@ -316,16 +316,14 @@ def _run_pre_publish(data, engine, measure):
     from itertools import groupby
     from .word import update_with_word
 
-    word_report = None
-
     def mode(step):
         return 'layout' if step.layout else 'word' if step.requires_word else 'bytes'
 
-    def action(step):
+    def action(step, record):
         def apply(saved, document):
             engine.notify(f'Pre-publish in Word: {step.name}')
             with (extension_boundary(step.stage, step.name, engine.entry),
-                  engine.trace.run(step.stage, step.name) as run):
+                  engine.trace.run(step.stage, step.name, record=record) as run):
                 ctx = _docx_context(step, saved, engine, run, document=document)
                 result = sync_result(step.callback(ctx))
                 return _word_result(saved, result)
@@ -350,20 +348,23 @@ def _run_pre_publish(data, engine, measure):
                     updated, result = measure(f'Pre-publish: {step.name}',
                                               lambda: update_with_word(data, pagination=pagination, **options))
                     data = _validate_bytes(step, data, updated)
-                    run.report['word_export'] = result
-                if word_report is None or result['status'] != 'not-applicable':
-                    word_report = result
+                    # A pagination hook owns its whole session. Keep explicit
+                    # plugin statistics when they refine a Word default.
+                    for key, value in result.items():
+                        run.report.setdefault(key, value)
         else:
-            # Actions share a Word session. A session failure does not identify
-            # a single writer, but a callback failure keeps its own diagnostic.
+            # Adjacent direct callbacks share one session. Attach its totals
+            # once to the first invocation, apart from each plugin's report.
+            first = {}
+            actions = tuple(action(step, first if i == 0 else None) for i, step in enumerate(group))
             owner = group[0].name if len(group) == 1 else None
             with extension_boundary('pre-publish', owner, engine.entry):
-                updated, word_report = measure('Word pre-publish: ' + ', '.join(step.name for step in group),
-                                               lambda: update_with_word(data, actions=tuple(map(action, group)),
-                                                                        refresh=False, **options))
+                updated, session = measure('Word pre-publish: ' + ', '.join(step.name for step in group),
+                                           lambda: update_with_word(data, actions=actions, refresh=False, **options))
+                first['word_session'] = session
                 if updated is not data:
                     data = validate_docx(updated)
-    return data, word_report
+    return data
 
 
 class _ReadOnlyPreparationError(PermissionError):
@@ -682,13 +683,13 @@ def _finish_action_report(run, failure=None):
         failure.related += (error,)
 
 
-def _run_post_publish(engine, context, report, notify):
-    executed = report['post_publish'] = []
+def _run_post_publish(engine, context, notify):
     for step in engine.post_publish:
         name = step.name
         notify(f'Post-publish: {name}')
+        record = {}
         try:
-            with engine.trace.run(step.stage, name) as run:
+            with engine.trace.run(step.stage, name, record=record) as run:
                 try:
                     with extension_boundary(step.stage, name, context.docx):
                         meta = engine._hook_meta(name, engine._published_meta, engine.entry)
@@ -696,44 +697,32 @@ def _run_post_publish(engine, context, report, notify):
                         result = sync_result(step.callback(ctx))
                         if result is not None and not isinstance(result, PostPublishResult):
                             raise TypeError('expected PostPublishResult or None')
-                        record = {'name': name, 'status': 'completed'}
+                        fields = {}
                         if result is not None:
-                            record.update(message=result.message, outputs=[str(path) for path in result.outputs])
-                            check_report(record)
-                            run.report.setdefault('message', result.message)
-                            run.report.setdefault('outputs', record['outputs'])
+                            fields.update(message=result.message, outputs=[str(path) for path in result.outputs])
+                            check_report(fields)
                 except DiagnosticError as failure:
                     _finish_action_report(run, failure)
                     raise
                 _finish_action_report(run)
-            executed.append(record)
+                record.update(fields)
             for output in record.get('outputs', ()):
                 path = Path(output)
                 emit_progress(engine.trace.progress, 'output', path.suffix[1:].upper() or name, path=path)
         except DiagnosticError as error:
             # The failure report is saved before the input context unwinds.
             describe_input_error(error, engine.input)
-            if error.input:
-                engine.trace.hooks[step.stage][-1][name]['error'] = error.message
-            executed.append({'name': name, 'status': 'failed', 'error': error.message,
-                             'diagnostic': error.as_dict()})
+            record.update(error=error.message, diagnostic=error.as_dict())
             raise
 
 
 def _record_post_publish(report, records):
     report['hooks']['post-publish'] = records
     timings = report['timings_seconds']
-    navigation = set()
     for record in records:
         (name, details), = record.items()
         key = f'Post-publish: {name}'
         timings[key] = round(timings.get(key, 0) + details['elapsed_seconds'], 6)
-        # Only a check on the published file can attest to its navigation.
-        result = details['report'].get('word_navigation')
-        if result == 'failed' or (details['status'] == 'completed' and result in ('passed', 'not-applicable')):
-            navigation.add(result)
-    report['word_navigation'] = next((state for state in ('failed', 'passed', 'not-applicable')
-                                      if state in navigation), 'not-run')
 
 
 def _report_bytes(report):
@@ -741,9 +730,9 @@ def _report_bytes(report):
     order = (
         'status', 'schema_version', 'typeast_version', 'source', 'output', 'build_profile',
         'elapsed_seconds', 'generated_utc',
-        'bytes', 'output_read_only', 'word_toc_update', 'word_navigation', 'stage_timings_seconds',
+        'bytes', 'output_read_only', 'stage_timings_seconds',
         'input', 'intermediate_output', 'output_sha256', 'pandoc',
-        'post_publish', 'warnings', 'timings_seconds', 'word_export', 'style_sets',
+        'warnings', 'timings_seconds', 'style_sets',
         'parsers', 'hooks', 'renderer',
     )
     ordered = {key: report[key] for key in order if key in report}
@@ -941,11 +930,7 @@ def _build_document(inputs, selected, project, *, stages, output, profile, overr
     engine.render_bytes = render_input
 
     engine.publish_destination = destination
-    data, word_report = _run_pre_publish(data, engine, measure)
-    from .word import index_results
-    has_indices = bool(index_results(data))
-    if word_report is None:
-        word_report = {'status': 'pending' if has_indices else 'not-applicable'}
+    data = _run_pre_publish(data, engine, measure)
     engine.trace.validate_reports()
     # Snapshot extension data before replacing the final publication. This
     # also prevents later mutation of a plugin-owned nested value.
@@ -992,8 +977,6 @@ def _build_document(inputs, selected, project, *, stages, output, profile, overr
             'output': str(actual), 'output_read_only': engine.output_read_only,
             'output_sha256': sha256(data).hexdigest(), 'pandoc': pandoc_version, 'bytes': len(data),
             'build_profile': engine.effective_profile, 'timings_seconds': timings,
-            'word_toc_update': word_report['status'] if has_indices else 'not-applicable',
-            'word_export': word_report, 'word_navigation': 'not-run',
         })
         save_report(actual.with_suffix('.build.json'), 'running' if engine.post_publish else 'completed',
                     pending=renamed, replace=actual == destination)
@@ -1034,7 +1017,7 @@ def _build_document(inputs, selected, project, *, stages, output, profile, overr
                     raise
         if engine.post_publish:
             try:
-                _run_post_publish(engine, context, report, notify)
+                _run_post_publish(engine, context, notify)
             except BaseException as error:
                 finish_report(context.build_report, error)
                 raise

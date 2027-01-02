@@ -130,7 +130,9 @@ Register both functions with `engine.register(label, chapter_header)` in a plugi
 
 ## Build report
 
-The build report lists Transform and Write calls in `renderer.transform` and `renderer.write`. The `renderer.layout` array groups Layout calls by matched scope. Each record lists the source, physical sections, total callback time and nonempty per-section reports. For a physical index `i`, read `record.get("section_ids", {}).get(str(i), i)` to find the logical scope ID. Look up a scope by its full identifier, such as `scope["layout::page-layout"]`. Read `identifier` from each Transform or Write call. The report uses `schema_version: 2` and records the engine in `typeast_version`.
+A schema 3 build report stores each executed Renderer once in `renderer.definitions`. Look up each call in `renderer.transform` or `renderer.write` by its `identifier`. For Layout, use the scope key, for example `renderer["definitions"]["layout::page-layout"]`. The installed engine version is `typeast_version`.
+
+`renderer.layout` groups calls by matched scope. A record such as `scope["layout::page-layout"]` contains the source, physical section indices and total callback time. Its optional `report` maps physical index strings to nonempty per-section statistics. For index `i`, use `record.get("section_ids", {}).get(str(i), i)` to find the logical section ID.
 
 If a Layout callback fails, the in-memory record in `engine.trace.layouts` includes `failed_section` and `error`. Rendering stops before publication writes a new build report. Check the current diagnostic before opening an existing report.
 

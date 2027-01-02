@@ -77,6 +77,8 @@ typeast render manuscript/main.md --input git::HEAD
 
 `ctx.report` 每层对象都用字符串键。请写入 UTF-8 文本、有限数值和其他 JSON 值。记录文件名可写 `ctx.report["source"] = ctx.path.name`。Typeast 在替换成品前报告无效数据的来源和字段，例如 `report.rows[0].size`。选项候选值和样式中的数值也必须有限。
 
+版本 3 的 `.build.json` 按阶段把每次 Hook 调用写入 `hooks`，同名项保留执行顺序。`post-publish` 返回的 `message`、`outputs` 与插件统计 `report` 同级。按完整标识在 `renderer.definitions` 中查找 Renderer 的定义，调用记录见 `renderer.transform`、`renderer.write` 和 `renderer.layout`。Renderer 统计为空时省略 `report`。
+
 安装的 wheel 提供类型标注。`workspace.publish()` 接收入口路径。使用 `workspace.render()` 或 `workspace.render_bytes()` 复用 `ParsedDocument` 时，在解析阶段选择 profile 和输入来源。
 
 ### 使用编译后的插件

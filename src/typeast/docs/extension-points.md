@@ -77,6 +77,8 @@ Use synchronous functions for plugin factories, `install(engine)`, parameter che
 
 Use string keys in every `ctx.report` object. Store UTF-8 text, finite numbers and other JSON values. For a filename, write `ctx.report["source"] = ctx.path.name`. Before replacing the publication, Typeast reports invalid data with the source and field, such as `report.rows[0].size`. Option choices and style values also require finite numbers.
 
+In schema 3 of `.build.json`, `hooks` lists calls by stage and keeps repeated names in order. A `post-publish` result stores `message` and `outputs` alongside the plugin’s `report`. Use full identifiers in `renderer.definitions` to look up the calls in `renderer.transform`, `renderer.write` and `renderer.layout`. Renderer calls omit an empty `report`.
+
 The installed wheel includes type hints. Pass an entry path to `workspace.publish()`. Reuse a `ParsedDocument` with `workspace.render()` or `workspace.render_bytes()` and set the profile and input at parse time.
 
 ### Using compiled plugins

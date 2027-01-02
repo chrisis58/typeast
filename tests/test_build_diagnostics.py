@@ -209,7 +209,7 @@ class BuildDiagnosticsTests(unittest.TestCase):
         report = json.loads(self.report.read_bytes())
         self.assertEqual(report['status'], 'failed')
         self.assertEqual(report['hooks']['post-publish'][0]['review']['report'], {})
-        self.assertEqual(report['post_publish'][0]['diagnostic']['field'], 'report.counts')
+        self.assertEqual(report['hooks']['post-publish'][0]['review']['diagnostic']['field'], 'report.counts')
 
     def test_invocations_supply_location_and_keep_logs_separate(self):
         @hook.pre_parse('prepare')
@@ -573,7 +573,11 @@ Hello
                          [self.docx, self.report, self.root / 'copy.docx'])
         report = json.loads(self.report.read_bytes())
         self.assertEqual(report['status'], 'failed')
-        self.assertEqual(failed['diagnostics'], [report['post_publish'][-1]['diagnostic']])
+        saved, stopped = report['hooks']['post-publish']
+        self.assertEqual(saved['export']['outputs'], [str(self.root / 'copy.docx')])
+        self.assertEqual(saved['export']['message'], 'copied')
+        self.assertEqual(saved['export']['report'], {})
+        self.assertEqual(failed['diagnostics'], [stopped['stop']['diagnostic']])
         self.assertEqual(failed['warnings'], report['warnings'])
         warning, = failed['warnings']
         self.assertEqual((warning['code'], warning['stage'], warning['extension']), ('review', 'post-publish', 'stop'))

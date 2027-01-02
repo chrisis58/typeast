@@ -57,8 +57,10 @@ class ExportPdfTests(unittest.TestCase):
         self.assertEqual(actual, self.docx.with_stem(self.docx.stem + '-1'))
         pdf = actual.with_suffix('.pdf')
         self.assertEqual(pdf.read_bytes(), b'%PDF-1.7\n' + sha256(actual.read_bytes()).digest())
-        step, = self.report(actual)['post_publish']
-        self.assertEqual((step['name'], step['status'], step['outputs']), ('export-pdf', 'completed', [str(pdf)]))
+        step = self.report(actual)['hooks']['post-publish'][0]['export-pdf']
+        self.assertEqual((step['status'], step['outputs']), ('completed', [str(pdf)]))
+        self.assertEqual(step['message'], 'Exported PDF with Word')
+        self.assertTrue({'message', 'outputs'}.isdisjoint(step['report']))
         self.assertEqual(self.pdf.read_bytes(), b'unrelated')
         clean(self.config)
         self.assertFalse(pdf.exists())
@@ -76,7 +78,7 @@ class ExportPdfTests(unittest.TestCase):
             with self.assertRaisesRegex(DiagnosticError, 'Cannot replace PDF'):
                 publish(self.source, profile='pdf')
         self.assertFalse(list(self.pdf.parent.glob('.typeast-pdf-*')))
-        self.assertEqual(self.report(self.docx)['post_publish'][0]['status'], 'failed')
+        self.assertEqual(self.report(self.docx)['hooks']['post-publish'][0]['export-pdf']['status'], 'failed')
         self.assertEqual(self.report(self.docx)['output_sha256'], sha256(self.docx.read_bytes()).hexdigest())
         self.assertEqual(self.pdf.read_bytes(), b'previous')
         clean(self.config)
@@ -97,9 +99,9 @@ class ExportPdfTests(unittest.TestCase):
         self.assertTrue(self.pdf.read_bytes().startswith(b'%PDF-'))
         report = self.report(self.docx)
         self.assertEqual(report['output_sha256'], sha256(self.docx.read_bytes()).hexdigest())
-        self.assertEqual(report['post_publish'][0]['outputs'], [str(self.pdf)])
         self.assertEqual(report['status'], 'completed')
         export = report['hooks']['post-publish'][0]['export-pdf']
+        self.assertEqual(export['outputs'], [str(self.pdf)])
         self.assertEqual(report['timings_seconds']['Post-publish: export-pdf'], export['elapsed_seconds'])
         self.assertGreaterEqual(report['elapsed_seconds'], export['elapsed_seconds'])
         self.assertGreater(export['report']['timings_seconds']['export_pdf'], 0)

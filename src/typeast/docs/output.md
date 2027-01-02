@@ -34,4 +34,6 @@ On Windows, `output_rollback_failed` can also follow a failed DOCX replacement. 
 
 If a post-publish hook fails, read `diagnostics` in order. If the report update also fails, look for its path after the hook error. Check write access for `io_error` and the report’s UTF-8 JSON data for `validation_error`. In that case the report can still say `running` after the command exits.
 
+In a schema 3 build report, `hooks.post-publish` follows execution order. A successful `open-output` records a `message` confirming the request and an empty `outputs` array. If an action fails, read `error` and `diagnostic` on that same call. The CLI’s `outputs` lists files written by the command as a whole.
+
 Each `post-publish` hook has its own `ctx.report` snapshot. Invalid statistics give a `validation_error` with the hook name and field. The DOCX remains available. If the report can be updated, it records `failed` without the invalid statistics.

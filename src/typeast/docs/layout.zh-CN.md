@@ -130,7 +130,9 @@ def chapter_header(ctx: LayoutContext) -> None:
 
 ## 构建报告
 
-构建报告用 `renderer.transform` 和 `renderer.write` 分别记录 Transform 和 Write 调用。`renderer.layout` 按匹配的作用域汇总 Layout 调用。记录包含来源文件、物理节序号、回调总耗时和非空的逐节报告。物理节 `i` 对应的逻辑节 ID 用 `record.get("section_ids", {}).get(str(i), i)` 读取。通过完整标识读取作用域，例如 `scope["layout::page-layout"]`。Transform 和 Write 的完整标识位于每条记录的 `identifier`。报告的 `schema_version` 为 `2`，`typeast_version` 记录引擎版本。
+版本 3 的构建报告在 `renderer.definitions` 中按完整标识存放每个实际执行的定义。用 `renderer.transform` 或 `renderer.write` 中每次调用的 `identifier` 查找对应定义。Layout 用作用域的键查找，例如 `renderer["definitions"]["layout::page-layout"]`。`typeast_version` 记录引擎版本。
+
+`renderer.layout` 按匹配的作用域汇总调用。例如 `scope["layout::page-layout"]` 包含来源、物理节序号和回调总耗时。非空的 `report` 按物理节序号字符串存放各节统计。没有统计时省略 `report`。物理节 `i` 对应的逻辑节 ID 用 `record.get("section_ids", {}).get(str(i), i)` 读取。
 
 如果 Layout 回调失败，`engine.trace.layouts` 中的内存记录会包含 `failed_section` 和 `error`。构建在渲染阶段中止，不会生成新的发布报告。请先读本次诊断，避免把旧报告当作本次结果。
 

@@ -8,7 +8,7 @@ For each metadata key, the rule checks `params.transform.running-title` first an
 
 The built-in rule uses `when="leave"` to see changes made while visiting headings. A deferred edit runs later. For your own rules `when="enter"` is the default and runs before children. Type checkers read both values from the decorator's `Literal` annotation.
 
-Run `typeast inspect renderer transform::running-title --json` for the registered selector and provider. The short name works when unique. CLI JSON uses `schema_version: 3` and always returns `detail.identifier` with the type prefix.
+Run `typeast inspect renderer transform::running-title --json` for the registered selector and provider. The short name works when unique. CLI JSON uses `schema_version: 3` and always returns `detail.identifier` with the type prefix. In a build report, use that identifier to look up `renderer.definitions["transform::running-title"]` and its calls in `renderer.transform`.
 
 ```markdown
 ---

@@ -34,4 +34,6 @@ profiles:
 
 若发布后 Hook 失败，按顺序查看 `diagnostics`。如果更新报告也失败，报告诊断排在 Hook 错误之后，`path` 指向报告。遇到 `io_error` 时检查写入权限，遇到 `validation_error` 时检查报告能否编码为 UTF-8 JSON。此时命令退出后报告仍可能显示 `running`。
 
+在版本 3 的构建报告中，`hooks.post-publish` 按执行顺序排列。例如 `open-output` 成功时，`message` 说明已请求打开成品，`outputs` 为空数组。动作失败时查看同一条记录的 `error` 和 `diagnostic`。CLI 的 `outputs` 汇总本次命令写出的文件。
+
 Typeast 分别保存每个 `post-publish` Hook 的 `ctx.report` 快照。统计数据无效时，`validation_error` 会指出 Hook 名和具体字段。DOCX 仍可使用。报告能正常更新时会记录 `failed` 并略去该次无效的统计数据。

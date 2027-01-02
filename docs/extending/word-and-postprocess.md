@@ -36,7 +36,7 @@ Typeast validates the generated DOCX—and any replacement bytes returned by a b
 
 ## Windows Word automation (`requires_word=True`)
 
-Desktop Word hooks require Windows, Microsoft Word and the `word` extra (pywin32). Keep the version range used by the workspace. For a starter project, use `uv add "typeast[word]>=0.2.0a13.dev0,<0.3"`, `poetry add "typeast[word]>=0.2.0a13.dev0,<0.3"` or `python -m pip install --pre "typeast[word]>=0.2.0a13.dev0,<0.3"`.
+Desktop Word hooks require Windows, Microsoft Word and the `word` extra (pywin32). Keep the version range used by the workspace. For a starter project, use `uv add "typeast[word]>=0.2.0a14.dev0,<0.3"`, `poetry add "typeast[word]>=0.2.0a14.dev0,<0.3"` or `python -m pip install --pre "typeast[word]>=0.2.0a14.dev0,<0.3"`.
 
 `typeast inspect pipeline manuscript/main.md --json` reports `requires_word` from the selected queues. It does not launch Word or check the installation.
 
@@ -53,6 +53,8 @@ def adjust_fields(ctx):
 ```
 
 Consecutive ordinary Word hooks share a session. Word repaginates and saves in-place edits between callbacks. Changed replacement bytes cause a reopen. An ordinary action does not request the iterative field refresh below. Schedule [`word-update`](/builtins/word-update) after edits if fields need refreshing.
+
+In `hooks.pre-publish`, each action has its own status, duration and `report`. The first call in each session also carries `word_session`. Its `word_actions` counts consecutive callbacks in the session and `timings_seconds` covers the whole session.
 
 ### Iterative Word layout & field updates (`layout=True`)
 
@@ -83,19 +85,19 @@ The outer hook receives `ctx.data` and `ctx.document` is `None`. It returns the 
 
 Optional attributes on `paginate`: `max_layout_changes` (default `30`), `accepts_loaded_docx = True` (reuse loaded bytes between layout-only passes), and `page_number_verification = True` (verify page numbers only when non-TOC fields are stable).
 
-Detailed per-operation timings (`word_export.timings_seconds`), pass counts (`passes`, `field_update_passes`), and per-pass outcomes (`pass_history`) are written to the [build report](../reference/build-report). Word automation errors pinpoint the failing operation in `field` (e.g. `word.initial_pagination`, `word.save`).
+Find the pagination hook in `hooks.pre-publish` in the [build report](../reference/build-report#hook-records). Its `report` records `pages`, operation timings in `timings_seconds`, counts in `passes` and `field_update_passes`, and outcomes in `pass_history`. Values explicitly set in `ctx.report` take precedence over Word defaults with the same keys. For Word automation errors, `field` identifies the operation, such as `word.initial_pagination` or `word.save`.
 
 ## Post-publication actions (`@hook.post_publish`)
 
 Post-publication hooks run after Typeast writes the DOCX (`ctx.docx`) and initial `.build.json` (`ctx.build_report`).
 
 - Declare `requires_word=True` when the action launches Word (post-publish hooks manage their own Word session).
-- Return `PostPublishResult(message, outputs=())` or `None`, listing any extra generated files in `outputs`.
-- A failed action stops the queue and returns a nonzero exit code. The DOCX stays on disk. When the report update succeeds, `post_publish` contains the failed action’s `diagnostic`. If the update also fails, the CLI lists the action error first, followed by any related errors and the report diagnostic.
+- Return `PostPublishResult(message, outputs=())` to record `message` and `outputs` alongside the plugin’s `report` in `hooks.post-publish`. Returning `None` omits both fields.
+- A failed action stops the queue and returns a nonzero exit code. The DOCX stays on disk. When the report update succeeds, `hooks.post-publish` contains the failed action’s `diagnostic`. If the update also fails, the CLI lists the action error first, followed by any related errors and the report diagnostic.
 
 ### Report navigation checks {#navigation-checks}
 
-This example checks explicit internal hyperlinks in `word/document.xml` against the bookmarks in the same part. It excludes relationship-based links, field instructions and other parts such as headers. Set `ctx.report["word_navigation"]` to report the result.
+This example checks explicit internal hyperlinks in `word/document.xml` against the bookmarks in the same part. It excludes relationship-based links, field instructions and other parts such as headers. Set `ctx.report["navigation"]` to report the result.
 
 ```python
 from xml.etree import ElementTree
@@ -119,12 +121,12 @@ def check_links(ctx):
     count, missing = check_targets(ctx.docx)
     ctx.report["targets"] = count
     if missing:
-        ctx.report["word_navigation"] = "failed"
+        ctx.report["navigation"] = "failed"
         raise ValueError(f"{len(missing)} unresolved targets")
-    ctx.report["word_navigation"] = "passed" if count else "not-applicable"
+    ctx.report["navigation"] = "passed" if count else "not-applicable"
 ```
 
-Precedence is `failed` > `passed` > `not-applicable` (default `not-run`). Raise an exception when you want the failure to halt the queue and fail the CLI command.
+Check that `check-links` completed in `hooks.post-publish` before reading `report.navigation`. An absent entry means the check did not run. Inspect repeated calls separately. Writing `failed` to `ctx.report` only records data. Raise an exception to stop the queue and fail the command.
 
 ### Reuse checks for new publications and existing DOCX files {#document-checks}
 

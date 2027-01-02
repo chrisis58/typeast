@@ -145,11 +145,13 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(binding['scope_index'], 0)
         self.assertIn('page-numbering', binding['writes'])
         out = publish(entry, config=config, skip_hooks={'git-review'})
-        row, = json.loads(out.with_suffix('.build.json').read_bytes())['renderer']['layout']
+        renderer = json.loads(out.with_suffix('.build.json').read_bytes())['renderer']
+        row, = renderer['layout']
+        self.assertEqual(renderer['definitions'][binding['layout']]['stage'], 'layout')
         self.assertEqual(binding['layout'], 'layout::page-layout')
         record = row['layout::page-layout']
         self.assertGreaterEqual(record.pop('elapsed_seconds'), 0)
-        self.assertEqual(record, {'source': 'parts/contents.md', 'sections': [0], 'report': {}})
+        self.assertEqual(record, {'source': 'parts/contents.md', 'sections': [0]})
 
     def test_providers_and_profiles_in_composed_layouts(self):
         seen = []

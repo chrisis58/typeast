@@ -52,7 +52,7 @@ class ExecutionTests(unittest.TestCase):
         data = json.loads(output.with_suffix('.build.json').read_text('utf8'))
         self.assertEqual(data['renderer']['write'], [])
         self.assertEqual(data['renderer']['layout'], [])
-        record = next(r for r in data['renderer']['transform'] if r['name'] == 'frame')
+        record = next(r for r in data['renderer']['transform'] if r['identifier'] == 'transform::frame')
         self.assertEqual(record['exports'], {'title': '反馈', 'flags': [False, None, 3]})
         self.assertEqual(record['report'], {'count': 1})
         self.assertNotIn('exports', data['renderer']['transform'][0])
@@ -86,12 +86,27 @@ class ExecutionTests(unittest.TestCase):
             self.assertTrue({'rules', 'layouts'}.isdisjoint(data))
         calls = snapshots[0]['renderer']
         self.assertEqual(calls, snapshots[1]['renderer'])
-        self.assertEqual(set(calls), {'transform', 'write', 'layout'})
+        self.assertEqual(list(calls), ['definitions', 'transform', 'write', 'layout'])
+        definitions = calls['definitions']
+        executed = {c['identifier'] for stage in ('transform', 'write') for c in calls[stage]}
+        executed.update(name for scope in calls['layout'] for name in scope)
+        self.assertEqual(set(definitions), executed)
+        self.assertEqual(definitions['transform::note']['when'], 'enter')
+        self.assertEqual(definitions['layout::note']['selector'], ':root')
+        for identifier, definition in definitions.items():
+            self.assertEqual(identifier, f"{definition['stage']}::{definition['name']}")
+            fields = {'stage', 'name', 'key', 'plugin', 'selector'}
+            if definition['stage'] == 'transform':
+                fields.add('when')
+            self.assertEqual(set(definition), fields)
         for stage in ('transform', 'write'):
-            self.assertTrue(all(c['stage'] == stage for c in calls[stage]))
             for record in calls[stage]:
-                self.assertEqual(record['identifier'], f"{stage}::{record['name']}")
-            notes = [c for c in calls[stage] if c['name'] == 'note']
+                definition = definitions[record['identifier']]
+                self.assertEqual(definition['stage'], stage)
+                self.assertTrue(set(definition).isdisjoint(record))
+                self.assertNotIn('id', record)
+                self.assertEqual(record['status'], 'completed')
+            notes = [c for c in calls[stage] if c['identifier'] == f'{stage}::note']
             self.assertEqual([c['report']['text'] for c in notes], ['First', 'Second'])
             if stage == 'transform':
                 self.assertTrue(all(c['report']['ready'] and c['deferred']['count'] == 1 for c in notes))
@@ -141,6 +156,15 @@ Untouched
         attrs = [attr for attr, _ in nodes(doc['blocks'], 'Div')]
         self.assertEqual(attrs, [['box', ['style', 'frame'], [['kind', 'note']]],
                                  ['', ['ordinary'], []], ['', ['mark'], []], ['', ['other'], []]])
+        snapshot = engine.trace.renderer_report()
+        self.assertEqual(snapshot, engine.trace.renderer_report())
+        self.assertEqual(snapshot['definitions']['transform::frame']['when'], 'leave')
+        mark_call, frame_call, root = snapshot['transform']
+        self.assertNotIn('id', mark_call)
+        self.assertEqual(frame_call['id'], 'box')
+        self.assertEqual(root['index'], 0)
+        self.assertNotIn('report', frame_call)
+        # Publication must not strip the matches used for in-memory diagnostics.
         self.assertEqual([(r['name'], r['id']) for r in engine.trace.rules],
                          [('mark', ''), ('frame', 'box'), ('running-title', '')])
 
@@ -174,14 +198,16 @@ Untouched
         data = json.loads(output.with_suffix('.build.json').read_text(encoding='utf8'))
         self.assertEqual(calls, ['Nested', 'frame', 'Sibling', 'chapter'] * 2)
         records = data['renderer']['transform']
-        self.assertEqual([row['name'] for row in records], ['note', 'frame', 'note', 'chapter'] * 2 + ['running-title'])
-        self.assertEqual([row['report']['text'] for row in records if row['name'] == 'note'], ['Nested', 'Sibling'] * 2)
+        expected = ['note', 'frame', 'note', 'chapter'] * 2 + ['running-title']
+        self.assertEqual([row['identifier'] for row in records], ['transform::' + name for name in expected])
+        notes = [row['report']['text'] for row in records if row['identifier'] == 'transform::note']
+        self.assertEqual(notes, ['Nested', 'Sibling'] * 2)
         self.assertEqual(len({row['index'] for row in records}), len(records))
         self.assertNotIn('transform', data['hooks'])
         for row in records[:-1]:
             self.assertEqual(row['source'], 'leaf.md')
             self.assertEqual(row['status'], 'completed')
-            if row['name'] == 'chapter':
+            if row['identifier'] == 'transform::chapter':
                 self.assertEqual(row['report'], {'chapter': True})
 
     def test_transform_elapsed_excludes_children_and_deferred_work(self):
@@ -739,15 +765,16 @@ Two
             output = publish(source, progress=logs.append)
         data = json.loads(output.with_suffix('.build.json').read_text(encoding='utf-8'))
         self.assertNotIn('legacy', data)
-        boxes = [row for row in data['renderer']['transform'] if row['name'] == 'box']
+        boxes = [row for row in data['renderer']['transform'] if row['identifier'] == 'transform::box']
         self.assertEqual([row['report']['text'] for row in boxes], ['One', 'Two'])
-        self.assertEqual(data['renderer']['transform'][-1]['report'], {})
+        self.assertNotIn('report', data['renderer']['transform'][-1])
         self.assertEqual(len(data['hooks']['post-render']), 2)
         self.assertEqual(len(data['hooks']['post-publish']), 2)
         self.assertTrue(data['hooks']['pre-publish'][0]['review']['report']['ready'])
         for stages in data['hooks'].values():
             for step in stages:
                 entry, = step.values()
+                self.assertEqual(list(entry)[:2], ['status', 'elapsed_seconds'])
                 self.assertEqual(entry['status'], 'completed')
                 self.assertGreaterEqual(entry['elapsed_seconds'], 0)
                 self.assertTrue(entry['report'])

@@ -314,7 +314,7 @@ function buildLocale({ localePrefix, localeDir, isZh }) {
       `- 先读[协作指南](${siteUrl}zh-CN/guide/working-with-agents.md)，了解如何检查工作区、选择命令、排查诊断并核对交付结果。`,
       '- 用 `typeast inspect --builtins --json` 查看已安装的内置扩展。在可信工作区中，`typeast inspect --json` 还会加载工作区插件。按名查询的示例为 `typeast inspect renderer transform::section --lang zh-CN --json`。',
       '- 从 `pyproject.toml` 或 `--config` 指定文件的 `[tool.typeast]` 读取配置。用实际入口替换示例中的路径。`typeast parse manuscript/main.md --json` 检查组合后的原稿，`typeast inspect pipeline manuscript/main.md --json` 还会预览匹配。加 `--final` 会执行至 `defer`。',
-      `- 先对照[格式与版本](${siteUrl}zh-CN/reference/build-report.md)区分 CLI 输出与构建报告。按实际发布路径查找同名 \`.build.json\`，核对 \`status\`、\`warnings\`、\`word_toc_update\`、\`word_navigation\` 和 \`post_publish\`。清理前先运行 \`typeast clean --dry-run\`。`,
+      `- 先对照[格式与版本](${siteUrl}zh-CN/reference/build-report.md)区分 CLI 输出与构建报告。按实际发布路径查找同名 \`.build.json\`，核对 \`status\`、\`warnings\`、\`hooks\` 和 \`renderer.definitions\`。清理前先运行 \`typeast clean --dry-run\`。`,
       `- 各章节链接指向纯 Markdown 文件。可通过 [llms-full.txt](${siteUrl}zh-CN/llms-full.txt) 一次读取完整中文文档。`,
       '',
     )
@@ -334,7 +334,7 @@ function buildLocale({ localePrefix, localeDir, isZh }) {
       `- Start with [Working with AI Agents](${siteUrl}guide/working-with-agents.md) to inspect the workspace, choose commands, diagnose failures and verify the result.`,
       '- Use `typeast inspect --builtins --json` for installed built-ins. In a trusted workspace, `typeast inspect --json` also loads workspace plugins. For named help, try `typeast inspect renderer transform::section --json`.',
       '- Read `[tool.typeast]` in `pyproject.toml` or the file selected by `--config`. Use the actual entry path in these commands. `typeast parse manuscript/main.md --json` checks the assembled manuscript. `typeast inspect pipeline manuscript/main.md --json` also previews matches. Adding `--final` executes through `defer`.',
-      `- Check the [format and version](${siteUrl}reference/build-report.md) for CLI output and build reports separately. Find the matching \`.build.json\` beside the published file. Check \`status\`, \`warnings\`, \`word_toc_update\`, \`word_navigation\` and \`post_publish\`. Preview cleanup with \`typeast clean --dry-run\`.`,
+      `- Check the [format and version](${siteUrl}reference/build-report.md) for CLI output and build reports separately. Find the matching \`.build.json\` beside the published file. Check \`status\`, \`warnings\`, \`hooks\` and \`renderer.definitions\`. Preview cleanup with \`typeast clean --dry-run\`.`,
       `- Section links point to plain Markdown files. Read [llms-full.txt](${siteUrl}llms-full.txt) for the entire English documentation in one file.`,
       '',
     )

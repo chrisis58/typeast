@@ -2,7 +2,7 @@
 
 Identify the format before checking `schema_version`. Each format follows the [versioning and compatibility policy](../contributing/design-principles#schema-versioning) independently. Where present, `typeast_version` identifies the Typeast release that wrote the data.
 
-1. **Build reports (schema 2)** are written beside the DOCX as `.build.json` by `typeast publish`.
+1. **Build reports (schema 3)** are written beside the DOCX as `.build.json` by `typeast publish`.
 2. **CLI JSON (schema 3)** gives the result of one invocation. Add `--json` to `init`, `parse`, `render`, `publish` or `inspect`.
 3. **[Parsed documents](./python-api#restore-parse) (schema 5)** store their version in `typeast.schema_version`. Keep `pandoc` and `typeast` together to resume rendering.
 
@@ -35,7 +35,7 @@ Each snapshot starts with the build summary, followed by output information, pub
 - `source` is the entry path relative to the source root. `output` is the actual path of the published DOCX.
 - `build_profile` names the effective profile, or `null` when no profile was selected.
 - `elapsed_seconds` measures the build from input selection through the last attempted action, including PDF export. The CLI uses this value for the final publish duration. `generated_utc` dates the report snapshot.
-- `bytes` and `output_read_only` describe the file size and read-only setting. `word_toc_update` and `word_navigation` show the results of the index refresh and navigation checks.
+- `bytes` and `output_read_only` describe the file size and read-only setting.
 - `stage_timings_seconds` records the five consecutive workspace stages. Rich uses the same durations for completed stages. Their sum equals `elapsed_seconds` up to rounding.
 
 #### Output and publication results
@@ -43,16 +43,15 @@ Each snapshot starts with the build summary, followed by output information, pub
 - Every report includes `input.provider` and `input.identity`. The default [`filesystem`](../builtins/filesystem) reads the host files in place and reports `null` for the identity. With `--input git::HEAD` the identity is the full commit hash.
 - `intermediate_output` gives the path to the retained draft when you use `--keep-intermediate`.
 - `output_sha256` is the SHA-256 digest of the published DOCX. `pandoc` identifies the Pandoc version used for the build.
-- `post_publish` appears in the final snapshot if the post-publication queue ran. Each attempted action records `name` and `status`. An action returning `PostPublishResult` adds `message` and `outputs`. A failed action includes `error` and a structured `diagnostic`.
 - `warnings` collects structured warnings in the order they were raised, including those from [`ctx.warn()`](../extending/lifecycle-and-hooks#callback-warnings) and the Writer. A `completed` report can include [`invalid_image`](./docx-options#picture-warnings). Its `field` identifies the DOCX media part and `message` gives the source when available. For `ignored_raster_settings`, `path` points to the SVG. The final report includes warnings from post-publication actions even if an action failed. The field is absent when there were no warnings.
 
 #### Execution details
 
 - `timings_seconds` groups operations by name. Repeated calls contribute to one total such as `Post-publish: export-pdf`. Use `hooks` for individual calls. Nested measurements overlap, so adding them can double-count time.
-- `word_export` records the Word session and pagination checks.
 - `style_sets` lists active sets. A `pre-render` hook or Transform can change which rules match.
 - `parsers` — parser calls in start order (`source`, `status`, `elapsed_seconds`, `report`). Joint reads record one `composable-markdown` call with the number of leaf occurrences in `report.sources`.
-- `hooks` — executed hooks grouped by stage in execution order (repeated steps are timed separately).
+- `hooks` lists the hooks that ran, grouped by stage. See [Read hook records](#hook-records) for repeated calls and outputs.
+- `renderer.definitions` stores one definition per Renderer that ran, keyed by its full identifier.
 - `renderer.transform` and `renderer.write` list individual calls in execution order within each stage.
 - `renderer.layout` groups Layout calls by matched scope across physical Word sections.
 
@@ -79,14 +78,18 @@ Check the paths in [this invocation’s `outputs`](#build-outputs) before openin
 - If the requested DOCX is busy, Typeast checks each numbered DOCX and its `.build.json` together. An existing file, directory or dangling link at either path reserves that number. If another process creates the report first, Typeast removes its own DOCX before trying the next number. The CLI and the initial report each record one `output_renamed` warning for the saved pair.
 - On Windows, if Typeast cannot replace a previously published read-only DOCX and cannot restore its read-only attribute, publication stops. The replacement error and `output_rollback_failed` both point to the DOCX. Check its permissions before retrying.
 - If the initial report fails, Typeast tries to restore the previous DOCX or remove the newly created one. If rollback also fails, publication stops. The report error comes first, then `output_rollback_failed` with the affected DOCX path. Any input cleanup error follows. Check both files before retrying. The DOCX may have changed while the old report still says `completed`.
-- A `post-publish` hook reads the initial report at `ctx.build_report`. If a hook fails, the queue stops and the DOCX stays in place. The final report records the error in `post_publish` and the call’s timing and partial data in `hooks.post-publish`.
+- Every `post-publish` hook reads the same initial snapshot at `ctx.build_report`. A failed call stops the queue and leaves the DOCX in place. Its entry in the final `hooks.post-publish` array contains the diagnostic, duration and any valid partial statistics.
 - If the final report write fails, the initial report can still say `running` after exit. Look for `stage: "publish"` and the report’s `path` in `diagnostics`. A write failure gives `io_error`. Data that cannot be encoded as UTF-8 JSON gives `validation_error`. If a hook also failed, its diagnostic and related errors come first. Check the committed files before retrying any publication actions.
 
-| Field | What it establishes |
-| --- | --- |
-| `word_toc_update` | Refresh status for `TOC` fields in the document body, including tables of contents and figures. `pending` means the fields still need updating. With no `TOC` fields, the status is `not-applicable` even if Word ran. |
-| `word_export` | Word session results, including pagination and saved cache verification. `timings_seconds` groups operations and `pass_history` explains each layout pass when a refresh ran. |
-| `word_navigation` | Validation of links and bookmarks on the published file. It starts at `not-run` even when Word refreshed all `TOC` fields. A [post-publication check](../extending/word-and-postprocess#navigation-checks) can report `passed`, `failed` or `not-applicable`. |
+### Read hook records {#hook-records}
+
+`hooks` contains only stages with attempted calls. Each stage is an ordered array of single-key objects. The key is the hook name. Iterate over the array to preserve repeated calls. For an absent stage, use `data["hooks"].get("post-publish", [])`.
+
+- Each call has its own `status`, `elapsed_seconds` and plugin `report`. Check the call status before interpreting statistics.
+- A `post-publish` hook returning `PostPublishResult` adds `message` and `outputs` alongside `report`. Returning `None` omits both. A failed call includes `error` and `diagnostic` in the same record. The initial snapshot precedes this queue.
+- Find `word-update` or a custom pagination hook in `hooks.pre-publish`. Its `report.status` describes the refresh and `indices` counts directory fields. Read `pages`, `pass_history` and `timings_seconds` for the page count, layout passes and operation timings. Without a corresponding hook, the report cannot confirm a refresh.
+- When consecutive direct Word actions share one session, only the first call carries `word_session` statistics. Its `word_actions` counts the calls in that group. Each call retains its own `report` and duration.
+- For [navigation checks](../extending/word-and-postprocess#navigation-checks), read the checking hook’s own `report` in `hooks.post-publish`. A field refresh alone cannot establish that links work.
 
 For [SVG rasterization](../builtins/svg-rasterize), inspect `svg-rasterize.report.images` in `hooks.pre-render`. Each entry gives the source, actual PNG dimensions, the sizing method and any ignored settings.
 
@@ -95,63 +98,78 @@ For [SVG rasterization](../builtins/svg-rasterize), inspect `svg-rasterize.repor
 ```json
 {
   "status": "completed",
-  "schema_version": 2,
-  "typeast_version": "0.2.0a13.dev0",
+  "schema_version": 3,
+  "typeast_version": "0.2.0a14.dev0",
   "source": "intro.md",
   "output": "/project/output/intro.docx",
   "build_profile": null,
-  "elapsed_seconds": 2.4,
+  "elapsed_seconds": 13.4,
   "generated_utc": "2026-01-15T09:30:00+00:00",
   "bytes": 18432,
   "output_read_only": false,
-  "word_toc_update": "not-applicable",
-  "word_navigation": "not-run",
   "stage_timings_seconds": {
     "INIT": 0.1,
     "LOAD": 0.05,
     "PARSE": 0.5,
     "RENDER": 1.5,
-    "PUBLISH": 0.25
+    "PUBLISH": 11.25
   },
   "input": {"provider": "filesystem", "identity": null},
   "timings_seconds": {
     "Parse document": 0.5,
-    "Render document": 1.3,
-    "Post-render: format": 0.2
+    "Render document": 1.5,
+    "Pre-publish: word-update": 6.0,
+    "Post-publish: export-pdf": 5.0
   },
-  "word_export": {"status": "not-applicable"},
   "style_sets": [],
   "parsers": [
     {"composable-markdown": {"source": "intro.md", "elapsed_seconds": 0.02, "status": "completed", "report": {}}}
   ],
   "hooks": {
-    "post-parse": [
-      {"normalize": {"elapsed_seconds": 0.12, "status": "completed", "report": {}}},
-      {"expand-macros": {"elapsed_seconds": 0.35, "status": "completed", "report": {"expanded": 3}}}
+    "pre-publish": [
+      {"word-update": {
+        "status": "completed",
+        "elapsed_seconds": 6.0,
+        "report": {"status": "passed", "indices": 1, "pages": 12, "passes": 2}
+      }}
+    ],
+    "post-publish": [
+      {"export-pdf": {
+        "status": "completed",
+        "elapsed_seconds": 5.0,
+        "message": "Exported PDF with Word",
+        "outputs": ["/project/output/intro.pdf"],
+        "report": {"timings_seconds": {"export_pdf": 0.8}}
+      }}
     ]
   },
   "renderer": {
-    "transform": [
-      {
-        "source": "intro.md",
-        "node": "Document",
-        "index": 0,
-        "id": "",
-        "identifier": "transform::running-title",
-        "stage": "transform",
-        "name": "running-title",
-        "selector": ":root",
-        "key": "page.title",
-        "plugin": "typeast.builtins",
-        "when": "leave",
-        "report": {},
-        "status": "completed",
-        "elapsed_seconds": 0.000221
+    "definitions": {
+      "transform::running-title": {
+        "stage": "transform", "name": "running-title", "plugin": "typeast.builtins",
+        "selector": ":root", "key": "page.title", "when": "leave"
+      },
+      "write::note-body": {
+        "stage": "write", "name": "note-body", "plugin": "notes::Plugin",
+        "selector": "Div.reading-note > Para", "key": "notes::Plugin:note-body"
+      },
+      "layout::reading-header": {
+        "stage": "layout", "name": "reading-header", "plugin": "notes::Plugin",
+        "selector": "Div.reading-page", "key": "notes::Plugin:reading-header"
       }
+    },
+    "transform": [
+      {"identifier": "transform::running-title", "node": "Document", "index": 0,
+       "source": "intro.md", "status": "completed", "elapsed_seconds": 0.000221}
     ],
-    "write": [],
+    "write": [
+      {"identifier": "write::note-body", "node": "Para", "index": 4,
+       "source": "intro.md", "status": "completed", "elapsed_seconds": 0.000012},
+      {"identifier": "write::note-body", "node": "Para", "index": 7,
+       "source": "intro.md", "status": "completed", "elapsed_seconds": 0.000008}
+    ],
     "layout": [
-      {"layout::reading-header": {"source": "intro.md", "sections": [0], "elapsed_seconds": 0.000523, "report": {}, "section_ids": {"0": 1}}}
+      {"layout::reading-header": {"source": "intro.md", "sections": [0], "elapsed_seconds": 0.000523, "section_ids": {"0": 1}}}
     ]
   }
 }
@@ -159,27 +177,44 @@ For [SVG rasterization](../builtins/svg-rasterize), inspect `svg-rasterize.repor
 
 ### Read Renderer execution records
 
-Transform and Write records include the full `identifier`, such as `write::keep-together`. `name` is the short name and `plugin` identifies its provider. Each Layout scope uses the full identifier as its key, such as `layout::reading-header`. Use these identifiers to join execution records to the [Renderer catalog](./cli#renderer-identifiers).
+Look up the full identifier in `renderer.definitions` for the `stage`, short `name`, originating `plugin`, `selector` and operation `key`. A Transform definition also includes `when`. Two rules named `transform::note` and `write::note` have separate definitions. See the [Renderer catalog](./cli#renderer-identifiers) for all registered rules.
+
+Each Transform and Write call references its definition by `identifier`. A node without an ID omits `id`. An empty Renderer report omits `report`. Use `call.get("id", "")` and `call.get("report", {})` when reading optional values. Nonempty statistics keep values such as `0`, `false` and `null`. Layout scopes use the identifier as the record key.
 
 When a Transform requests a section, its `renderer.transform[]` record includes `section_mark` with `exclusive` and `page_break`. To see which marks survived node replacement and deferred edits, read `sections` in [`inspect pipeline --final --json`](./cli#inspect-final). In the build report, `renderer.layout` lists the physical sections each Layout actually formatted.
 
 All three arrays are present, even when a stage has no calls. A Transform records `when` as `enter` or `leave`. Transform indices refer to the tree after `pre-render`. Write indices refer to the final AST. Two different objects can have the same index across passes. Use [`--final --explain`](./cli#inspect-final) to follow objects within one inspection. Typeast does not automatically record `ctx.local` values. The callback’s own duration is `elapsed_seconds`. A [deferred callback](../extending/lifecycle-and-hooks#deferred-rendering) adds a `deferred` record with a separate count, status and duration.
 
 ```python
+renderer = data["renderer"]
+definitions = renderer["definitions"]
 for stage in ("transform", "write"):
-    for call in data["renderer"][stage]:
-        print(stage, call["identifier"], call["source"], call["node"], call["elapsed_seconds"])
-for scope in data["renderer"]["layout"]:
-    for identifier, record in scope.items():
-        print("layout", identifier, record["source"], record["sections"])
+    for call in renderer[stage]:
+        identifier = call["identifier"]
+        print(stage, identifier, definitions[identifier]["selector"], call["source"], call["index"])
+for scope in renderer["layout"]:
+    for identifier, call in scope.items():
+        print("layout", identifier, definitions[identifier]["selector"], call["source"], call["sections"])
 ```
 
 ### Reading `renderer.layout` records
 
 - `sections` lists zero-based physical Word section indices in call order (the first element corresponds to `ctx.is_first`).
 - `section_ids` maps decimal physical section strings to differing logical `section_id`s (or `null` if unowned). Map any physical index with `record.get("section_ids", {}).get(str(index), index)`.
-- `report` stores non-empty per-section `ctx.report` mappings keyed by physical index string.
+- `report` maps physical index strings to nonempty per-section statistics. It is omitted when no section supplies statistics.
 - Unused layouts are omitted. On failure, `engine.trace.layouts` retains `status: "failed"`, `failed_section`, `error` and the reports collected so far.
+
+### Read post-publication outputs and diagnostics
+
+```python
+for step in data["hooks"].get("post-publish", []):
+    for name, call in step.items():
+        if call["status"] == "failed":
+            print(name, call["diagnostic"]["message"])
+        else:
+            for output in call.get("outputs", []):
+                print(name, output)
+```
 
 ---
 
@@ -243,7 +278,7 @@ A successful `render` might return the following result.
 }
 ```
 
-On exit `1`, read `outputs` before opening a file. A failure before writing leaves it empty, even when a previous run left a report marked `completed`. A retained intermediate can survive a later failure. A failed initial report write leaves the pair out of `outputs` and emits no rename warning. Check `diagnostics` for any rollback failure. After a `post-publish` failure the list includes the committed DOCX and report, along with any earlier outputs. Check the report’s `status` and `post_publish` entries. When a file is busy, use the numbered path returned by this run.
+On exit `1`, read `outputs` before opening a file. A failure before writing leaves it empty, even when a previous run left a report marked `completed`. A retained intermediate can survive a later failure. A failed initial report write leaves the pair out of `outputs` and emits no rename warning. Check `diagnostics` for any rollback failure. After a `post-publish` failure the list includes the committed DOCX and report, along with any earlier outputs. Check the report’s `status` and `hooks.post-publish` entries. When a file is busy, use the numbered path returned by this run.
 
 Read the entire `diagnostics` array. If output or report encoding fails and the input provider also fails to close, the original error and its related diagnostics precede the cleanup error. The latter has `stage` set to `input` and `extension` set to the provider name. Use each item’s `input` to distinguish revisions. The top-level `stage` still names the last build phase reached.
 
@@ -291,7 +326,7 @@ Suppose a chapter in the [review baseline](../builtins/git-review) declares `cla
 }
 ```
 
-This mapping covers `diagnostics[]` and `warnings[]` from `parse`, `inspect pipeline`, `render` and `publish`, warnings in build reports, and failed `post_publish[].diagnostic` records. The report's top-level `input` describes the target. In Python, read [`DiagnosticError.input`](./python-api#input-errors).
+This mapping covers `diagnostics[]` and `warnings[]` from `parse`, `inspect pipeline`, `render` and `publish`, warnings in build reports, and `diagnostic` entries for failed calls in `hooks.post-publish`. The report's top-level `input` describes the target. In Python, read [`DiagnosticError.input`](./python-api#input-errors).
 
 ### Diagnostic codes {#diagnostic-codes}
 

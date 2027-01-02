@@ -2,7 +2,7 @@
 
 读取 JSON 前，先确认数据格式，再检查对应的 `schema_version`。各格式按[格式版本与兼容策略](../contributing/design-principles#schema-versioning)独立计数。若有 `typeast_version` 字段，它记录生成数据的 Typeast 版本。
 
-1. **构建报告使用格式版本 2**。`typeast publish` 在成品 DOCX 旁写出 `.build.json`。
+1. **构建报告使用格式版本 3**。`typeast publish` 在成品 DOCX 旁写出 `.build.json`。
 2. **CLI JSON 使用格式版本 3**，描述一次命令的结果。`init`、`parse`、`render`、`publish` 和 `inspect` 均支持 `--json`。
 3. **[解析快照](./python-api#restore-parse)使用格式版本 5**。版本号位于 `typeast.schema_version`。恢复渲染时需要同时保留 `pandoc` 和 `typeast`。
 
@@ -35,7 +35,7 @@
 - `source` 是入口相对于原稿根目录的路径，`output` 是实际写出的 DOCX 路径。
 - `build_profile` 记录实际生效的 profile，未选择时为 `null`。
 - `elapsed_seconds` 从选择输入计时，直到最后一个实际执行的动作结束，包含 PDF 导出。CLI 发布摘要使用同一数值。`generated_utc` 记录当前报告的生成时间。
-- `bytes` 和 `output_read_only` 分别记录文件大小和只读设置。`word_toc_update` 和 `word_navigation` 分别记录目录更新和导航验收状态。
+- `bytes` 和 `output_read_only` 分别记录文件大小和只读设置。
 - `stage_timings_seconds` 记录工作区连续执行的五个阶段。Rich 展示的已结束阶段耗时与这里一致。除舍入误差外，各阶段耗时之和等于 `elapsed_seconds`。
 
 #### 产物与发布结果
@@ -43,16 +43,15 @@
 - 报告始终记录 `input.provider` 和 `input.identity`。默认的 [`filesystem`](../builtins/filesystem) 直接读取宿主文件，`identity` 为 `null`。使用 `--input git::HEAD` 时，`identity` 为完整提交哈希。
 - 使用 `--keep-intermediate` 时，`intermediate_output` 给出保留的中间稿路径。
 - `output_sha256` 是成品 DOCX 的 SHA-256 摘要，`pandoc` 记录本次使用的 Pandoc 版本。
-- 执行过发布后队列时，最终快照才包含 `post_publish`。每个尝试过的动作都有 `name` 和 `status`。动作返回 `PostPublishResult` 时还会记录 `message` 和 `outputs`。失败时记录 `error` 和结构化诊断 `diagnostic`。
 - `warnings` 按发生顺序收集 [`ctx.warn()`](../extending/lifecycle-and-hooks#callback-warnings) 和 Writer 等发出的结构化警告。`completed` 报告也可能包含 [`invalid_image`](./docx-options#picture-warnings)，其 `field` 标明 DOCX 媒体部件，`message` 在来源可识别时给出来源。`ignored_raster_settings` 的 `path` 指向 SVG。最终报告也记录发布后动作发出的警告，包括发生失败的动作。没有警告时省略此字段。
 
 #### 执行明细
 
 - `timings_seconds` 按操作名称汇总耗时。例如多次调用 `export-pdf` 的耗时累加到 `Post-publish: export-pdf`，每次调用的明细见 `hooks`。嵌套操作的计时有重叠，直接求和会重复计算。
-- `word_export` 记录 Word 会话及分页检查结果。
 - `style_sets` 列出实际激活的样式集。`pre-render` 或 Transform 可能改变规则的匹配结果。
 - `parsers` — 按启动顺序记录解析器调用（`source`、`status`、`elapsed_seconds`、`report`）；联合读取记为一次 `composable-markdown`，叶模板出现次数记在 `report.sources`。
-- `hooks` — 按阶段分组记录实际执行的 Hook（重复步骤各自单独计时）。
+- `hooks` 按阶段列出实际运行的 Hook，保留重复调用和执行顺序。见[读取 Hook 记录](#hook-records)。
+- `renderer.definitions` 按完整标识存放本次执行用到的 Renderer 定义，每个定义只出现一次。
 - `renderer.transform` 和 `renderer.write` 分别按实际执行顺序记录每次调用。
 - `renderer.layout` 按匹配的作用域汇总 Layout 在各物理 Word 节上的调用。
 
@@ -79,14 +78,18 @@
 - 目标 DOCX 被占用时，Typeast 会同时检查每个编号对应的 DOCX 和 `.build.json`。任一路径已有文件、目录或失效的符号链接，就跳过该编号。若其他进程抢先创建了报告，Typeast 会先移除自己写入的 DOCX，再尝试下一编号。CLI 和初始报告只为成功保存的那一对文件各记录一次 `output_renamed`。
 - 在 Windows 上，若替换先前发布的只读 DOCX 失败，且无法恢复原文件的只读属性，发布会停止。替换错误和 `output_rollback_failed` 都指向该 DOCX。请检查文件权限后再试。
 - 首次写报告失败时，Typeast 会尝试恢复原 DOCX 或删除刚写入的新文件。若回滚也失败，发布立即停止。`diagnostics` 先列出报告错误，随后是指向受影响 DOCX 的 `output_rollback_failed`。若输入清理也出错，其诊断排在后面。即使旧报告仍标为 `completed`，文档也可能已经改变，重试前请核对两份文件。
-- `post-publish` Hook 通过 `ctx.build_report` 读取初始报告。若某个动作失败，队列停止，已发布的 DOCX 保留。最终报告在 `post_publish` 中记录失败原因，在 `hooks.post-publish` 中记录该动作的用时和已写入的明细。
+- 每个 `post-publish` Hook 通过 `ctx.build_report` 读取同一份初始快照。若某次调用失败，队列停止，DOCX 保留。最终快照在 `hooks.post-publish` 的该次记录中保存诊断、用时和已收集的有效统计。
 - 如果最终报告写入失败，进程退出后初始报告仍可能显示 `running`。请在 `diagnostics` 中查找 `stage` 为 `publish` 且 `path` 指向报告的诊断。写入失败时诊断码为 `io_error`，报告数据无法编码为 UTF-8 JSON 时为 `validation_error`。若 Hook 也失败，Hook 原始诊断和关联错误排在报告错误之前。重试发布动作前先核对已生成的文件。
 
-| 字段 | 判断依据 |
-| --- | --- |
-| `word_toc_update` | 记录正文中 `TOC` 域（包括目录和图表目录）的刷新结果。`pending` 表示仍待更新。没有 `TOC` 域时，即使运行过 Word，也会显示 `not-applicable`。 |
-| `word_export` | 记录 Word 会话的分页和保存后重开检查结果。`timings_seconds` 按操作汇总用时，执行刷新时 `pass_history` 说明各轮排版的结果。 |
-| `word_navigation` | 记录最终文件中链接和书签的验收结果。即使目录已全部刷新，初始值也为 `not-run`。[发布后检查](../extending/word-and-postprocess#navigation-checks)可以报告 `passed`、`failed` 或 `not-applicable`。 |
+### 读取 Hook 记录 {#hook-records}
+
+`hooks` 只列出已开始执行的阶段。每个阶段是按执行顺序排列的数组，数组元素只有一个键，即 Hook 名称。按顺序遍历数组即可保留同名的多次调用。若阶段缺失，可用 `data["hooks"].get("post-publish", [])` 读取。
+
+- 每次调用分别记录 `status`、`elapsed_seconds` 和插件填写的 `report`。先看调用状态，再解释插件提供的统计。
+- `post-publish` 返回 `PostPublishResult` 时，`message` 和 `outputs` 与 `report` 同级。返回 `None` 时省略这两项。调用失败时查看同一条记录的 `error` 和 `diagnostic`。初始快照尚未包含该队列。
+- 在 `hooks.pre-publish` 中查找 `word-update` 或自定义分页 Hook。`report.status` 表示刷新结果，`indices` 为目录域数量。`pages`、`pass_history` 和 `timings_seconds` 分别记录页数、分页轮次和各操作用时。没有运行相应 Hook 时，无法从报告确认目录已刷新。
+- 连续的直接 Word 操作共享会话时，首条调用的 `word_session` 记录一次会话统计，`word_actions` 是本组的调用数。各次调用的 `report` 和耗时独立保留。
+- [导航检查](../extending/word-and-postprocess#navigation-checks)由项目的发布后 Hook 自行报告。检查链接时，读取对应调用的 `report`。目录刷新结果不代表链接已通过验收。
 
 使用 [SVG 栅格化](../builtins/svg-rasterize)时，在 `hooks.pre-render` 中查看 `svg-rasterize.report.images`。每条记录包含图片来源、实际 PNG 像素尺寸、尺寸依据以及被忽略的设置。
 
@@ -95,63 +98,78 @@
 ```json
 {
   "status": "completed",
-  "schema_version": 2,
-  "typeast_version": "0.2.0a13.dev0",
+  "schema_version": 3,
+  "typeast_version": "0.2.0a14.dev0",
   "source": "intro.md",
   "output": "/project/output/intro.docx",
   "build_profile": null,
-  "elapsed_seconds": 2.4,
+  "elapsed_seconds": 13.4,
   "generated_utc": "2026-01-15T09:30:00+00:00",
   "bytes": 18432,
   "output_read_only": false,
-  "word_toc_update": "not-applicable",
-  "word_navigation": "not-run",
   "stage_timings_seconds": {
     "INIT": 0.1,
     "LOAD": 0.05,
     "PARSE": 0.5,
     "RENDER": 1.5,
-    "PUBLISH": 0.25
+    "PUBLISH": 11.25
   },
   "input": {"provider": "filesystem", "identity": null},
   "timings_seconds": {
     "Parse document": 0.5,
-    "Render document": 1.3,
-    "Post-render: format": 0.2
+    "Render document": 1.5,
+    "Pre-publish: word-update": 6.0,
+    "Post-publish: export-pdf": 5.0
   },
-  "word_export": {"status": "not-applicable"},
   "style_sets": [],
   "parsers": [
     {"composable-markdown": {"source": "intro.md", "elapsed_seconds": 0.02, "status": "completed", "report": {}}}
   ],
   "hooks": {
-    "post-parse": [
-      {"normalize": {"elapsed_seconds": 0.12, "status": "completed", "report": {}}},
-      {"expand-macros": {"elapsed_seconds": 0.35, "status": "completed", "report": {"expanded": 3}}}
+    "pre-publish": [
+      {"word-update": {
+        "status": "completed",
+        "elapsed_seconds": 6.0,
+        "report": {"status": "passed", "indices": 1, "pages": 12, "passes": 2}
+      }}
+    ],
+    "post-publish": [
+      {"export-pdf": {
+        "status": "completed",
+        "elapsed_seconds": 5.0,
+        "message": "Exported PDF with Word",
+        "outputs": ["/project/output/intro.pdf"],
+        "report": {"timings_seconds": {"export_pdf": 0.8}}
+      }}
     ]
   },
   "renderer": {
-    "transform": [
-      {
-        "source": "intro.md",
-        "node": "Document",
-        "index": 0,
-        "id": "",
-        "identifier": "transform::running-title",
-        "stage": "transform",
-        "name": "running-title",
-        "selector": ":root",
-        "key": "page.title",
-        "plugin": "typeast.builtins",
-        "when": "leave",
-        "report": {},
-        "status": "completed",
-        "elapsed_seconds": 0.000221
+    "definitions": {
+      "transform::running-title": {
+        "stage": "transform", "name": "running-title", "plugin": "typeast.builtins",
+        "selector": ":root", "key": "page.title", "when": "leave"
+      },
+      "write::note-body": {
+        "stage": "write", "name": "note-body", "plugin": "notes::Plugin",
+        "selector": "Div.reading-note > Para", "key": "notes::Plugin:note-body"
+      },
+      "layout::reading-header": {
+        "stage": "layout", "name": "reading-header", "plugin": "notes::Plugin",
+        "selector": "Div.reading-page", "key": "notes::Plugin:reading-header"
       }
+    },
+    "transform": [
+      {"identifier": "transform::running-title", "node": "Document", "index": 0,
+       "source": "intro.md", "status": "completed", "elapsed_seconds": 0.000221}
     ],
-    "write": [],
+    "write": [
+      {"identifier": "write::note-body", "node": "Para", "index": 4,
+       "source": "intro.md", "status": "completed", "elapsed_seconds": 0.000012},
+      {"identifier": "write::note-body", "node": "Para", "index": 7,
+       "source": "intro.md", "status": "completed", "elapsed_seconds": 0.000008}
+    ],
     "layout": [
-      {"layout::reading-header": {"source": "intro.md", "sections": [0], "elapsed_seconds": 0.000523, "report": {}, "section_ids": {"0": 1}}}
+      {"layout::reading-header": {"source": "intro.md", "sections": [0], "elapsed_seconds": 0.000523, "section_ids": {"0": 1}}}
     ]
   }
 }
@@ -159,27 +177,44 @@
 
 ### 查看 Renderer 执行记录
 
-Transform 和 Write 的每条记录都含完整的 `identifier`，如 `write::keep-together`。`name` 仍是短名，`plugin` 标明来源。每个 Layout 作用域以完整标识为键，如 `layout::reading-header`。使用这些标识将执行记录与 [Renderer 目录](./cli#renderer-identifiers)关联。
+在 `renderer.definitions` 中按完整标识查找 `stage`、短名 `name`、来源 `plugin`、选择器 `selector` 和操作键 `key`。Transform 定义还包含 `when`。同名的 `transform::note` 和 `write::note` 是两个独立定义。要查所有可用的规则，查看 [Renderer 目录](./cli#renderer-identifiers)。
+
+Transform 和 Write 按阶段保留每次调用，用 `identifier` 引用定义。节点没有 ID 时省略 `id`，统计为空时省略 `report`。读取可选值时可用 `call.get("id", "")` 和 `call.get("report", {})`。非空统计中的 `0`、`false` 和 `null` 会原样保留。Layout 使用作用域记录的键引用定义。
 
 Transform 请求分节时，对应的 `renderer.transform[]` 记录中会包含 `section_mark`，其中有 `exclusive` 和 `page_break`。要确认节点替换和延迟操作后还保留了哪些标记，查看 [`inspect pipeline --final --json`](./cli#inspect-final) 的 `sections`。构建报告中 `renderer.layout` 记录每条 Layout 实际处理的物理节。
 
 报告始终包含这三个数组，没有执行的阶段对应空数组。Transform 的 `when` 为 `enter` 或 `leave`。Transform 的 `index` 来自 `pre-render` 后的树，Write 的序号来自最终 AST。两个序号相同也可能是不同对象。用 [`--final --explain`](./cli#inspect-final) 在一次查询中追踪对象。引擎不会自动记录 `ctx.local` 的内容。`elapsed_seconds` 记录回调本身的耗时。登记[延迟操作](../extending/lifecycle-and-hooks#deferred-rendering)时，`deferred` 单独记录数量、状态和耗时。
 
 ```python
+renderer = data["renderer"]
+definitions = renderer["definitions"]
 for stage in ("transform", "write"):
-    for call in data["renderer"][stage]:
-        print(stage, call["identifier"], call["source"], call["node"], call["elapsed_seconds"])
-for scope in data["renderer"]["layout"]:
-    for identifier, record in scope.items():
-        print("layout", identifier, record["source"], record["sections"])
+    for call in renderer[stage]:
+        identifier = call["identifier"]
+        print(stage, identifier, definitions[identifier]["selector"], call["source"], call["index"])
+for scope in renderer["layout"]:
+    for identifier, call in scope.items():
+        print("layout", identifier, definitions[identifier]["selector"], call["source"], call["sections"])
 ```
 
 ### 读取 `renderer.layout` 记录
 
 - `sections` 按调用顺序列出从 0 开始的物理 Word 节序号（首项对应 `ctx.is_first`）。
 - `section_ids` 将十进制物理节序号字符串映射到不同的逻辑 `section_id`（无归属时为 `null`）。可用 `record.get("section_ids", {}).get(str(index), index)` 换算。
-- `report` 按物理节序号字符串存放非空的逐节 `ctx.report`。
+- `report` 按物理节序号字符串存放非空的逐节 `ctx.report`。没有逐节统计时省略该字段。
 - 未执行的布局不会写入报告。失败时，`engine.trace.layouts` 保留 `status: "failed"`、`failed_section`、`error` 和已收集的报告。
+
+### 读取发布后产物和失败诊断
+
+```python
+for step in data["hooks"].get("post-publish", []):
+    for name, call in step.items():
+        if call["status"] == "failed":
+            print(name, call["diagnostic"]["message"])
+        else:
+            for output in call.get("outputs", []):
+                print(name, output)
+```
 
 ---
 
@@ -243,7 +278,7 @@ CLI 在写出前检查完整响应。扩展选项的候选值和样式中的数�
 }
 ```
 
-退出码为 `1` 时，先看 `outputs` 再打开文件。写入前失败时列表为空，即使目录中留有上次标记为 `completed` 的报告。若已保留中间稿，后续失败时列表仍会包含它。首次写报告失败时，`outputs` 不会列出这对文件，也不会发出改名警告。请查看 `diagnostics` 确认回滚是否出错。若 `post-publish` 失败，列表中已有发布的 DOCX、配套报告以及先前完成的其他产物。请核对报告的 `status` 和 `post_publish` 记录。遇到文件占用时，以本次返回的带编号路径为准。
+退出码为 `1` 时，先看 `outputs` 再打开文件。写入前失败时列表为空，即使目录中留有上次标记为 `completed` 的报告。若已保留中间稿，后续失败时列表仍会包含它。首次写报告失败时，`outputs` 不会列出这对文件，也不会发出改名警告。请查看 `diagnostics` 确认回滚是否出错。若 `post-publish` 失败，列表中已有发布的 DOCX、配套报告以及先前完成的其他产物。请核对报告的 `status` 和 `hooks.post-publish` 记录。遇到文件占用时，以本次返回的带编号路径为准。
 
 请读完 `diagnostics` 数组。若输出写入或报告编码失败，同时输入提供器清理失败，原始错误及其关联诊断排在前面。清理诊断的 `stage` 为 `input`，`extension` 标明提供器。可根据各条诊断的 `input` 区分不同版本。结果顶层的 `stage` 仍是构建实际到达的最后阶段。
 
@@ -291,7 +326,7 @@ Pandoc 转换失败时，`DiagnosticError` 提供 `code: pandoc_conversion_faile
 }
 ```
 
-上述映射适用于 `parse`、`inspect pipeline`、`render` 和 `publish` 的 `diagnostics[]` 和 `warnings[]`、构建报告中的 `warnings[]`，以及失败的 `post_publish[].diagnostic`。报告顶层的 `input` 描述构建目标。Python 中读取 [`DiagnosticError.input`](./python-api#input-errors)。
+上述映射适用于 `parse`、`inspect pipeline`、`render` 和 `publish` 的 `diagnostics[]` 和 `warnings[]`、构建报告中的 `warnings[]`，以及 `hooks.post-publish` 中每次失败调用的 `diagnostic`。报告顶层的 `input` 描述构建目标。Python 中读取 [`DiagnosticError.input`](./python-api#input-errors)。
 
 ### 常见诊断码速查 {#diagnostic-codes}
 

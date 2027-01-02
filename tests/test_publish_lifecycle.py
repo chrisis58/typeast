@@ -49,14 +49,19 @@ class PublishLifecycleTests(unittest.TestCase):
 
     def assert_report_order(self, report):
         keys = list(report)
-        self.assertEqual(report['schema_version'], 2)
+        self.assertEqual(report['schema_version'], 3)
+        self.assertTrue({'post_publish', 'word_export', 'word_toc_update', 'word_navigation'}.isdisjoint(keys))
         self.assertEqual(report['input'], {'provider': 'filesystem', 'identity': None})
         self.assertEqual(report['typeast_version'], version('typeast'))
         summary = ['status', 'schema_version', 'typeast_version', 'source', 'output', 'build_profile',
                    'elapsed_seconds', 'generated_utc',
-                   'bytes', 'output_read_only', 'word_toc_update', 'word_navigation', 'stage_timings_seconds']
+                   'bytes', 'output_read_only', 'stage_timings_seconds']
         self.assertEqual(keys[:len(summary)], summary)
-        self.assertEqual(keys[-6:], ['timings_seconds', 'word_export', 'style_sets', 'parsers', 'hooks', 'renderer'])
+        for queue in report['hooks'].values():
+            for step in queue:
+                call, = step.values()
+                self.assertEqual(list(call)[:2], ['status', 'elapsed_seconds'])
+        self.assertEqual(keys[-5:], ['timings_seconds', 'style_sets', 'parsers', 'hooks', 'renderer'])
 
     def test_clean_skips_publication_in_another_process(self):
         self.write_template('build: {post-publish: [pause]}')
@@ -164,7 +169,12 @@ class PublishLifecycleTests(unittest.TestCase):
         self.assertEqual(context.workspace, self.root)
         opener.assert_called_once_with(result)
         report = json.loads(context.build_report.read_text(encoding='utf-8'))
-        self.assertEqual([step['name'] for step in report['post_publish']], ['inspect', 'open-output'])
+        first, second = report['hooks']['post-publish']
+        self.assertEqual(list(first), ['inspect'])
+        self.assertEqual(first['inspect']['outputs'], [])
+        self.assertEqual(first['inspect']['message'], 'Inspection passed')
+        self.assertEqual(second['open-output']['outputs'], [])
+        self.assertEqual(second['open-output']['message'], 'Requested to open the published DOCX')
 
     def test_publish_keeps_post_render_docx_only_when_requested(self):
         self.write_template('build: {post-render: [layout], pre-publish: [seal]}\n'
@@ -313,12 +323,11 @@ class PublishLifecycleTests(unittest.TestCase):
               patch('typeast.engine.execution.perf_counter', lambda: clock)):
             path = publish(self.source, progress=progress)
         self.assertEqual([snapshot['status'] for snapshot in calls], ['running', 'running'])
-        self.assertEqual(calls[0]['word_navigation'], 'not-run')
+        self.assertTrue(all('post-publish' not in snapshot['hooks'] for snapshot in calls))
         report = json.loads(path.with_suffix('.build.json').read_bytes())
         self.assert_report_order(calls[0])
         self.assert_report_order(report)
-        self.assertNotIn('post_publish', calls[0])
-        self.assertEqual([key for key in report if key != 'post_publish'], list(calls[0]))
+        self.assertEqual(list(report), list(calls[0]))
         self.assertEqual((report['status'], report['elapsed_seconds']), ('completed', 6))
         self.assertEqual(calls[0]['stage_timings_seconds']['PUBLISH'], 0)
         self.assertEqual(report['stage_timings_seconds']['PUBLISH'], 6)
@@ -326,29 +335,52 @@ class PublishLifecycleTests(unittest.TestCase):
         records = report['hooks']['post-publish']
         self.assertEqual([step['check-links']['elapsed_seconds'] for step in records], [2, 4])
         self.assertEqual(list(records[0]['check-links']['report']), ['word_navigation', 'links'])
-        self.assertEqual((report['word_toc_update'], report['word_navigation']), ('not-applicable', 'passed'))
+        self.assertTrue(all({'message', 'outputs'}.isdisjoint(step['check-links']) for step in records))
         self.assertIn('Complete in 6.0s', progress.call_args.args[0])
         event = progress.on_progress_event.call_args.args[0]
         self.assertEqual((event.kind, event.status, event.elapsed), ('build', 'completed', 6))
 
-    def test_word_checks_do_not_infer_navigation_from_directories_or_layout(self):
-        self.write_template('build: {pre-publish: [word-update]}')
+    def test_word_update_reports_each_refresh_and_never_infers_other_checks(self):
+        self.write_template('build: {pre-publish: [word-update, word-update]}')
+        results = [{'status': 'passed', 'pagination': 'passed', 'indices': 1, 'pages': 10},
+                   {'status': 'passed', 'pagination': 'passed', 'indices': 0, 'pages': 11}]
+        updates = iter(results)
 
         def update(data, **kwargs):
-            return data, {'status': 'passed', 'pagination': 'passed'}
+            return data, next(updates)
 
-        for has_indices in (False, True):
-            with (self.subTest(has_indices=has_indices), self.install(),
-                  patch('typeast.workspace.word.update_with_word', update),
-                  patch('typeast.workspace.word.index_results', return_value=[('TOC', 'One')] if has_indices else [])):
-                output = publish(self.source)
-            report = json.loads(output.with_suffix('.build.json').read_bytes())
-            self.assertEqual(report['status'], 'completed')
-            self.assertEqual(report['word_toc_update'], 'passed' if has_indices else 'not-applicable')
-            self.assertEqual(report['word_export']['pagination'], 'passed')
-            self.assertEqual(report['word_navigation'], 'not-run')
+        with (self.install(), patch('typeast.workspace.word.update_with_word', update),
+              patch('typeast.workspace.word.index_results', side_effect=AssertionError('extra DOCX scan'))):
+            output = publish(self.source)
+        report = json.loads(output.with_suffix('.build.json').read_bytes())
+        self.assert_report_order(report)
+        records = [row['word-update'] for row in report['hooks']['pre-publish']]
+        self.assertEqual([r['report'] for r in records], results)
+        self.assertTrue(all(r['status'] == 'completed' for r in records))
 
-    def test_no_targets_and_an_interrupted_check_do_not_claim_navigation_passed(self):
+    def test_result_and_plugin_data_do_not_overwrite_each_other(self):
+        self.write_template('build: {post-publish: [deliver, deliver]}')
+        results = iter(['first', 'second'])
+
+        @hook.post_publish('deliver')
+        def deliver(ctx):
+            name = next(results)
+            ctx.report.update(message='custom', outputs=[name], status='untouched')
+            return PostPublishResult(name, (ctx.docx.with_suffix('.' + name),))
+
+        with self.install(deliver):
+            path = publish(self.source)
+        report = json.loads(path.with_suffix('.build.json').read_bytes())
+        self.assert_report_order(report)
+        calls = [item['deliver'] for item in report['hooks']['post-publish']]
+        self.assertEqual([call['message'] for call in calls], ['first', 'second'])
+        for call in calls:
+            name = call['message']
+            self.assertEqual(call['status'], 'completed')
+            self.assertEqual(call['outputs'], [str(path.with_suffix('.' + name))])
+            self.assertEqual(call['report'], {'message': 'custom', 'outputs': [name], 'status': 'untouched'})
+
+    def test_navigation_is_only_plugin_data_even_when_a_check_is_interrupted(self):
         self.write_template('build: {post-publish: [check-links]}')
 
         @hook.post_publish('check-links')
@@ -363,10 +395,16 @@ class PublishLifecycleTests(unittest.TestCase):
         with self.install(no_targets):
             output = publish(self.source)
         report = output.with_suffix('.build.json')
-        self.assertEqual(json.loads(report.read_bytes())['word_navigation'], 'not-applicable')
+        data = json.loads(report.read_bytes())
+        self.assertNotIn('word_navigation', data)
+        check = data['hooks']['post-publish'][0]['check-links']
+        self.assertEqual(check['report']['word_navigation'], 'not-applicable')
         with self.install(interrupted), self.assertRaisesRegex(DiagnosticError, 'check interrupted'):
             publish(self.source)
-        self.assertEqual(json.loads(report.read_bytes())['word_navigation'], 'not-run')
+        data = json.loads(report.read_bytes())
+        self.assertNotIn('word_navigation', data)
+        check = data['hooks']['post-publish'][0]['check-links']
+        self.assertEqual((check['status'], check['report']['word_navigation']), ('failed', 'passed'))
 
     def test_failed_post_publish_includes_partial_time_and_explicit_navigation_failure(self):
         self.write_template('build: {post-publish: [links, bookmarks, open-output]}')
@@ -392,9 +430,11 @@ class PublishLifecycleTests(unittest.TestCase):
             publish(self.source, progress=progress)
         report = json.loads(self.output.with_suffix('.build.json').read_bytes())
         self.assert_report_order(report)
-        self.assertLess(list(report).index('post_publish'), list(report).index('timings_seconds'))
         self.assertEqual((report['status'], report['elapsed_seconds']), ('failed', 4))
-        self.assertEqual(report['word_navigation'], 'failed')
+        first, second = report['hooks']['post-publish']
+        self.assertEqual(first['links']['report']['word_navigation'], 'passed')
+        self.assertEqual(second['bookmarks']['report']['word_navigation'], 'failed')
+        self.assertEqual(second['bookmarks']['diagnostic']['message'], 'missing bookmark')
         self.assertEqual(report['stage_timings_seconds']['PUBLISH'], 4)
         self.assertEqual(report['timings_seconds']['Post-publish: links'], 1)
         self.assertEqual(report['timings_seconds']['Post-publish: bookmarks'], 3)
@@ -421,9 +461,10 @@ class PublishLifecycleTests(unittest.TestCase):
         index = output.with_suffix('.headings.txt')
         self.assertEqual(index.read_text(encoding='utf-8'), 'Chapter')
         report = json.loads(output.with_suffix('.build.json').read_bytes())
-        action, = report['post_publish']
+        action = report['hooks']['post-publish'][0]['check-headings']
         self.assertEqual(action['outputs'], [str(index)])
-        self.assertEqual(report['hooks']['post-publish'][0]['check-headings']['report']['headings'], 1)
+        self.assertEqual(action['message'], 'Headings checked')
+        self.assertEqual(action['report'], {'headings': 1})
         self.assertEqual(set(output.parent.iterdir()), {output, index, output.with_suffix('.build.json')})
 
     def test_concurrent_publications_keep_each_document_with_its_report(self):
@@ -551,13 +592,13 @@ class PublishLifecycleTests(unittest.TestCase):
         opener.assert_not_called()
         self.assertTrue(self.output.is_file())
         report = json.loads(self.output.with_suffix('.build.json').read_text(encoding='utf-8'))
-        action, = report['post_publish']
-        self.assertEqual((action['name'], action['status'], action['error']), ('reject', 'failed', 'invalid document'))
-        detail = action['diagnostic']
+        failed, = report['hooks']['post-publish']
+        self.assertNotIn('post_publish', report)
+        detail = failed['reject']['diagnostic']
         self.assertEqual((detail['stage'], detail['extension'], detail['path']),
                          ('post-publish', 'reject', str(self.output)))
 
-        failed, = report['hooks']['post-publish']
+        self.assertGreaterEqual(failed['reject']['elapsed_seconds'], 0)
         self.assertEqual(failed['reject']['status'], 'failed')
         self.assertEqual(failed['reject']['error'], 'invalid document')
         self.assertEqual(failed['reject']['report'], {'checked': 2})
@@ -575,7 +616,7 @@ class PublishLifecycleTests(unittest.TestCase):
         failed, = report['hooks']['post-publish']
         self.assertEqual(failed['invalid-stats']['status'], 'failed')
         self.assertEqual(failed['invalid-stats']['report'], {})
-        self.assertEqual(report['post_publish'][0]['status'], 'failed')
+        self.assertEqual(failed['invalid-stats']['diagnostic']['field'], 'report.value')
 
     def test_parse_rejects_custom_hooks_in_the_wrong_queues(self):
         @hook.post_render('edit-docx')

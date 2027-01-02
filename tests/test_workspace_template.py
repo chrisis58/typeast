@@ -42,7 +42,7 @@ class WorkspaceTemplateTests(unittest.TestCase):
                     root = init_workspace(".", output_dir=self.temp_dir() / "sample", starter=starter, lang=lang)
                     project = root / "pyproject.toml"
                     data = parse_project_toml(project.read_bytes(), project)
-                    self.assertIn("typeast>=0.2.0a13.dev0,<0.3", data["project"]["dependencies"])
+                    self.assertIn("typeast>=0.2.0a14.dev0,<0.3", data["project"]["dependencies"])
                     self.assertFalse((root / "workspace.yml").exists())
                     settings = load_config(root)
                     self.assertNotIn("entry", settings)
@@ -92,7 +92,7 @@ class WorkspaceTemplateTests(unittest.TestCase):
                             self.assertIn(f"typeast inspect pipeline {entry} --json", guide)
                         self.assertIn("output_renamed", guide)
                         if name != "AGENTS.md":
-                            self.assertIn("typeast>=0.2.0a13.dev0,<0.3", guide)
+                            self.assertIn("typeast>=0.2.0a14.dev0,<0.3", guide)
                         self.assertEqual("manuscript/" in guide, writing)
                         self.assertNotIn("typeast check", guide)
                         for command in ("parse", "render", "publish"):
@@ -105,6 +105,8 @@ class WorkspaceTemplateTests(unittest.TestCase):
                         self.assertEqual("transform::reading-note" in guide, coding)
                         if name == "AGENTS.md" or writing:
                             self.assertIn("schema_version", guide)
+                            self.assertIn("`renderer.definitions`", guide)
+                            self.assertIn("`hooks`", guide)
                         self.assertNotIn("/rules.py", guide)
                         for decorator in ("@renderer.transform", "@renderer.write", "@renderer.layout", "@hook.post_render"):
                             self.assertEqual(decorator in guide, coding)
@@ -307,6 +309,9 @@ class WorkspaceTemplateTests(unittest.TestCase):
         report = json.loads((root / "output/main.build.json").read_bytes())
         self.assertIn("reading.notes", report["style_sets"])
         self.assertEqual(doc.sections[0].header.paragraphs[0].text, "读书会")
+        self.assertEqual(report["schema_version"], 3)
+        definition = report["renderer"]["definitions"]["write::note-body"]
+        self.assertEqual(definition["selector"], "Div.reading-note > Para")
         self.assertTrue(any(r["identifier"] == "write::note-body" for r in report["renderer"]["write"]))
         self.assertTrue(any("layout::reading-header" in scope for scope in report["renderer"]["layout"]))
         self.run_python(root, "-m", "unittest", "discover", "-s", "tests", "-v")

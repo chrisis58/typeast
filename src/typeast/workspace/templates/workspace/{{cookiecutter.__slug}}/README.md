@@ -78,7 +78,7 @@ In the commands below, replace `uv run` with `poetry run`, or omit it in an acti
 
 ## Output & chapters
 
-- **Build report**: Open `output/main.docx` and inspect `output/main.build.json` (`schema_version: 2`, `status`, `warnings`, `renderer.transform`, `renderer.write`, `renderer.layout`). Keep manual edits outside `output/`; use `--keep-intermediate` to retain the pre-publish draft.
+- Open `output/main.docx` and check `schema_version` (3), `status`, `warnings` and `hooks` in `output/main.build.json`. Use the full identifiers in `renderer.transform`, `renderer.write` and `renderer.layout` to look up definitions in `renderer.definitions`. Keep manual edits outside `output/`. Use `--keep-intermediate` to retain the pre-publication draft.
 - **Add a chapter**: Create `manuscript/chapters/results.md`, add `[Results](chapters/results.md){.compose}` as its own paragraph in [main.md](manuscript/main.md), or publish it standalone with `uv run typeast publish manuscript/chapters/results.md`.
 - **Git review (optional)**: {% if cookiecutter.starter == 'combined' %}List both `{{ cookiecutter.__module }}::presets/reading.yml` and `typeast::presets/review.yml` under `include:` in `manuscript/defaults.yml`{% else %}Add `include: typeast::presets/review.yml` to `manuscript/defaults.yml`{% endif %}, then run `uv run typeast publish manuscript/main.md --profile review -o output/review.docx`.
 {% endif -%}

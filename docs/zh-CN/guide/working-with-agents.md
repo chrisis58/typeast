@@ -107,11 +107,11 @@ uv 项目在命令前加 `uv run`，Poetry 项目加 `poetry run`。已激活 Co
 
 | `.build.json` 字段 | Agent 应核查的内容 |
 | --- | --- |
-| `status` | `running` 表示发布尚未结束，最终应为 `completed`。若为 `failed`，说明成品已写出，但后续动作失败。请查看 `post_publish` 中的 `error` 和 `diagnostic`。 |
+| `status` | `running` 表示发布尚未结束，最终应为 `completed`。若为 `failed`，说明成品已写出，但后续动作失败。请查看 `hooks.post-publish` 中的 `error` 和 `diagnostic`。 |
 | `warnings` | 通过 `stage`、`extension` 和 `path` 定位插件警告。遇到 `ignored_raster_settings` 时，核对实际像素尺寸。遇到 `invalid_image` 时，向作者说明受影响的 DOCX 媒体部件（`field`）和源文件线索（`message`）。保留原图供作者核查。 |
-| `word_toc_update` | `pending` 表示目录或图表目录仍需 Word 刷新。`not-applicable` 表示文档没有 `TOC` 域。要确认 Word 是否运行过，请查看 `word_export`。 |
-| `word_navigation` | 若需要验收导航，核对结果是否为 `passed`。`not-run` 表示尚未执行检查，`not-applicable` 表示本次无需检查。 |
-| `hooks` 与 `post_publish` | 确认预期 Hook 已按顺序执行，检查各自 `report` 统计与派生产物 `outputs`。 |
+| `hooks.pre-publish` | 在 `word-update` 或项目分页 Hook 的 `report` 中核对刷新状态、目录数 `indices` 和页数 `pages`。没有相应记录时，说明本次未验证刷新。 |
+| `hooks.post-publish` | 按顺序核对每个动作的 `status`、`report` 和 `outputs`。若要求导航验收，查看检查链接的 Hook 是否执行成功及其检查结果。 |
+| `renderer.definitions` | 用 Transform、Write 调用的 `identifier` 或 Layout 作用域的键查找插件和选择器。 |
 | `stage_timings_seconds` | 构建变慢时，对照相同配置下的上一份报告，找出耗时增加的阶段。 |
 
 ### 5. 向作者交接

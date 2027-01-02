@@ -137,18 +137,28 @@ class HelpExampleTests(unittest.TestCase):
                 self.assertEqual(list(sample), [key for key in actual if key in sample])
                 self.assertEqual(sample['schema_version'], actual['schema_version'])
                 self.assertEqual(sample['input'], actual['input'])
-                reader = snippets(page, 'python')[0]
+                reader, outputs = snippets(page, 'python')[:2]
                 for data in (sample, actual):
                     with self.subTest(lang=lang, published=data is actual):
                         self.assertTrue({'rules', 'layouts'}.isdisjoint(data))
-                        self.assertEqual(set(data['renderer']), {'transform', 'write', 'layout'})
+                        self.assertEqual(list(data['renderer']), ['definitions', 'transform', 'write', 'layout'])
+                        self.assertEqual(data['schema_version'], 3)
+                        obsolete = {'post_publish', 'word_export', 'word_toc_update', 'word_navigation'}
+                        self.assertTrue(obsolete.isdisjoint(data))
                         rows = []
                         exec(reader, {'data': data, 'print': lambda *row: rows.append(row)})
                         self.assertEqual([row[0] for row in rows],
                                          [stage for stage in ('transform', 'write', 'layout')
                                           for _ in data['renderer'][stage]])
+                        for stage, identifier, selector, *_ in rows:
+                            definition = data['renderer']['definitions'][identifier]
+                            self.assertEqual((stage, selector), (definition['stage'], definition['selector']))
                         if data is actual:
                             self.assertIn(('write', 'write::keep-together'), [row[:2] for row in rows])
+                        paths = []
+                        exec(outputs, {'data': data, 'print': lambda *row: paths.append(row)})
+                        expected = [] if data is actual else [('export-pdf', '/project/output/intro.pdf')]
+                        self.assertEqual(paths, expected)
 
     def test_compare_files_without_a_git_repository_or_workspace(self):
         for suffix in ('', '.zh-CN'):
@@ -320,7 +330,8 @@ class DocumentationTests(unittest.TestCase):
                 entry.write_text('::: note\n一 二\n\nA B\n:::\n\n::: note\nC D\n:::\n', encoding='utf8')
                 output = publish(entry)
                 report = json.loads(output.with_suffix('.build.json').read_bytes())
-                counts = [r['report']['paragraphs'] for r in report['renderer']['transform'] if r['name'] == 'count-paragraphs']
+                counts = [r['report']['paragraphs'] for r in report['renderer']['transform']
+                          if r['identifier'] == 'transform::count-paragraphs']
                 self.assertEqual(counts, [2, 1])
                 self.assertFalse(report['hooks'].get('post-render'))
                 self.assertFalse(report['hooks'].get('post-parse'))
@@ -801,7 +812,9 @@ assert Document(BytesIO(data)).paragraphs[0].text == 'Example'
                 self.assertEqual(after['post_parse_index'], before['index'])
                 self.assertFalse(Path(plan['output']).exists())
                 report = json.loads(publish(source).with_suffix('.build.json').read_text(encoding='utf8'))
-                call, = [r for r in report['renderer']['write'] if r['selector'] == 'Div.note.counted']
+                definitions = report['renderer']['definitions']
+                call, = [r for r in report['renderer']['write']
+                         if definitions[r['identifier']]['selector'] == 'Div.note.counted']
                 self.assertEqual(call['report'], {'paragraphs': 1})
 
     def test_plugin_from_scratch(self):

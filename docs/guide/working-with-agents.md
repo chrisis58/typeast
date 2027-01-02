@@ -107,11 +107,11 @@ Use the actual published path to find the report. For example, `main-1.docx` has
 
 | Field in `.build.json` | What the agent should check |
 | --- | --- |
-| `status` | Wait for `completed`. A `running` report is provisional. If `failed`, the DOCX was written but a later action failed. Check `post_publish` for `error` and `diagnostic`. |
+| `status` | Wait for `completed`. A `running` report is provisional. If `failed`, the DOCX was written but a later action failed. Check `hooks.post-publish` for `error` and `diagnostic`. |
 | `warnings` | Use `stage`, `extension` and `path` to locate a plugin warning. For `ignored_raster_settings`, check the actual pixel dimensions. Report each affected media part (`field`) and source clue (`message`) for `invalid_image`. Preserve the original image for the author to check. |
-| `word_toc_update` | `pending` means Word still needs to refresh the table of contents or figures. `not-applicable` means there are no `TOC` fields. See `word_export` to check whether Word ran. |
-| `word_navigation` | If the project requires a navigation check, look for `passed`. Distinguish `not-run` from `not-applicable` when reporting coverage. |
-| `hooks` & `post_publish` | Verify expected hooks actually ran and check their `report` payloads and `outputs`. |
+| `hooks.pre-publish` | Check the `report` of `word-update` or the project’s pagination hook for refresh status, `indices` and `pages`. An absent record leaves the refresh unverified. |
+| `hooks.post-publish` | Check `status`, `report` and `outputs` for each action in order. For navigation checks, verify that the checking hook ran successfully and read its findings. |
+| `renderer.definitions` | Use the Transform or Write `identifier` or Layout scope key to look up the plugin and selector. |
 | `stage_timings_seconds` | If a build slows down, compare it with an earlier report for the same settings to find the phase that took longer. |
 
 ### 5. Hand the change back to the author
