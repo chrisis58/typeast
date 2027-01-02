@@ -1,6 +1,6 @@
 // Update the bilingual walkthrough from a local clone, e.g. from docs/:
-// pnpm run sync:article ../../typeast-examples article-v0.3.0
-// Publish the tag and update both READMEs. Keep the rendered files in typeast-examples/article/preview.
+// pnpm run sync:article ../../typeast-examples <full-commit-or-article-tag>
+// Use a published ref in both READMEs. Keep the rendered files in typeast-examples/article/preview.
 // Commit the small include so normal builds need neither GitHub nor a second checkout.
 import { exampleSource } from './example-source.mjs'
 

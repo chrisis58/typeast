@@ -1,6 +1,6 @@
 ---
 title: 使用案例
-description: 看 Typeast 如何保留可编辑的 Word 公式、在拆分文档后更新条款引用，以及让插图与图注同页。
+description: 从期刊论文、投标文件、使用手册、统计月报和试卷中，了解 Typeast 如何生成可编辑的 Word 文档。
 featuredOnly: true
 ---
 
@@ -37,6 +37,28 @@ featuredOnly: true
 
 [对照两种版式](./manual) · [可编辑 DOCX][manual-docx] · [Word 版 PDF][manual-pdf] · [印刷版 PDF][manual-print] · [来源与 MIT 许可][manual-notice]
 
+## 实际工资统计月报
+
+- **一个数值用于三处。** [六月月报][report-06-pdf]的首段、图 1 的最后一根柱子和表 A-1 共用一个环比变化值。打开 [DOCX][report-06-docx] 还能编辑图表内嵌的工作表。
+- **往期数字保持原样。** 六月月报修订了部分五月数据。每期配置各自选择数据文件，因此重建[五月月报][report-05-pdf]仍能得到当时发布的数字。
+
+<!-- @include: @/.vitepress/report.inc#preview -->
+
+[追踪一个数字的去向](./report) · [六月 DOCX][report-06-docx] · [五月 DOCX][report-05-docx] · [美国劳工统计局原稿与复排说明][report-notice]
+
+## 算术试卷
+
+- **按需留出作答空间。** [标准版第 10 页][exam-standard-pdf]把第 20 题的乘法竖式排在一道分数题下方。[大字版][exam-large-pdf]把第 11 页整页留给这道乘法题。
+- **答案单独生成。** 三个版本共用 36 道题，只有教师版读取答案文件，把算式、答案和分值排在同一行。
+
+<!-- @include: @/.vitepress/exam.inc#preview -->
+
+[对照三种版式](./exam) · [标准版 DOCX][exam-standard-docx] · [大字版 DOCX][exam-large-docx] · [教师答案 PDF][exam-key-pdf] · [来源与许可][exam-notice]
+
+© Crown copyright 2024. Contains material developed by the Standards and Testing Agency for 2024 national curriculum assessments and licensed under [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/)
+
 <!-- @include: @/.vitepress/article.inc#links -->
 <!-- @include: @/.vitepress/tender.inc#links -->
 <!-- @include: @/.vitepress/manual.inc#links -->
+<!-- @include: @/.vitepress/report.inc#links -->
+<!-- @include: @/.vitepress/exam.inc#links -->

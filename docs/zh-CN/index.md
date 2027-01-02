@@ -69,3 +69,25 @@ PackBox Studio 使用手册有两种分页方式。Word 版第 21 页的折叠�
 原手册和插图由 sbarrak 创作。[来源与 MIT 许可][manual-notice]
 
 <!-- @include: @/.vitepress/manual.inc#links -->
+
+## 图表可编辑的统计月报
+
+六月《实际工资》月报的首段、图 1 和表 A-1 采用同一个环比变化值。图表内嵌了工作表，编辑可以直接在 Word 中核对每根柱子对应的数字。
+
+<!-- @include: @/.vitepress/report.inc#preview -->
+
+[从数据到 Word](./examples/report) · [六月 DOCX][report-06-docx] · [六月 PDF][report-06-pdf] · [五月 PDF][report-05-pdf] · [美国劳工统计局原稿与复排说明][report-notice]
+
+<!-- @include: @/.vitepress/report.inc#links -->
+
+## 一套算术题，三种版式
+
+同一道乘法题在标准版中配有竖式方格，在大字版中独占一页，在教师答案中只占一行。三个版本的 36 道题都来自同一份 Markdown。
+
+<!-- @include: @/.vitepress/exam.inc#preview -->
+
+[题目与作答区排版](./examples/exam) · [标准版 DOCX][exam-standard-docx] · [大字版 PDF][exam-large-pdf] · [教师答案 PDF][exam-key-pdf] · [来源与许可][exam-notice]
+
+© Crown copyright 2024. Contains material developed by the Standards and Testing Agency for 2024 national curriculum assessments and licensed under [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/)
+
+<!-- @include: @/.vitepress/exam.inc#links -->

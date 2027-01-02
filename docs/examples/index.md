@@ -1,6 +1,6 @@
 ---
 title: Examples
-description: See how Typeast keeps equations editable, updates links across editions and controls where captions fall in Word.
+description: Explore editable Word equations, live references, page layout, chart data and answer spaces across five Typeast workspaces.
 featuredOnly: true
 ---
 
@@ -37,6 +37,28 @@ The project and organizations are fictional.
 
 [Compare the layouts](./manual) · [Editable DOCX][manual-docx] · [Word PDF][manual-pdf] · [Print PDF][manual-print] · [Source and MIT notices][manual-notice]
 
+## Monthly earnings report
+
+- **One value reaches three places.** The [June report][report-06-pdf] uses the same monthly change in the opening paragraph, the last bar of Chart 1 and Table A-1. Open the [DOCX][report-06-docx] to edit the chart’s embedded worksheet.
+- **Earlier issues keep their figures.** The [May issue][report-05-pdf] preserves its original numbers even where the June release revised them. Each profile selects the data for its issue.
+
+<!-- @include: @/.vitepress/report.inc#preview -->
+
+[Follow one number](./report) · [June DOCX][report-06-docx] · [May DOCX][report-05-docx] · [BLS sources and reprint notes][report-notice]
+
+## Arithmetic exam
+
+- **Give pupils room to work.** Question 20 shares [page 10 of the standard paper][exam-standard-pdf] with a fraction question. In [large print][exam-large-pdf] the multiplication gets all of page 11.
+- **Keep the key separate.** All three editions share 36 questions. Only the teacher profile reads the answers and places them next to the calculations and marks.
+
+<!-- @include: @/.vitepress/exam.inc#preview -->
+
+[Compare the editions](./exam) · [Standard DOCX][exam-standard-docx] · [Large-print DOCX][exam-large-docx] · [Teacher key PDF][exam-key-pdf] · [Source and licence][exam-notice]
+
+© Crown copyright 2024. Contains material developed by the Standards and Testing Agency for 2024 national curriculum assessments and licensed under [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/)
+
 <!-- @include: @/.vitepress/article.inc#links -->
 <!-- @include: @/.vitepress/tender.inc#links -->
 <!-- @include: @/.vitepress/manual.inc#links -->
+<!-- @include: @/.vitepress/report.inc#links -->
+<!-- @include: @/.vitepress/exam.inc#links -->

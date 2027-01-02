@@ -10,7 +10,7 @@ Suppose three people are writing a report. Each can work on a separate chapter. 
 - **Keep references up to date** with [automatic numbering](/builtins/numbered-references) for figures, tables and equations. Pandoc formats citations from a bibliography.
 - **Review changes together.** Authors and [AI agents](./working-with-agents) can compare Markdown revisions in Git. Reviewers who prefer Word can use a [marked copy](/builtins/git-review).
 
-See how authors number equations in a [journal article](../examples/article), reuse chapters across three editions of a [library bid](../examples/tender) or keep images with their captions in a [software manual](../examples/manual).
+See how a [journal article](../examples/article) aligns equation numbers, a [library bid](../examples/tender) updates clause references and a [manual](../examples/manual) keeps captions with diagrams. For documents that change with each issue or reader, compare the [monthly reports](../examples/report) and [arithmetic booklets](../examples/exam).
 
 ## How does it work?
 

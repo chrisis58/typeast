@@ -26,7 +26,7 @@ const SECTIONS = [
   {
     en: 'Examples',
     zh: '使用案例',
-    pages: ['examples/index', 'examples/article', 'examples/tender', 'examples/manual'],
+    pages: ['examples/index', 'examples/article', 'examples/tender', 'examples/manual', 'examples/report', 'examples/exam'],
   },
   {
     en: 'Built-in Extensions',
@@ -389,7 +389,7 @@ function buildLocale({ localePrefix, localeDir, isZh }) {
       `- [完整纯 Markdown 文档包](${siteUrl}zh-CN/llms-full.txt): 包含使用指南、内置扩展、扩展开发、参考手册和贡献者文档`,
       `- [English llms.txt](${siteUrl}llms.txt): 英文精简索引与完整文档入口`,
       '- [GitHub 仓库](https://github.com/chrisis58/typeast): 源码、Issue 与发布记录',
-      '- [示例工作区仓库](https://github.com/chrisis58/typeast-examples): 期刊论文、数学短稿、社区图书馆投标文件和 PackBox Studio 使用手册',
+      '- [示例工作区仓库](https://github.com/chrisis58/typeast-examples): 期刊论文、数学短稿、社区图书馆投标文件、PackBox Studio 使用手册、统计月报和考试试卷',
       '- [PyPI 发行包](https://pypi.org/project/typeast/): Python 发行包页面',
       '',
     )
@@ -400,7 +400,7 @@ function buildLocale({ localePrefix, localeDir, isZh }) {
       `- [Complete plain-Markdown bundle](${siteUrl}llms-full.txt): Guides, built-ins, extension development, reference and contributor documentation`,
       `- [简体中文 llms.txt](${siteUrl}zh-CN/llms.txt): Simplified Chinese index and full bundle`,
       '- [GitHub repository](https://github.com/chrisis58/typeast): Source code, issues, and releases',
-      '- [Examples repository](https://github.com/chrisis58/typeast-examples): Journal article, math note, community library bid and PackBox Studio user manual',
+      '- [Examples repository](https://github.com/chrisis58/typeast-examples): Journal article, math note, community library bid, PackBox Studio manual, monthly report and arithmetic exam',
       '- [PyPI package](https://pypi.org/project/typeast/): Published Python distributions',
       '',
     )

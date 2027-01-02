@@ -69,3 +69,25 @@ In the PackBox Studio manual, a folding diagram and its caption span pages 21 an
 The original manual and illustrations are by sbarrak. [Source and MIT notices][manual-notice]
 
 <!-- @include: @/.vitepress/manual.inc#links -->
+
+## A monthly report with editable charts
+
+One observation feeds the opening paragraph, a chart and a table in the June issue of *Real Earnings*. The chart carries its own worksheet, so an editor can inspect the plotted values in Word.
+
+<!-- @include: @/.vitepress/report.inc#preview -->
+
+[From data to Word](./examples/report) · [June DOCX][report-06-docx] · [June PDF][report-06-pdf] · [May PDF][report-05-pdf] · [BLS sources and reprint notes][report-notice]
+
+<!-- @include: @/.vitepress/report.inc#links -->
+
+## One arithmetic paper in three layouts
+
+The same question gets a grid in the standard booklet, a full page in large print and a single row in the teacher key. The workspace keeps all 36 questions in one Markdown file.
+
+<!-- @include: @/.vitepress/exam.inc#preview -->
+
+[Question layout](./examples/exam) · [Standard DOCX][exam-standard-docx] · [Large-print PDF][exam-large-pdf] · [Teacher key PDF][exam-key-pdf] · [Source and licence][exam-notice]
+
+© Crown copyright 2024. Contains material developed by the Standards and Testing Agency for 2024 national curriculum assessments and licensed under [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/)
+
+<!-- @include: @/.vitepress/exam.inc#links -->

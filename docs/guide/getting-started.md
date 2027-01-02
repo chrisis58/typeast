@@ -103,4 +103,4 @@ Change line 1 of `manuscript/chapters/overview.md` to `# Community reading group
 
 > Keep lasting edits in Markdown or `manuscript/defaults.yml`—republishing overwrites `output/main.docx`. To validate without writing a DOCX, replace `publish` with [`parse`](../reference/cli#parse).
 
-Next, [add a chapter](./writing-and-composition), [adjust page styles](./styling-and-layout), or try a [journal article](../examples/article), [multi-volume bid](../examples/tender) or [software manual](../examples/manual).
+Next, [add a chapter](./writing-and-composition), [adjust page styles](./styling-and-layout) or browse the [article, bid, manual, report and exam examples](../examples/).

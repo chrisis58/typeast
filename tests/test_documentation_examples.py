@@ -181,7 +181,9 @@ class DocumentationTests(unittest.TestCase):
                 output = site / 'public' / lang
                 index = (output / 'llms.txt').read_text(encoding='utf8')
                 group = index.split(f'## {heading}\n', 1)[1].split('\n## ', 1)[0]
-                for name in ('index', 'article', 'tender', 'manual'):
+                readme = DOCS.parent / ('README.zh-CN.md' if lang else 'README.md')
+                readme_text = readme.read_text(encoding='utf8')
+                for name in ('index', 'article', 'tender', 'manual', 'report', 'exam'):
                     with self.subTest(lang=lang, example=name):
                         self.assertEqual(index.count(f'/examples/{name}.md'), 1)
                         self.assertIn(f'/examples/{name}.md', group)
@@ -192,6 +194,16 @@ class DocumentationTests(unittest.TestCase):
                         self.assertLessEqual(refs, definitions)
                         if name != 'index':
                             self.assertIn(f'cd typeast-examples/{name}', page)
+                            workspace, = re.findall(rf'^\[{name}-workspace\]: (https://\S+)$', page, re.M)
+                            self.assertIn(f']({workspace})', readme_text)
+                            self.assertRegex(workspace, rf'/tree/(?:[0-9a-f]{{40}}|{name}-v[\w.-]+)/{name}$')
+                            self.assertIn(f'/examples/{name})', readme_text)
+                            ref = workspace.split('/tree/')[1].split('/')[0]
+                            for text in (page, readme_text):
+                                previews = re.findall(
+                                    rf'githubusercontent\.com/chrisis58/typeast-examples/([^/]+)/{name}/preview/',
+                                    text)
+                                self.assertEqual(set(previews), {ref})
                 for name in ('article', 'tender'):
                     old = output / 'guide' / f'{name}-example.html'
                     self.assertIn(f'../examples/{name}', old.read_text(encoding='utf8'))

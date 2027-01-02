@@ -62,11 +62,17 @@ The first line of [`counts.csv`][counts] supplies the column names. The remainin
 
 The CSV table matches both selectors in this rule. Typeast runs the rule once for that table. The ordinary Markdown table matches only `Div.article Table` and gets the same formatting. The [note’s build summary][brief-pipeline] shows two calls, one per table. The reported row counts include the headers.
 
+## Fit a figure to the text column
+
+The [first figure][image] requests `width="200pt"`. The second figure has no explicit size and fills the 385.9-point column beside the journal sidebar. Both keep their proportions.
+
+Before Pandoc sizes the images, [`local-images`][content] sets the margins from [`provide.page`][issue] and supplies the column width only when both dimensions are absent. Pandoc can round the available width down to a whole point. For a single full-width figure, [`write::figure-alt`][write] restores that fraction in the Word drawing frame and the picture while preserving the description.
+
 ## Follow the article build
 
 The [workspace configuration][article-project] loads `articlekit::Plugin` through `[[tool.typeast.plugins]]`. [`Plugin.install`][register] registers the parser, hooks and [renderer rules](../extending/renderer). Both manuscripts share the hook order in [`defaults.yml`][defaults].
 
-Both entries declare `classes: [article]`. [`transform::article`][content] matches `Div.article` and passes the title, authors and affiliations to the Word section with `ctx.section.export("article", data)`. [`layout::article-page`][layout] matches `:root`, reads `ctx.exports` and uses `ctx.meta.inject` for page settings and publication details. Only the journal entry includes `issue.yml`.
+Both entries declare `classes: [article]`. [`transform::article`][content] matches `Div.article` and passes the title, authors and affiliations to the Word section with `ctx.section.export("article", data)`. [`layout::article-page`][layout] matches `:root`, reads `ctx.exports` and reads the publication details with `ctx.meta.inject("publication")`. Only the journal entry includes `issue.yml`.
 
 The [article build summary][pipeline] records the work at each stage.
 
@@ -90,7 +96,7 @@ To restore a [full snapshot](../reference/python-api#restore-parse) in another d
 
 <!-- @include: @/.vitepress/article.inc#versions -->
 
-Use [uv](https://docs.astral.sh/uv/) with Python 3.10 or newer. The tag and lockfile below reproduce the example environment. Building DOCX files works without Word.
+Use [uv](https://docs.astral.sh/uv/) with Python 3.10 or newer. The pinned commit and lockfile below reproduce the example environment. Building DOCX files works without Word.
 
 ```sh
 <!-- @include: @/.vitepress/article.inc#clone -->

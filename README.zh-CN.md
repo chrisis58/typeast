@@ -46,31 +46,45 @@ uv run typeast publish manuscript/main.md
 
 ## [使用案例](https://chrisis58.github.io/typeast/zh-CN/examples/)
 
+[五个示例工作区](https://github.com/chrisis58/typeast-examples/tree/8edf4289af14a4d34cb22ffb38407da93fedb1fc)都锁定 PyPI 的 [Typeast 0.2.0a13](https://pypi.org/project/typeast/0.2.0a13/)。
+
 ### 期刊论文
 
 [六页期刊论文](https://chrisis58.github.io/typeast/zh-CN/examples/article)中的公式居中、编号靠右，CSV 数据排成三线表。交稿后，编辑仍可在 Word 里直接修改公式和单元格。
 
 <p align="center">
-  <a href="https://chrisis58.github.io/typeast/zh-CN/examples/article"><img width="31%" src="https://raw.githubusercontent.com/chrisis58/typeast-examples/article-v0.3.0/article/preview/pages/paper-1.png" alt="论文首页与期刊侧栏" /></a>
-  <a href="https://chrisis58.github.io/typeast/zh-CN/examples/article"><img width="31%" src="https://raw.githubusercontent.com/chrisis58/typeast-examples/article-v0.3.0/article/preview/pages/paper-4.png" alt="三个带编号的公式" /></a>
-  <a href="https://chrisis58.github.io/typeast/zh-CN/examples/article"><img width="31%" src="https://raw.githubusercontent.com/chrisis58/typeast-examples/article-v0.3.0/article/preview/pages/paper-5.png" alt="曲线图与结果表" /></a>
+  <a href="https://chrisis58.github.io/typeast/zh-CN/examples/article"><img width="31%" src="https://raw.githubusercontent.com/chrisis58/typeast-examples/8edf4289af14a4d34cb22ffb38407da93fedb1fc/article/preview/pages/paper-1.png" alt="论文首页与期刊侧栏" /></a>
+  <a href="https://chrisis58.github.io/typeast/zh-CN/examples/article"><img width="31%" src="https://raw.githubusercontent.com/chrisis58/typeast-examples/8edf4289af14a4d34cb22ffb38407da93fedb1fc/article/preview/pages/paper-4.png" alt="三个带编号的公式" /></a>
+  <a href="https://chrisis58.github.io/typeast/zh-CN/examples/article"><img width="31%" src="https://raw.githubusercontent.com/chrisis58/typeast-examples/8edf4289af14a4d34cb22ffb38407da93fedb1fc/article/preview/pages/paper-5.png" alt="曲线图与结果表" /></a>
 </p>
 
-[示例工作区](https://github.com/chrisis58/typeast-examples/tree/article-v0.3.0/article) · [下载 DOCX](https://raw.githubusercontent.com/chrisis58/typeast-examples/article-v0.3.0/article/preview/MocoExtendProblem.docx) · [预览 PDF](https://github.com/chrisis58/typeast-examples/blob/article-v0.3.0/article/preview/MocoExtendProblem.pdf) · [构建摘要](https://github.com/chrisis58/typeast-examples/blob/article-v0.3.0/article/preview/MocoExtendProblem.pipeline.md)
+[示例工作区](https://github.com/chrisis58/typeast-examples/tree/8edf4289af14a4d34cb22ffb38407da93fedb1fc/article) · [下载 DOCX](https://raw.githubusercontent.com/chrisis58/typeast-examples/8edf4289af14a4d34cb22ffb38407da93fedb1fc/article/preview/MocoExtendProblem.docx) · [预览 PDF](https://github.com/chrisis58/typeast-examples/blob/8edf4289af14a4d34cb22ffb38407da93fedb1fc/article/preview/MocoExtendProblem.pdf) · [构建摘要](https://github.com/chrisis58/typeast-examples/blob/8edf4289af14a4d34cb22ffb38407da93fedb1fc/article/preview/MocoExtendProblem.pipeline.md)
 
-复排自 [JOSS 论文](https://doi.org/10.21105/joss.07110)，沿用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。[署名与改动说明](https://github.com/chrisis58/typeast-examples/blob/article-v0.3.0/article/NOTICE.md)
+复排自 [JOSS 论文](https://doi.org/10.21105/joss.07110)，沿用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。[署名与改动说明](https://github.com/chrisis58/typeast-examples/blob/8edf4289af14a4d34cb22ffb38407da93fedb1fc/article/NOTICE.md)
 
 ### 社区图书馆投标文件
 
 [投标文件](https://chrisis58.github.io/typeast/zh-CN/examples/tender)的合订本和技术册共用同一套章节。拆册后，第 6.1 条变成第 1.1 条，逐项响应表中的编号和链接随之更新。
 
-[示例工作区](https://github.com/chrisis58/typeast-examples/tree/aa413726e82bd6e0fdca66a8ccca14ee9da2e213/tender) · [下载 DOCX](https://raw.githubusercontent.com/chrisis58/typeast-examples/aa413726e82bd6e0fdca66a8ccca14ee9da2e213/tender/preview/docx/Library-Bid.docx) · [预览 PDF](https://github.com/chrisis58/typeast-examples/blob/aa413726e82bd6e0fdca66a8ccca14ee9da2e213/tender/preview/Library-Bid.pdf) · [查看逐项响应表](https://raw.githubusercontent.com/chrisis58/typeast-examples/aa413726e82bd6e0fdca66a8ccca14ee9da2e213/tender/preview/pages/matrix.png)
+[示例工作区](https://github.com/chrisis58/typeast-examples/tree/8edf4289af14a4d34cb22ffb38407da93fedb1fc/tender) · [下载 DOCX](https://raw.githubusercontent.com/chrisis58/typeast-examples/8edf4289af14a4d34cb22ffb38407da93fedb1fc/tender/preview/docx/Library-Bid.docx) · [预览 PDF](https://github.com/chrisis58/typeast-examples/blob/8edf4289af14a4d34cb22ffb38407da93fedb1fc/tender/preview/Library-Bid.pdf) · [查看逐项响应表](https://raw.githubusercontent.com/chrisis58/typeast-examples/8edf4289af14a4d34cb22ffb38407da93fedb1fc/tender/preview/pages/matrix.png)
 
 ### PackBox Studio 使用手册
 
 [使用手册](https://chrisis58.github.io/typeast/zh-CN/examples/manual)从同一份 Markdown 生成两种版式。切换到印刷版，纸盒折叠图和图注就会一起移到下一页，无需为这幅图手动插入分页符。
 
-[示例工作区](https://github.com/chrisis58/typeast-examples/tree/62f837e144bbbf3ebfada6f07647698ee0a864c0/manual) · [下载 DOCX](https://raw.githubusercontent.com/chrisis58/typeast-examples/62f837e144bbbf3ebfada6f07647698ee0a864c0/manual/preview/PackBox-Studio-User-Manual.docx) · [Word 版 PDF，30 页](https://raw.githubusercontent.com/chrisis58/typeast-examples/62f837e144bbbf3ebfada6f07647698ee0a864c0/manual/preview/PackBox-Studio-User-Manual.pdf) · [印刷版 PDF，31 页](https://raw.githubusercontent.com/chrisis58/typeast-examples/62f837e144bbbf3ebfada6f07647698ee0a864c0/manual/preview/PackBox-Studio-Print.pdf) · [来源与 MIT 许可](https://github.com/chrisis58/typeast-examples/blob/62f837e144bbbf3ebfada6f07647698ee0a864c0/manual/NOTICE.md)
+[示例工作区](https://github.com/chrisis58/typeast-examples/tree/8edf4289af14a4d34cb22ffb38407da93fedb1fc/manual) · [下载 DOCX](https://raw.githubusercontent.com/chrisis58/typeast-examples/8edf4289af14a4d34cb22ffb38407da93fedb1fc/manual/preview/PackBox-Studio-User-Manual.docx) · [Word 版 PDF，30 页](https://raw.githubusercontent.com/chrisis58/typeast-examples/8edf4289af14a4d34cb22ffb38407da93fedb1fc/manual/preview/PackBox-Studio-User-Manual.pdf) · [印刷版 PDF，31 页](https://raw.githubusercontent.com/chrisis58/typeast-examples/8edf4289af14a4d34cb22ffb38407da93fedb1fc/manual/preview/PackBox-Studio-Print.pdf) · [来源与 MIT 许可](https://github.com/chrisis58/typeast-examples/blob/8edf4289af14a4d34cb22ffb38407da93fedb1fc/manual/NOTICE.md)
+
+### 统计月报
+
+[实际工资月报](https://chrisis58.github.io/typeast/zh-CN/examples/report)从同一份数据生成首段、柱状图和统计表。选中 Word 图表就能打开内嵌工作表，核对各月数值。
+
+[示例工作区](https://github.com/chrisis58/typeast-examples/tree/8edf4289af14a4d34cb22ffb38407da93fedb1fc/report) · [六月 DOCX](https://raw.githubusercontent.com/chrisis58/typeast-examples/8edf4289af14a4d34cb22ffb38407da93fedb1fc/report/preview/Real-Earnings-2025-06.docx) · [六月 PDF](https://raw.githubusercontent.com/chrisis58/typeast-examples/8edf4289af14a4d34cb22ffb38407da93fedb1fc/report/preview/Real-Earnings-2025-06.pdf) · [五月 PDF](https://raw.githubusercontent.com/chrisis58/typeast-examples/8edf4289af14a4d34cb22ffb38407da93fedb1fc/report/preview/Real-Earnings-2025-05.pdf) · [数据来源](https://github.com/chrisis58/typeast-examples/blob/8edf4289af14a4d34cb22ffb38407da93fedb1fc/report/NOTICE.md)
+
+### 考试试卷
+
+[算术试卷](https://chrisis58.github.io/typeast/zh-CN/examples/exam)用同一套题库生成标准卷、大字卷和教师答案。第 20 题在标准卷中配有竖式方格，切换到大字版后独占一页。
+
+[示例工作区](https://github.com/chrisis58/typeast-examples/tree/8edf4289af14a4d34cb22ffb38407da93fedb1fc/exam) · [标准版 DOCX](https://raw.githubusercontent.com/chrisis58/typeast-examples/8edf4289af14a4d34cb22ffb38407da93fedb1fc/exam/preview/KS2-Arithmetic-2024.docx) · [大字版 PDF](https://raw.githubusercontent.com/chrisis58/typeast-examples/8edf4289af14a4d34cb22ffb38407da93fedb1fc/exam/preview/KS2-Arithmetic-2024-Large.pdf) · [教师答案 PDF](https://raw.githubusercontent.com/chrisis58/typeast-examples/8edf4289af14a4d34cb22ffb38407da93fedb1fc/exam/preview/KS2-Arithmetic-2024-Key.pdf) · [来源与许可](https://github.com/chrisis58/typeast-examples/blob/8edf4289af14a4d34cb22ffb38407da93fedb1fc/exam/NOTICE.md)
 
 ## 相关指南
 

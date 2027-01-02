@@ -62,11 +62,17 @@ description: 论文中的公式居中、编号靠右，CSV 和 Markdown 表格�
 
 CSV 表同时命中这条规则的两个选择器，Typeast 对这张表只执行一次规则。普通 Markdown 表只命中 `Div.article Table`，也能得到相同的样式。[短稿的构建摘要][brief-pipeline]中有两次调用，每张表各一次。记录的行数包含表头。
 
+## 让插图适应正文栏宽
+
+[第一幅图][image]指定了 `width="200pt"`，第二幅图没有指定尺寸，自动铺满期刊侧栏旁 385.9 磅宽的正文栏。两幅图都保留原来的纵横比。
+
+在 Pandoc 计算图片尺寸前，[`local-images`][content] 根据 [`provide.page`][issue] 设置页边距，只在宽度和高度都省略时补入栏宽。Pandoc 可能把可用宽度向下取整到整磅。对于铺满一栏的单图，[`write::figure-alt`][write] 同步校正 Word 绘图框和图片的尺寸，补回不足一磅的差值，并保留替代文字。
+
 ## 跟踪论文的构建过程
 
 [工作区配置][article-project]通过 `[[tool.typeast.plugins]]` 加载 `articlekit::Plugin`。[`Plugin.install`][register] 注册解析器、Hook 和[渲染规则](../extending/renderer)，两篇稿件都按 [`defaults.yml`][defaults] 中的顺序执行 Hook。
 
-两篇稿件的入口都声明了 `classes: [article]`。[`transform::article`][content] 匹配 `Div.article`，通过 `ctx.section.export("article", data)` 将标题、作者和单位信息交给当前节。[`layout::article-page`][layout] 匹配 `:root`，从 `ctx.exports` 读取这些信息，并通过 `ctx.meta.inject` 取得页面配置和出版信息。只有期刊论文引入了 `issue.yml`。
+两篇稿件的入口都声明了 `classes: [article]`。[`transform::article`][content] 匹配 `Div.article`，通过 `ctx.section.export("article", data)` 将标题、作者和单位信息交给当前节。[`layout::article-page`][layout] 匹配 `:root`，从 `ctx.exports` 读取这些信息，并通过 `ctx.meta.inject("publication")` 取得出版信息。只有期刊论文引入了 `issue.yml`。
 
 [论文的构建摘要][pipeline]记录了各阶段实际执行的操作。
 
@@ -90,7 +96,7 @@ CSV 表同时命中这条规则的两个选择器，Typeast 对这张表只执�
 
 <!-- @include: @/.vitepress/article.inc#versions -->
 
-使用 [uv](https://docs.astral.sh/uv/) 和 Python 3.10 或更高版本。以下命令用固定标签和锁文件复现示例环境。生成 DOCX 无需安装 Word。
+使用 [uv](https://docs.astral.sh/uv/) 和 Python 3.10 或更高版本。以下命令用固定提交和锁文件复现示例环境。生成 DOCX 无需安装 Word。
 
 ```sh
 <!-- @include: @/.vitepress/article.inc#clone -->

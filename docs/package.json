@@ -7,6 +7,8 @@
     "sync:article": "node scripts/sync-article.mjs",
     "sync:tender": "node scripts/sync-tender.mjs",
     "sync:manual": "node scripts/sync-manual.mjs",
+    "sync:report": "node scripts/sync-report.mjs",
+    "sync:exam": "node scripts/sync-exam.mjs",
     "dev": "pnpm run sync && vitepress dev",
     "build": "pnpm run sync && vitepress build",
     "preview": "vitepress preview"

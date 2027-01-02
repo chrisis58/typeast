@@ -46,31 +46,45 @@ Open `output/main.docx`. Edit `manuscript/chapters/overview.md` and rerun the se
 
 ## [Examples](https://chrisis58.github.io/typeast/examples/)
 
+All [five workspaces](https://github.com/chrisis58/typeast-examples/tree/8edf4289af14a4d34cb22ffb38407da93fedb1fc) pin [Typeast 0.2.0a13](https://pypi.org/project/typeast/0.2.0a13/) from PyPI.
+
 ### Journal article
 
 The [journal article](https://chrisis58.github.io/typeast/examples/article) centers equations, aligns their numbers at the right margin and formats CSV data as a table. Editors can still change the formulas and cells directly in Word.
 
 <p align="center">
-  <a href="https://chrisis58.github.io/typeast/examples/article"><img width="31%" src="https://raw.githubusercontent.com/chrisis58/typeast-examples/article-v0.3.0/article/preview/pages/paper-1.png" alt="Title page and journal sidebar" /></a>
-  <a href="https://chrisis58.github.io/typeast/examples/article"><img width="31%" src="https://raw.githubusercontent.com/chrisis58/typeast-examples/article-v0.3.0/article/preview/pages/paper-4.png" alt="Three numbered equations" /></a>
-  <a href="https://chrisis58.github.io/typeast/examples/article"><img width="31%" src="https://raw.githubusercontent.com/chrisis58/typeast-examples/article-v0.3.0/article/preview/pages/paper-5.png" alt="Plot and results table" /></a>
+  <a href="https://chrisis58.github.io/typeast/examples/article"><img width="31%" src="https://raw.githubusercontent.com/chrisis58/typeast-examples/8edf4289af14a4d34cb22ffb38407da93fedb1fc/article/preview/pages/paper-1.png" alt="Title page and journal sidebar" /></a>
+  <a href="https://chrisis58.github.io/typeast/examples/article"><img width="31%" src="https://raw.githubusercontent.com/chrisis58/typeast-examples/8edf4289af14a4d34cb22ffb38407da93fedb1fc/article/preview/pages/paper-4.png" alt="Three numbered equations" /></a>
+  <a href="https://chrisis58.github.io/typeast/examples/article"><img width="31%" src="https://raw.githubusercontent.com/chrisis58/typeast-examples/8edf4289af14a4d34cb22ffb38407da93fedb1fc/article/preview/pages/paper-5.png" alt="Plot and results table" /></a>
 </p>
 
-[Example workspace](https://github.com/chrisis58/typeast-examples/tree/article-v0.3.0/article) · [Download DOCX](https://raw.githubusercontent.com/chrisis58/typeast-examples/article-v0.3.0/article/preview/MocoExtendProblem.docx) · [Preview PDF](https://github.com/chrisis58/typeast-examples/blob/article-v0.3.0/article/preview/MocoExtendProblem.pdf) · [Build summary](https://github.com/chrisis58/typeast-examples/blob/article-v0.3.0/article/preview/MocoExtendProblem.pipeline.md)
+[Example workspace](https://github.com/chrisis58/typeast-examples/tree/8edf4289af14a4d34cb22ffb38407da93fedb1fc/article) · [Download DOCX](https://raw.githubusercontent.com/chrisis58/typeast-examples/8edf4289af14a4d34cb22ffb38407da93fedb1fc/article/preview/MocoExtendProblem.docx) · [Preview PDF](https://github.com/chrisis58/typeast-examples/blob/8edf4289af14a4d34cb22ffb38407da93fedb1fc/article/preview/MocoExtendProblem.pdf) · [Build summary](https://github.com/chrisis58/typeast-examples/blob/8edf4289af14a4d34cb22ffb38407da93fedb1fc/article/preview/MocoExtendProblem.pipeline.md)
 
-Adapted from a [JOSS paper](https://doi.org/10.21105/joss.07110) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). [Credits and changes](https://github.com/chrisis58/typeast-examples/blob/article-v0.3.0/article/NOTICE.md)
+Adapted from a [JOSS paper](https://doi.org/10.21105/joss.07110) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). [Credits and changes](https://github.com/chrisis58/typeast-examples/blob/8edf4289af14a4d34cb22ffb38407da93fedb1fc/article/NOTICE.md)
 
 ### Community library bid
 
 The [bid](https://chrisis58.github.io/typeast/examples/tender) reuses the same technical chapters in two editions. When clause 6.1 becomes clause 1.1 in the technical volume, the response matrix updates the number and links to the same passage.
 
-[Example workspace](https://github.com/chrisis58/typeast-examples/tree/aa413726e82bd6e0fdca66a8ccca14ee9da2e213/tender) · [Download DOCX](https://raw.githubusercontent.com/chrisis58/typeast-examples/aa413726e82bd6e0fdca66a8ccca14ee9da2e213/tender/preview/docx/Library-Bid.docx) · [Preview PDF](https://github.com/chrisis58/typeast-examples/blob/aa413726e82bd6e0fdca66a8ccca14ee9da2e213/tender/preview/Library-Bid.pdf) · [Response matrix](https://raw.githubusercontent.com/chrisis58/typeast-examples/aa413726e82bd6e0fdca66a8ccca14ee9da2e213/tender/preview/pages/matrix.png)
+[Example workspace](https://github.com/chrisis58/typeast-examples/tree/8edf4289af14a4d34cb22ffb38407da93fedb1fc/tender) · [Download DOCX](https://raw.githubusercontent.com/chrisis58/typeast-examples/8edf4289af14a4d34cb22ffb38407da93fedb1fc/tender/preview/docx/Library-Bid.docx) · [Preview PDF](https://github.com/chrisis58/typeast-examples/blob/8edf4289af14a4d34cb22ffb38407da93fedb1fc/tender/preview/Library-Bid.pdf) · [Response matrix](https://raw.githubusercontent.com/chrisis58/typeast-examples/8edf4289af14a4d34cb22ffb38407da93fedb1fc/tender/preview/pages/matrix.png)
 
 ### PackBox Studio user manual
 
 The [user manual](https://chrisis58.github.io/typeast/examples/manual) uses one Markdown file for two layouts. Switching to the print profile keeps a folding diagram and its caption on the same page without adding a page break to the manuscript.
 
-[Example workspace](https://github.com/chrisis58/typeast-examples/tree/62f837e144bbbf3ebfada6f07647698ee0a864c0/manual) · [Download DOCX](https://raw.githubusercontent.com/chrisis58/typeast-examples/62f837e144bbbf3ebfada6f07647698ee0a864c0/manual/preview/PackBox-Studio-User-Manual.docx) · [Word PDF, 30 pages](https://raw.githubusercontent.com/chrisis58/typeast-examples/62f837e144bbbf3ebfada6f07647698ee0a864c0/manual/preview/PackBox-Studio-User-Manual.pdf) · [Print PDF, 31 pages](https://raw.githubusercontent.com/chrisis58/typeast-examples/62f837e144bbbf3ebfada6f07647698ee0a864c0/manual/preview/PackBox-Studio-Print.pdf) · [Source and MIT notices](https://github.com/chrisis58/typeast-examples/blob/62f837e144bbbf3ebfada6f07647698ee0a864c0/manual/NOTICE.md)
+[Example workspace](https://github.com/chrisis58/typeast-examples/tree/8edf4289af14a4d34cb22ffb38407da93fedb1fc/manual) · [Download DOCX](https://raw.githubusercontent.com/chrisis58/typeast-examples/8edf4289af14a4d34cb22ffb38407da93fedb1fc/manual/preview/PackBox-Studio-User-Manual.docx) · [Word PDF, 30 pages](https://raw.githubusercontent.com/chrisis58/typeast-examples/8edf4289af14a4d34cb22ffb38407da93fedb1fc/manual/preview/PackBox-Studio-User-Manual.pdf) · [Print PDF, 31 pages](https://raw.githubusercontent.com/chrisis58/typeast-examples/8edf4289af14a4d34cb22ffb38407da93fedb1fc/manual/preview/PackBox-Studio-Print.pdf) · [Source and MIT notices](https://github.com/chrisis58/typeast-examples/blob/8edf4289af14a4d34cb22ffb38407da93fedb1fc/manual/NOTICE.md)
+
+### Monthly report
+
+The [earnings report](https://chrisis58.github.io/typeast/examples/report) draws its lead paragraph, bar chart and table from the same data. Select the chart in Word to inspect the monthly figures in its embedded worksheet.
+
+[Example workspace](https://github.com/chrisis58/typeast-examples/tree/8edf4289af14a4d34cb22ffb38407da93fedb1fc/report) · [June DOCX](https://raw.githubusercontent.com/chrisis58/typeast-examples/8edf4289af14a4d34cb22ffb38407da93fedb1fc/report/preview/Real-Earnings-2025-06.docx) · [June PDF](https://raw.githubusercontent.com/chrisis58/typeast-examples/8edf4289af14a4d34cb22ffb38407da93fedb1fc/report/preview/Real-Earnings-2025-06.pdf) · [May PDF](https://raw.githubusercontent.com/chrisis58/typeast-examples/8edf4289af14a4d34cb22ffb38407da93fedb1fc/report/preview/Real-Earnings-2025-05.pdf) · [Data sources](https://github.com/chrisis58/typeast-examples/blob/8edf4289af14a4d34cb22ffb38407da93fedb1fc/report/NOTICE.md)
+
+### Arithmetic exam
+
+One [question bank](https://chrisis58.github.io/typeast/examples/exam) supplies a standard booklet, a large-print booklet and a teacher key. Question 20 gets a multiplication grid in the standard booklet and a full page in large print.
+
+[Example workspace](https://github.com/chrisis58/typeast-examples/tree/8edf4289af14a4d34cb22ffb38407da93fedb1fc/exam) · [Standard DOCX](https://raw.githubusercontent.com/chrisis58/typeast-examples/8edf4289af14a4d34cb22ffb38407da93fedb1fc/exam/preview/KS2-Arithmetic-2024.docx) · [Large-print PDF](https://raw.githubusercontent.com/chrisis58/typeast-examples/8edf4289af14a4d34cb22ffb38407da93fedb1fc/exam/preview/KS2-Arithmetic-2024-Large.pdf) · [Teacher key PDF](https://raw.githubusercontent.com/chrisis58/typeast-examples/8edf4289af14a4d34cb22ffb38407da93fedb1fc/exam/preview/KS2-Arithmetic-2024-Key.pdf) · [Source and licence](https://github.com/chrisis58/typeast-examples/blob/8edf4289af14a4d34cb22ffb38407da93fedb1fc/exam/NOTICE.md)
 
 ## Guides
 
